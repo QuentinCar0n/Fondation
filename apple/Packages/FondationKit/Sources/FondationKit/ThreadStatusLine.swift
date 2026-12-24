@@ -8,6 +8,11 @@ public extension Notification.Name {
     static let fondationJumpToThreadEnd = Notification.Name("fondation.thread.jumpToEnd")
 }
 
+public extension ThreadSummary {
+    /// Something to stop: the turn works, or waits for an approval. A card opened outside a turn has none.
+    var hasOpenTurn: Bool { runState.isWorking || (runState.isAwaitingInput && waitsOnApproval) }
+}
+
 public struct ThreadStatusLine: Equatable, Sendable {
     public enum Kind: String, Equatable, Sendable {
         case working, needsApproval, needsAnswer, failed, readOnly
@@ -133,11 +138,10 @@ public struct ThreadStatusLine: Equatable, Sendable {
     /// Composer placeholder while the thread waits for the user ([THR-1]). Nil: keep the usual one.
     public static func composerPlaceholder(_ thread: ThreadSummary?) -> String? {
         guard let t = thread else { return nil }
-        // A question asked outside any turn is answered on its card: text typed here is a new message.
-        if isQuestion(t) { return t.runState.isAwaitingInput ? "Type your answer" : nil }
-        if t.pendingApprovals > 0 || t.pendingRequestKind == "approval" { return "Answer above, or type to redirect" }
-        if t.runState.isAwaitingInput { return "Type your answer" }
-        return nil
+        // A request made outside any turn is answered on its card: text typed here is a new message.
+        guard t.runState.isAwaitingInput else { return nil }
+        if isQuestion(t) { return "Type your answer" }
+        return t.pendingApprovals > 0 || t.pendingRequestKind == "approval" ? "Answer above, or type to redirect" : "Type your answer"
     }
 
     // MARK: - Items

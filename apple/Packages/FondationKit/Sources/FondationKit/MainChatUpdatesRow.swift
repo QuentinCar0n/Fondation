@@ -48,7 +48,7 @@ private struct MainChatUpdateView: View {
         }
         .task(id: update.isOpen ? update.decision?.requestId : nil) {
             guard update.isOpen, let decision = update.decision, center.item(for: decision) == nil,
-                  !["approval", "user_input"].contains(decision.kind) else { return }
+                  SecretApprovalID.matches(decision.requestId) || !["approval", "user_input"].contains(decision.kind) else { return }
             await center.find(decision, in: update.threadId)
         }
     }
@@ -100,7 +100,8 @@ extension ChatUpdateDTO {
 extension MainChatWords {
     /// The question, and what it is about when that is a command.
     static func ask(_ decision: ChatDecisionDTO) -> String? {
-        let text = decision.command ?? decision.question
+        let text = SecretApprovalID.matches(decision.requestId) ? SecretApprovalWords.short(decision.question)
+            : decision.command ?? decision.question
         return text.isEmpty ? nil : text
     }
 

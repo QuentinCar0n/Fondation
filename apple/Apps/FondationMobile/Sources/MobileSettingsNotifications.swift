@@ -37,6 +37,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         /// [bots] A bot's card: "Allow" (the rest of the task) and "Not now" ([CORE-1]).
         static let botApproval = "fondation.approval.bot"
         static let question = "fondation.question"
+        /// Which saved item to use (#2): its card takes no text, so no Reply.
+        static let secretQuestion = "fondation.question.secret"
         /// The use of a saved password (#2): once or not now, never more from a notification.
         static let secretApproval = "fondation.approval.secret"
         /// A locked password manager (#2): "Not now" only, the unlock needs the person at the Mac.
@@ -100,7 +102,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                 if SecretApprovalID.isUnlock(request) { return Category.unlockApproval }
                 if SecretApprovalID.matches(request) { return Category.secretApproval }
                 return r.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) == true ? Category.botApproval : Category.approval
-            case .question: return Category.question
+            case .question: return MSNotificationActions.isSecretQuestion(occurrence: r.occurrence) ? Category.secretQuestion : Category.question
             case .turnFinished, .expired: return Category.finished
             case .failed, .limit, .error: return Category.failed
             case .hostHealth: return Category.host
@@ -152,6 +154,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             UNNotificationCategory(identifier: Category.secretApproval, actions: [verb(Action.approve, .allowOnce), verb(Action.deny, .notNow)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.unlockApproval, actions: [verb(Action.deny, .notNow)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.question, actions: [reply], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Category.secretQuestion, actions: [], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.finished, actions: [reply, read], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.failed, actions: [retry, reply, read], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.host, actions: [read], intentIdentifiers: []),
@@ -182,7 +185,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                 var n = shaped != d ? shaped : await MobileBotActivity.notice(for: d, store: store)
                 // Allow / Not now on the notification answer the request it was posted for, never a
                 // later one. [IOS-3] The same read keeps the rich preview (command, capture).
-                if n.category == .approval {
+                if n.category == .approval || n.category == .question {
                     n = await MobileApprovalRichInfo.prepare(n, store: store)
                 }
                 let decision = nc.submit(n)
@@ -471,6 +474,15 @@ enum MSNotificationActions {
         guard let o = occurrence, o.hasPrefix(approvalPrefix) else { return nil }
         let rid = String(o.dropFirst(approvalPrefix.count))
         return rid.isEmpty ? nil : rid
+    }
+
+    private nonisolated static let questionPrefix = "question:"
+
+    nonisolated static func questionOccurrence(_ requestId: String) -> String { questionPrefix + requestId }
+
+    nonisolated static func isSecretQuestion(occurrence: String?) -> Bool {
+        guard let o = occurrence, o.hasPrefix(questionPrefix) else { return false }
+        return SecretApprovalID.matches(String(o.dropFirst(questionPrefix.count)))
     }
 
     /// `userInfo` d'une notice d'approbation liée : la demande qu'Approve / Deny peuvent viser.

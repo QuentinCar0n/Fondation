@@ -540,7 +540,7 @@ public struct QuestionFormSummary: View {
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                         if let a = saved[q.id] {
-                            Text(a.display)
+                            Text(a.display(q.options))
                                 .textFont(phone ? .native(.callout.weight(.semibold)) : .scaled(12.5, weight: .medium))
                                 .foregroundStyle(FStyle.fg(scheme))
                                 .fixedSize(horizontal: false, vertical: true)

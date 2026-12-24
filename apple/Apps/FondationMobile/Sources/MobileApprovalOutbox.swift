@@ -309,10 +309,16 @@ enum MobileApprovalRichInfo {
     /// `MSNotificationActions.bindApproval` did) and keeps the preview fields.
     @MainActor
     static func prepare(_ d: NoticeDraft, store: FondationStoreViewModel) async -> NoticeDraft {
-        guard d.category == .approval, let tid = d.threadId else { return d }
+        guard d.category == .approval || d.category == .question, let tid = d.threadId else { return d }
         let isBot = d.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) == true
         guard let items = await MobileApprovalOutbox.page(base: store.baseURL, threadId: tid) else { return d }
         var out = d
+        if d.category == .question {
+            if let rid = items.last(where: { $0.kind.type == "user_input_request" && $0.kind.requestId != nil && $0.kind.answer == nil })?.kind.requestId {
+                out.occurrence = MSNotificationActions.questionOccurrence(rid)
+            }
+            return out
+        }
         let open = items.filter { $0.kind.type == "approval_request" && $0.kind.requestId != nil && $0.kind.decision == nil }
         let card: TurnItem?
         if isBot {

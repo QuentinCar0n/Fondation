@@ -196,11 +196,17 @@ public struct ApprovalAnswerQueue: Codable, Equatable, Sendable {
 /// Words of the notification that replaces the asking one once something is known.
 public enum ApprovalResultText {
     public static func confirmed(_ a: PendingApprovalAnswer) -> (title: String, body: String) {
-        (ApprovalWords.trace(a.choice, action: a.summary), "Sent to \(a.machine).")
+        (answer(a), "Sent to \(a.machine).")
     }
 
     public static func queued(_ a: PendingApprovalAnswer) -> (title: String, body: String) {
-        (ApprovalWords.trace(a.choice, action: a.summary), "Answer will be sent when \(a.machine) is back.")
+        (answer(a), "Answer will be sent when \(a.machine) is back.")
+    }
+
+    /// A yes to a locked password manager allows nothing: the Mac shows its unlock prompt.
+    private static func answer(_ a: PendingApprovalAnswer) -> String {
+        a.choice.approves && SecretApprovalID.isUnlock(a.requestId) ? join(ApprovalWords.unlockRequested, a.summary)
+            : ApprovalWords.trace(a.choice, action: a.summary)
     }
 
     public static func alreadyAnswered(_ a: PendingApprovalAnswer) -> (title: String, body: String) {

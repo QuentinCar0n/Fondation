@@ -2872,7 +2872,7 @@ struct FondationMacRootView: View {
                         if let title = PendingQuestion.submitTitle(store, text: promptText) {
                             ComposerSubmitAnswerButton(title: title, enabled: PendingQuestion.canSubmit(store, text: promptText)) { submitAnswer() }
                         }
-                    } else if isWorking || store.selectedThread?.waitsOnApproval == true, let tid = store.selectedThreadId, promptText.isEmpty {
+                    } else if store.selectedThread?.hasOpenTurn == true, let tid = store.selectedThreadId, promptText.isEmpty {
                         Button { banners.stopRequestedAt[tid] = Date(); Task { await store.cancelRun(threadId: tid) } } label: {
                             Image(systemName: "stop.fill")
                                 .glyphFont(10)
@@ -2920,6 +2920,8 @@ struct FondationMacRootView: View {
                 Task { await queued.drainIfIdle(threadId: tid, isWorking: false, store: store) }
             }
         }
+        // A turn that waited for an answer was not working: its Stop ends here (#2).
+        .onChange(of: store.selectedThread?.hasOpenTurn == true) { _, open in if !open, let tid = store.selectedThreadId { banners.stopRequestedAt[tid] = nil } }
         // File d'attente tenue par fondationd : relue au changement de thread, de compteur ou d'état du tour.
         .onChange(of: queued.editing?.id) { old, new in if let old, new == nil { queuedEditEnded(old) } }
         .task(id: "\(store.selectedThreadId ?? "")|\(store.selectedThread?.queuedTurns ?? 0)|\(isWorking)|\(TurnQueueChanges.shared.revision(store.selectedThreadId))") {

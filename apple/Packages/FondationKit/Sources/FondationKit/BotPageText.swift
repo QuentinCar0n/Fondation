@@ -28,11 +28,14 @@ public enum BotStatusLine {
 /// The approval cards a bot's page answers in its bottom panel.
 public enum BotApprovalQueue {
     /// Open cards of the bot's home thread, oldest first: no decision yet, and the thread still
-    /// waits on them (its run awaits input, or the bot says it waits for an OK).
+    /// waits on them (its run awaits input, the bot says it waits for an OK, or no turn asked).
     public static func openCards(_ bot: Bot, page: TimelinePage?) -> [TurnItem] {
         guard let page, page.thread.id == bot.homeThreadId else { return [] }
-        guard page.thread.runState.isAwaitingInput || bot.status == .waitingApproval else { return [] }
-        return page.items.filter { $0.kind.type == "approval_request" && $0.kind.requestId != nil && $0.kind.decision == nil }
+        let waits = page.thread.runState.isAwaitingInput || bot.status == .waitingApproval
+        return page.items.filter {
+            $0.kind.type == "approval_request" && $0.kind.requestId != nil && $0.kind.decision == nil
+                && (waits || $0.runId == PendingRequest.standaloneRunId)
+        }
     }
 }
 

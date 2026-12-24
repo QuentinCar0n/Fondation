@@ -179,13 +179,15 @@ public struct ChatRefDTO: Codable, Sendable, Equatable, Identifiable {
 extension ChatUpdateDTO {
     /// The request as an item of the chat that asks, for the request cards. `fetched` is the real
     /// item; without it, an approval or one question is rebuilt from the entry, which holds all
-    /// their card needs. A form, a secret, a plan waits for the real one.
+    /// their card needs. A form, a secret, a plan waits for the real one, and so does every request
+    /// about a saved secret: what is rebuilt could offer an answer it does not take.
     func requestItem(fetched: TurnItem?) -> TurnItem? {
         guard isOpen, let decision else { return nil }
         if let fetched { return fetched }
+        guard !SecretApprovalID.matches(decision.requestId) else { return nil }
         var kind: [String: Any] = ["request_id": decision.requestId]
         switch decision.kind {
-        case "approval" where !SecretApprovalID.matches(decision.requestId):
+        case "approval":
             kind["type"] = "approval_request"
             kind["title"] = decision.question
             kind["command"] = decision.command

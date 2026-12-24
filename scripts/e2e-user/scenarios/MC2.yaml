@@ -110,7 +110,14 @@ steps:
   - sleep: 1200
   - mac: { screenshot: "MC2-live-light", optional: true }
   - mac: { dump: "MC2-live" }
-  - mac: { esc: true, optional: true }
+  # The first one, which waits, opens with its messages. Then back to the main chat.
+  - mac: { press: "fd.mainChat.live.chat" }
+  - mac: { value: "fd.thread.view", equals: "${ship}", timeout_ms: 8000 }
+  - mac: { visible: "fd.message.user", timeout_ms: 8000 }
+  - sleep: 1200
+  - mac: { screenshot: "MC2-live-opened-light", optional: true }
+  - mac: { press: "fd.mainChat.row" }
+  - mac: { visible: "fd.approval.card", timeout_ms: 8000 }
   - daemon: { settings: { theme: "dark" } }
   - mac: { launch: true, env: { FONDATION_THREAD: "thr_main_chat", E2E_TEXT_SIZE: "20" } }
   - mac: { visible: "fd.approval.card", timeout_ms: 20000 }

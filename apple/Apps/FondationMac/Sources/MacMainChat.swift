@@ -10,7 +10,7 @@ enum MacMainChat {
 
     static func start(_ store: FondationStoreViewModel) {
         // The Mac does not come to the front by itself: the chat is there when the person looks.
-        MainChatCenter.shared.openChat = { [weak store] id in store?.selectedThreadId = id }
+        MainChatCenter.shared.openChat = { [weak store] id in store?.openChat(id) }
         MainChatCenter.shared.start(store)
     }
 

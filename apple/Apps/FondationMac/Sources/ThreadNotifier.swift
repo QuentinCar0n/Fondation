@@ -53,7 +53,7 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
         center.preferences = { Self.preferences() }
         center.openThread = { [weak store] id in
             NSApp.activate(ignoringOtherApps: true)
-            store?.selectedThreadId = id
+            store?.openChat(id)
         }
         deliverer.setBadge(center.unreadCount)
     }

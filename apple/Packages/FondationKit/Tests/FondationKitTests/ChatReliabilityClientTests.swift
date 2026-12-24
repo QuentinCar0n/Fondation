@@ -139,6 +139,22 @@ import Testing
         #expect(s.currentPage?.thread.id == "A")
     }
 
+    @Test func aChatOpenedFromAnywhereShowsItsMessages() async {
+        ChatReliabilityStub.reset { sent in
+            guard sent.path.hasPrefix("/api/threads/") else { return (404, Data()) }
+            let id = String(sent.path.split(separator: "/")[2])
+            return (200, Self.pageJSON(id, items: [Self.itemJSON("i_\(id)", thread: id, ordinal: 1)]))
+        }
+        let s = store()
+        s.selectedThreadId = "A"
+        s.currentPage = Self.page("A", [])
+        await s.showChat("B")
+        #expect(s.selectedThreadId == "B")
+        #expect(s.currentPage?.thread.id == "B")
+        #expect(s.currentPage?.items.map(\.id) == ["i_B"])
+        #expect(ChatReliabilityStub.sent().contains { $0.path == "/api/projects/p1/files" }, "the files of its project")
+    }
+
     // MARK: D3 + D5 steer
 
     @Test func aMessageWithAttachmentsToAWorkingThreadIsATurnNotASteer() async {

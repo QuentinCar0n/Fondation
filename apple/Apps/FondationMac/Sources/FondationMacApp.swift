@@ -592,7 +592,7 @@ struct FondationMacRootView: View {
         .task(id: store.baseURL) { await sb.migrateLegacyArchived(store); await store.refreshArchivedThreads() }
         .onReceive(NotificationCenter.default.publisher(for: ProjectsSettingsPage.togglePinNotification)) { n in if let id = n.object as? String { sb.toggleProjectPin(id) } }
         .onReceive(NotificationCenter.default.publisher(for: ScheduledSettingsPage.openThreadNotification)) { n in
-            if let id = n.object as? String { showSettings = false; if let bot = store.bots.first(where: { $0.homeThreadId == id }) { openBot(bot.id) } else { page = nil; store.selectedThreadId = id } }
+            if let id = n.object as? String { showSettings = false; if let bot = store.bots.first(where: { $0.homeThreadId == id }) { openBot(bot.id) } else { page = nil; store.openChat(id) } }
         }
         .onReceive(NotificationCenter.default.publisher(for: SettingsRootView.openWelcomeNotification)) { _ in
             showSettings = false; showWelcome = true; welcomeGate.settle()
@@ -1358,11 +1358,7 @@ struct FondationMacRootView: View {
 
     private func open(_ thread: ThreadSummary) {
         snoozes.markRead(thread.id)
-        Task {
-            await store.loadThread(thread.id)
-            await store.refreshProjectContext(projectId: thread.projectId)
-            await store.refreshGit(projectId: thread.projectId)
-        }
+        store.openChat(thread.id)
     }
 
     /// Clic de ligne : ⌘-clic ajoute/retire de la sélection, Maj-clic étend la plage, clic simple ouvre.

@@ -44,6 +44,9 @@ final class MacDictationTakes {
         journal.removeSilent(olderThan: 3 * 86_400) // nothing was heard: a click by mistake
         fromEarlierRun = Set(journal.pending().map(\.id))
         networkReturns = NetworkReturn.shared.count
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.appOpened() }
+        }
         follow()
     }
 
@@ -84,6 +87,32 @@ final class MacDictationTakes {
         if list != saved { saved = list }
     }
 
+    // MARK: What the composer of a chat says (DictationAfterStop)
+
+    /// Only the connection is missing. A take of an earlier run waits for a click instead.
+    private func waits(_ take: DictationRecording) -> Bool {
+        !fromEarlierRun.contains(take.id) && take.waits(held: [], transcribing: transcribing, connected: store?.isConnected == true)
+    }
+
+    /// `chat`: the draft of the chat on screen. `field`: what its composer holds, that draft or a queued message.
+    private func isOwn(_ take: DictationRecording, chat: String, field: String) -> Bool {
+        take.originKey == chat || held.draftKey(of: take) == field
+    }
+
+    /// The audio of a take of this chat waits for the connection: the calm line of the recording stays.
+    func waits(chat: String, field: String) -> Bool { saved.contains { isOwn($0, chat: chat, field: field) && waits($0) } }
+
+    /// The take that asks for a click in this chat: one of its own, one an earlier run left, or one whose chat is not in
+    /// the list of chats, which nobody could open to find it.
+    func offered(chat: String, field: String) -> DictationRecording? {
+        saved.first { take in
+            guard !waits(take) else { return false }
+            if isOwn(take, chat: chat, field: field) || fromEarlierRun.contains(take.id) { return true }
+            guard let key = take.originKey, key != ComposerDraftStore.newThreadKey else { return take.originKey == nil }
+            return store?.shell?.activeThreads.contains { $0.id == key } != true
+        }
+    }
+
     // MARK: Transcribe again
 
     /// "Add" and "Retry".
@@ -108,7 +137,19 @@ final class MacDictationTakes {
         guard let take = journal.recording(id), !held.holdsAll(of: take) else { return }
         line.add(id, recordedAt: take.createdAt) { [weak self] in
             defer { self?.refresh() }
-            try await self?.work(on: id, asked: asked)
+            do { try await self?.work(on: id, asked: asked) } catch {
+                self?.askAgain(take)
+                throw error
+            }
+        }
+    }
+
+    /// An engine out of reach is asked again.
+    private func askAgain(_ take: DictationRecording) {
+        guard let wait = journal.nextTry(take.id, after: take.attempts, linked: store?.isConnected == true) else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            self?.retry { $0 == take.id }
         }
     }
 
@@ -156,6 +197,28 @@ final class MacDictationTakes {
         refresh()
     }
 
+    // MARK: From zero again (#18)
+
+    /// The app is back in front.
+    private func appOpened() {
+        let ids = startAgain()
+        retry(ids.contains)
+    }
+
+    /// A chat opens: `chat` and `field` as in `offered`.
+    func chatOpened(chat: String, field: String) {
+        let ids = startAgain { self.isOwn($0, chat: chat, field: field) }
+        retry(ids.contains)
+    }
+
+    /// The takes that only miss the connection have all their tries again. Those of an earlier run wait for a click.
+    @discardableResult
+    private func startAgain(_ wanted: (DictationRecording) -> Bool = { _ in true }) -> Set<UUID> {
+        let ids = journal.startAgain { !fromEarlierRun.contains($0.id) && wanted($0) }
+        if !ids.isEmpty { refresh() }
+        return ids
+    }
+
     // MARK: Follow
 
     /// The two links of this Mac, to its daemon and to the network, and the drafts that hold takes.
@@ -174,7 +237,10 @@ final class MacDictationTakes {
         networkReturns = returns
         followMessages()
         refresh()
-        if back { retry() }
+        if back {
+            startAgain()
+            retry()
+        }
         let arrived = postponed.subtracting(held.onTheirWay)
         postponed.subtract(arrived)
         if !arrived.isEmpty { retry(arrived.contains) }
@@ -198,12 +264,14 @@ struct SavedDictationLine: View {
     private let takes = MacDictationTakes.shared
     /// Draft on screen: a take made for another one says which.
     let draftKey: String
+    /// What the field holds: that draft, or a queued message.
+    let fieldKey: String
     @State private var asksDiscard = false
     /// The take of that question: another one can become the first of the line meanwhile.
     @State private var asked: UUID?
 
     var body: some View {
-        if let take = takes.saved.first {
+        if let take = takes.offered(chat: draftKey, field: fieldKey) {
             let busy = takes.transcribing.contains(take.id)
             HStack(spacing: 8) {
                 Image(systemName: "waveform").glyphFont(12).foregroundStyle(FStyle.fgMuted(scheme)).accessibilityHidden(true)
@@ -232,9 +300,7 @@ struct SavedDictationLine: View {
     }
 
     static func title(_ take: DictationRecording, draftKey: String, busy: Bool) -> String {
-        let what = busy ? "Transcribing \(take.clock)"
-            : take.state != .failed ? "Dictation \(take.clock) recovered"
-            : "Dictation \(take.clock) \(take.lastError == "partial" ? "partly" : "not") transcribed"
+        let what = take.savedTitle(busy: busy)
         guard take.originKey != draftKey, let label = take.originLabel else { return what }
         return "\(what) · \(label)"
     }

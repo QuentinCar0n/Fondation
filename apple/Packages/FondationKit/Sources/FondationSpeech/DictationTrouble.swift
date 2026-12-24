@@ -10,6 +10,8 @@ public enum DictationTrouble: Equatable, Sendable {
     /// The disk refuses the audio. `full`: there is no room left.
     case storage(full: Bool)
 
+    public var isConnection: Bool { if case .connection = self { true } else { false } }
+
     /// On screen, in one line of an iPhone composer.
     public var line: String {
         switch self {

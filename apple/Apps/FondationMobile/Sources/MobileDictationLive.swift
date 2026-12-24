@@ -24,6 +24,10 @@ final class MSDictationLive {
     private(set) var saved: [DictationRecording] = []
     /// Dictées en cours de transcription (id).
     private(set) var transcribing: Set<UUID> = []
+    /// The last take whose end `saved` knows of.
+    private(set) var readTake: UUID?
+    /// Failed takes whose line in the composer was closed: the banner and the list still offer them.
+    private(set) var hidden: Set<UUID> = []
     private(set) var lastMessage: String?
     /// Why the last take ended when nobody stopped it: said by the Live Activity, and by the app until the banner is
     /// closed or a new take starts (#19). On disk, because iOS may evict the app before the person is back.
@@ -42,6 +46,8 @@ final class MSDictationLive {
     @ObservationIgnored private var lastWarning: String?
     @ObservationIgnored private var wasConnected = false
     @ObservationIgnored private var lastPhase: DictationSession.Phase = .idle
+    @ObservationIgnored private var lastOnScreen: Set<String> = []
+    @ObservationIgnored private var front: NSObjectProtocol?
     @ObservationIgnored private weak var store: FondationStoreViewModel?
     /// Keeps the process running after Stop until the text is final, and while saved takes are transcribed (#19).
     @ObservationIgnored private let finishHold = MSBackgroundHold("dictation-finish")
@@ -89,6 +95,9 @@ final class MSDictationLive {
         journal.removeSilent(olderThan: 3 * 86_400) // nothing was heard: a tap by mistake
         refreshSaved()
         clock.returned(now: .now)
+        front = front ?? NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.appOpened() }
+        }
         loop?.cancel()
         loop = Task { [weak self] in
             while !Task.isCancelled {
@@ -212,7 +221,13 @@ final class MSDictationLive {
             s.connectionChanged(connected, environment: connected ? MobileDictation.shared.backends.environment : nil)
         }
         wasConnected = connected
-        if clock.takesAll(now: now) { recoverAll(now: now) } else {
+        let seen = voice.onScreen, opened = seen.subtracting(lastOnScreen)
+        lastOnScreen = seen
+        if !opened.isEmpty { chatsOpened(opened, connected: connected, now: now) }
+        if clock.takesAll(now: now) {
+            startAgain()
+            recoverAll(now: now)
+        } else {
             let due = clock.due(now: now, away: moving)
             if !due.isEmpty { recoverAll(only: due, now: now) }
         }
@@ -328,7 +343,58 @@ final class MSDictationLive {
         }
         let list = MSSavedTakes.listed(journal.pending(), away: moving.union(current.map { [$0] } ?? []), held: takes.ids)
         if list != saved { saved = list }
+        if session.phase == .idle {
+            if readTake != session.recordingId { readTake = session.recordingId }
+            session.endIsRead()
+        }
     }
+
+    // MARK: From zero again (#18)
+
+    /// The app is back in front: the same as the return of a link.
+    func appOpened(now: Date = .now) { clock.returned(now: now) }
+
+    /// The takes of a chat that opens are asked for at once. Without the Mac, it gets the time of any return first.
+    private func chatsOpened(_ keys: Set<String>, connected: Bool, now: Date) {
+        let ids = startAgain { [self] take in target(take).map(keys.contains) == true }
+        guard !ids.isEmpty else { return }
+        if connected { clock.postpone(ids, now: now) } else { clock.returned(now: now) }
+    }
+
+    /// Their lines come back too, calm again.
+    @discardableResult
+    private func startAgain(_ wanted: (DictationRecording) -> Bool = { _ in true }) -> Set<UUID> {
+        let ids = journal.startAgain(wanted)
+        hidden.subtract(ids)
+        refreshSaved()
+        return ids
+    }
+
+    // MARK: What the composer of a chat says (MobileDictationNotes.swift)
+
+    private func takes(of key: String) -> [DictationRecording] {
+        saved.filter { MSSavedTakes.target(of: $0, held: takes.held, onTheirWay: takes.onTheirWay) == key }
+    }
+
+    /// What became of the takes of the draft `key`.
+    func after(_ key: String, connected: Bool) -> DictationAfterStop? {
+        DictationAfterStop.of(takes(of: key).filter { !hidden.contains($0.id) }, held: takes.ids, transcribing: transcribing, connected: connected)
+    }
+
+    /// The takes that a composer on screen speaks of. `speaks`: it says something now.
+    func said(_ speaks: (String) -> Bool) -> Set<UUID> {
+        Set(voice.onScreen.filter(speaks).flatMap { takes(of: $0) }.filter { $0.state != .transcribed && !hidden.contains($0.id) }.map(\.id))
+    }
+
+    func waits(_ take: DictationRecording, connected: Bool) -> Bool { take.waits(held: takes.ids, transcribing: transcribing, connected: connected) }
+
+    /// The line of a failed take is closed.
+    func hide(_ id: UUID) {
+        hidden.insert(id)
+        clearError(of: id)
+    }
+
+    private func isOnScreen(_ take: DictationRecording) -> Bool { target(take).map(voice.onScreen.contains) == true }
 
     /// The words of a take go from a draft to a message, then to the host: the list follows at once.
     private func watchTakes() {
@@ -357,6 +423,7 @@ final class MSDictationLive {
     /// Transcrit une dictée enregistrée et insère le texte dans son brouillon, à la demande (bouton).
     func transcribe(_ id: UUID) {
         asked.insert(id)
+        hidden.remove(id)
         enqueue([id])
     }
 
@@ -405,6 +472,11 @@ final class MSDictationLive {
             if asked.contains(id) { lastMessage = "No words found, the audio is kept" }
         } catch {
             guard transcribing.contains(id) else { return }
+            if let wait = journal.nextTry(id, after: take.attempts, linked: store?.isConnected == true, held: holds(id)) {
+                clock.unreachable(id, wait: wait, now: .now)
+                if !asked.contains(id) { return } // the line or the banner says it already
+            }
+            guard asked.contains(id) || !waits(journal.recording(id) ?? take, connected: false), !isOnScreen(take) else { return }
             lastMessage = "Couldn\u{2019}t transcribe yet, the audio is kept"
         }
     }
@@ -469,7 +541,7 @@ final class MSDictationLive {
         return MSSavedTakes.isGone(known: known, elsewhere: elsewhere, answer: (status, String(decoding: body, as: UTF8.self)))
     }
 
-    /// "Retry" on the error pill. A failed transcription has its audio: that audio is transcribed again,
+    /// "Retry" on the error line. A failed transcription has its audio: that audio is transcribed again,
     /// never a new recording in its place (#18). Any other error starts a new take, for the draft on screen
     /// (`record`): the one that failed can belong to another chat (#19).
     func retryAfterError(record: () -> Void) {
@@ -498,7 +570,10 @@ final class MSDictationLive {
         clock.postpone(ids.intersection(moving), now: now)
         let ready = ids.subtracting(moving)
         guard !ready.isEmpty else { return }
-        lastMessage = ready.count == 1 ? "Transcribing a recovered dictation" : "Transcribing \(ready.count) recovered dictations"
+        // Said when an engine can be reached, and by the composer of the take when it is on screen.
+        let away = store?.isConnected != true
+        let told = journal.pending().filter { ready.contains($0.id) && !isOnScreen($0) && !waits($0, connected: !away) }.count
+        if told > 0 { lastMessage = told == 1 ? "Transcribing a recovered dictation" : "Transcribing \(told) recovered dictations" }
         enqueue(ready)
     }
 
@@ -528,8 +603,8 @@ struct MSDictationLiveBanners: ViewModifier {
                         banner(icon: "mic.slash.fill", text: w, tint: .orange) { EmptyView() }
                             .accessibilityAddTraits(.isStaticText)
                     }
-                    if !offered.isEmpty && dictation.session.phase == .idle {
-                        banner(icon: "waveform.badge.exclamationmark", text: savedTitle, tint: FStyle.accentAuto) {
+                    if let saved = MSSavedTakes.banner(offered, waits: { live.waits($0, connected: store.isConnected) }), dictation.session.phase == .idle {
+                        banner(icon: saved.calm ? "waveform" : "waveform.badge.exclamationmark", text: saved.text, tint: saved.calm ? .secondary : FStyle.accentAuto) {
                             Button("Review") { showSaved = true }.textFont(13, weight: .semibold)
                         }
                     }
@@ -561,14 +636,8 @@ struct MSDictationLiveBanners: ViewModifier {
             .task { live.start(store) }
     }
 
-    private var offered: [DictationRecording] { MSSavedTakes.offered(live.saved, transcribing: live.transcribing) }
-
-    private var savedTitle: String {
-        let ready = offered.filter { $0.state == .transcribed }.count
-        let n = offered.count
-        if ready == n { return n == 1 ? "1 dictation ready to add" : "\(n) dictations ready to add" }
-        let how = offered.allSatisfy { $0.lastError == "partial" } ? "partly" : "not"
-        return n == 1 ? "1 dictation \(how) transcribed" : "\(n) dictations \(how) transcribed"
+    private var offered: [DictationRecording] {
+        MSSavedTakes.offered(live.saved, transcribing: live.transcribing, said: live.said { MobileDictationNote.now($0, store) != nil })
     }
 
     private func banner<A: View>(icon: String, text: String, tint: Color, @ViewBuilder action: () -> A) -> some View {
@@ -632,6 +701,7 @@ struct MSSavedDictationsSheet: View {
         let when = r.createdAt.formatted(date: .abbreviated, time: .shortened)
         switch r.state {
         case .recording: return "\(len) · \(when) · interrupted"
+        case .failed where live.waits(r, connected: true): return "\(len) · \(when) · waits for the connection"
         case .failed where r.lastError == "partial": return "\(len) · \(when) · partly transcribed" + (live.holds(r.id) ? ", text in the draft" : "")
         case .failed: return "\(len) · \(when) · failed\(r.attempts > 1 ? " \(r.attempts)×" : "")"
         case .transcribed: return "\(len) · \(when) · text ready"

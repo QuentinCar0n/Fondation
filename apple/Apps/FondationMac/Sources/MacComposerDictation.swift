@@ -20,6 +20,15 @@ extension FondationMacRootView {
         }
     }
 
+    /// The take in progress, or the last one, is of the chat on screen.
+    var dictationIsHere: Bool { dictation.originKey.isEmpty || dictation.originKey == draftKey || dictation.fieldKey == composerKey }
+
+    /// The calm line of this chat (#18): during its take, then after Stop while the audio waits for the connection.
+    var dictationTrouble: DictationTrouble? {
+        if dictationIsHere, dictation.isRecording || dictation.isBusy { return dictation.session.trouble }
+        return MacDictationTakes.shared.waits(chat: draftKey, field: composerKey) ? .connection(saved: true) : nil
+    }
+
     /// Puts a recovered take in the draft `draft`, on screen or not, else in the one on screen. Gives the key of the
     /// draft that has it. In a field where the person speaks, its words stand before those of the take in progress.
     func insertTake(_ take: DictationRecording, in draft: String?) -> String {

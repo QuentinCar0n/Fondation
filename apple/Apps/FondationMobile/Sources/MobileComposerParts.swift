@@ -150,7 +150,7 @@ struct MobileComposerAttachControl: View {
     }
 }
 
-/// Dictée : Speech (micro), pilule d'erreur à la place du bouton en cas d'échec.
+/// Dictée : Speech (micro). What failed is said on the line above the row (MobileDictationNotes.swift).
 /// Sans dictée disponible (Settings > Voice), après une erreur : engrenage « Voice » (ComposerDictationButton).
 struct MobileComposerVoiceControl: View {
     let store: FondationStoreViewModel
@@ -164,7 +164,6 @@ struct MobileComposerVoiceControl: View {
     @Binding var rawAudioHint: Bool
     @Binding var showVoiceSettings: Bool
     let onRawAudioFile: (MobileIncomingFile) -> Void
-    let onOpenSettings: () -> Void
     let onMicTap: () -> Void
     let onStartDictation: () -> Void
 
@@ -188,15 +187,6 @@ struct MobileComposerVoiceControl: View {
     private var control: some View {
         if !MSGlobalVoice.isAvailable {
             if let e = dictation.error, e != .noSpeech { MSVoiceSettingsButton(store: store) }
-        } else if let err = dictation.error {
-            MobileVoiceErrorPill(error: err, onAction: {
-                if err.action.text == "Settings" {
-                    dictation.dismissError()
-                    onOpenSettings()
-                } else {
-                    MSDictationLive.shared.retryAfterError(record: onStartDictation)
-                }
-            }, onDismiss: { dictation.dismissError() })
         } else if Self.showsRawAudio(rawAudioMic, dictation.voiceState) {
             W4RawAudioMicButton(draft: draft, existingCount: rawAudioCount)
         } else {

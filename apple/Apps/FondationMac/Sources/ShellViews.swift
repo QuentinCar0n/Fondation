@@ -165,6 +165,8 @@ final class ShellBannerState {
 struct ThreadBannerStack: View {
     @Bindable var store: FondationStoreViewModel
     @Bindable var state: ShellBannerState
+    /// The composer of this chat already says it of its dictation: one message for one cut (#18).
+    var connectionSaid = false
     let onOpenItem: (String) -> Void
     let onOpenThread: (ThreadSummary) -> Void
     let onOpenSettings: (SettingsPage) -> Void
@@ -224,7 +226,7 @@ struct ThreadBannerStack: View {
 
     @ViewBuilder private var systemBanners: some View {
         let env = store.shell?.environment
-        if !store.isConnected || ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" {
+        if !connectionSaid, !store.isConnected || ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" {
             // Une ligne fine, après 3 s de coupure seulement ; retirée dès que la connexion revient.
             AfterDisconnectDelay(delay: ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" ? 0 : 3,
                                  transition: .statusCapsule) {

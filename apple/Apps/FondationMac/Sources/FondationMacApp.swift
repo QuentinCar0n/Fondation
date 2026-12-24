@@ -2568,7 +2568,7 @@ struct FondationMacRootView: View {
             if home {
                 homeGreeting.frame(width: width).transition(.opacity)
             } else {
-                ThreadBannerStack(store: store, state: banners,
+                ThreadBannerStack(store: store, state: banners, connectionSaid: dictationTrouble?.isConnection == true,
                                   onOpenItem: { id in scrollTarget = id },
                                   onOpenThread: { open($0) },
                                   onOpenSettings: { openSettings($0) })
@@ -2799,11 +2799,11 @@ struct FondationMacRootView: View {
             .padding(.horizontal, 16)
             .padding(.top, composerField.fileCount == 0 && ComposerDebug.attachments.isEmpty ? 0 : 12)
 
-            SavedDictationLine(draftKey: draftKey)
+            SavedDictationLine(draftKey: draftKey, fieldKey: composerKey)
             MacOutboxLines(store: store, onEdit: { m in if MessageOutbox.shared.take(m.id, into: composerKey) != nil { restoreUnsent(m.text, m.attachments ?? []) } }) { tid in
                 if let r = MessageOutbox.shared.takeRejected(tid, into: composerKey) { restoreUnsent(r.text, r.attachments); MacThreadCommand.tell(r) }
             }
-            DictationConnectionLine(dictation.session).padding(.horizontal, 16).padding(.top, 10)
+            DictationConnectionLine(dictationTrouble).padding(.horizontal, 16).padding(.top, 10)
             ArtifactDraftChip(draftKey: composerKey, store: store)
             TextField(cx.visibleSuggestion(store: store, text: promptText) == nil ? PendingQuestion.placeholder(store, fallback: ThreadStatusLine.composerPlaceholder(store.selectedThread) ?? (UIMode.isAdvanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands")) : "", text: promptBinding, axis: .vertical)
                 .textFieldStyle(.plain)
@@ -2874,7 +2874,7 @@ struct FondationMacRootView: View {
                     // Récents du sélecteur partagés avec l'iPhone (KV du démon).
                     .task(id: store.baseURL) { await ModelRecents.shared.sync(store) }
 
-                    DictationMicButton(controller: dictation, onWillStart: dictationWillStart) { t in
+                    DictationMicButton(controller: dictation, isHere: dictationIsHere, onWillStart: dictationWillStart) { t in
                         editDraft(dictationKey) { dictationField.write(t, over: $0) } // what was typed since stays (#16)
                     }
                         .keyboardShortcut("d", modifiers: [.command, .shift])
@@ -2941,7 +2941,8 @@ struct FondationMacRootView: View {
         }
         // Verre dépoli (MacChrome.swift) : le fil défile dessous, flouté mais deviné.
         .frostedComposerSurface(radius: 16)
-        .animation(FMotion.spring, value: dictation.session.connectionMessage) // its line pushes the field down (#18)
+        .animation(FMotion.spring, value: dictationTrouble) // its line pushes the field down (#18)
+        .onChange(of: [draftKey, composerKey], initial: true) { MacDictationTakes.shared.chatOpened(chat: draftKey, field: composerKey) }
         .composerAttachedDrawer(ComposerAttachedDrawer(
             triggers: triggers,
             onSelect: { item in if let cmd = triggers.accept(item, text: &promptText) { runBuiltin(cmd) } },

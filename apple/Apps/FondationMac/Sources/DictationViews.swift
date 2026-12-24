@@ -14,6 +14,8 @@ struct DictationMicButton: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let controller: DictationController
+    /// Its last take is of the chat on screen: an error shows there only (#18).
+    var isHere = true
     /// Appelé juste avant le début d'une dictée (clic ou ⌘⇧D) : mémorise le texte déjà tapé.
     var onWillStart: (() -> Void)? = nil
     let onText: (String) -> Void
@@ -26,7 +28,7 @@ struct DictationMicButton: View {
     @State private var lastPressEnd = Date.distantPast
 
     var body: some View {
-        if controller.errorCode != nil {
+        if isHere, controller.errorCode != nil, !controller.takeIsSaved {
             errorPill
         } else {
             let state = controller.voiceState

@@ -197,6 +197,7 @@ final class DictationRetryTests: XCTestCase {
     }
 
     func testAnEngineThatKeepsFailingIsAskedOnceForEachReason() async throws {
+        engine.code = 500 // it answers, with an error
         let (session, live) = try await dictate(Self.sound)
         let id = try XCTUnwrap(live.saved.first?.id), end = Date()
         func after(_ seconds: Double) async throws -> Int {
@@ -220,6 +221,79 @@ final class DictationRetryTests: XCTestCase {
         XCTAssertEqual(session.error, .transcriptionFailed)
         live.delete(id)
         XCTAssertNil(session.error, "nothing is left to retry")
+    }
+
+    /// The link of the device holds and the engine can't be reached: no return will tell. It is asked again, later each time,
+    /// and the line of the composer stays calm until the last try. Then the take asks for the person.
+    func testAnEngineOutOfReachIsAskedAgainAFewTimes() async throws {
+        let (_, live) = try await dictate(Self.sound)
+        let id = try XCTUnwrap(live.saved.first?.id), end = Date()
+        for n in 1...5 {
+            XCTAssertEqual(live.after("thr_a", connected: true), .waits, "try \(n)")
+            XCTAssertNil(live.lastMessage, "nothing failed, nothing to say over the app")
+            live.tick(now: end.addingTimeInterval(Double(n) * 1000))
+            try await until("the try") { live.transcribing.isEmpty }
+            XCTAssertEqual(tries.count, n)
+        }
+        XCTAssertNotNil(live.lastMessage, "from now on it needs the person, who is in another chat")
+        let take = try XCTUnwrap(journal.recording(id))
+        XCTAssertEqual(live.after("thr_a", connected: true), .failed(take))
+        live.tick(now: end.addingTimeInterval(9000))
+        XCTAssertEqual(live.transcribing, [], "no loop")
+        live.hide(id)
+        XCTAssertNil(live.after("thr_a", connected: true), "its line is closed, the banner still offers it")
+        XCTAssertEqual(live.said { _ in true }, [])
+    }
+
+    /// After the last try nothing moves by itself. A link that is back, the app or the chat that opens: each one gives all
+    /// the tries again, and the calm line with them.
+    func testAReturnTheAppOrItsChatStartsTheTriesAgain() async throws {
+        let (_, live) = try await dictate(Self.sound)
+        let id = try XCTUnwrap(live.saved.first?.id)
+        var now = Date().addingTimeInterval(60)
+        live.tick(now: now) // the try that follows each take
+        try await until("the first try") { live.transcribing.isEmpty }
+        let reasons: [(String, () -> Void)] = [
+            ("a link is back", { [self] in returns += 1 }),
+            ("the app opens", { live.appOpened(now: now) }),
+            ("its chat opens", { [self] in _ = voice.show("thr_a", in: UUID(), "") {} }),
+        ]
+        for (name, happens) in reasons {
+            journal.update(id) { $0.attempts = DictationRecording.maxAttempts }
+            live.refreshSaved()
+            live.hide(id)
+            now += 1000
+            live.tick(now: now)
+            try await until("the try planned before") { live.transcribing.isEmpty }
+            let before = tries.count
+            now += 1000
+            live.tick(now: now)
+            XCTAssertEqual(live.transcribing, [], "\(name): nothing moves before")
+            happens()
+            live.tick(now: now)
+            live.tick(now: now + 9) // the Mac got its time to come back
+            try await until("the try") { live.transcribing.isEmpty }
+            XCTAssertEqual(tries.count, before + 1, name)
+            XCTAssertEqual(journal.recording(id)?.attempts, 1, "\(name): from zero")
+            XCTAssertEqual(live.after("thr_a", connected: true), .waits, name)
+        }
+    }
+
+    /// The chat of the take speaks of it, no other one. On screen, it speaks for the banner too.
+    func testOnlyTheChatOfTheTakeSpeaksOfIt() async throws {
+        let (session, live) = try await dictate(Self.sound)
+        let id = try XCTUnwrap(live.saved.first?.id), composer = UUID()
+        XCTAssertEqual(live.after("thr_a", connected: false), .waits)
+        XCTAssertNil(live.after("thr_b", connected: false))
+        XCTAssertEqual(live.readTake, id)
+        XCTAssertFalse(session.endedWaiting, "the list has taken over")
+        XCTAssertEqual(live.said { _ in true }, [], "its chat is not on screen")
+        _ = voice.show("thr_a", in: composer, "") {}
+        XCTAssertEqual(voice.onScreen, ["thr_a"])
+        XCTAssertEqual(live.said { _ in true }, [id])
+        XCTAssertEqual(live.said { _ in false }, [], "it says nothing now")
+        _ = voice.leave("thr_a", "", by: composer, covered: true)
+        XCTAssertEqual(live.said { _ in true }, [], "a sheet or another chat covers it")
     }
 
     /// The Mac is away: its engine is asked when it is back, not a few seconds after the take.
@@ -353,16 +427,18 @@ private final class FakeMicrophone: DictationAudioSource, @unchecked Sendable {
     func stop() {}
 }
 
-/// Hears `words` in every segment. Without words: it can't be reached.
+/// Hears `words` in every segment. Without words: it can't be reached, or it answers with the error `code`.
 private final class FakeEngine: ChunkTranscriber, @unchecked Sendable {
     let kind: DictationEngineKind
     private let lock = NSLock()
     private var heard: String?
     var words: String? { get { lock.withLock { heard } } set { lock.withLock { heard = newValue } } }
+    private var error = 0
+    var code: Int { get { lock.withLock { error } } set { lock.withLock { error = newValue } } }
     init(_ kind: DictationEngineKind = .cloud) { self.kind = kind }
 
     func transcribe(wav: Data, language: DictationLanguage, vocabulary: [String], prompt: String) async throws -> ChunkTranscript {
-        guard let words else { throw CloudSpeechError.unavailable(0) }
+        guard let words else { throw CloudSpeechError.unavailable(code) }
         return ChunkTranscript(text: words, language: .en, engine: "fake")
     }
 }

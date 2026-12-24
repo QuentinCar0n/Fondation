@@ -54,6 +54,9 @@ public struct DictationRecording: Codable, Equatable, Sendable, Identifiable {
     /// True when the take ended with no live word, no stretch with speech and nothing left to transcribe. Nil in old
     /// manifests, and when the app was killed before the end.
     public var silent: Bool?
+    /// True when the words it misses wait for the connection only: no engine refused the audio (#18). Nil in old
+    /// manifests: a tap then.
+    public var waits: Bool?
 
     /// Nothing at all was heard: a take started by mistake.
     public var heardNothing: Bool { silent == true }
@@ -131,7 +134,7 @@ public struct DictationJournal: Sendable {
     /// A partial take already put its words in the draft. Only its missing segments are retried, so it is
     /// planned like a failed take. Two exceptions stay on request, because the retry gives text the draft
     /// may already hold: a take saved without its segments, and one whose draft may be gone with a kill.
-    public func recoveryPlan(excluding: Set<UUID> = [], maxAttempts: Int = 6, minSeconds: Double = 0.3) -> DictationRecoveryPlan {
+    public func recoveryPlan(excluding: Set<UUID> = [], maxAttempts: Int = DictationRecording.maxAttempts, minSeconds: Double = DictationRecording.minSeconds) -> DictationRecoveryPlan {
         var plan = DictationRecoveryPlan()
         for r in pending() where !excluding.contains(r.id) && r.seconds > minSeconds {
             switch r.state {
@@ -145,6 +148,28 @@ public struct DictationJournal: Sendable {
             }
         }
         return plan
+    }
+
+    /// A link is back, the app or the chat opens (#18): the takes that only miss the connection have all their tries
+    /// again, so none of them stays behind a line that nothing moves. One that an engine refused keeps its count.
+    @discardableResult
+    public func startAgain(_ wanted: (DictationRecording) -> Bool = { _ in true }) -> Set<UUID> {
+        let takes = pending().filter { $0.state == .failed && $0.waits == true && wanted($0) }
+        for t in takes where t.attempts > 0 { update(t.id) { $0.attempts = 0 } }
+        return Set(takes.map(\.id))
+    }
+
+    /// A try failed, `attempts` is the count before it: seconds before the next one, nil when there is none to plan.
+    /// `linked`: this device has its connection, so no return of it will tell when to ask. Such a try counts even if no
+    /// engine could be found, else the take would wait without an end.
+    public func nextTry(_ id: UUID, after attempts: Int, linked: Bool, held: Bool = false) -> TimeInterval? {
+        guard let failed = recording(id), failed.waitsForConnection(held: held) else { return nil }
+        if failed.attempts == attempts {
+            guard linked else { return nil }
+            update(id) { $0.attempts += 1 }
+        }
+        guard let now = recording(id), now.waitsForConnection(held: held) else { return nil }
+        return DictationRecording.patience(after: now.attempts)
     }
 
     func partURLs(_ id: UUID) -> [URL] {

@@ -1969,6 +1969,11 @@ final class DictationController {
             && session.recordingId.map { MacDictationTakes.shared.journal.recording($0) != nil } == true
     }
 
+    /// A line of the composer speaks of this take, with its length: the pill would say it a second time.
+    var takeIsSaved: Bool {
+        errorCode == DictationError.transcriptionFailed.rawValue && MacDictationTakes.shared.saved.contains { $0.id == session.recordingId }
+    }
+
     /// "Retry transcription" transcribes the same audio again; "Record again" starts a new take.
     func retry() {
         if canRetryTranscription, let id = session.recordingId {

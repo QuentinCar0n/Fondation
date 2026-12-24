@@ -662,9 +662,9 @@ struct MobileInstanceLogo: View {
     }
 }
 
-// MARK: - 3. Dictée et pilule d'erreur
+// MARK: - 3. Dictée
 
-/// Codes d'erreur de la dictée (useEnvironmentSpeechInput) et libellés courts de la pilule.
+/// Codes d'erreur de la dictée (useEnvironmentSpeechInput) et libellés courts de la ligne d'erreur (MobileDictationNotes.swift).
 enum MobileVoiceError: String {
     case microphoneBlocked = "microphone-blocked"
     case unavailable
@@ -806,76 +806,6 @@ final class MobileDictation {
     func retry() {
         guard let onText else { error = nil; return }
         start(onText: onText, onPartial: onPartial)
-    }
-}
-
-/// Pilule d'erreur (data-slot voice-input-pill, variante error) : libellé court, action, Dismiss.
-struct MobileVoiceErrorPill: View {
-    @Environment(\.colorScheme) private var scheme
-    let error: MobileVoiceError
-    let onAction: () -> Void
-    let onDismiss: () -> Void
-    @UIModeSetting private var uiMode
-
-    var body: some View {
-        // Simple mode (PLAN 6): the shared FInlineError. Advanced keeps the pill.
-        if uiMode == .simple { simpleBody } else { standardBody }
-    }
-
-    /// One line: warning mark and label, Retry (or the error's own action), close.
-    private var simpleBody: some View {
-        HStack(spacing: 4) {
-            FInlineError(error.shortLabel, retry: error.action.text == "Retry" ? onAction : nil)
-                .fixedSize(horizontal: false, vertical: true)
-            if error.action.text != "Retry" {
-                Button(error.action.text, action: onAction)
-                    .buttonStyle(.borderless)
-                    .font(.callout)
-                    .accessibilityLabel(error.action.label)
-            }
-            Button(action: onDismiss) {
-                Image(systemName: "xmark").imageScale(.small).foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss voice input error")
-        }
-        .padding(.leading, 8)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Voice input failed")
-    }
-
-    @ViewBuilder private var standardBody: some View {
-        let red = MStyle.danger
-        HStack(spacing: 6) {
-            Text(error.shortLabel)
-                .textFont(12, weight: .medium)
-                .foregroundStyle(red)
-                .lineLimit(1)
-                .padding(.leading, 8)
-            Button(action: onAction) {
-                Text(error.action.text)
-                    .textFont(12, weight: .medium)
-                    .foregroundStyle(red)
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 24)
-                    .background(red.opacity(0.12))
-                    .clipShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(error.action.label)
-            Button(action: onDismiss) {
-                FIcon(name: .x, size: 12, color: red).frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss voice input error")
-        }
-        .padding(2)
-        .background(red.opacity(0.06))
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(red.opacity(0.24), lineWidth: 1))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Voice input failed")
     }
 }
 

@@ -47,24 +47,27 @@ enum MobilePairingState {
 
 extension View {
     /// The connection chip under this page's header (landing, full list, thread). `visible` false: the
-    /// page has nothing loaded and says itself that the Mac does not answer.
-    func mobileConnectionStatus(_ store: FondationStoreViewModel, threadId: String? = nil, visible: Bool = true) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) { if visible { MobileConnectionStatusBar(store: store, threadId: threadId) } }
+    /// page has nothing loaded and says itself that the Mac does not answer. `newChat`: the page has the composer of a new
+    /// chat.
+    func mobileConnectionStatus(_ store: FondationStoreViewModel, threadId: String? = nil, newChat: Bool = false, visible: Bool = true) -> some View {
+        safeAreaInset(edge: .top, spacing: 0) { if visible { MobileConnectionStatusBar(store: store, threadId: threadId, newChat: newChat) } }
     }
 }
 
 struct MobileConnectionStatusBar: View {
     let store: FondationStoreViewModel
     var threadId: String? = nil
+    var newChat = false
     private var presence = MobileConnectionPresence.shared
     @State private var retrying = false
     @State private var expanded = false
     @State private var signingIn = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(store: FondationStoreViewModel, threadId: String? = nil) {
+    init(store: FondationStoreViewModel, threadId: String? = nil, newChat: Bool = false) {
         self.store = store
         self.threadId = threadId
+        self.newChat = newChat
     }
 
     private enum Tone { case progress, failure, success, neutral }
@@ -88,6 +91,8 @@ struct MobileConnectionStatusBar: View {
         if MobilePairingState.signedOut(store) && store.hasAttemptedConnection {
             return Shown(tone: .neutral, title: "Signed out", retry: false, signIn: true)
         }
+        // The composer of this page says it of its dictation: one message for one cut (#18).
+        if threadId != nil || newChat, MobileDictationNote.saysConnection(threadId: threadId, store) { return nil }
         switch presence.level {
         case .calm:
             return presence.backOnline ? Shown(tone: .success, title: "Connected to \(machine)", retry: false) : nil

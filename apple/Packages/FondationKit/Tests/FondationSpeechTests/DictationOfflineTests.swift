@@ -65,17 +65,19 @@ final class StagedTake {
     func clean() { try? FileManager.default.removeItem(at: root) }
 }
 
-/// Answers every segment with the same error.
+/// Answers every segment with the same error, the first one with `after` when it is given.
 private final class RefusingEngine: ChunkTranscriber, @unchecked Sendable {
     let kind = DictationEngineKind.local
     private let error: CloudSpeechError
+    private let first: String?
     private let lock = NSLock()
     private var _tried = 0
     var tried: Int { lock.withLock { _tried } }
-    init(_ error: CloudSpeechError) { self.error = error }
+    init(_ error: CloudSpeechError, after first: String? = nil) { self.error = error; self.first = first }
 
     func transcribe(wav: Data, language: DictationLanguage, vocabulary: [String], prompt: String) async throws -> ChunkTranscript {
-        lock.withLock { _tried += 1 }
+        let n = lock.withLock { _tried += 1; return _tried }
+        if n == 1, let first { return ChunkTranscript(text: first, language: .en, engine: "test") }
         throw error
     }
 }
@@ -252,6 +254,92 @@ struct DictationOfflineTests {
         take.session.connectionChanged(true, environment: EnvironmentSpeechClient(baseURL: URL(string: "http://127.0.0.1:9")!))
         try await take.wait("line gone") { take.session.trouble == nil }
         take.session.cancel()
+    }
+
+    // MARK: Waits, or failed
+
+    /// Only the connection was missing: the take waits, from the end on, and still after a retry with nobody to ask.
+    @Test func aTakeWithNoConnectionDoesNotFail() async throws {
+        let take = StagedTake(DictationNoLossTests.speech([0.1])) // no Mac at all
+        defer { take.clean() }
+        take.start(.local)
+        try await take.record()
+        try await take.stop()
+        #expect(take.session.endedWaiting, "before the app reads the journal")
+        #expect(take.kept?.waitsForConnection() == true)
+        take.session.endIsRead()
+        #expect(!take.session.endedWaiting)
+        _ = try? await take.retry()
+        #expect(take.kept?.waitsForConnection() == true)
+    }
+
+    /// An error of the server is an answer. A Mac that can't reach its provider is not.
+    @Test(arguments: [503, 500])
+    func anEngineThatRefusesTheAudioFailed(_ code: Int) async throws {
+        let engine = RefusingEngine(.unavailable(code))
+        let take = StagedTake(DictationNoLossTests.speech([0.1, 0.3])) { $0.segmentEngines = [engine] }
+        defer { take.clean() }
+        take.start(.local)
+        try await take.record()
+        try await take.stop()
+        #expect(take.session.error == .transcriptionFailed && take.kept?.missingPieces.count == 2)
+        #expect(take.kept?.waitsForConnection() == (code == 503))
+        #expect(take.session.endedWaiting == (code == 503))
+    }
+
+    /// The reason of the last try counts.
+    @Test func aRetrySaysAgainWhyItFailed() async throws {
+        let take = StagedTake(DictationNoLossTests.speech([0.1]))
+        defer { take.clean() }
+        take.start(.local)
+        try await take.record()
+        try await take.stop()
+        _ = try? await take.retry(RefusingEngine(.unavailable(500)))
+        #expect(take.kept?.waitsForConnection() == false)
+        _ = try? await take.retry(ScriptedEngine(online: false))
+        #expect(take.kept?.waitsForConnection() == true)
+        // The Mac answers that it has no engine.
+        let id = try #require(take.session.recordingId)
+        _ = try? await DictationRecovery.transcribe(id, journal: take.journal, settings: DictationSettings(engine: .local), away: false, engines: { [] })
+        #expect(take.kept?.waitsForConnection() == false)
+        #expect(try await take.retry(ScriptedEngine()) == "One.")
+        #expect(take.kept?.waitsForConnection() == false && take.kept?.state == .transcribed)
+    }
+
+    /// The first words are in the draft, and what comes after the cut waits.
+    @Test func aCutInTheMiddleWaitsToo() async throws {
+        let engine = RefusingEngine(.unavailable(0), after: "One.")
+        let take = StagedTake(DictationNoLossTests.speech([0.1, 0.3])) { $0.segmentEngines = [engine] }
+        defer { take.clean() }
+        take.start(.local)
+        try await take.record()
+        #expect(try await take.stop() == "One.")
+        #expect(take.session.error == nil && take.session.endedWaiting)
+        #expect(take.kept?.lastError == "partial" && take.kept?.waitsForConnection() == true)
+    }
+
+    /// The Mac is there and gives no engine: no return of the link will tell, so the try counts and the next one is planned.
+    /// Without the Mac, its return tells. After the last try, a reason to start again gives them all back.
+    @Test func aTakeNeverWaitsForNothing() async throws {
+        let take = StagedTake(DictationNoLossTests.speech([0.1]))
+        defer { take.clean() }
+        take.start(.local)
+        try await take.record()
+        try await take.stop()
+        let id = try #require(take.session.recordingId), journal = take.journal
+        func tries() -> Int { journal.recording(id)?.attempts ?? -1 }
+        #expect(tries() == 1)
+        #expect(journal.nextTry(id, after: 1, linked: false) == nil && tries() == 1)
+        #expect((1...5).map { _ in journal.nextTry(id, after: tries(), linked: true) } == [16, 32, 64, 128, nil])
+        #expect(tries() == DictationRecording.maxAttempts && take.kept?.waitsForConnection() == false)
+        #expect(journal.recoveryPlan().transcribe.isEmpty)
+        #expect(journal.startAgain { $0.originKey == "another" } == [] && tries() == DictationRecording.maxAttempts)
+        #expect(journal.startAgain() == [id] && tries() == 0)
+        #expect(take.kept?.waitsForConnection() == true && journal.recoveryPlan().transcribe == [id])
+        #expect(journal.nextTry(id, after: 5, linked: true) == 4, "started again during a try")
+        // An engine that refused it is not asked again and again.
+        journal.update(id) { $0.waits = false; $0.attempts = 6 }
+        #expect(journal.startAgain() == [] && tries() == 6)
     }
 
     // MARK: Answers of the Mac

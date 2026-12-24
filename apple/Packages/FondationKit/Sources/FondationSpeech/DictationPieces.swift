@@ -38,6 +38,21 @@ extension DictationRecording {
     /// The words given to the draft are safe: sent, or given by this run of the app.
     var handedTextIsSafe: Bool { sentAt != nil || handedBy == DictationProcess.id }
 
+    /// Tries without a tap before a take waits for the person. The journal counts them, `startAgain` gives them back.
+    public static let maxAttempts = 6
+    /// A shorter take (seconds) is never tried again without a tap.
+    public static let minSeconds = 0.3
+
+    /// Not a failure (#18): its audio is saved, only the connection is missing, and its words come without a tap.
+    /// `held`: a draft has its first words.
+    public func waitsForConnection(held: Bool = false) -> Bool {
+        state == .failed && waits == true && attempts < Self.maxAttempts && seconds > Self.minSeconds && (lastError != "partial" || held || handedTextIsSafe)
+    }
+
+    /// Its engine could not be reached while the links of this device held, so no return of a link will tell: seconds
+    /// before the next try, longer each time. After the last one (`maxAttempts`) the take waits for the person.
+    public static func patience(after attempts: Int) -> TimeInterval { 4 * pow(2, Double(attempts)) }
+
     /// All the words known for this take, in order.
     public var fullText: String { pieces.map { TranscriptText.join($0.map(\.text)) } ?? text ?? "" }
 

@@ -6,7 +6,7 @@ import Foundation
 
 enum MSSavedTakes {
     /// Tries without a tap before a take waits for the person. The journal counts them.
-    static let maxAttempts = 6
+    static let maxAttempts = DictationRecording.maxAttempts
 
     /// The list "Saved dictations". `away`: the take in progress, and those whose words are between two places (their
     /// draft has not taken them yet, or the host does not have their message yet). One that a draft holds stays in the
@@ -16,10 +16,20 @@ enum MSSavedTakes {
     }
 
     /// What the banner speaks of: not a take that becomes text right now, nor one where nothing was heard (a tap by
-    /// mistake). Both are in the list.
-    static func offered(_ saved: [DictationRecording], transcribing: Set<UUID>,
+    /// mistake), nor `said`, those that the composer on screen speaks of itself. All are in the list.
+    static func offered(_ saved: [DictationRecording], transcribing: Set<UUID>, said: Set<UUID> = [],
                         silent: (DictationRecording) -> Bool = { $0.heardNothing }) -> [DictationRecording] {
-        saved.filter { !transcribing.contains($0.id) && !silent($0) }
+        saved.filter { !transcribing.contains($0.id) && !said.contains($0.id) && !silent($0) }
+    }
+
+    /// The words of the banner. One that waits for the connection did not fail (`calm`), and the failed ones go first.
+    static func banner(_ offered: [DictationRecording], waits: (DictationRecording) -> Bool) -> (text: String, calm: Bool)? {
+        let ready = offered.filter { $0.state == .transcribed }, failed = offered.filter { $0.state != .transcribed && !waits($0) }
+        func count(_ n: Int, _ rest: String) -> String { n == 1 ? "1 dictation \(rest)" : "\(n) dictations \(rest)" }
+        if !failed.isEmpty { return (count(failed.count, failed.allSatisfy { $0.lastError == "partial" } ? "partly transcribed" : "not transcribed"), false) }
+        let waiting = offered.count - ready.count
+        if waiting > 0 { return (count(waiting, waiting == 1 ? "waits for the connection" : "wait for the connection"), true) }
+        return ready.isEmpty ? nil : (count(ready.count, "ready to add"), true)
     }
 
     /// Whoever holds this take has all its words: they are never given a second time.
@@ -90,6 +100,9 @@ struct MSDictationRetryClock {
 
     /// A take ended while its engine could be reached.
     mutating func ended(_ id: UUID, now: Date) { single[id] = now.addingTimeInterval(Self.rest) }
+
+    /// Its engine could not be reached while this device had its links.
+    mutating func unreachable(_ id: UUID, wait: TimeInterval, now: Date) { single[id] = now.addingTimeInterval(wait) }
 
     /// Their turn has come, but their words are between two places: tried as soon as they arrive.
     mutating func postpone(_ ids: Set<UUID>, now: Date) { for id in ids { single[id] = now } }

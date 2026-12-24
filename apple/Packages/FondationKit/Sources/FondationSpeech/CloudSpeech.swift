@@ -43,6 +43,11 @@ public enum CloudSpeechError: Error, Equatable, Sendable {
     }
 }
 
+extension Error {
+    /// Any other error than an answer of the server (a time limit, a socket) is a lost connection too.
+    var isLostConnection: Bool { (self as? CloudSpeechError).map(\.isLostConnection) ?? true }
+}
+
 /// Construction des requêtes et lecture des réponses. Aucune clé n'est journalisée.
 public enum CloudSpeechRequest {
     public static func build(provider: CloudSpeechProvider, key: String, wav: Data, language: DictationLanguage,

@@ -70,7 +70,7 @@ struct MobileHomeScreen: View {
         MobileShellView(store: store, voice: voice, embeddedProjectId: projectId, embedded: true, homeDraft: true, covered: covered,
                          landing: onOpenList != nil, onOpenRecent: onOpenThread, focusOnArrival: focusComposer)
             .mobileFadingHeader() // the app's one header (MobileFadingHeader.swift)
-            .mobileConnectionStatus(store) // the connection chip under the header (MobileConnectionStatus.swift)
+            .mobileConnectionStatus(store, newChat: true) // the connection chip under the header (MobileConnectionStatus.swift)
             .toolbar {
                 if let onOpenList {
                     MobileLandingToolbar(onOpenList: onOpenList, hidden: chatOnTop)

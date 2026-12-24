@@ -1256,7 +1256,7 @@ struct MobileShellView: View {
             composerAccessoryRow
         }
         .animation(MobileMotion.snappy, value: ownsTake)
-        .animation(MobileMotion.snappy, value: dictation.session.connectionMessage) // the line above the field (#18)
+        .animation(MobileMotion.snappy, value: MobileDictationNote.now(voiceKey, store)) // the line above the row (#18)
         .animation(MobileMotion.snappy, value: openThread?.runState.isPausedLimit)
         .mobileComposerGlass(RoundedRectangle(cornerRadius: isPad ? 20 : 26, style: .continuous),
                              fallback: FStyle.newComposerBg(scheme), border: FStyle.newComposerBorder(scheme))
@@ -1265,7 +1265,7 @@ struct MobileShellView: View {
 
     @ViewBuilder
     private var composerAccessoryRow: some View {
-        if ownsTake { DictationConnectionLine(dictation.session).padding(.horizontal, 16).padding(.bottom, 6) }
+        MobileDictationNoteLine(note: MobileDictationNote.now(voiceKey, store), onSettings: { showSettings = true }, onRecord: { dictate() })
         if !isPad && ownsTake {
             MobileDictationRow(dictation: dictation, sendLabel: openThreadId == nil ? "Submit message" : "Send message",
                                onSend: { submit() }) // waits for the end of the take (issue #16)
@@ -1297,7 +1297,6 @@ struct MobileShellView: View {
                     rawAudioCount: pendingAttachments.count + uploads.items.count,
                     rawAudioHint: $rawAudioHint, showVoiceSettings: $showVoiceSettings,
                     onRawAudioFile: { f in let queue = uploads; Task { await queue.attach(MobileAttachmentIntake.sources(files: [f]), store: store) } },
-                    onOpenSettings: { showSettings = true },
                     onMicTap: {
                         composerExpanded = true
                         if W4RawAudio.needsHint(model: shownModelRaw) && dictation.session.phase == .idle {

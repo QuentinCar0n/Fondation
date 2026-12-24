@@ -30,7 +30,9 @@ final class MSGlobalVoice {
     @ObservationIgnored private var field: MobileDictationField?
     /// The composers that hold each draft, its kept text back in their field. The words of a take enter the last one
     /// only, and not while another screen covers it (#18).
-    @ObservationIgnored private var composers: [String: [Composer]] = [:]
+    @ObservationIgnored private var composers: [String: [Composer]] = [:] { didSet { follow() } }
+    /// The drafts whose composer the person sees: what it says of its dictation is not said elsewhere on the screen.
+    private(set) var onScreen: Set<String> = []
     private struct Composer { let id: UUID; var covered = false; let empty: @MainActor () -> Void }
 
     /// Démarre (ou arrête) la dictée pour le brouillon `key`.
@@ -130,6 +132,11 @@ final class MSGlobalVoice {
     }
 
     // MARK: The composer that shows a draft (#18)
+
+    private func follow() {
+        let now = Set(composers.filter { $0.value.last?.covered == false }.keys)
+        if now != onScreen { onScreen = now }
+    }
 
     /// The composer shows the draft `key` again, its kept words are in `text`. Answers them with the words that waited.
     /// `empty` empties this composer when the message of the draft leaves without it (`empty(_:)`).

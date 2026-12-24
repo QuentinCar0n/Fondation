@@ -205,14 +205,20 @@ struct MediaWait<Content: View>: View {
 
     var body: some View {
         content(shown).task(id: waiting) {
-            if waiting {
-                guard !shown, (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
-                since = .now
-                shown = true
-            } else if shown, (try? await Task.sleep(until: since + .milliseconds(500))) != nil {
-                shown = false
-            }
+            guard waiting != shown else { return }
+            let end = waiting ? .now + .milliseconds(400) : since + .milliseconds(500)
+            guard await MediaWaitTurn.stands(after: { try await Task.sleep(until: end) }) else { return }
+            if waiting { since = .now }
+            shown = waiting
         }
+    }
+}
+
+enum MediaWaitTurn {
+    /// False when the wait changed during the pause. The pause can end just before it is cancelled: the
+    /// ring then came over a picture that had arrived in those 400 ms, and never left it.
+    @MainActor static func stands(after pause: () async throws -> Void) async -> Bool {
+        (try? await pause()) != nil && !Task.isCancelled
     }
 }
 

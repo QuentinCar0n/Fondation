@@ -69,6 +69,16 @@ struct MediaCardTests {
         #expect(MediaWaveform.shape([], size).boundingRect == CGRect(x: 0, y: 20.5, width: 285, height: 3))
     }
 
+    /// A picture that arrives as the pause ends: the pause was over, and its turn is not the current one.
+    @Test func theRingDoesNotComeOverAPictureThatArrived() async {
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        let late = Task { await MediaWaitTurn.stands { await Task { for await _ in gate { break } }.value } }
+        late.cancel()
+        open.yield()
+        #expect(await late.value == false)
+        #expect(await MediaWaitTurn.stands {})
+    }
+
     @Test func oneDecodedCopyServesEveryWidth() {
         func image(_ w: Int, _ h: Int) -> MediaFile {
             var f = MediaFile(kind: .image, place: .url(URL(filePath: "/a.png")), filename: "a.png")

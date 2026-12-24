@@ -492,8 +492,23 @@ async fn a_coordinator_answers_while_its_account_is_full() {
     use crate::coordinator::{MAX_TURNS_PER_ACCOUNT, try_slot, turn_slot};
     let dir = tempfile::tempdir().unwrap();
     let rt = seeded(dir.path());
-    let hold = |i| try_slot(None, "test-acct-busy", "chat_b", &format!("r{i}")).unwrap();
+    // Committed without its effects: the turn of chat_b goes on, so its places stay taken.
+    let turn = fondation_protocol::TurnChoices::default().send_turn(
+        "chat_b".into(),
+        "busy".into(),
+        "Work".into(),
+        vec![],
+        None,
+    );
+    let st = rt.store.load_orchestrator_state().unwrap();
+    let d = fondation_orchestrator::decide(&st, turn, 100).unwrap();
+    rt.store.commit_decision("busy", &d, 100).unwrap();
+    let hold = |_| try_slot(None, "test-acct-busy", "chat_b", "busy").unwrap();
     let held: Vec<_> = (0..MAX_TURNS_PER_ACCOUNT).map(hold).collect();
+    assert!(
+        try_slot(Some(&rt), "test-acct-busy", "chat_a", "r").is_none(),
+        "the account is full"
+    );
     let soon = std::time::Duration::from_millis(100);
     let turn = |thread: &'static str| turn_slot(&rt, "test-acct-busy", thread, "r");
     assert!(tokio::time::timeout(soon, turn("chat_a")).await.is_ok());

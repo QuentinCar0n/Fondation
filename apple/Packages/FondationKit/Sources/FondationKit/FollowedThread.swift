@@ -58,10 +58,10 @@ extension FondationStoreViewModel {
         var callbacks = TurnItemCallbacks(
             onApprove: { reqId, mode, fb in Haptics.play(.approval(mode: mode)); Task { await self.respondApproval(threadId: threadId, requestId: reqId, mode: mode, feedback: fb) } },
             onAnswerQuestion: { reqId, ans in Task { await self.respondUserInput(threadId: threadId, requestId: reqId, answer: ans) } },
-            onSubmitSecret: { reqId, secret, keychain in Task { await self.respondSecret(threadId: threadId, requestId: reqId, secretValue: secret, saveToKeychain: keychain) } },
             onApprovePlan: { itemId, approved, fb in Task { await self.approvePlan(threadId: threadId, itemId: itemId, approved: approved, feedback: fb) } },
             onFetchCommandOutput: { cid in Task { await self.fetchCommandOutput(commandId: cid) } },
-            onRequestAction: { act in Task { await self.respond(to: act, threadId: threadId) } }
+            onRequestAction: { act in Task { await self.respond(to: act, threadId: threadId) } },
+            onRequestActionChecked: { act in await self.respondChecked(to: act, threadId: threadId) }
         )
         callbacks.childThread = { id in self.shell?.activeThreads.first { $0.id == id } }
         return callbacks

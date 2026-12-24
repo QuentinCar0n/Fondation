@@ -2358,7 +2358,6 @@ struct MobileShellView: View {
                     Task { await store.respondApproval(requestId: reqId, mode: mode, feedback: fb) }
                 },
                 onAnswerQuestion: { reqId, ans in Task { await store.respondUserInput(threadId: threadId, requestId: reqId, answer: ans) } },
-                onSubmitSecret: { reqId, sec, kc in Task { await store.respondSecret(requestId: reqId, secretValue: sec, saveToKeychain: kc) } },
                 onApprovePlan: { itemId, ok, fb in Task { await store.approvePlan(itemId: itemId, approved: ok, feedback: fb) } },
                 onRollbackCheckpoint: { cpId in Task { await store.rollbackCheckpoint(threadId: threadId, checkpointId: cpId) } },
                 // Pile de navigation au lieu d'un changement de sélection sur place, et pas pendant le défilement.

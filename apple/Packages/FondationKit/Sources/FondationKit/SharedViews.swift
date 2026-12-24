@@ -9,7 +9,6 @@ import AppKit
 public struct TurnItemCallbacks: Sendable {
     public var onApprove: @MainActor (String, String, String?) -> Void
     public var onAnswerQuestion: @MainActor (String, String) -> Void
-    public var onSubmitSecret: @MainActor (String, String, Bool) -> Void
     public var onApprovePlan: @MainActor (String, Bool, String?) -> Void
     public var onRollbackCheckpoint: @MainActor (String) -> Void
     public var onOpenChildThread: @MainActor (String) -> Void
@@ -39,7 +38,6 @@ public struct TurnItemCallbacks: Sendable {
     public init(
         onApprove: @escaping @MainActor (String, String, String?) -> Void = { _, _, _ in },
         onAnswerQuestion: @escaping @MainActor (String, String) -> Void = { _, _ in },
-        onSubmitSecret: @escaping @MainActor (String, String, Bool) -> Void = { _, _, _ in },
         onApprovePlan: @escaping @MainActor (String, Bool, String?) -> Void = { _, _, _ in },
         onRollbackCheckpoint: @escaping @MainActor (String) -> Void = { _ in },
         onOpenChildThread: @escaping @MainActor (String) -> Void = { _ in },
@@ -63,7 +61,6 @@ public struct TurnItemCallbacks: Sendable {
         self.onOpenFile = onOpenFile
         self.onApprove = onApprove
         self.onAnswerQuestion = onAnswerQuestion
-        self.onSubmitSecret = onSubmitSecret
         self.onApprovePlan = onApprovePlan
         self.onRollbackCheckpoint = onRollbackCheckpoint
         self.onOpenChildThread = onOpenChildThread
@@ -1312,144 +1309,4 @@ struct ProposedPlanCard: View {
         }
     }
     #endif
-}
-
-
-/// SecretRequestCard (apps/mobile/src/features/threads/SecretRequestCard.tsx,
-/// packages/client-runtime/src/secretRequest.ts) : titre, raison, bouton "Open <host>" pour `url`,
-/// un champ par valeur (`fields`, masqués sauf `secret: false`), "Save securely", note de
-/// confidentialité selon `delivery`, "Decline". Statuts : "Saved securely and kept private",
-/// "Declined", "Request ended". La valeur n'est jamais écrite dans la timeline ni gardée par l'app.
-struct SecretRequestCard: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.openURL) private var openURL
-    let item: TurnItem
-    let callbacks: TurnItemCallbacks
-    @State private var values: [String: String] = [:]
-    @State private var revealed: Set<String> = []
-    @State private var busy = false
-    /// Réponse donnée depuis cette vue, avant que le démon ne renvoie `status`.
-    @State private var outcome: String?
-
-    private var label: String { item.kind.label ?? "Secret" }
-    private var fields: [SecretRequestFieldDTO] { item.kind.fields ?? [] }
-    private var inputs: [(key: String, label: String, placeholder: String, secret: Bool)] {
-        if fields.isEmpty { return [("", label, item.kind.placeholder ?? "Paste the secret", true)] }
-        return fields.map { ($0.name, $0.label, $0.placeholder ?? "", $0.secret != false) }
-    }
-    private var status: String {
-        if let s = item.kind.status, s != "pending" { return s }
-        if item.kind.answered == true { return outcome ?? "saved" }
-        return "pending"
-    }
-    /// `secretRequestPrivacyNote`.
-    private var privacyNote: String {
-        if item.kind.delivery != "file" { return "Stored securely, never shown to the agent" }
-        return fields.isEmpty
-            ? "Kept out of chat, in a private file this agent's commands can read for 24 hours"
-            : "Kept out of chat, in private files this agent's commands can read for 24 hours"
-    }
-    private var pageURL: URL? {
-        guard let raw = item.kind.url, let u = URL(string: raw), ["http", "https"].contains(u.scheme ?? ""), u.host?.isEmpty == false else { return nil }
-        return u
-    }
-    private var complete: Bool { inputs.allSatisfy { !(values[$0.key] ?? "").trimmingCharacters(in: .whitespaces).isEmpty } }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(label).textFont(14, weight: .medium)
-            if let r = item.kind.reason, !r.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(r).textFont(13).foregroundStyle(.secondary).textSelection(.enabled)
-            }
-            if status != "pending" {
-                HStack(spacing: 6) {
-                    Image(systemName: status == "declined" ? "xmark" : (status == "cancelled" ? "clock" : "lock")).glyphFont(12)
-                    Text(status == "declined" ? "Declined" : (status == "cancelled" ? "Request ended" : "Saved securely and kept private"))
-                }
-                .textFont(12)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("secretRequestStatus")
-            } else if let reqId = item.kind.requestId {
-                if let u = pageURL {
-                    Button { openURL(u) } label: { Label("Open \(u.host ?? "")", systemImage: "arrow.up.right.square") }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("secretRequestOpenPage")
-                }
-                ForEach(inputs, id: \.key) { input in
-                    VStack(alignment: .leading, spacing: 4) {
-                        if !fields.isEmpty { Text(input.label).textFont(12).foregroundStyle(.secondary) }
-                        HStack(spacing: 4) {
-                            Group {
-                                if !input.secret || revealed.contains(input.key) {
-                                    TextField(input.placeholder, text: binding(input.key))
-                                } else {
-                                    SecureField(input.placeholder, text: binding(input.key))
-                                }
-                            }
-                            .textFieldStyle(.plain)
-                            .textFont(13, design: input.secret ? .monospaced : .default)
-                            .autocorrectionDisabled()
-                            .accessibilityLabel(fields.isEmpty ? label : input.label)
-                            .accessibilityIdentifier("secretField_\(input.key.isEmpty ? "value" : input.key)")
-                            .onSubmit { save(reqId) }
-                            if input.secret {
-                                Button {
-                                    if revealed.contains(input.key) { revealed.remove(input.key) } else { revealed.insert(input.key) }
-                                } label: {
-                                    Image(systemName: revealed.contains(input.key) ? "eye.slash" : "eye").glyphFont(12).frame(width: 22, height: 22)
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel("Show \(input.label)")
-                            }
-                        }
-                        .padding(.horizontal, 8)
-                        .frame(minHeight: 32)
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.15)))
-                    }
-                }
-                Button("Save securely") { save(reqId) }
-                    .fAccentProminentButton(glass: false)
-                    .disabled(busy || !complete)
-                    .accessibilityIdentifier("secretRequestSave")
-                HStack(spacing: 8) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "lock").glyphFont(11)
-                        Text(privacyNote)
-                    }
-                    .textFont(12)
-                    .foregroundStyle(.secondary)
-                    Spacer(minLength: 8)
-                    Button("Decline") { busy = true; outcome = "declined"; callbacks.onRequestAction(.secretDecline(requestId: reqId)) }
-                        .buttonStyle(.plain)
-                        .textFont(12)
-                        .foregroundStyle(.secondary)
-                        .disabled(busy)
-                }
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(FondationPalette.surfaceCard(scheme))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private func binding(_ key: String) -> Binding<String> {
-        Binding(get: { values[key] ?? "" }, set: { values[key] = $0 })
-    }
-
-    private func save(_ reqId: String) {
-        guard complete, !busy else { return }
-        busy = true
-        outcome = "saved"
-        let sent = values
-        values = [:]
-        if fields.isEmpty {
-            // Le démon garde la valeur ; l'app ne la met pas au Trousseau.
-            callbacks.onSubmitSecret(reqId, sent[""] ?? "", false)
-        } else {
-            callbacks.onRequestAction(.secretSave(requestId: reqId, values: sent))
-        }
-    }
 }

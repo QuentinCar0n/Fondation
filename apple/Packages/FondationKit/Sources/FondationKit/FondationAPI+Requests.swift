@@ -13,7 +13,7 @@ public enum TimelineRequestAction: Sendable, Equatable {
     case link(requestId: String, approved: Bool)
     /// "Decline" d'une demande de secret (SecretRequestCard).
     case secretDecline(requestId: String)
-    /// "Save securely" d'une carte à plusieurs champs.
+    /// "Save securely". Une carte sans `fields` a une seule valeur, sous le nom "".
     case secretSave(requestId: String, values: [String: String])
     /// EXTRA Fondation : "Prendre la main" (`take`) ou "Rendre la main" sur l'onglet du navigateur.
     case browserControl(tabId: String, take: Bool)
@@ -42,10 +42,9 @@ public extension FondationStoreViewModel {
             await requestPost("api/threads/\(tid)/requests/\(rid)/handoff", body)
         case let .link(rid, ok):
             await requestPost("api/threads/\(tid)/requests/\(rid)/link", ["approved": ok])
-        case let .secretDecline(rid):
-            await requestPost("api/threads/\(tid)/requests/\(rid)/secret", ["answer": ["type": "decline"]])
-        case let .secretSave(rid, values):
-            await requestPost("api/threads/\(tid)/requests/\(rid)/secret", ["answer": ["type": "save", "values": values]])
+        case .secretDecline, .secretSave:
+            _ = await respondChecked(to: action, threadId: tid)
+            return
         case let .browserControl(tab, take):
             await requestPost("api/preview/\(tab)/control", ["action": take ? "take" : "release", "viewer": PreviewViewerIdentity.id])
             if take { PreviewStreamRouter.open?(tab) }
@@ -70,13 +69,24 @@ public extension FondationStoreViewModel {
             var body: [String: Any] = ["action": act]
             if let env { body["target_env_id"] = env }
             (code, data) = await requestPost("api/threads/\(tid)/requests/\(rid)/handoff", body)
-        default:
+        case let .secretDecline(rid):
+            (code, data) = await answerSecret(tid, rid, ["type": "decline"])
+        case let .secretSave(rid, values):
+            // The daemon keeps the value in memory only, and the app keeps none.
+            (code, data) = await answerSecret(tid, rid, values[""].map { ["type": "save", "secret": $0] } ?? ["type": "save", "values": values])
+        case .link, .browserControl:
             await respond(to: action, threadId: tid)
             return nil
         }
+        // No answer: a new read of the chat would only wait too.
+        guard code != 0 else { return "" }
         await loadThread(tid, includeDiff: false, select: false)
         if (200..<300).contains(code) { return nil }
         return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    private func answerSecret(_ threadId: String, _ requestId: String, _ answer: [String: Any]) async -> (Int, Data) {
+        await postJSONWithStatus("api/threads/\(threadId)/requests/\(requestId)/secret", body: ["answer": answer])
     }
 
     /// `/clear` : oublie la session native du provider (la timeline reste intacte).

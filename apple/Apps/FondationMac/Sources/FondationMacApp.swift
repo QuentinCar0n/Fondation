@@ -2724,7 +2724,6 @@ struct FondationMacRootView: View {
         var callbacks = TurnItemCallbacks(
                 onApprove: { reqId, mode, fb in Task { await store.respondApproval(requestId: reqId, mode: mode, feedback: fb) } },
                 onAnswerQuestion: { reqId, ans in Task { await store.respondUserInput(requestId: reqId, answer: ans) } },
-                onSubmitSecret: { reqId, secret, keychain in Task { await store.respondSecret(requestId: reqId, secretValue: secret, saveToKeychain: keychain) } },
                 onApprovePlan: { itemId, approved, fb in Task { await store.approvePlan(itemId: itemId, approved: approved, feedback: fb) } },
                 onRollbackCheckpoint: { cpId in Task { await store.rollbackCheckpoint(threadId: threadId, checkpointId: cpId) } },
                 onOpenChildThread: { cid in openChildThread(cid) },
@@ -2744,7 +2743,8 @@ struct FondationMacRootView: View {
                     if let pid = store.activeProject?.id { Task { await store.readFile(projectId: pid, path: rel) } }
                 },
                 // App MCP : "Send this message" accepté = message du thread, provider du thread conservé.
-                onSendMessage: { text in Task { await store.sendTurn(text: text, threadId: threadId) } }
+                onSendMessage: { text in Task { await store.sendTurn(text: text, threadId: threadId) } },
+                onRequestActionChecked: { act in await store.respondChecked(to: act, threadId: threadId) }
         )
         // Subagent cards show their thread's title and live status (#17).
         callbacks.childThread = { id in store.shell?.activeThreads.first { $0.id == id } ?? store.settledThreads.first { $0.id == id } }

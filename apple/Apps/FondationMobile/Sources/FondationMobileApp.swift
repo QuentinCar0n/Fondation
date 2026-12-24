@@ -328,9 +328,6 @@ struct FondationMobileRootView: View {
                                         Haptics.tap()
                                         Task { await store.respondUserInput(requestId: reqId, answer: ans) }
                                     },
-                                    onSubmitSecret: { reqId, sec, kc in
-                                        Task { await store.respondSecret(requestId: reqId, secretValue: sec, saveToKeychain: kc) }
-                                    },
                                     onApprovePlan: { itemId, ok, fb in
                                         Task { await store.approvePlan(itemId: itemId, approved: ok, feedback: fb) }
                                     },
@@ -349,6 +346,12 @@ struct FondationMobileRootView: View {
                                     },
                                     onSpeakText: { txt in
                                         voice.speak(txt)
+                                    },
+                                    onRequestAction: { act in
+                                        Task { await store.respond(to: act, threadId: threadId) }
+                                    },
+                                    onRequestActionChecked: { act in
+                                        await store.respondChecked(to: act, threadId: threadId)
                                     }
                                 )
                             )

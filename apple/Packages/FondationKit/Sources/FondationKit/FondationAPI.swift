@@ -1416,16 +1416,6 @@ public final class FondationStoreViewModel {
         return ok
     }
 
-    /// Transmet la valeur du secret au daemon (gardée en RAM côté daemon, jamais dans le journal).
-    public func respondSecret(threadId: String? = nil, requestId: String, secretValue: String, saveToKeychain: Bool) async {
-        guard let tid = threadId ?? selectedThreadId else { return }
-        if saveToKeychain {
-            KeychainVault.save(key: "secret_\(requestId)", value: secretValue)
-        }
-        _ = await postJSON("api/threads/\(tid)/requests/\(requestId)/secret", body: ["answer": ["type": "save", "secret": secretValue]])
-        await loadThread(tid, includeDiff: false, select: false)
-    }
-
     public func approvePlan(threadId: String? = nil, itemId: String, approved: Bool, feedback: String? = nil) async {
         guard let tid = threadId ?? selectedThreadId else { return }
         await postDispatch(failure: approved ? "Couldn't approve the plan" : "Couldn't send your feedback", [

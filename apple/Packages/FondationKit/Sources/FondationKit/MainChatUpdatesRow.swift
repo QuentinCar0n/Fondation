@@ -209,7 +209,6 @@ struct MainChatRequestCard: View {
                 Task { await store.respondApproval(threadId: threadId, requestId: id, mode: mode, feedback: note) }
             },
             onAnswerQuestion: { id, answer in Task { await store.respondUserInput(threadId: threadId, requestId: id, answer: answer) } },
-            onSubmitSecret: { id, value, keep in Task { await store.respondSecret(threadId: threadId, requestId: id, secretValue: value, saveToKeychain: keep) } },
             onApprovePlan: { id, approved, note in Task { await store.approvePlan(threadId: threadId, itemId: id, approved: approved, feedback: note) } },
             onOpenChildThread: { MainChatCenter.shared.openChat($0) },
             onRequestAction: { action in Task { await store.respond(to: action, threadId: threadId) } },

@@ -29,6 +29,8 @@ mod guard_tests;
 mod health_tests;
 pub mod import;
 #[cfg(test)]
+mod import_files_tests;
+#[cfg(test)]
 mod import_tests;
 pub mod inject;
 #[cfg(test)]

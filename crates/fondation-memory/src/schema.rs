@@ -4,7 +4,7 @@ use rusqlite::Connection;
 
 use crate::EMBEDDING_DIMS;
 
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
 /// Registers `sqlite-vec` on this connection only (not process wide, so the daemon's other
 /// databases stay as they are).
@@ -84,12 +84,17 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         );
         "
     ))?;
-    // Version 2: the memory a correction names, and the nightly pass's hidden date.
+    // Version 2: the memory a correction names, and the nightly pass's hidden date. Version 4:
+    // the file an import read it from.
     for (column, sql) in [
         ("replaces", "ALTER TABLE memories ADD COLUMN replaces TEXT"),
         (
             "hidden_at",
             "ALTER TABLE memories ADD COLUMN hidden_at INTEGER",
+        ),
+        (
+            "import_path",
+            "ALTER TABLE memories ADD COLUMN import_path TEXT",
         ),
     ] {
         let exists: bool = conn.query_row(

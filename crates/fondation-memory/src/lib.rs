@@ -225,6 +225,9 @@ pub struct NewMemory {
     /// Idempotency key of an import (hash of source path and text).
     #[serde(default)]
     pub import_key: Option<String>,
+    /// The file the import read.
+    #[serde(default)]
+    pub import_path: Option<String>,
     /// Id of the memory this one corrects, whatever its subject or scope.
     #[serde(default)]
     pub replaces: Option<String>,
@@ -250,6 +253,7 @@ impl NewMemory {
             pinned: false,
             confidence: 1.0,
             import_key: None,
+            import_path: None,
             replaces: None,
         }
     }

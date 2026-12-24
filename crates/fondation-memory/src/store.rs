@@ -6,6 +6,7 @@ use std::path::Path;
 use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::text::{clean_text, normalize_subject, normalize_text, subject_key};
 use crate::{
@@ -134,7 +135,7 @@ impl MemoryStore {
             if let Some(id) = found {
                 return duplicate(&tx, &id);
             }
-            if was_deleted(&tx, key)? {
+            if was_deleted(&tx, key)? || was_deleted(&tx, &text_key(&scope, &text))? {
                 return Err(MemoryError::Invalid("This memory was deleted.".into()));
             }
         }
@@ -251,8 +252,8 @@ impl MemoryStore {
         };
         tx.execute(
             "INSERT INTO memories (id, scope, kind, text, subject, source, status, valid_from, \
-             pinned, confidence, created_at, updated_at, import_key, replaces) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?8, ?8, ?11, ?12)",
+             pinned, confidence, created_at, updated_at, import_key, replaces, import_path) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?8, ?8, ?11, ?12, ?13)",
             params![
                 id,
                 scope,
@@ -266,6 +267,7 @@ impl MemoryStore {
                 f64::from(confidence),
                 m.import_key,
                 replaces,
+                m.import_path,
             ],
         )?;
         let mut superseded = None;
@@ -808,17 +810,54 @@ impl MemoryStore {
         Ok(added)
     }
 
-    /// An import already wrote this key (idempotent imports), or the person deleted what it wrote.
-    pub fn has_import_key(&self, key: &str) -> Result<bool> {
+    /// Nothing new for an import: this key was written before, the text is already in the scope,
+    /// or the person deleted it.
+    pub fn is_imported(&self, key: &str, scope: &str, text: &str) -> Result<bool> {
         let c = self.conn.lock();
-        Ok(c.query_row(
-            "SELECT 1 FROM memories WHERE import_key = ?1",
-            [key],
-            |_| Ok(()),
-        )
-        .optional()?
-        .is_some()
-            || was_deleted(&c, key)?)
+        let written = c
+            .query_row(
+                "SELECT 1 FROM memories WHERE import_key = ?1",
+                [key],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        Ok(written
+            || was_deleted(&c, key)?
+            || was_deleted(&c, &text_key(scope, text))?
+            || !same_text(&c, scope, &clean_text(text))?.is_empty())
+    }
+
+    /// Live memories an import read from `path` that nobody edited since, and whose line is no
+    /// longer there. `keys`: every line of the file, by key and import path unknown before.
+    pub fn import_gone(&self, path: &str, keys: &[String]) -> Result<Vec<String>> {
+        let c = self.conn.lock();
+        for key in keys {
+            c.execute(
+                "UPDATE memories SET import_path = ?2 WHERE import_key = ?1 AND import_path IS NULL",
+                params![key, path],
+            )?;
+        }
+        let mut st = c.prepare(
+            "SELECT id, import_key FROM memories WHERE import_path = ?1 AND valid_to IS NULL \
+             AND source LIKE 'import:%' AND import_key IS NOT NULL",
+        )?;
+        let rows = st.query_map([path], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))?;
+        Ok(rows
+            .collect::<rusqlite::Result<Vec<(String, String)>>>()?
+            .into_iter()
+            .filter(|(_, key)| !keys.contains(key))
+            .map(|(id, _)| id)
+            .collect())
+    }
+
+    /// Closes a memory whose line left its file. The key goes: the same line can come back.
+    pub fn close_import(&self, id: &str, now: i64) -> Result<()> {
+        self.conn.lock().execute(
+            "UPDATE memories SET valid_to = ?2, updated_at = ?2, import_key = NULL WHERE id = ?1",
+            params![id, now],
+        )?;
+        Ok(())
     }
 
     /// Every scope that holds a memory (search across all of them on the Memory page).
@@ -844,6 +883,16 @@ impl MemoryStore {
     }
 }
 
+/// Names a text without holding it.
+fn text_key(scope: &str, text: &str) -> String {
+    let line = format!("{scope}\n{}", normalize_text(text));
+    let hex: String = Sha256::digest(line.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("text:{hex}")
+}
+
 fn was_deleted(c: &Connection, key: &str) -> Result<bool> {
     Ok(c.query_row(
         "SELECT EXISTS (SELECT 1 FROM deleted WHERE key = ?1)",
@@ -854,17 +903,23 @@ fn was_deleted(c: &Connection, key: &str) -> Result<bool> {
 
 /// Deletes a memory and remembers its id and its import key. False when there is none.
 fn delete_in(c: &Connection, id: &str) -> Result<bool> {
-    let found: Option<(i64, Option<String>)> = c
+    type Found = (i64, Option<String>, String, String);
+    let found: Option<Found> = c
         .query_row(
-            "SELECT rowid, import_key FROM memories WHERE id = ?1",
+            "SELECT rowid, import_key, scope, text FROM memories WHERE id = ?1",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    let Some((rowid, import_key)) = found else {
+    let Some((rowid, import_key, scope, text)) = found else {
         return Ok(false);
     };
-    for key in [Some(id), import_key.as_deref()].into_iter().flatten() {
+    // The same line can be in another file.
+    let same_line = import_key.as_ref().map(|_| text_key(&scope, &text));
+    for key in [Some(id), import_key.as_deref(), same_line.as_deref()]
+        .into_iter()
+        .flatten()
+    {
         c.execute("INSERT OR IGNORE INTO deleted (key) VALUES (?1)", [key])?;
     }
     c.execute("DELETE FROM memories_vec WHERE rowid = ?1", [rowid])?;

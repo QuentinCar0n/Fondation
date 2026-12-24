@@ -1373,12 +1373,18 @@ async fn bots_gate(State(gate): State<Arc<GateState>>, req: Request, next: Next)
 use crate::bots_native::coded_error as refusal;
 
 /// A client command that widens what a bot may do (Ruling I11): the answer to a bot card, a
-/// message into a bot's inbox (`SendTurn`/`QueueTurn` on its home thread), and a runtime mode
+/// message to a bot (`SendTurn`/`QueueTurn`/`SteerRun` on its home thread), and a runtime mode
 /// set on a thread of a bot project (home thread, subagent, side chat) or a thread created in
 /// one.
-fn command_needs_local_token(state: &OrchestratorState, cmd: &OrchestrationCommand) -> bool {
+pub(crate) fn command_needs_local_token(
+    state: &OrchestratorState,
+    cmd: &OrchestrationCommand,
+) -> bool {
     let thread = |id: &str| state.threads.get(id);
     let in_bot_project = |id: &str| thread(id).is_some_and(|t| is_bot_project(&t.project_id));
+    let message = |id: &str, mode: &Option<_>| {
+        thread(id).is_some_and(is_bot_home_thread) || (mode.is_some() && in_bot_project(id))
+    };
     match cmd {
         OrchestrationCommand::RespondApproval { request_id, .. } => {
             request_id.starts_with(fondation_bots::BOT_REQUEST_PREFIX)
@@ -1387,13 +1393,13 @@ fn command_needs_local_token(state: &OrchestratorState, cmd: &OrchestrationComma
             thread_id,
             runtime_mode,
             ..
-        } => {
-            thread(thread_id).is_some_and(is_bot_home_thread)
-                || (runtime_mode.is_some() && in_bot_project(thread_id))
+        } => message(thread_id, runtime_mode),
+        OrchestrationCommand::QueueTurn {
+            thread_id, choices, ..
         }
-        OrchestrationCommand::QueueTurn { thread_id, .. } => {
-            thread(thread_id).is_some_and(is_bot_home_thread)
-        }
+        | OrchestrationCommand::SteerRun {
+            thread_id, choices, ..
+        } => message(thread_id, &choices.runtime_mode),
         OrchestrationCommand::UpdateThread {
             thread_id,
             runtime_mode: Some(_),
@@ -2103,6 +2109,7 @@ mod tests {
             r.rt.dispatch(CommandEnvelope {
                 idempotency_key: "client_2".into(),
                 command: OrchestrationCommand::QueueTurn {
+                    choices: Default::default(),
                     thread_id: r.home.clone(),
                     run_id: "run_c2".into(),
                     text: "and then".into(),

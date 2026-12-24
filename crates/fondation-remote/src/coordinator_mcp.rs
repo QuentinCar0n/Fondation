@@ -367,6 +367,7 @@ fn send(
     };
     let command = if fondation_orchestrator::thread_is_working(&child.run_state) {
         OrchestrationCommand::QueueTurn {
+            choices: Default::default(),
             thread_id: child.id.clone(),
             run_id: run_id.clone(),
             text: text.to_string(),

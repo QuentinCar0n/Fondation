@@ -8,6 +8,9 @@ use fondation_providers::ProviderRegistry;
 use fondation_store::FondationStore;
 use tower::ServiceExt;
 
+#[path = "follow_up_choices_tests.rs"]
+mod choices;
+
 fn runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
     let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(&dir.join("db")).unwrap());

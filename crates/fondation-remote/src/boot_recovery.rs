@@ -559,6 +559,7 @@ mod tests {
                 &rt,
                 &format!("queue_{run}"),
                 OrchestrationCommand::QueueTurn {
+                    choices: Default::default(),
                     thread_id: t.into(),
                     run_id: format!("{run}_next"),
                     text: "Next".into(),

@@ -990,8 +990,7 @@ mod tests {
             attachments: vec![],
             queued_at_ms: 1,
             sender: None,
-            provider_instance_id: None,
-            model_id: None,
+            choices: Default::default(),
         };
         let d = fondation_orchestrator::Decision {
             events: vec![fondation_protocol::DomainEvent::TurnQueued {

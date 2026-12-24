@@ -53,6 +53,37 @@ public struct FollowUpRecord: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// What the composer showed when a message was sent during a turn (`TurnChoices` in the daemon, the names of
+/// `send_turn`). The message runs with it when its own turn starts. Nil is left out: the chat keeps its own.
+public struct FollowUpChoices: Sendable, Equatable {
+    public var provider: String?
+    public var modelId: String?
+    public var runtimeMode: String?
+    public var interactionMode: String?
+    public var effort: String?
+    public var thinking: Bool?
+    public var fastMode: Bool?
+    public var agent: String?
+    public var selects: [String: String]?
+
+    public init(provider: String? = nil, modelId: String? = nil, runtimeMode: String? = nil, interactionMode: String? = nil,
+                effort: String? = nil, thinking: Bool? = nil, fastMode: Bool? = nil, agent: String? = nil,
+                selects: [String: String]? = nil) {
+        self.provider = provider; self.modelId = modelId; self.runtimeMode = runtimeMode; self.interactionMode = interactionMode
+        self.effort = effort; self.thinking = thinking; self.fastMode = fastMode; self.agent = agent; self.selects = selects
+    }
+
+    var json: [String: Any] {
+        var o: [String: Any] = [:]
+        o["provider_instance_id"] = provider
+        o["model_id"] = modelId
+        o["runtime_mode"] = runtimeMode
+        o["interaction_mode"] = interactionMode
+        o["model_options"] = TurnModelOptionsPayload.json(effort: effort, thinking: thinking, fastMode: fastMode, agent: agent, selects: selects)
+        return o
+    }
+}
+
 /// Shared follow-up setting values (`follow_up_mode`).
 public enum FollowUpSettingValue {
     public static let auto = "auto", ask = "ask", queue = "queue", steer = "steer"
@@ -126,14 +157,16 @@ extension FondationStoreViewModel {
     /// `clientMsgId`: the same one on every try of a message, so the daemon takes it once even when the
     /// answer to a first try was lost. `status` 0: the daemon did not answer.
     public func sendFollowUp(threadId: String, text: String, attachments: [AssetRef] = [],
-                             mode: String = "auto", clientMsgId: String? = nil) async -> (record: FollowUpRecord?, unsupported: Bool, status: Int, failure: String?) {
+                             mode: String = "auto", clientMsgId: String? = nil,
+                             choices: FollowUpChoices = FollowUpChoices()) async -> (record: FollowUpRecord?, unsupported: Bool, status: Int, failure: String?) {
         let id = clientMsgId ?? "fu_\(UUID().uuidString.prefix(12).lowercased())"
-        let body: [String: Any] = [
-            "client_msg_id": id, "text": text, "mode": mode,
-            "attachments": attachments.map {
-                ["hash_blake3": $0.hashBlake3, "filename": $0.filename, "mime": $0.mime, "size_bytes": $0.sizeBytes] as [String: Any]
-            },
-        ]
+        var body = choices.json
+        body["client_msg_id"] = id
+        body["text"] = text
+        body["mode"] = mode
+        body["attachments"] = attachments.map {
+            ["hash_blake3": $0.hashBlake3, "filename": $0.filename, "mime": $0.mime, "size_bytes": $0.sizeBytes] as [String: Any]
+        }
         let (status, data) = await postJSONWithStatus("api/threads/\(threadId)/followup", body: body)
         if status == 404 || status == 405 {
             // 404 also means an unknown thread, but the old path then reports it the same way.

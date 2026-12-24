@@ -166,6 +166,7 @@ async fn multi_question_request_validates_answers_and_drains_the_queue() {
         &rt,
         "q1",
         OrchestrationCommand::QueueTurn {
+            choices: Default::default(),
             thread_id: "tq".into(),
             run_id: "r_next".into(),
             text: "Ensuite, écris les notes de version".into(),

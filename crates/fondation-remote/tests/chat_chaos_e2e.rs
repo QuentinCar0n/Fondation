@@ -443,6 +443,7 @@ fn send_turn(run: &str, tid: &str, text: &str) -> OrchestrationCommand {
 
 fn queue_turn(run: &str, tid: &str, text: &str) -> OrchestrationCommand {
     OrchestrationCommand::QueueTurn {
+        choices: Default::default(),
         thread_id: tid.into(),
         run_id: run.into(),
         text: text.into(),
@@ -1063,6 +1064,7 @@ async fn steer_delivered(agent: Agent) {
         &c.rt,
         "steer1",
         OrchestrationCommand::SteerRun {
+            choices: Default::default(),
             thread_id: c.tid.clone(),
             steer_id: "s1".into(),
             text: "use tabs".into(),
@@ -1112,6 +1114,7 @@ async fn acp_steer_becomes_the_next_turn() {
         &c.rt,
         "steer1",
         OrchestrationCommand::SteerRun {
+            choices: Default::default(),
             thread_id: c.tid.clone(),
             steer_id: "s1".into(),
             text: "steered MODE=ok".into(),

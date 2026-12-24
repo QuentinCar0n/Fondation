@@ -169,6 +169,27 @@ import Testing
         #expect(turns.map { $0["runtime_mode"] as? String } == [nil, "full_access"])
     }
 
+    /// #11: a message typed during a turn runs with what the composer showed, not with the running turn's mode.
+    @Test func aMessageDuringATurnCarriesItsModeAndModel() async {
+        ChatReliabilityStub.reset { sent in sent.path.hasSuffix("/followup") ? (409, Data()) : (404, Data()) }
+        let s = store()
+        var m = OutboxMessage(threadId: "T", text: "next", provider: "claude-default", model: "opus", runtimeMode: "supervised")
+        m.interactionMode = "plan"; m.effort = "high"; m.route = .followUp("auto")
+        _ = await s.outboxSend(m)
+        var plain = OutboxMessage(threadId: "T", text: "no mode")
+        plain.route = .followUp("auto")
+        _ = await s.outboxSend(plain)
+        let bodies = ChatReliabilityStub.sent().filter { $0.path == "/api/threads/T/followup" }
+            .compactMap { try? JSONSerialization.jsonObject(with: $0.body) as? [String: Any] }
+        #expect(bodies.count == 2)
+        #expect(bodies.first?["runtime_mode"] as? String == "supervised")
+        #expect(bodies.first?["interaction_mode"] as? String == "plan")
+        #expect(bodies.first?["model_id"] as? String == "opus")
+        #expect(bodies.first?["provider_instance_id"] as? String == "claude-default")
+        #expect((bodies.first?["model_options"] as? [String: Any])?["reasoning_effort"] as? String == "high")
+        #expect(bodies.last.map { Set($0.keys) } == ["client_msg_id", "text", "mode", "attachments"], "the chat keeps its own")
+    }
+
     @Test func aSteerReportsItsOwnResultNotTheLastTurns() async {
         var refuse = true
         ChatReliabilityStub.reset { sent in

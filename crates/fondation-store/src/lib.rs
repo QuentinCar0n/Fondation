@@ -1011,6 +1011,16 @@ impl FondationStore {
                     delta
                         .queued
                         .push((thread_id.clone(), queued.clone(), *front));
+                    let payload = rmp_serde::to_vec_named(queued)?;
+                    // A message already in the queue changes in place.
+                    if tx.execute(
+                        "UPDATE turn_queue SET payload = ?3 WHERE thread_id = ?1 AND run_id = ?2",
+                        params![thread_id, queued.run_id, payload],
+                    )? > 0
+                    {
+                        committed.push((last_seq, ev.clone()));
+                        continue;
+                    }
                     // `front` (an undelivered steer): an id below every row, so it drains first.
                     let sql = if *front {
                         "INSERT INTO turn_queue(id, thread_id, run_id, payload, created_at) \
@@ -1020,12 +1030,7 @@ impl FondationStore {
                     };
                     tx.execute(
                         sql,
-                        params![
-                            thread_id,
-                            queued.run_id,
-                            rmp_serde::to_vec_named(queued)?,
-                            queued.queued_at_ms
-                        ],
+                        params![thread_id, queued.run_id, payload, queued.queued_at_ms],
                     )?;
                 }
                 DomainEvent::TurnQueuePopped { thread_id, run_id } => {
@@ -2842,8 +2847,7 @@ mod tests {
             attachments: vec![],
             queued_at_ms: 1,
             sender: None,
-            provider_instance_id: None,
-            model_id: None,
+            choices: Default::default(),
         };
         {
             let conn = store.conn.lock();
@@ -3215,8 +3219,7 @@ mod tests {
             attachments: vec![],
             queued_at_ms: 1,
             sender: None,
-            provider_instance_id: None,
-            model_id: None,
+            choices: Default::default(),
         };
         let queue = |list: Vec<QueuedTurn>, front: bool| Decision {
             events: list

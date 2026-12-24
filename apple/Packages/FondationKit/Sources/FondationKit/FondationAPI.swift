@@ -1179,8 +1179,8 @@ public final class FondationStoreViewModel {
         case nil: followUp = targetThread?.runState.isWorking == true && !switchesProvider ? "auto" : nil
         }
         if let followUp {
-            // The client id is the run id of a queued message.
-            let sent = await sendFollowUp(threadId: tid, text: text, attachments: attachments, mode: followUp, clientMsgId: route == nil ? idempotencyKey : runId ?? idempotencyKey)
+            let picked = FollowUpChoices(provider: provider, modelId: modelId, runtimeMode: runtimeMode, interactionMode: interactionMode, effort: effort, thinking: thinking, fastMode: fastMode, agent: agent, selects: selects)
+            let sent = await sendFollowUp(threadId: tid, text: text, attachments: attachments, mode: followUp, clientMsgId: route == nil ? idempotencyKey : runId ?? idempotencyKey, choices: picked) // the client id is the run id of a queued message
             if !sent.unsupported {
                 // No answer or a host error is not a refusal: the outbox keeps the message and tries again.
                 let status = sent.record != nil ? 200 : OutboxSendOutcome.of(status: sent.status) == .retryLater ? sent.status : 409

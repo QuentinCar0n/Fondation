@@ -210,8 +210,7 @@ pub(crate) fn delegate(
                 attachments: vec![],
                 queued_at_ms: now_ms,
                 sender: None,
-                provider_instance_id: None,
-                model_id: None,
+                choices: Default::default(),
             },
             front: false,
         });

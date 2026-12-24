@@ -16,7 +16,7 @@ pub use approvals::*;
 pub use artifacts::{ArtifactCard, MediaFile, artifact_state};
 pub use coordinator::{ThreadMode, subagent_status};
 pub use device_approval::DeviceApproval;
-pub use follow_up::FollowUpSetting;
+pub use follow_up::{FollowUpSetting, QueuedSender, QueuedTurn, TurnChoices};
 pub use lenient::lenient_scopes;
 pub use main_chat::{ChatUpdate, ChatUpdates, MainChatOpen};
 #[cfg(test)]
@@ -967,40 +967,6 @@ pub fn format_user_input_answers(
     parts.join("\n\n")
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct QueuedTurn {
-    pub run_id: String,
-    pub text: String,
-    pub attachments: Vec<AssetRef>,
-    pub queued_at_ms: i64,
-    /// Who queued it when not the user: the app itself, an agent or an automation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sender: Option<QueuedSender>,
-    /// Provider the message was sent to when it differs from the thread's: a provider switch made
-    /// while a turn runs waits here and starts on that provider, with the context handoff.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<String>,
-    /// Model picked with that provider switch.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model_id: Option<String>,
-}
-
-/// Sender of a queued message.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct QueuedSender {
-    /// `app` ("Sent by Fondation"), `agent` (title of the sending thread) or `automation` (task title).
-    pub attribution: String,
-    /// Thread or task title shown next to the icon; empty falls back to "Agent" / "Automation".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    /// `senderThreadId` / `linkedSender.threadId`: the thread that sent it ("Open thread").
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thread_id: Option<String>,
-    /// `scheduledTaskId`: the automation that sent it ("Open automation").
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub task_id: Option<String>,
-}
-
 // ── Exhaustive RunState Machine ──
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1074,6 +1040,9 @@ pub struct SteerEntry {
     pub text: String,
     pub created_at_ms: i64,
     pub delivered_at_ms: Option<i64>,
+    /// Kept for the turn that takes over a steer the agent did not get.
+    #[serde(default, skip_serializing_if = "TurnChoices::is_empty")]
+    pub choices: TurnChoices,
 }
 
 // ── All 28 Timeline TurnItem Kinds ──
@@ -1633,12 +1602,16 @@ pub enum OrchestrationCommand {
         attachments: Vec<AssetRef>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender: Option<QueuedSender>,
+        #[serde(flatten)]
+        choices: TurnChoices,
     },
     SteerRun {
         thread_id: String,
         steer_id: String,
         text: String,
         decline_pending_request: bool,
+        #[serde(flatten)]
+        choices: TurnChoices,
     },
     CancelRun {
         thread_id: String,
@@ -1904,6 +1877,7 @@ pub enum DomainEvent {
         thread_id: String,
         from_ordinal: u64,
     },
+    /// A message waits for its turn. One with a run id already in the queue changes in place.
     TurnQueued {
         thread_id: String,
         queued: QueuedTurn,

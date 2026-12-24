@@ -229,6 +229,7 @@ async fn room_is_read_only() {
         (
             "room_queue",
             OrchestrationCommand::QueueTurn {
+                choices: Default::default(),
                 thread_id: thread.clone(),
                 run_id: "run_room_2".into(),
                 text: "later".into(),

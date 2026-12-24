@@ -2,7 +2,8 @@ use std::collections::HashMap;
 
 use fondation_protocol::{
     ApprovalDecision, DomainEvent, InteractionMode, OrchestrationCommand, OutboxEffect, Project,
-    QueuedTurn, RunState, RuntimeMode, SteerEntry, ThreadSummary, TurnItem, TurnItemKind,
+    QueuedTurn, RunState, RuntimeMode, SteerEntry, ThreadSummary, TurnChoices, TurnItem,
+    TurnItemKind,
 };
 
 mod account_switch;
@@ -15,6 +16,7 @@ pub use subagents::{
     set_max_running_children,
 };
 mod thread_runs;
+mod turn_choices;
 pub use thread_runs::{
     RECENT_RUNS_PER_THREAD, current_run_id, is_stale_terminal_report, is_superseded_run,
     note_thread_run, superseded_new_row,
@@ -505,6 +507,7 @@ fn decide_inner(
                 thread.provider_session_id = None;
             }
             if let Some(rm) = runtime_mode {
+                turn_choices::narrow_waiting(state, &mut thread, rm, &mut d);
                 thread.runtime_mode = rm;
             }
             if let Some(im) = interaction_mode {
@@ -766,6 +769,9 @@ fn decide_inner(
                 thread.queued_turns += 1;
                 thread.updated_at_ms = now_ms;
                 let mut d = Decision::new(Some(thread_id.clone()));
+                if sender.is_none() {
+                    turn_choices::pick_during_turn(state, &mut thread, runtime_mode, &mut d);
+                }
                 d.events.push(DomainEvent::TurnQueued {
                     thread_id,
                     queued: QueuedTurn {
@@ -774,8 +780,13 @@ fn decide_inner(
                         attachments,
                         queued_at_ms: now_ms,
                         sender,
-                        provider_instance_id,
-                        model_id: model_id.filter(|m| m != "Default" && !m.is_empty()),
+                        choices: TurnChoices {
+                            provider_instance_id,
+                            model_id: model_id.filter(|m| m != "Default" && !m.is_empty()),
+                            runtime_mode,
+                            interaction_mode,
+                            model_options,
+                        },
                     },
                     front: false,
                 });
@@ -899,7 +910,18 @@ fn decide_inner(
                 thread.model_id = Some(m);
             }
             if let Some(rm) = runtime_mode {
-                thread.runtime_mode = rm;
+                // A waiting message that starts is no new pick: those behind it keep theirs.
+                let waiting = state
+                    .queued_turns
+                    .get(&thread_id)
+                    .and_then(|q| q.iter().find(|q| q.run_id == run_id));
+                thread.runtime_mode = match waiting {
+                    Some(q) => q.choices.runtime_mode.map_or(rm, |m| m.min(rm)),
+                    None => rm,
+                };
+                if sender.is_none() && waiting.is_none() {
+                    turn_choices::narrow_waiting(state, &mut thread, rm, &mut d);
+                }
             }
             if let Some(im) = interaction_mode {
                 thread.interaction_mode = im;
@@ -992,6 +1014,7 @@ fn decide_inner(
             text,
             attachments,
             sender,
+            choices,
         } => {
             if text.trim().is_empty() && attachments.is_empty() {
                 return Err(OrchestratorError::EmptyTurn);
@@ -1016,18 +1039,7 @@ fn decide_inner(
             if is_idle {
                 return decide(
                     state,
-                    OrchestrationCommand::SendTurn {
-                        sender,
-                        model_options: None,
-                        thread_id,
-                        run_id,
-                        text,
-                        attachments,
-                        model_id: None,
-                        provider_instance_id: None,
-                        runtime_mode: None,
-                        interaction_mode: None,
-                    },
+                    choices.send_turn(thread_id, run_id, text, attachments, sender),
                     now_ms,
                 );
             }
@@ -1035,6 +1047,10 @@ fn decide_inner(
             thread.queued_turns += 1;
             thread.updated_at_ms = now_ms;
             let mut d = Decision::new(Some(thread_id.clone()));
+            let choices = turn_choices::for_queue(state, &thread, choices);
+            if sender.is_none() {
+                turn_choices::pick_during_turn(state, &mut thread, choices.runtime_mode, &mut d);
+            }
             d.events.push(DomainEvent::TurnQueued {
                 thread_id,
                 queued: QueuedTurn {
@@ -1043,8 +1059,7 @@ fn decide_inner(
                     attachments,
                     queued_at_ms: now_ms,
                     sender,
-                    provider_instance_id: None,
-                    model_id: None,
+                    choices,
                 },
                 front: false,
             });
@@ -1057,6 +1072,7 @@ fn decide_inner(
             steer_id,
             text,
             decline_pending_request,
+            choices,
         } => {
             let mut thread = state
                 .threads
@@ -1068,12 +1084,21 @@ fn decide_inner(
             }
             let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
             let mut d = Decision::new(Some(thread_id.clone()));
+            // "Send now" on a waiting message is no new pick.
+            let was_waiting = state
+                .queued_turns
+                .get(&thread_id)
+                .is_some_and(|q| q.iter().any(|q| steer_id == format!("str_{}", q.run_id)));
+            if !was_waiting {
+                turn_choices::pick_during_turn(state, &mut thread, choices.runtime_mode, &mut d);
+            }
 
             let entry = SteerEntry {
                 steer_id: steer_id.clone(),
                 text: text.clone(),
                 created_at_ms: now_ms,
                 delivered_at_ms: None,
+                choices,
             };
 
             match &mut thread.run_state {
@@ -1333,18 +1358,22 @@ fn decide_inner(
                 _ => None,
             };
             let mut steer_text = text;
+            let mut choices = TurnChoices::default();
             if let Some(steers) = steers
                 && let Some(pos) = steers.iter().position(|s| s.steer_id == steer_id)
             {
                 if steers[pos].delivered_at_ms.is_some() {
                     return Ok(d);
                 }
-                steer_text = steers.remove(pos).text;
+                let steer = steers.remove(pos);
+                steer_text = steer.text;
+                choices = steer.choices;
             }
             if steer_text.trim().is_empty() {
                 return Ok(d);
             }
             let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
+            choices.provider_instance_id = None; // it is first: the chat is still on its provider
             thread.queued_turns += 1;
             thread.updated_at_ms = now_ms;
             let idle = matches!(
@@ -1368,8 +1397,7 @@ fn decide_inner(
                         thread_id: None,
                         task_id: None,
                     }),
-                    provider_instance_id: None,
-                    model_id: None,
+                    choices,
                 },
                 front: true,
             });
@@ -2662,7 +2690,9 @@ mod tests {
                     front,
                 } => {
                     let q = state.queued_turns.entry(thread_id.clone()).or_default();
-                    if *front {
+                    if let Some(waiting) = q.iter_mut().find(|w| w.run_id == queued.run_id) {
+                        *waiting = queued.clone();
+                    } else if *front {
                         q.insert(0, queued.clone());
                     } else {
                         q.push(queued.clone());
@@ -2987,6 +3017,7 @@ mod tests {
             Some(OrchestratorError::ThreadArchived)
         );
         let queue = OrchestrationCommand::QueueTurn {
+            choices: Default::default(),
             thread_id: "t1".into(),
             run_id: "r2".into(),
             text: "later".into(),
@@ -2998,6 +3029,7 @@ mod tests {
             Some(OrchestratorError::ThreadArchived)
         );
         let steer = OrchestrationCommand::SteerRun {
+            choices: Default::default(),
             thread_id: "t1".into(),
             steer_id: "s1".into(),
             text: "steer".into(),
@@ -3278,6 +3310,7 @@ mod tests {
         let d = decide(
             &s,
             OrchestrationCommand::SteerRun {
+                choices: Default::default(),
                 thread_id: "t1".into(),
                 steer_id: "s1".into(),
                 text: "use staging".into(),
@@ -3628,6 +3661,7 @@ mod tests {
         let dq = decide(
             &s,
             OrchestrationCommand::QueueTurn {
+                choices: Default::default(),
                 thread_id: "t1".into(),
                 run_id: "r2".into(),
                 text: "Follow up after completion".into(),
@@ -4108,9 +4142,9 @@ mod tests {
                 _ => None,
             });
             let queued = queued.expect("queued");
-            assert_eq!(queued.provider_instance_id.as_deref(), Some(target));
+            assert_eq!(queued.choices.provider_instance_id.as_deref(), Some(target));
             assert_eq!(
-                queued.model_id, None,
+                queued.choices.model_id, None,
                 "Default means the provider's default"
             );
             apply(&mut s, &d);
@@ -4127,8 +4161,8 @@ mod tests {
                 &s,
                 send_to(
                     "r2",
-                    queued.provider_instance_id.as_deref(),
-                    queued.model_id.as_deref(),
+                    queued.choices.provider_instance_id.as_deref(),
+                    queued.choices.model_id.as_deref(),
                 ),
                 4100,
             )
@@ -4373,6 +4407,7 @@ mod tests {
 
     fn steer(id: &str) -> OrchestrationCommand {
         OrchestrationCommand::SteerRun {
+            choices: Default::default(),
             thread_id: "t1".into(),
             steer_id: id.into(),
             text: format!("steer {id}"),

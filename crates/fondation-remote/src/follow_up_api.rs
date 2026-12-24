@@ -2,9 +2,11 @@
 //! and the daemon picks Queue or Steer ([`crate::follow_up::route`]).
 //!
 //! - `POST /api/threads/{thread_id}/followup` `{ client_msg_id, text, attachments?, mode?,
-//!   provider_instance_id? }` routes and sends the message. `mode`: `auto` (default, follows the
-//!   `follow_up_mode` setting), `queue` or `steer`. Answers the [`FollowUpRecord`]. On an idle
-//!   thread the message simply starts a turn (`started_turn`).
+//!   provider_instance_id?, model_id?, runtime_mode?, interaction_mode?, model_options? }` routes
+//!   and sends the message. `mode`: `auto` (default, follows the `follow_up_mode` setting),
+//!   `queue` or `steer`. The last five are what the composer showed: a queued message runs with
+//!   them, and an absent one stays as the thread has it. Answers the [`FollowUpRecord`]. On an
+//!   idle thread the message simply starts a turn (`started_turn`).
 //! - `GET /api/threads/{thread_id}/followups` lists the recent decisions, newest last, for the
 //!   "Steered" / "Queued" labels.
 //! - `POST /api/threads/{thread_id}/followups/{client_msg_id}/switch` the one-tap switch. Queued:
@@ -20,7 +22,9 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use fondation_protocol::{AssetRef, CommandEnvelope, OrchestrationCommand, QueuedSender, RunState};
+use fondation_protocol::{
+    AssetRef, CommandEnvelope, OrchestrationCommand, QueuedSender, RunState, TurnChoices,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::FondationRuntime;
@@ -58,6 +62,9 @@ pub struct FollowUpRecord {
     /// The thread was idle: the message started its own turn, nothing to label.
     #[serde(default)]
     pub started_turn: bool,
+    /// What the message was sent with, for the copy that runs after the turn.
+    #[serde(default, skip_serializing_if = "TurnChoices::is_empty")]
+    pub choices: TurnChoices,
 }
 
 type ApiError = (StatusCode, String);
@@ -153,11 +160,13 @@ pub(crate) fn send_from_agent(
         at_ms: now_ms(),
         also_queued: false,
         started_turn: is_idle(&state),
+        choices: Default::default(),
     };
     dispatch(
         rt,
         format!("followup_{id}"),
         OrchestrationCommand::QueueTurn {
+            choices: Default::default(),
             thread_id: thread_id.into(),
             run_id: id,
             text: text.into(),
@@ -176,8 +185,10 @@ fn queue_command(
     run_id: &str,
     text: &str,
     attachments: Vec<AssetRef>,
+    choices: TurnChoices,
 ) -> OrchestrationCommand {
     OrchestrationCommand::QueueTurn {
+        choices,
         thread_id: thread_id.into(),
         run_id: run_id.into(),
         text: text.into(),
@@ -206,8 +217,8 @@ struct FollowUpBody {
     attachments: Vec<AssetRef>,
     #[serde(default)]
     mode: RequestedMode,
-    #[serde(default)]
-    provider_instance_id: Option<String>,
+    #[serde(flatten)]
+    choices: TurnChoices,
 }
 
 async fn api_follow_up(
@@ -229,7 +240,13 @@ async fn api_follow_up(
         dispatch(
             &rt,
             format!("followup_{id}"),
-            queue_command(&thread_id, &id, &body.text, body.attachments),
+            queue_command(
+                &thread_id,
+                &id,
+                &body.text,
+                body.attachments,
+                body.choices.clone(),
+            ),
         )
         .map_err(|e| (StatusCode::CONFLICT, e))?;
         return Ok(Json(FollowUpRecord {
@@ -243,6 +260,7 @@ async fn api_follow_up(
             at_ms: now_ms(),
             also_queued: false,
             started_turn: true,
+            choices: body.choices,
         }));
     }
     let setting = rt
@@ -253,16 +271,10 @@ async fn api_follow_up(
         .unwrap_or_default();
     let thread_provider = rt.thread_provider(&thread_id);
     let switches_provider = body
+        .choices
         .provider_instance_id
         .as_deref()
         .is_some_and(|p| !p.is_empty() && Some(p) != thread_provider.as_deref());
-    if switches_provider {
-        // A provider switch goes out as a turn, which the daemon holds with its provider.
-        return Err((
-            StatusCode::CONFLICT,
-            "A message to another provider is sent as a turn".into(),
-        ));
-    }
     let mut routing = route(
         &FollowUpInput {
             requested: body.mode,
@@ -278,6 +290,7 @@ async fn api_follow_up(
     );
     if routing.mode == RoutedMode::Steer {
         let steer = OrchestrationCommand::SteerRun {
+            choices: body.choices.clone(),
             thread_id: thread_id.clone(),
             steer_id: format!("str_{id}"),
             text: body.text.clone(),
@@ -296,7 +309,13 @@ async fn api_follow_up(
         dispatch(
             &rt,
             format!("followup_q_{id}"),
-            queue_command(&thread_id, &id, &body.text, body.attachments),
+            queue_command(
+                &thread_id,
+                &id,
+                &body.text,
+                body.attachments,
+                body.choices.clone(),
+            ),
         )
         .map_err(|e| (StatusCode::CONFLICT, e))?;
     }
@@ -314,9 +333,30 @@ async fn api_follow_up(
         at_ms: now_ms(),
         also_queued: false,
         started_turn: false,
+        choices: body.choices,
     };
     save_record(&rt, &thread_id, rec.clone())?;
     Ok(Json(rec))
+}
+
+/// What the copy of steered message `rec` runs with: its own choices. When the person sent
+/// something after it, or its turn is over, the copy has no more access than the thread has now.
+fn copy_choices(
+    rt: &FondationRuntime,
+    thread_id: &str,
+    rec: &FollowUpRecord,
+) -> Result<TurnChoices, ApiError> {
+    let state = rt.store.load_orchestrator_state().map_err(internal)?;
+    let mut choices = rec.choices.clone();
+    if let Some(t) = state.threads.get(thread_id)
+        && (is_idle(&t.run_state)
+            || load_records(rt, thread_id)
+                .iter()
+                .any(|r| r.at_ms > rec.at_ms))
+    {
+        choices.runtime_mode = choices.runtime_mode.map(|m| m.min(t.runtime_mode));
+    }
+    Ok(choices)
 }
 
 async fn api_list(
@@ -373,10 +413,11 @@ async fn api_switch(
                 return Err((StatusCode::CONFLICT, "Already queued.".into()));
             }
             let run_id = format!("{client_msg_id}_again");
+            let choices = copy_choices(&rt, &thread_id, &rec)?;
             dispatch(
                 &rt,
                 format!("followup_q_{run_id}"),
-                queue_command(&thread_id, &run_id, &rec.text, vec![]),
+                queue_command(&thread_id, &run_id, &rec.text, vec![], choices),
             )
             .map_err(|e| (StatusCode::CONFLICT, e))?;
             rec.also_queued = true;

@@ -177,6 +177,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 let r = rt.dispatch(CommandEnvelope {
                     idempotency_key: format!("send_{run_id}"),
                     command: OrchestrationCommand::QueueTurn {
+                        choices: Default::default(),
                         thread_id: tid,
                         run_id,
                         text,
@@ -213,6 +214,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 let r = rt.dispatch(CommandEnvelope {
                     idempotency_key: format!("q_{run_id}"),
                     command: OrchestrationCommand::QueueTurn {
+                        choices: Default::default(),
                         thread_id: tid,
                         run_id,
                         text,

@@ -11,7 +11,8 @@
 //! - `POST /api/threads/{thread_id}/queue/resume` resumes a paused queue:
 //!   the first message starts a turn. A usage limit keeps it paused (409, "Could not resume queue").
 //!
-//! The send keeps the thread provider (no provider or model is forced), like the automatic drain.
+//! The send uses the mode, model and options the message was sent with, like the automatic drain;
+//! what it does not say stays as the thread has it.
 
 use std::sync::Arc;
 
@@ -90,22 +91,17 @@ pub fn send_now_mode(state: &RunState) -> SendNowMode {
     }
 }
 
-/// The turn that sends queued message `q` (drain, "Send now" on an idle thread, resume): it
-/// keeps the thread provider unless the message switched it.
+/// The turn that sends queued message `q` (drain, "Send now" on an idle thread, resume). What
+/// the message does not say stays as the thread has it.
 pub fn queued_turn_command(thread_id: &str, q: &QueuedTurn) -> OrchestrationCommand {
-    OrchestrationCommand::SendTurn {
-        sender: q.sender.clone(),
-        model_options: None,
-        thread_id: thread_id.into(),
-        run_id: q.run_id.clone(),
-        text: q.text.clone(),
-        attachments: q.attachments.clone(),
-        // A provider switch sent while the last turn ran starts here.
-        model_id: q.model_id.clone(),
-        provider_instance_id: q.provider_instance_id.clone(),
-        runtime_mode: None,
-        interaction_mode: None,
-    }
+    // The mode, model and options shown when it was sent; a provider switch starts here too.
+    q.choices.clone().send_turn(
+        thread_id.into(),
+        q.run_id.clone(),
+        q.text.clone(),
+        q.attachments.clone(),
+        q.sender.clone(),
+    )
 }
 
 /// Command that sends one queued message now, or None when the thread cannot take it.
@@ -125,9 +121,10 @@ pub fn send_now_command(
             if can_steer
                 && q.attachments.is_empty()
                 && !q.text.trim().is_empty()
-                && q.provider_instance_id.is_none() =>
+                && q.choices.provider_instance_id.is_none() =>
         {
             Some(OrchestrationCommand::SteerRun {
+                choices: q.choices.clone(),
                 thread_id: thread_id.into(),
                 steer_id: format!("str_{}", q.run_id),
                 text: q.text.clone(),
@@ -420,6 +417,7 @@ mod tests {
                 rt,
                 &format!("kq{i}"),
                 OrchestrationCommand::QueueTurn {
+                    choices: Default::default(),
                     thread_id: "t1".into(),
                     run_id: format!("q{}", i + 1),
                     text: (*text).into(),
@@ -662,8 +660,7 @@ mod tests {
             attachments: vec![],
             queued_at_ms: 0,
             sender: None,
-            provider_instance_id: None,
-            model_id: None,
+            choices: Default::default(),
         };
         match send_now_command("t1", &q, &RunState::Idle, false) {
             Some(OrchestrationCommand::SendTurn {
@@ -754,6 +751,7 @@ mod tests {
             &rt,
             "kqa",
             OrchestrationCommand::QueueTurn {
+                choices: Default::default(),
                 thread_id: "t1".into(),
                 run_id: "q4".into(),
                 text: String::new(),

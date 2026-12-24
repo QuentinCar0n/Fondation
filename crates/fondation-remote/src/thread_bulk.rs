@@ -535,6 +535,7 @@ mod tests {
         rt.dispatch(CommandEnvelope {
             idempotency_key: "turn_t3".into(),
             command: OrchestrationCommand::QueueTurn {
+                choices: Default::default(),
                 thread_id: "t3".into(),
                 run_id: "run_t3".into(),
                 text: "work".into(),
@@ -700,6 +701,7 @@ mod tests {
         rt.dispatch(CommandEnvelope {
             idempotency_key: "turn_t2".into(),
             command: OrchestrationCommand::QueueTurn {
+                choices: Default::default(),
                 thread_id: "t2".into(),
                 run_id: "run_t2".into(),
                 text: "Add dark mode to the onboarding\nwith details".into(),
@@ -759,6 +761,7 @@ mod tests {
         rt.dispatch(CommandEnvelope {
             idempotency_key: format!("turn_{tid}"),
             command: OrchestrationCommand::QueueTurn {
+                choices: Default::default(),
                 thread_id: tid.into(),
                 run_id: format!("run_{tid}"),
                 text: text.into(),

@@ -1129,6 +1129,7 @@ pub fn resolve(
             rt.dispatch(CommandEnvelope {
                 idempotency_key: format!("guest-queue-{}", msg.id),
                 command: OrchestrationCommand::QueueTurn {
+                    choices: Default::default(),
                     thread_id: thread_id.to_string(),
                     run_id,
                     text: msg.text.clone(),

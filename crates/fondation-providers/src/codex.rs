@@ -991,13 +991,32 @@ impl CodexAppServerAdapter {
                 .await;
             return;
         }
-        if !codex_approvals::is_approval_method(method) {
+        if !codex_approvals::opens_card(method, &params) {
             tracing::info!(thread_id = %req.thread_id, method, "codex_server_request_unsupported");
             claude_permissions::write_line(
                 stdin,
                 &codex_approvals::unsupported_answer_line(rpc_id, method),
             )
             .await;
+            if !cancelled.load(std::sync::atomic::Ordering::SeqCst)
+                && let Some(message) = codex_approvals::refused_notice(method, &params)
+            {
+                let now = now_ms();
+                let _ = tx
+                    .send(ProviderEvent::ItemUpserted(TurnItem {
+                        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                        ordinal: 0,
+                        created_at_ms: now,
+                        updated_at_ms: now,
+                        kind: TurnItemKind::SystemNotice {
+                            level: "warning".into(),
+                            message,
+                        },
+                    }))
+                    .await;
+            }
             return;
         }
         if cancelled.load(std::sync::atomic::Ordering::SeqCst) {

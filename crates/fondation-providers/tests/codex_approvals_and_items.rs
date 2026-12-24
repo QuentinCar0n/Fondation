@@ -6,6 +6,8 @@
 //! - command, file change, reasoning, plan, MCP call and web search items become the rows Claude
 //!   uses, command output deltas reach the output hub, text and tools keep their true order;
 //! - a server request Fondation does not show is answered at once (Codex never waits on it);
+//! - the approval of an MCP tool (`mcpServer/elicitation/request`, codex-cli 0.178) is a card with
+//!   the server and tool names of the protocol; any other elicitation is declined and says so;
 //! - Stop while a card is open answers it `cancel`, interrupts the turn, and the turn ends
 //!   without a "completed" report.
 //!
@@ -18,7 +20,7 @@ use std::time::Duration;
 
 use fondation_protocol::{APPROVE_SESSION_TEXT, InteractionMode, RuntimeMode, TurnItemKind};
 use fondation_providers::{CodexAppServerAdapter, ProviderAdapter, ProviderEvent, TurnRequest};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[path = "../../fondation-remote/src/test_script.rs"]
 mod test_script;
@@ -69,6 +71,28 @@ if mode == "cancel":
     item("completed", cmd("exec-1", "/bin/zsh -lc 'rm -rf build'", status="declined"))
     send({"jsonrpc": "2.0", "method": "turn/completed",
           "params": {"threadId": T, "turn": {"id": TURN, "status": "interrupted", "error": None, "items": []}}})
+    for line in sys.stdin:
+        note(json.loads(line))
+    sys.exit(0)
+if mode == "tools":
+    def ask(rpc_id, server, meta, **extra):
+        p = {"threadId": T, "turnId": TURN, "serverName": server, "mode": "form", "_meta": meta,
+             "message": "Allow a harmless look?",
+             "requestedSchema": {"type": "object", "properties": {}}}
+        p.update(extra)
+        send({"jsonrpc": "2.0", "id": rpc_id, "method": "mcpServer/elicitation/request", "params": p})
+        read_until(lambda m: m.get("id") == rpc_id and "method" not in m)
+    def tool(name, persist, **params):
+        return {"codex_approval_kind": "mcp_tool_call", "tool_name": name, "persist": persist,
+                "tool_title": "A harmless look", "tool_description": "Reads one line.",
+                "tool_params": params}
+    ask(10, "fondation-agents", tool("agent_start", ["session", "always"], task="Check the links"))
+    ask(11, "fondation-mail", tool("mail_send", "always", to="a@example.com"))
+    ask(12, "fondation-browser", tool("preview_open", ["session", "always"]))
+    ask(13, "tracker", None, mode="url", url="https://example.com/login", elicitationId="e1")
+    ask(14, "tracker", {}, requestedSchema={"type": "object", "properties": {"team": {"type": "string"}}})
+    send({"jsonrpc": "2.0", "method": "turn/completed",
+          "params": {"threadId": T, "turn": {"id": TURN, "status": "completed", "error": None, "items": []}}})
     for line in sys.stdin:
         note(json.loads(line))
     sys.exit(0)
@@ -367,6 +391,49 @@ async fn supervised_codex_turn_asks_and_continues_with_the_answers() {
         outputs,
         vec![("exec-1".to_string(), "calc.py\n".to_string())]
     );
+}
+
+/// The names on the card are those of the protocol, never the title or the message a server wrote.
+/// "Allow for this session" is sent only when Codex offers it, and never becomes "always".
+#[tokio::test]
+async fn an_mcp_tool_asks_with_a_card_and_other_elicitations_say_they_were_declined() {
+    let dir = temp_dir();
+    let session = Some(APPROVE_SESSION_TEXT);
+    let answers = vec![(true, session), (true, session), (false, None)];
+    let (events, adapter) = run(&dir.0, "tools", answers, false).await;
+
+    let rows: Vec<String> = rows(&events)
+        .iter()
+        .map(|k| match k {
+            TurnItemKind::ApprovalRequest { title, command, .. } => {
+                format!("card:{title}:{}", command.clone().unwrap_or_default())
+            }
+            TurnItemKind::SystemNotice { message, .. } => format!("notice:{message}"),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    let declined =
+        "notice:tracker asked for something Fondation cannot show, so the answer was no.";
+    assert_eq!(
+        rows,
+        vec![
+            r#"card:Use agent_start from fondation-agents:{"task":"Check the links"}"#,
+            r#"card:Use mail_send from fondation-mail:{"to":"a@example.com"}"#,
+            "card:Use preview_open from fondation-browser:",
+            declined,
+            declined,
+        ]
+    );
+    let result = |id: i64| answer_to(&dir.0, id.into()).unwrap()["result"].clone();
+    assert_eq!(
+        result(10),
+        json!({ "action": "accept", "content": {}, "_meta": { "persist": "session" } })
+    );
+    assert_eq!(result(11), json!({ "action": "accept", "content": {} }));
+    for id in 12..=14 {
+        assert_eq!(result(id), json!({ "action": "decline", "content": null }));
+    }
+    assert_eq!(adapter.open_approvals("t"), 0);
 }
 
 #[tokio::test]

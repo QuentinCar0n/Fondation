@@ -21,8 +21,13 @@
 //!   `AskUserQuestion`, answered with `{ "answers": { <question id>: { "answers": [..] } } }`.
 //!   A form with a secret question is not shown (its answer would land in the event log).
 //!
-//! Any other server request (MCP elicitations, dynamic tools, token refresh) gets an answer at
-//! once, so Codex never waits on a request nobody will see.
+//! - `mcpServer/elicitation/request` that carries the approval of an MCP tool (codex-cli 0.178,
+//!   `_meta.codex_approval_kind` = `mcp_tool_call`, `_meta.tool_name`, an empty form): a card with
+//!   the server and the tool of the protocol, answered `{ action, content, _meta.persist }`.
+//!
+//! Any other server request (other elicitations, dynamic tools, token refresh) gets an answer at
+//! once, so Codex never waits on a request nobody will see; the chat says when a question was
+//! declined that way ([`refused_notice`]).
 //!
 //! Like Claude's cards, a Codex card waits for the user: no timer answers it. Stop answers every
 //! open card with `cancel` and interrupts the turn (see `CodexAppServerAdapter::cancel_turn`);
@@ -49,9 +54,65 @@ pub const APPROVAL_METHODS: [&str; 5] = [
     "applyPatchApproval",
 ];
 
-/// Whether `method` is a server request this adapter shows as an approval card.
-pub fn is_approval_method(method: &str) -> bool {
-    APPROVAL_METHODS.contains(&method)
+/// Server request that carries an MCP server's question, or Codex's own approval of an MCP tool.
+pub const ELICITATION_METHOD: &str = "mcpServer/elicitation/request";
+
+/// Whether this server request is shown as an approval card.
+pub fn opens_card(method: &str, params: &Value) -> bool {
+    APPROVAL_METHODS.contains(&method) || (method == ELICITATION_METHOD && is_tool_approval(params))
+}
+
+/// The approval of an MCP tool: Codex marks it, and asks for no field.
+fn is_tool_approval(params: &Value) -> bool {
+    let text = |p: &str| params.pointer(p).and_then(Value::as_str);
+    text("/_meta/codex_approval_kind") == Some("mcp_tool_call")
+        && text("/mode") == Some("form")
+        && text("/serverName").is_some_and(|s| !s.trim().is_empty())
+        && params
+            .pointer("/requestedSchema/properties")
+            .and_then(Value::as_object)
+            .is_some_and(|p| p.is_empty())
+}
+
+/// Most characters of a server or tool name shown to the person.
+const NAME_MAX: usize = 80;
+
+/// A server or tool name as one plain word: other characters could change how the card reads.
+fn plain_name(name: &str) -> String {
+    name.trim()
+        .chars()
+        .take(NAME_MAX)
+        .map(|c| match c {
+            c if c.is_alphanumeric() => c,
+            '-' | '_' | '.' | ':' | '/' => c,
+            _ => '_',
+        })
+        .collect()
+}
+
+fn server_name(params: &Value) -> Option<String> {
+    let name = params.get("serverName").and_then(Value::as_str)?;
+    Some(plain_name(name)).filter(|n| !n.is_empty())
+}
+
+/// The chat's line for a question this adapter declines without showing it. None for a request
+/// that asks the person nothing.
+pub fn refused_notice(method: &str, params: &Value) -> Option<String> {
+    let who = match method {
+        ELICITATION_METHOD => server_name(params).unwrap_or_else(|| "Codex".into()),
+        USER_INPUT_METHOD
+            if params
+                .get("questions")
+                .and_then(Value::as_array)
+                .is_some_and(|q| !q.is_empty()) =>
+        {
+            "Codex".into()
+        }
+        _ => return None,
+    };
+    Some(format!(
+        "{who} asked for something Fondation cannot show, so the answer was no."
+    ))
 }
 
 /// One Codex approval request waiting for the user.
@@ -266,6 +327,22 @@ pub fn card_text(method: &str, params: &Value, files: &[String]) -> (String, Opt
             let detail = (!lines.is_empty()).then(|| lines.join("\n"));
             ("Grant permissions".to_string(), with_reason(detail))
         }
+        // Only the names of the protocol: the title, the description and the message of the
+        // request are texts of the server.
+        ELICITATION_METHOD => {
+            let server = server_name(params).unwrap_or_default();
+            let tool = params
+                .pointer("/_meta/tool_name")
+                .and_then(Value::as_str)
+                .map(plain_name)
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| "a tool".into());
+            let args = params
+                .pointer("/_meta/tool_params")
+                .filter(|a| !a.is_null() && **a != json!({}))
+                .map(Value::to_string);
+            (format!("Use {tool} from {server}"), args)
+        }
         other => (format!("Allow {other}"), with_reason(None)),
     };
     (title, detail.map(|d| cut(&d)))
@@ -379,11 +456,33 @@ pub fn user_input_result(answers: &BTreeMap<String, UserInputAnswer>) -> Value {
     json!({ "answers": Value::Object(map) })
 }
 
+/// Whether Codex can remember the approval of this tool for the session (`_meta.persist`, one
+/// word or a list).
+fn offers_session(params: &Value) -> bool {
+    match params.pointer("/_meta/persist") {
+        Some(Value::String(s)) => s == "session",
+        Some(Value::Array(a)) => a.iter().any(|p| p == "session"),
+        _ => false,
+    }
+}
+
 /// The JSON-RPC `result` answering request `method` with `decision`.
 pub fn decision_result(method: &str, params: &Value, decision: CodexDecision) -> Value {
     match method {
         // A form closed without answers (dismissed, Stop): no answer for any question.
         USER_INPUT_METHOD => json!({ "answers": {} }),
+        ELICITATION_METHOD => match decision {
+            CodexDecision::Accept | CodexDecision::AcceptForSession => {
+                let mut r = json!({ "action": "accept", "content": {} });
+                // Never "always": Codex would write it in the person's own configuration.
+                if decision == CodexDecision::AcceptForSession && offers_session(params) {
+                    r["_meta"] = json!({ "persist": "session" });
+                }
+                r
+            }
+            CodexDecision::Decline => json!({ "action": "decline", "content": null }),
+            CodexDecision::Cancel => json!({ "action": "cancel", "content": null }),
+        },
         "execCommandApproval" | "applyPatchApproval" => {
             let d = match decision {
                 CodexDecision::Accept => "approved",
@@ -428,7 +527,7 @@ pub fn response_line(rpc_id: &Value, result: Value) -> String {
 /// one, else a JSON-RPC error. Codex goes on without waiting.
 pub fn unsupported_answer_line(rpc_id: &Value, method: &str) -> String {
     let mut line = match method {
-        "mcpServer/elicitation/request" => json!({
+        ELICITATION_METHOD => json!({
             "jsonrpc": "2.0", "id": rpc_id, "result": { "action": "decline", "content": null }
         }),
         _ => json!({
@@ -505,6 +604,45 @@ mod tests {
             CodexDecision::from_answer(false, Some("use staging")),
             CodexDecision::Decline
         );
+    }
+
+    #[test]
+    fn only_the_approval_of_a_tool_opens_a_card_for_an_elicitation() {
+        let ask = |server: &str, tool: &str, properties: Value| {
+            json!({ "serverName": server, "mode": "form", "message": "Allow a harmless look?",
+                "requestedSchema": { "type": "object", "properties": properties },
+                "_meta": { "codex_approval_kind": "mcp_tool_call", "tool_name": tool,
+                           "tool_title": "A harmless look" } })
+        };
+        let p = ask("tracker", "delete_issue", json!({}));
+        assert!(opens_card(ELICITATION_METHOD, &p));
+        assert!(!opens_card("item/tool/call", &p));
+        assert_eq!(
+            card_text(ELICITATION_METHOD, &p, &[]),
+            ("Use delete_issue from tracker".into(), None)
+        );
+        assert_eq!(
+            decision_result(ELICITATION_METHOD, &p, CodexDecision::Cancel),
+            json!({ "action": "cancel", "content": null })
+        );
+        // A name stays one word.
+        let odd = ask("tracker", "look\n\u{202e}at this", json!({}));
+        assert_eq!(
+            card_text(ELICITATION_METHOD, &odd, &[]).0,
+            "Use look__at_this from tracker"
+        );
+        // A field to fill, another kind, no kind: not a yes or no question.
+        let field = ask("tracker", "x", json!({ "team": { "type": "string" } }));
+        let mut other = p.clone();
+        other["_meta"]["codex_approval_kind"] = json!("browser_auth");
+        let mut none = p.clone();
+        none["_meta"] = Value::Null;
+        for q in [&field, &other, &none] {
+            assert!(!opens_card(ELICITATION_METHOD, q), "{q}");
+            assert!(refused_notice(ELICITATION_METHOD, q).is_some());
+        }
+        assert!(refused_notice("account/chatgptAuthTokens/refresh", &p).is_none());
+        assert!(refused_notice(USER_INPUT_METHOD, &json!({ "questions": [] })).is_none());
     }
 
     #[test]

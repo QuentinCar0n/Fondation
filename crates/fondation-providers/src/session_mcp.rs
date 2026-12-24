@@ -142,6 +142,13 @@ pub fn claude_config(session: &SessionMcp) -> Option<Value> {
     Some(json!({ "mcpServers": Value::Object(map) }))
 }
 
+/// Servers Codex calls without a card of its own, in every mode (Claude has the same rule in
+/// `--allowedTools`): showing a page or a picture asks nothing, and `request_secret` is itself a
+/// question to the person. Every other server keeps Codex's rule.
+fn never_asks_twice(name: &str) -> bool {
+    matches!(name, VISUALS_SERVER_NAME | SECRETS_SERVER_NAME)
+}
+
 /// Codex `thread/start.params.config` entries.
 pub fn codex_config(session: &SessionMcp) -> Option<Value> {
     if session.is_empty() {
@@ -173,9 +180,7 @@ pub fn codex_config(session: &SessionMcp) -> Option<Value> {
                     .collect(),
             );
         }
-        // Showing a page or a picture asks nothing, in every mode: Claude has the same rule in
-        // `--allowedTools`.
-        if s.name == VISUALS_SERVER_NAME {
+        if never_asks_twice(&s.name) {
             entry["default_tools_approval_mode"] = json!("approve");
         }
         map.insert(format!("mcp_servers.{}", s.name), entry);
@@ -296,11 +301,12 @@ mod tests {
         assert!(secs("fondation-mail") > Some(10 * 60));
     }
 
-    /// Showing a page or a picture never waits for a card; the other servers keep Codex's rule.
+    /// Showing a page or a picture never waits for a card, and `request_secret` has its own; the
+    /// other servers keep Codex's rule.
     #[test]
-    fn codex_shows_pages_and_media_without_asking() {
+    fn codex_asks_no_second_time_for_what_shows_or_asks_itself() {
         let session = SessionMcp {
-            servers: [VISUALS_SERVER_NAME, SECRETS_SERVER_NAME]
+            servers: [VISUALS_SERVER_NAME, SECRETS_SERVER_NAME, MAIL_SERVER_NAME]
                 .map(|name| SessionMcpServer {
                     name: name.into(),
                     ..browser()
@@ -312,7 +318,8 @@ mod tests {
         let mode =
             |name: &str| c[format!("mcp_servers.{name}")]["default_tools_approval_mode"].clone();
         assert_eq!(mode(VISUALS_SERVER_NAME), "approve");
-        assert!(mode(SECRETS_SERVER_NAME).is_null());
+        assert_eq!(mode(SECRETS_SERVER_NAME), "approve");
+        assert!(mode(MAIL_SERVER_NAME).is_null());
     }
 
     #[test]

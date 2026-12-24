@@ -101,7 +101,7 @@ Indépendants des permissions :
 
 `fondationd` offre un serveur MCP authentifié (`/mcp`) permettant à un agent externe connecté via OAuth PKCE de piloter les fonctionnalités de l'application sans jamais perdre la résilience du tour si le serveur MCP est indisponible.
 
-Les agents lancés par Fondation reçoivent des serveurs de session, chacun avec ses seuls outils : `fondation-browser`, `fondation-devices`, `fondation-secrets` (`request_secret`), `fondation-visuals` (`html_render`, `html_preview`, `html_read`, `media_send`), `fondation-memory`, `fondation-widgets`, et ceux que les réglages ou le type de fil ajoutent. Les 16 toolkits ci-dessous sont ceux de `/mcp`, pour les agents externes connectés.
+Les agents lancés par Fondation reçoivent des serveurs de session, chacun avec ses seuls outils : `fondation-browser`, `fondation-devices`, `fondation-secrets` (`request_secret`), `fondation-visuals` (`html_render`, `html_preview`, `html_read`, `media_send`), `fondation-memory`, `fondation-widgets`, et ceux que les réglages ou le type de fil ajoutent. Avec Codex, l'approbation d'un outil MCP s'affiche dans la carte d'approbation habituelle, avec le serveur et l'outil donnés par le protocole ; `fondation-visuals` et `fondation-secrets` n'en demandent pas, car l'un affiche seulement et l'autre pose déjà sa propre question. Les 16 toolkits ci-dessous sont ceux de `/mcp`, pour les agents externes connectés.
 
 ### Les 16 toolkits MCP à spécifier
 | Toolkit | Rôle & outils exposés |

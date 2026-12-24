@@ -236,8 +236,13 @@ public sealed partial class GitUiTest(ITestOutputHelper output)
         // A host that does not answer: the list stays.
         Type(app, "fd.pulls.search", "");
         FakeGh.Set("fail", new JsonObject { ["pr list"] = "HTTP 502: Bad gateway" });
-        Press(app, "fd.pulls.refresh");
-        AppDriver.Until("the list is an old one", () => app.Window.FindAllDescendants(c => c.ByControlType(ControlType.Text)).Any(t => t.Name.StartsWith("Showing the last list.", StringComparison.Ordinal)));
+        AppDriver.Until("the list is an old one", () =>
+        {
+            // A list that is being read is not asked again.
+            Press(app, "fd.pulls.refresh");
+            Thread.Sleep(1500);
+            return app.Window.FindAllDescendants(c => c.ByControlType(ControlType.Text)).Any(t => t.Name.StartsWith("Showing the last list.", StringComparison.Ordinal));
+        });
         await Task.Delay(300);
         AppDriver.Shot("pulls-06-failed-dark", app.Window);
         FakeGh.Set("fail", null);

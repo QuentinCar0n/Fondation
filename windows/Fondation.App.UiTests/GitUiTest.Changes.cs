@@ -103,7 +103,7 @@ public sealed partial class GitUiTest
 
         // The two surfaces of the panel.
         app.MouseClick("fd.panel.show");
-        app.Click("fd.panel.new");
+        app.Click("fd.panel.newTab");
         app.Click("fd.panel.launcher.linked");
         app.Find("fd.linked.pr.103");
         AppDriver.Shot("linked-01-dark", app.Window);
@@ -113,7 +113,7 @@ public sealed partial class GitUiTest
         Says(app, "Use a pull request URL, 123, or #123.");
         AppDriver.Shot("linked-02-dialog-dark", app.Window);
         Answer(app, "Link pull request", "Cancel");
-        app.Click("fd.panel.new");
+        app.Click("fd.panel.newTab");
         app.Click("fd.panel.launcher.pr");
         AppDriver.Until("the pull request of the branch", () => app.Find("fd.branchPull.title").Name.StartsWith("Checkout keeps", StringComparison.Ordinal));
         AppDriver.Shot("linked-03-branch-dark", app.Window);

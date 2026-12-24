@@ -96,7 +96,7 @@ internal sealed partial class ConflictsView : UserControl
         UIElement content;
         if (f.resolved)
         {
-            content = f.working is { } text ? Scrolled(Kit.Text(text, 12, "Text", mono: true).With(t => t.IsTextSelectionEnabled = true)) : Kit.Text(Texts.Conflict_FileRemoved, 13, "TextMuted").With(t => t.HorizontalAlignment = HorizontalAlignment.Center);
+            content = f.working is { } text ? Scrolled(Kit.Text(text, 12, "Text", mono: true).With(t => { t.IsTextSelectionEnabled = true; t.VerticalAlignment = VerticalAlignment.Top; })) : Kit.Text(Texts.Conflict_FileRemoved, 13, "TextMuted").With(t => t.HorizontalAlignment = HorizontalAlignment.Center);
         }
         else if (model.Manual is not null)
         {

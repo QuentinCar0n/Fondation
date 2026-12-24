@@ -12,18 +12,19 @@ namespace Fondation.App.SettingsPages;
 
 /// <summary>
 /// Settings > Computers (EnvironmentsSettingsPage): this machine and those it is linked with. The map of the links
-/// is of the area issues: <see cref="Map"/> is its place, and until it is there the list is the only view.
+/// is of the area issues, which sets <see cref="Map"/>.
 /// </summary>
 public sealed partial class EnvironmentsPage : UserControl
 {
     private const string View = "pref.env.view";
 
     /// <summary>Draws the map with its tools. The area that has it sets it at the start.</summary>
-    public static Func<AppServices, LinkedMachines, UIElement>? Map { get; set; }
+    public static Func<AppServices, LinkedMachines, FrameworkElement>? Map { get; set; }
 
     private readonly AppServices services;
     private readonly Rows rows;
     private readonly LinkedMachines model;
+    private FrameworkElement? drawn;
 
     public EnvironmentsPage(AppServices services)
     {
@@ -41,6 +42,14 @@ public sealed partial class EnvironmentsPage : UserControl
     private string ThisName => new MachineLook(services.Prefs, ThisId).Name(services.Core.Shell?.EnvironmentName is { Length: > 0 } n ? n : Texts.Daemon_ThisPc);
     private bool Online => services.Core.Connection == CoreConnection.Online;
 
+    /// <summary>One map for the page: it keeps what is chosen on it when the rest is drawn again.</summary>
+    private FrameworkElement Drawn()
+    {
+        drawn ??= Map!(services, model);
+        (drawn.Parent as Panel)?.Children.Remove(drawn);
+        return drawn;
+    }
+
     private void Draw()
     {
         var map = rows.Advanced && Map is not null && services.Prefs.Text(View) != "list";
@@ -48,7 +57,7 @@ public sealed partial class EnvironmentsPage : UserControl
             ("*", rows.Advanced && Map is not null ? new Segmented([("map", Texts.Env_Map), ("list", Texts.Env_List)], map ? "map" : "list", v => services.Prefs.Set(View, v), Texts.Env_ShowAs) : new Border()),
             ("Auto", SoftButton.Ghost(Texts.Env_Add, () => new AddMachine(services, model).Show(), AppIcon.Add, 13).Id("fd.settings.machines.add"))).Pad(12, 0, 12, 10);
         head.MinHeight = 28;
-        var column = Kit.Column(0, head, map ? Map!(services, model) : List());
+        var column = Kit.Column(0, head, map ? Drawn() : List());
         if (rows.Advanced)
         {
             column.Children.Add(new SavedMachines(services, model));

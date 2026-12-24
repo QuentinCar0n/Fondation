@@ -3104,6 +3104,15 @@ then check again.</value></data>
   <data name="LinkSheet_BackFailed" xml:space="preserve"><value>Could not link {name} back to {source}</value></data>
   <data name="LinkSheet_Address" xml:space="preserve"><value>Address of this PC</value></data>
   <data name="LinkSheet_AddressPlaceholder" xml:space="preserve"><value>http://host:port</value></data>
+  <data name="LinkMap_Find" xml:space="preserve"><value>Find a machine</value></data>
+  <data name="LinkMap_FindLabel" xml:space="preserve"><value>Find a machine on the map</value></data>
+  <data name="LinkMap_Help" xml:space="preserve"><value>How to use the map</value></data>
+  <data name="LinkMap_HelpKeys" xml:space="preserve"><value>Arrow keys move between machines. Enter opens a machine's details, with its routes and links. Space selects a machine for linking several at once. Tab from an environment reaches its link button. Plus and minus zoom, zero fits the map.</value></data>
+  <data name="LinkMap_Legend" xml:space="preserve"><value>Link</value></data>
+  <data name="LinkMap_ZoomOut" xml:space="preserve"><value>Zoom out</value></data>
+  <data name="LinkMap_ZoomIn" xml:space="preserve"><value>Zoom in</value></data>
+  <data name="LinkMap_ZoomFit" xml:space="preserve"><value>Fit the map to view</value></data>
+  <data name="LinkMap_ThisApp" xml:space="preserve"><value>This app</value></data>
 
   <!-- area: automations -->
 

@@ -102,9 +102,14 @@ public sealed partial class GitUiTest
         {
             await AppDriver.Api(HttpMethod.Post, "/api/peers", new { environment_id = $"env_{i}", name = $"Machine {i}", endpoint = $"http://127.0.0.1:{9100 + i}", host_pubkey_b64 = "AAAA", status = i == 0 ? "connected" : i % 2 == 0 ? "paired" : "offline", linked_at_ms = 1L });
         }
-        AppDriver.Keys(Ctrl, VirtualKeyShort.SHIFT, VirtualKeyShort.F7);
+        app.OpenSettings("connections");
         app.Find("fd.linkMap");
         app.Find("fd.linkMap.cluster");
+        Type(app, "fd.linkMap.find", "Machine 9");
+        AppDriver.Shot("map-05-find-dark", app.Window);
+        Type(app, "fd.linkMap.find", "");
+        Press(app, "fd.linkMap.zoomOut");
+        Press(app, "fd.linkMap.zoomFit");
         Says(app, "11 machines, 10 links");
         Thread.Sleep(1500);
         AppDriver.Shot("map-01-folded-dark", app.Window);
@@ -126,22 +131,24 @@ public sealed partial class GitUiTest
         AppDriver.Until("the end of the run", () => app.Window.FindFirstDescendant("fd.linkSheet.summary") is { } s && s.Name.StartsWith("Linked 2 machines.", StringComparison.Ordinal), 90);
         AppDriver.Shot("map-04-done-dark", app.Window);
         Press(app, "fd.linkSheet.close");
+        // The map reads the machines again, and their places change.
+        Thread.Sleep(2500);
         // The handle of a machine, dropped on another one.
-        var (from, to) = (app.Find("fd.linkMap.link.env_1").GetClickablePoint(), app.Find("fd.linkMap.node.env_3").GetClickablePoint());
+        var (from, to) = (app.Find("fd.linkMap.link.env_9").GetClickablePoint(), app.Find("fd.linkMap.node.env_7").GetClickablePoint());
         AppDriver.DragTo(from, to);
-        AppDriver.Until("the sheet for one", () => app.Window.FindFirstDescendant("fd.linkSheet")?.Name == "Link Machine 1 to Machine 3");
+        AppDriver.Until("the sheet for one", () => app.Window.FindFirstDescendant("fd.linkSheet")?.Name == "Link Machine 9 to Machine 7");
         Press(app, "fd.linkSheet.close");
         Press(app, "fd.linkMap.node.env_0");
         var forget = AppDriver.Until("Forget", () => app.Window.FindFirstDescendant(c => c.ByName("Forget")));
         forget.AsButton().Invoke();
         AppDriver.Until("one less", () => Gone(app, "fd.linkMap.node.env_0"));
-        Escape();
+        app.CloseSettings();
         app.SetMode("Light");
-        AppDriver.Keys(Ctrl, VirtualKeyShort.SHIFT, VirtualKeyShort.F7);
+        app.OpenSettings("connections");
         app.Find("fd.linkMap.cluster");
         Thread.Sleep(1200);
         AppDriver.Shot("map-01-folded-light", app.Window);
-        Escape();
+        app.CloseSettings();
     });
 
     /// <summary>The settings of Windows for the eyes: text at 150 %, then a contrast theme.</summary>
@@ -178,10 +185,10 @@ public sealed partial class GitUiTest
             SightUiTest.Contrast(true);
             await Task.Delay(2500);
             Look("sight-contrast");
-            AppDriver.Keys(Ctrl, VirtualKeyShort.SHIFT, VirtualKeyShort.F7);
+            app.OpenSettings("connections");
             app.Find("fd.linkMap");
             AppDriver.Shot("sight-contrast-map", app.Window);
-            Escape();
+            app.CloseSettings();
         }
         finally
         {

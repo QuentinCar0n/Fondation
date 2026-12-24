@@ -15,7 +15,7 @@ fn running() -> MutexGuard<'static, usize> {
     RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The last test stops the browser: nothing else does when the process ends.
+/// The last test stops the browser.
 struct Test;
 
 impl Drop for Test {

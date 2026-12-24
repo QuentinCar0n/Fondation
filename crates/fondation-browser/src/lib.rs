@@ -14,6 +14,8 @@ pub mod login;
 mod notices;
 pub mod page;
 pub mod scripts;
+#[cfg(unix)]
+mod watcher;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -303,12 +305,15 @@ impl Cdp {
     }
 }
 
+/// Start of the name of a user data folder.
+const FOLDER_PREFIX: &str = "fondation-browser-";
+
 /// A running headless browser. Dropping it kills the process.
 pub struct Browser {
     pub cdp: Arc<Cdp>,
     pub executable: BrowserExecutable,
     pub download_dir: PathBuf,
-    child: Mutex<Option<Child>>,
+    process: Mutex<Option<BrowserProcess>>,
     _profile: tempfile::TempDir,
     _downloads: tempfile::TempDir,
 }
@@ -316,7 +321,7 @@ pub struct Browser {
 impl Browser {
     pub async fn launch(exe: &BrowserExecutable) -> Result<Arc<Self>, String> {
         let profile = tempfile::Builder::new()
-            .prefix("fondation-browser-")
+            .prefix(FOLDER_PREFIX)
             .tempdir()
             .map_err(|e| e.to_string())?;
         let downloads = tempfile::Builder::new()
@@ -356,15 +361,13 @@ impl Browser {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let mut child = cmd
+        let child = cmd
             .spawn()
             .map_err(|e| format!("could not start {}: {e}", exe.path.display()))?;
-        if let Some(pid) = child.id() {
-            live_browsers().lock().insert(pid);
-        }
+        let mut process = BrowserProcess::new(child, profile.path());
         #[cfg(unix)]
         stop_browsers_on_exit_signals();
-        let stderr = child.stderr.take().ok_or("no stderr")?;
+        let stderr = process.child.stderr.take().ok_or("no stderr")?;
         let mut lines = BufReader::new(stderr).lines();
         let ws_url = tokio::time::timeout(Duration::from_secs(20), async {
             while let Ok(Some(line)) = lines.next_line().await {
@@ -400,7 +403,7 @@ impl Browser {
             cdp,
             executable: exe.clone(),
             download_dir,
-            child: Mutex::new(Some(child)),
+            process: Mutex::new(Some(process)),
             _profile: profile,
             _downloads: downloads,
         }))
@@ -443,11 +446,45 @@ impl Browser {
     }
 
     pub fn kill(&self) {
-        if let Some(mut c) = self.child.lock().take() {
-            if let Some(pid) = c.id() {
-                live_browsers().lock().remove(&pid);
-            }
-            let _ = c.start_kill();
+        self.process.lock().take();
+    }
+}
+
+/// The process of a browser. Dropping it stops the browser.
+struct BrowserProcess {
+    child: Child,
+    pid: Option<u32>,
+    #[cfg(unix)]
+    watcher: Option<std::process::Child>,
+}
+
+impl BrowserProcess {
+    fn new(child: Child, profile: &Path) -> Self {
+        let pid = child.id();
+        if let Some(pid) = pid {
+            live_browsers().lock().insert(pid);
+        }
+        Self {
+            child,
+            pid,
+            #[cfg(unix)]
+            watcher: pid.and_then(|pid| watcher::watch(pid, profile).ok()),
+        }
+    }
+}
+
+impl Drop for BrowserProcess {
+    fn drop(&mut self) {
+        if let Some(pid) = self.pid {
+            live_browsers().lock().remove(&pid);
+        }
+        let _ = self.child.start_kill();
+        // The end of its input: the watcher removes the folder once the helpers of the browser are
+        // gone, which takes a moment. Nobody waits for it here.
+        #[cfg(unix)]
+        if let Some(mut watcher) = self.watcher.take() {
+            drop(watcher.stdin.take());
+            std::thread::spawn(move || watcher.wait());
         }
     }
 }
@@ -482,10 +519,9 @@ pub fn stop_all_browsers() {
     }
 }
 
-/// `kill_on_drop` does not run when the daemon is stopped by a signal, which left Chromium running
-/// with no parent. Once a browser exists, SIGTERM, SIGINT and SIGHUP stop every browser first, then
-/// end the process with the usual 128 + signal status, except SIGTERM and SIGINT in a host that
-/// handles them itself ([`host_handles_exit_signals`]).
+/// Once a browser exists, SIGTERM, SIGINT and SIGHUP stop every browser first, then end the process
+/// with the usual 128 + signal status, except SIGTERM and SIGINT in a host that handles them itself
+/// ([`host_handles_exit_signals`]).
 #[cfg(unix)]
 fn stop_browsers_on_exit_signals() {
     static ONCE: OnceLock<()> = OnceLock::new();

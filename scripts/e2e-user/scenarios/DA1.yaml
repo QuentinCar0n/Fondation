@@ -1,0 +1,90 @@
+id: DA1
+title: A long dictation keeps its latest words in view (it passes the height of the field, a scroll up pauses, the bottom resumes; Reduce Motion on iPhone)
+persona: P2
+lane: [nightly]
+devices: [ios, mac]
+# Issue #20. Eighty words of a made sound in 31 seconds (CONTRACT.md "A dictation without a microphone"), never the microphone of
+# this Mac. The words come one by one, then the text of each segment takes their place and is longer. The films are the evidence:
+# in each frame the last line holds the last words, and no line jumps when a segment becomes final. The pictures show the pause:
+# DA1-paused and DA1-still-paused hold the same lines, although words came in between. The message holds every word, once, in order.
+steps:
+  - sh: "mkdir -p '${root}/speech' && touch '${root}/speech/ggml-tiny.bin' && pwd"
+  - daemon: { restart: "SIGTERM", env: { FONDATION_SPEECH_HELPER: "${sh}/scripts/e2e-user/fixtures/speech-helper.mjs", FONDATION_SPEECH_DIR: "${root}/speech" } }
+  - sh: "defaults write com.ultra.fondation.mac.e2e dictation.engine local"
+  - daemon: { create_thread: { title: "DA1 long ${uid}" } }
+  - daemon: { send: "/echo Ready." }
+  - daemon: { settle: true }
+  # Four phrases of twenty words, 0.8 s of silence before each: the engine gets one segment per phrase.
+  - sh: "p='0.8 0.2'; for i in $(seq 19); do p=\"$p 0.15 0.2\"; done; echo \"live $p $p $p $p 1\""
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-dictation.engine", "mac", "-FONDATION_DICTATION_SOUND", "${sh}"] }
+  - ios: { visible: "Start voice input", timeout_ms: 20000 }
+  - sleep: 1500
+  - ios: { tap: "Start voice input" }
+  - ios: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 16000
+  - ios: { screenshot: "DA1-follow" }
+  - ios: { swipe: "down", on: "fd.composer.field" }
+  - ios: { screenshot: "DA1-paused" }
+  - sleep: 4000
+  - ios: { screenshot: "DA1-still-paused" }
+  - ios: { swipe: "up", on: "fd.composer.field" }
+  - ios: { swipe: "up", on: "fd.composer.field" }
+  - sleep: 1000
+  - ios: { screenshot: "DA1-resumed" }
+  - sleep: 14000
+  - ios: { screenshot: "DA1-before-stop" }
+  - ios: { tap: "Stop voice input" }
+  - sleep: 4000
+  - ios: { screenshot: "DA1-final" }
+  - ios: { tap: "fd.composer.send" }
+  # Each phrase begins with a capital letter: the comparison ignores the case.
+  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet') == 1", timeout_ms: 20000 }
+  - daemon: { settle: true }
+  # Reduce Motion: the same follow, without a glide. The same sound, so the same words: said twice on purpose.
+  - set: { allowRepeatText: true }
+  - sh: "p='0.8 0.2'; for i in $(seq 19); do p=\"$p 0.15 0.2\"; done; echo \"live $p $p $p $p 1\""
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-FONDATION_REDUCE_MOTION", "1", "-dictation.engine", "mac", "-FONDATION_DICTATION_SOUND", "${sh}"] }
+  - ios: { visible: "Start voice input", timeout_ms: 20000 }
+  - sleep: 1500
+  - ios: { tap: "Start voice input" }
+  - ios: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 20000
+  - ios: { screenshot: "DA1-reduce-motion" }
+  - sleep: 14000
+  - ios: { tap: "Stop voice input" }
+  - sleep: 4000
+  - ios: { screenshot: "DA1-reduce-motion-final" }
+  - ios: { tap: "fd.composer.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet') == 2", timeout_ms: 20000 }
+  - daemon: { settle: true }
+  # The Mac: a draft is there already and the window is narrow, so the words pass the eight lines of the field.
+  - sh: "p='0.8 0.2'; for i in $(seq 19); do p=\"$p 0.15 0.2\"; done; echo \"live $p $p $p $p 1\""
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DICTATION_SOUND: "${sh}" } }
+  - mac: { visible: "Start voice input", timeout_ms: 20000 }
+  - mac: { resize: [900, 800] }
+  - sleep: 1500
+  - mac: { type: "fd.composer.field", text: "Point one of the plan stays as we wrote it together last week. Point two of the plan stays as we wrote it together last week. Point three of the plan stays as we wrote it together last week. Point four of the plan stays as we wrote it together last week. Point five of the plan stays as we wrote it together last week. Point six of the plan stays as we wrote it together last week. Point seven of the plan stays as we wrote it together last week." }
+  - sleep: 1000
+  - mac: { press: "Start voice input" }
+  - mac: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 19000
+  - mac: { screenshot: "DA1-follow" }
+  - mac: { wheel: "fd.composer.field", by: 6, events: 12 }
+  - sleep: 500
+  - mac: { screenshot: "DA1-paused" }
+  - sleep: 4000
+  - mac: { screenshot: "DA1-still-paused" }
+  - mac: { wheel: "fd.composer.field", by: -20, events: 20 }
+  - sleep: 1000
+  - mac: { screenshot: "DA1-resumed" }
+  - sleep: 9000
+  - mac: { screenshot: "DA1-before-stop" }
+  - mac: { press: "Stop voice input" }
+  - sleep: 4000
+  - mac: { screenshot: "DA1-final" }
+  - mac: { tap: "fd.composer.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='point one of the plan stays as we wrote it together last week. point two of the plan stays as we wrote it together last week. point three of the plan stays as we wrote it together last week. point four of the plan stays as we wrote it together last week. point five of the plan stays as we wrote it together last week. point six of the plan stays as we wrote it together last week. point seven of the plan stays as we wrote it together last week. alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet') == 1", timeout_ms: 20000 }
+  - check: { daemon: "count(items where kind=='user_message') == 4", blocking: true }
+teardown:
+  - sh: "defaults delete com.ultra.fondation.mac.e2e dictation.engine || true"
+  - daemon: { restart: "SIGTERM", env: {} }

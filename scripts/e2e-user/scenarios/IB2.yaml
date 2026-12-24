@@ -1,0 +1,199 @@
+id: IB2
+title: Every settings page, one after the other, with what it says on screen and its info button (iPhone and Mac)
+persona: P1
+lane: [nightly]
+# Issue #14, the list of the pages. Each page leaves its tree (tree-ios-IB2-<page>.txt, tree-mac-IB2-<page>.txt): it says whether the
+# info button is there, and which long texts stay on the page. IB1 opens the button.
+steps:
+  # Advanced mode, so that every page and every row is there.
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Account"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-account" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Usage & limits"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-usage-limits" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Advanced"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-advanced" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "General"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-general" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Agents"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-agents" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Projects"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-projects" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Git & pull requests"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-git-pull-requests" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Browser & devices"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-browser-devices" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Automations & bots"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-automations-bots" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Data & storage"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-data-storage" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Appearance"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-appearance" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Chat rows"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-chat-rows" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Chat"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-chat" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Navigation tabs"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-navigation-tabs" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Keyboard"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-keyboard" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Voice"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-voice" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Notifications"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-notifications" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Providers"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-providers" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Threads"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-threads" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Scheduled tasks"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-scheduled-tasks" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Project settings"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-project-settings" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Source control & issues"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-source-control-issues" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Worktrees"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-worktrees" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Maintenance"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-maintenance" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Labs"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-labs" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Extensions"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-extensions" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "About"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-about" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Help"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-help" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Skills"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-skills" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "MCP servers"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-mcp-servers" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Connectors"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-connectors" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Memory"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-memory" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Widgets"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-widgets" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Client Storage"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-client-storage" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Database Storage"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-database-storage" }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Crash Reports"] }
+  - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
+  - sleep: 900
+  - ios: { dump: "IB2-crash-reports" }
+  - sh: "defaults write com.ultra.fondation.mac.e2e fondation.ui.mode advanced"
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "account" } }
+  - mac: { visible: "Close", timeout_ms: 8000 }
+  - sleep: 900
+  - mac: { dump: "IB2-account" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "general" } }
+  - mac: { visible: "Close", timeout_ms: 8000 }
+  - sleep: 900
+  - mac: { dump: "IB2-general" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "notifications" } }
+  - mac: { visible: "Close", timeout_ms: 8000 }
+  - sleep: 900
+  - mac: { dump: "IB2-notifications" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "agents" } }
+  - mac: { visible: "Close", timeout_ms: 8000 }
+  - sleep: 900
+  - mac: { dump: "IB2-agents" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "projects" } }
+  - mac: { visible: "Close", timeout_ms: 8000 }
+  - sleep: 900
+  - mac: { dump: "IB2-projects" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "extensions" } }
+  - mac: { visible: "Close", timeout_ms: 8000 }
+  - sleep: 900
+  - mac: { dump: "IB2-extensions" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "about" } }
+  - mac: { visible: "Close", timeout_ms: 8000 }
+  - sleep: 900
+  - mac: { dump: "IB2-about" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "git-pull-requests" } }
+  - mac: { visible: "Close", timeout_ms: 8000 }
+  - sleep: 900
+  - mac: { dump: "IB2-git-pull-requests" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "browser-and-devices" } }
+  - mac: { visible: "Close", timeout_ms: 8000 }
+  - sleep: 900
+  - mac: { dump: "IB2-browser-and-devices" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "scheduled-tasks" } }
+  - mac: { visible: "Close", timeout_ms: 8000 }
+  - sleep: 900
+  - mac: { dump: "IB2-scheduled-tasks" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "maintenance" } }
+  - mac: { visible: "Close", timeout_ms: 8000 }
+  - sleep: 900
+  - mac: { dump: "IB2-maintenance" }
+teardown:
+  - sh: "defaults delete com.ultra.fondation.mac.e2e fondation.ui.mode || true"

@@ -325,13 +325,15 @@ answered it meanwhile, then answers. `hold_approval: { ms, timeout_ms }` never a
 for the approval and checks it is still pending after `ms` (sets `${approval}`). A thread created
 in Auto-accept or Full access approves by itself: hold approvals on `mode: supervised` threads.
 
-**A dictation without a microphone** (DV1, DV2, DV3). Never the microphone of the Mac. Debug builds of both apps read
+**A dictation without a microphone** (DV1, DV2, DV3, DA1). Never the microphone of the Mac. Debug builds of both apps read
 `FONDATION_DICTATION_SOUND` (launch argument on iOS, environment on the Mac): seconds of quiet room and of voice in turn,
 `"3 0.3 2 1"` being 3 s of room, a syllable of 0.3 s, 2 s of room and 1 s of voice, then the room until the take ends. The
 word `call` between two numbers pauses the take there, as a phone call does, until Resume. The daemon answers with
 `fixtures/speech-helper.mjs`, one word per voice in order (alpha, bravo, charlie...), so lost, repeated or swapped sound shows
 in the text. It is set with `daemon: { restart: "SIGTERM", env: { FONDATION_SPEECH_HELPER, FONDATION_SPEECH_DIR } }`; the
 teardown gives `env: {}`. The folder needs a file named `ggml-tiny.bin` (empty), and the app the engine `mac` (iOS) or `local` (Mac).
+With the word `live` in the list, the words also come one by one while the voice speaks, as Apple's live recognition gives them on a
+phone. One in five is missed there, and the text of the engine puts it back: the text changes and grows when a segment is final (DA1).
 
 **A first launch** (SK2). Nothing is kept of the Mac: `fresh: true` in a `launch` step of the iPhone, `E2E_FRESH_CACHE: "1"` in
 the `env` of one of the Mac. Only the caches of the bench app go, its settings stay. With `freeze: true` before it, the loading
@@ -395,6 +397,9 @@ or is gone (ET1 at the end of a turn, RC1 and RC2 after a 10 s cut).
 **Open menu** (Mac step, TS6). `menu_shot: <target>` with `item: <row>` opens the menu, waits for the row and closes the
 menu without a choice. `name: <picture>` takes the menu, which `screenshot` never shows. The value is the height of the row:
 `as: <name>` keeps it, `taller_than: <pt>` fails when the row is not higher.
+
+**Wheel** (Mac step, DA1). `wheel: <target>` with `by: <points>` and `events: <n>` (default 10) turns the wheel over an element:
+over 0 goes up, under 0 goes down. The iPhone has `swipe` with `on: <target>`.
 
 **Frames lost in a scroll** (Mac step, ART6). `scroll_rounds: { base, with, probe, at_end }` scrolls two chats of the
 sidebar in turn, up and back to the end, and compares the late frames that `FONDATION_FRAME_PROBE` counted. It passes when

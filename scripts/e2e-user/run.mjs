@@ -393,6 +393,8 @@ async function uiAction(name, drv, a, vars, mark) {
     const p = a.scroll_probe;
     r = await drv.scrollProbe?.(p.target ?? "fd.thread.view", p.steps ?? 10, p.dy ?? 160, p.max_jump ?? 24) ?? { ok: false, error: "scroll_probe: Mac only" };
   }
+  // `wheel: <target>, by: <points>, events: <n>`: the wheel over an element, over 0 goes up (DA1). `scroll_probe` is for a chat.
+  else if (a.wheel !== undefined) r = name === "mac" ? await drv.cmd("wheel", a.wheel, a.events ?? 10, a.by) : { ok: false, error: "wheel: Mac only" };
   // `scroll_rounds`: two chats scrolled in turn, and the frames lost in each (lib/scroll-rounds.mjs, ART6).
   else if (a.scroll_rounds !== undefined) r = name === "mac" ? await scrollRounds(drv, a.scroll_rounds, { out: path.join(OUT, "scroll-rounds.json"), sleep }) : { ok: false, error: "scroll_rounds: Mac only" };
   // `place: <targets>, as: <name>`, then `same_place: <name>, within: <pt>`: the page did not move (lib/place.mjs).

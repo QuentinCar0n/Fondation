@@ -37,6 +37,15 @@ struct MobileTimelineToken: Equatable {
     var durationMs: Int64 = 0
     /// [chat-ui] Dernière réponse du fil (barre d'actions visible).
     var latest = false
+    /// The line under a message of the person (#11): its turn runs, the agent has not read it yet.
+    var live = false
+    var unread = false
+
+    /// Row of a message of the person. Its actions follow the turn, so it changes when one starts or ends.
+    static func message(_ item: TurnItem, context: TimelineContext, workingRunId: String?) -> MobileTimelineToken {
+        MobileTimelineToken(items: [item], running: context.running, live: item.runId == workingRunId,
+                            unread: context.unreadSteerIds.contains(item.id))
+    }
 }
 
 /// Une ligne du fil. Deux sortes :

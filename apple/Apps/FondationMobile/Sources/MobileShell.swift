@@ -1727,8 +1727,10 @@ struct MobileShellView: View {
     @State private var scrollToEndToken = 0
 
     /// Donnée affichée par un bloc (MobileTimelineCollection) : l'hôte de la ligne ne reçoit une nouvelle vue que si elle change.
-    private func timelineToken(_ block: TimelineBlock, latestAssistantId: String? = nil) -> MobileTimelineToken {
+    private func timelineToken(_ block: TimelineBlock, context: TimelineContext, latestAssistantId: String? = nil) -> MobileTimelineToken {
         switch block {
+        case .item(let item) where item.kind.type == "user_message":
+            return .message(item, context: context, workingRunId: TimelineDebug.workingRunId(store.currentPage))
         case .item(let item):
             // [chat-ui] `latest` : la dernière réponse change de barre d'actions quand une nouvelle arrive.
             return MobileTimelineToken(items: [item], outputs: [item.kind.commandId.flatMap { store.commandOutputs[$0] }],
@@ -1760,11 +1762,13 @@ struct MobileShellView: View {
         let latestAssistant = embedded ? MobileTimelineLatest.assistantId(page) : nil // [chat-ui]
         let working = TimelineDebug.workingRunId(store.currentPage)
         let retry = store.retryWorkspaceAction
+        let context = TimelineContext(page: page)
         let loader: @MainActor (AssetRef) async -> URL? = { await store.downloadAssetForPreview($0) }
         func wrap<V: View>(_ v: V) -> AnyView {
             AnyView(v.frame(width: colWidth, alignment: .leading).frame(maxWidth: .infinity)
                 .environment(\.timelineMachines, machines)
                 .environment(\.timelineWorkingRunId, working)
+                .environment(\.timelineContext, context)
                 .environment(\.timelineRetryWorkspace, retry)
                 .environment(\.timelineAssetLoader, loader)
                 .environment(\.timelineStore, store)
@@ -1831,7 +1835,7 @@ struct MobileShellView: View {
         // lignes qui ont une vue.
         return MobileTimelineRows(rows: rows,
                                   content: { wrap(timelineBlock(blocks[$0], threadId: threadId)) },
-                                  token: { timelineToken(blocks[$0], latestAssistantId: latestAssistant) },
+                                  token: { timelineToken(blocks[$0], context: context, latestAssistantId: latestAssistant) },
                                   firstItem: { i in
                                       let first = Self.blockItems(blocks[i]).first
                                       return (first?.id, first?.ordinal)
@@ -2016,6 +2020,7 @@ struct MobileShellView: View {
                     .frame(maxWidth: .infinity)
                     .environment(\.timelineMachines, mobileTimelineMachines(store))
                     .environment(\.timelineWorkingRunId, TimelineDebug.workingRunId(store.currentPage))
+                    .environment(\.timelineContext, TimelineContext(page: store.currentPage))
                     .environment(\.timelineRetryWorkspace, store.retryWorkspaceAction)
                     .environment(\.timelineAssetLoader, { await store.downloadAssetForPreview($0) })
                     .environment(\.timelineStore, store)

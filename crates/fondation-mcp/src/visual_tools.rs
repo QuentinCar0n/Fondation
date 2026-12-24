@@ -3,7 +3,7 @@
 //!
 //! One text for every agent (#32). Claude, Codex and ACP agents get [`DESIGN_RULES`] as a session
 //! note (`session_hooks.rs` of fondation-remote); the native bots engine puts the same text in its
-//! system prompt and declares the same two tools from [`native_specs`].
+//! system prompt and declares the same tools from [`native_specs`].
 
 use serde_json::{Value, json};
 
@@ -66,6 +66,7 @@ pub const KINDS: &[&str] = &[
 ];
 
 const RENDER_DESC: &str = "Show an HTML chart, table, report, diagram, form or small app as one card in the chat, or update that card. Returns artifact_id: pass it again to change the same artifact (a new version), never create a second one.";
+const PREVIEW_DESC: &str = "Check the HTML of a page before html_render: errors, warnings and the height it needs. Without html: the markup of the built-in blocks.";
 const READ_DESC: &str = "Read the HTML source and the version list of an artifact of this chat (artifact_id, optional version).";
 const MEDIA_DESC: &str = "Show images, a video or an audio file in the chat. Files come from the project folder or the temporary folder. Several images make one group.";
 
@@ -131,10 +132,15 @@ pub fn input_schema(tool: &str) -> Option<Value> {
 /// `(name, description, input schema)` of the tools the native bots engine declares itself: it has
 /// no MCP session.
 pub fn native_specs() -> Vec<(&'static str, &'static str, Value)> {
-    [("html_render", RENDER_DESC), ("media_send", MEDIA_DESC)]
-        .into_iter()
-        .map(|(n, d)| (n, d, input_schema(n).unwrap_or_default()))
-        .collect()
+    [
+        ("html_render", RENDER_DESC),
+        ("html_preview", PREVIEW_DESC),
+        ("html_read", READ_DESC),
+        ("media_send", MEDIA_DESC),
+    ]
+    .into_iter()
+    .map(|(n, d)| (n, d, input_schema(n).unwrap_or_default()))
+    .collect()
 }
 
 pub(crate) const fn description(tool: Tool) -> &'static str {
@@ -182,6 +188,12 @@ mod tests {
             assert!(crate::TOOL_CATALOG.iter().any(|c| c.name == t), "{t}");
         }
         assert!(input_schema("delegate_task").is_none());
-        assert_eq!(native_specs().len(), 2);
+        // The bots of the native engine get the same tools: the rules name every one of them.
+        let native: Vec<_> = native_specs().into_iter().map(|s| s.0).collect();
+        assert_eq!(
+            native,
+            ["html_render", "html_preview", "html_read", "media_send"]
+        );
+        assert!(native.iter().all(|t| DESIGN_RULES.contains(t)));
     }
 }

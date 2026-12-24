@@ -97,7 +97,7 @@ pub trait BotHost: Send + Sync {
     fn open_card(&self, card: &CardRequest) -> Result<(), String>;
     fn close_card(&self, thread_id: &str, request_id: &str, answer: CardAnswer);
     fn publish(&self, ev: BotEvent);
-    /// `html_render` or `media_send` in a home thread: the tool's JSON answer, `Err` for an
+    /// An `html_*` tool or `media_send` in a home thread: the tool's JSON answer, `Err` for an
     /// error. The default (a host without a timeline) refuses.
     fn show(&self, _thread_id: &str, tool: &str, _args: Value) -> ShowFuture {
         let text = format!("{tool}: not available");

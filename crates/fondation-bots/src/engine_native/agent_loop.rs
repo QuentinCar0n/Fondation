@@ -63,6 +63,8 @@ use crate::supervisor::TurnOutcome;
 pub use crate::limits::MAX_MODEL_REQUESTS_PER_TURN;
 /// Longest computer tool result sent back to the model, like the shell's output tail.
 pub const TOOL_RESULT_MAX: usize = SHELL_OUTPUT_TAIL;
+/// Bytes of an `html_read` answer: more than a page the bot can write in one reply.
+const PAGE_SOURCE_MAX: usize = 128 * 1024;
 /// Screenshots kept in the conversation for OpenAI and xAI (the latest ones).
 pub const SCREENSHOTS_KEPT: usize = 3;
 /// Input tokens counted per screenshot when a request is estimated (cap check, cancel): about
@@ -570,6 +572,10 @@ impl Run<'_, '_> {
         }
         self.turn.redactor.redact_json(&mut args);
         match self.deps.gate.visual(self.turn, tool, args).await {
+            // A page cut in the middle would come back without its end at the next html_render.
+            Ok(text) if tool == "html_read" => {
+                CallResult::ok(bounded_to(&text, &self.turn.redactor, PAGE_SOURCE_MAX))
+            }
             Ok(text) => CallResult::ok(bounded(&text, &self.turn.redactor)),
             Err(text) => CallResult::error(bounded(&text, &self.turn.redactor)),
         }
@@ -1081,11 +1087,15 @@ const NO_WRITE: FileWrite = FileWrite {
 /// `text` redacted, then cut to [`TOOL_RESULT_MAX`] bytes (on a character boundary) with the
 /// size cut. Redacting first means a key across the cut never shows in part.
 fn bounded(text: &str, redactor: &Redactor) -> String {
+    bounded_to(text, redactor, TOOL_RESULT_MAX)
+}
+
+fn bounded_to(text: &str, redactor: &Redactor, max: usize) -> String {
     let text = redactor.redact(text);
-    if text.len() <= TOOL_RESULT_MAX {
+    if text.len() <= max {
         return text.into_owned();
     }
-    let mut end = TOOL_RESULT_MAX;
+    let mut end = max;
     while !text.is_char_boundary(end) {
         end -= 1;
     }

@@ -163,7 +163,7 @@ pub fn catalog_for(vendor: NativeVendor) -> ToolCatalog {
     }
 }
 
-/// `html_render` and `media_send`: same names, texts and schemas as the Fondation MCP server.
+/// The `html_*` tools and `media_send`: same names, texts and schemas as the Fondation MCP server.
 fn visual_tool_specs() -> Vec<ToolSpec> {
     fondation_mcp::visual_tools::native_specs()
         .into_iter()
@@ -245,7 +245,7 @@ pub enum Routed {
         tool: String,
         args: Value,
     },
-    /// `html_render` or `media_send`: a card in the bot's own chat.
+    /// An `html_*` tool or `media_send`, in the bot's own chat.
     Visual {
         tool: String,
         args: Value,
@@ -674,6 +674,8 @@ mod tests {
                 "calendar_events",
                 "reminders_list",
                 "html_render",
+                "html_preview",
+                "html_read",
                 "media_send"
             ]
         );
@@ -703,7 +705,7 @@ mod tests {
             assert!(!c.anthropic_toolset);
             assert_eq!(
                 c.custom.len(),
-                19 + crate::proactive::tools::TOOL_NAMES.len()
+                21 + crate::proactive::tools::TOOL_NAMES.len()
                     + crate::local_data::TOOL_NAMES.len()
             );
             let names: Vec<_> = c.custom.iter().map(|s| s.name).collect();

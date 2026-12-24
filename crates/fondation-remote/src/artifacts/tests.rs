@@ -341,6 +341,47 @@ fn an_agent_shows_pages_in_its_own_chat_only() {
     }
 }
 
+/// A native bot reads its page back, changes it, and stays in its own chat (#30).
+#[tokio::test]
+async fn a_native_bot_reads_and_changes_its_own_artifact() {
+    let f = fixture();
+    thread(&f.rt, "b");
+    let call = async |thread: &str, tool: &str, args: Value| {
+        show_for_bot(Ok(f.rt.clone()), thread, tool, args)
+            .await
+            .map(|t| serde_json::from_str::<Value>(&t).unwrap())
+    };
+    let made = call(
+        "a",
+        "html_render",
+        json!({ "title": "Week", "html": "<p>one</p>" }),
+    )
+    .await
+    .unwrap();
+    let id = id_of(&made);
+    let read = call("a", "html_read", json!({ "artifact_id": id }))
+        .await
+        .unwrap();
+    assert_eq!(read["html"], "<p>one</p>");
+    assert_eq!(read["version"], 1);
+    let changed = call(
+        "a",
+        "html_render",
+        json!({ "artifact_id": id, "html": "<p>two</p>" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed["version"], 2);
+    assert_eq!(cards(&f, "a").len(), 1);
+
+    let other = json!({ "artifact_id": id, "thread_id": "a" });
+    let refused = call("b", "html_read", other).await.unwrap_err();
+    assert!(refused.starts_with("artifact_not_found"), "{refused}");
+    let guide = call("a", "html_preview", json!({})).await.unwrap();
+    assert!(guide["guide"].as_str().unwrap().contains("fd-chart"));
+    assert!(call("a", "delegate_task", json!({})).await.is_err());
+}
+
 #[tokio::test]
 async fn routes_list_and_read_versions_and_never_serve_a_page_as_html() {
     let f = fixture();

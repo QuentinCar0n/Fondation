@@ -82,6 +82,8 @@ async fn sends_documented_request_shape() {
             "calendar_events",
             "reminders_list",
             "html_render",
+            "html_preview",
+            "html_read",
             "media_send"
         ]
     );

@@ -28,7 +28,7 @@ use fondation_protocol::{TurnItem, TurnItemKind, artifact_state};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
-use crate::mcp_bridge::html_visual::{MIN_HEIGHT, check, height_arg, remote_refs};
+use crate::mcp_bridge::html_visual::{self, MIN_HEIGHT, check, height_arg, remote_refs};
 use crate::{FondationRuntime, now_ms, provider_item_envelope};
 use compose::{DESIGN_FONDATION, DESIGN_OWN, compose, placeholder};
 use store::{ArtifactStore, Index};
@@ -190,7 +190,7 @@ pub(crate) fn render(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, 
     }))
 }
 
-/// `html_render` or `media_send` of a native bot, in its home thread.
+/// An `html_*` tool or `media_send` of a native bot, in its home thread.
 pub(crate) fn show_for_bot(
     rt: Result<Arc<FondationRuntime>, String>,
     thread_id: &str,
@@ -204,7 +204,7 @@ pub(crate) fn show_for_bot(
     Box::pin(async move {
         let rt = rt?;
         let out = match tool.as_str() {
-            "html_render" => render(&rt, &args),
+            t if html_visual::handles(t) => html_visual::call_tool(&rt, t, &args).await,
             "media_send" => crate::media_send::call_tool(&rt, &args).await,
             _ => Err(format!("{tool}: not available")),
         };

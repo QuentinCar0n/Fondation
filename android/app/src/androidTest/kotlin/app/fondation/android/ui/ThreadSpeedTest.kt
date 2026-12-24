@@ -9,7 +9,14 @@ import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -50,22 +57,52 @@ class ThreadSpeedTest {
         frames.clear()
     }
 
+    private fun listen(a: ComponentActivity, worker: HandlerThread) {
+        a.window.addOnFrameMetricsAvailableListener(Window.OnFrameMetricsAvailableListener { _, m, _ ->
+            fun ms(id: Int) = m.getMetric(id) / 1e6
+            val main = ms(FrameMetrics.INPUT_HANDLING_DURATION) + ms(FrameMetrics.ANIMATION_DURATION) + ms(FrameMetrics.LAYOUT_MEASURE_DURATION) + ms(FrameMetrics.DRAW_DURATION)
+            frames += Frame(main, ms(FrameMetrics.TOTAL_DURATION), m.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L)
+        }, Handler(worker.looper))
+    }
+
     private fun <T> onThread(thread: FakeThread, block: (ShellHost, ActivityScenario<ComponentActivity>) -> T): T {
         val h = ShellHost(SampleThreads.client(thread))
         val worker = HandlerThread("frames").apply { start() }
         return ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { a ->
                 a.enableEdgeToEdge()
-                a.window.addOnFrameMetricsAvailableListener(Window.OnFrameMetricsAvailableListener { _, m, _ ->
-                    fun ms(id: Int) = m.getMetric(id) / 1e6
-                    val main = ms(FrameMetrics.INPUT_HANDLING_DURATION) + ms(FrameMetrics.ANIMATION_DURATION) + ms(FrameMetrics.LAYOUT_MEASURE_DURATION) + ms(FrameMetrics.DRAW_DURATION)
-                    frames += Frame(main, ms(FrameMetrics.TOTAL_DURATION), m.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L)
-                }, Handler(worker.looper))
+                listen(a, worker)
                 a.setContent { FondationTheme(h.settings, true) { AppRoot(h.viewModel, h.graph, h.settings, remember { AreaRegistry(allAreas) }, null) {} } }
             }
             SystemClock.sleep(3_000)
             block(h, scenario).also { worker.quitSafely() }
         }
+    }
+
+    /** The same gestures on the simplest list there is: what this screen can do at best. */
+    @Test fun aPlainListForComparison() {
+        val worker = HandlerThread("frames").apply { start() }
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { a ->
+                a.enableEdgeToEdge()
+                listen(a, worker)
+                a.setContent {
+                    LazyColumn(Modifier.fillMaxSize(), rememberLazyListState(4_990)) { items(5_000) { Text("Row number $it, a short text and nothing more", Modifier.padding(16.dp)) } }
+                }
+            }
+            SystemClock.sleep(3_000)
+            frames.clear()
+            flings("plain list")
+        }
+        worker.quitSafely()
+    }
+
+    private fun flings(name: String) {
+        val (w, height) = size()
+        repeat(12) { shell("input swipe ${w * 2 / 3} ${height * 3 / 10} ${w * 2 / 3} ${height * 7 / 10} 90"); SystemClock.sleep(900) }
+        report("$name, fling up x12")
+        repeat(12) { shell("input swipe ${w * 2 / 3} ${height * 7 / 10} ${w * 2 / 3} ${height * 3 / 10} 90"); SystemClock.sleep(900) }
+        report("$name, fling down x12")
     }
 
     private fun size() = shell("wm size").decodeToString().trim().substringAfterLast(' ').split("x").map { it.toInt() }
@@ -86,11 +123,7 @@ class ThreadSpeedTest {
             Log.i(TAG, "open: end of the thread readable after at most ${ready - start} ms")
             SystemClock.sleep(1_500)
             report("open")
-            val (w, height) = size()
-            repeat(12) { shell("input swipe ${w * 2 / 3} ${height * 3 / 10} ${w * 2 / 3} ${height * 7 / 10} 90"); SystemClock.sleep(900) }
-            report("fling up x12")
-            repeat(12) { shell("input swipe ${w * 2 / 3} ${height * 7 / 10} ${w * 2 / 3} ${height * 3 / 10} 90"); SystemClock.sleep(900) }
-            report("fling down x12")
+            flings("thread")
         }
     }
 

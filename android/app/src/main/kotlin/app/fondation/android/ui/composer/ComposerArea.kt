@@ -1,6 +1,9 @@
 package app.fondation.android.ui.composer
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -8,9 +11,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.fondation.android.R
 import app.fondation.android.data.LocalSettings
@@ -30,6 +35,8 @@ import app.fondation.android.ui.registry.Area
 import app.fondation.android.ui.registry.LocalAreas
 import app.fondation.android.ui.registry.ThreadSlot
 import app.fondation.android.ui.shell.Route
+import app.fondation.android.ui.theme.Fondation
+import app.fondation.android.ui.theme.Type
 import app.fondation.android.ui.thread.ThreadScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -148,14 +155,17 @@ fun ThreadScope.ThreadComposerBox(onStop: () -> Unit, focus: FocusRequester) {
     }
     val title = state.title.ifEmpty { stringResource(R.string.new_thread) }
     val areas = LocalAreas.current
-    ComposerBox(
-        draft, host, facts, plan, prefs, choices,
-        PlusActions(files.room, { clipboardHasFile(context) }, pickers.camera, pickers.photos, pickers.files, { paste(clipboardFiles(context)) }, { navigator.open(Route.SettingsPage("Connectors")) }, { draft.startSkill(); runCatching { focus.requestFocus() } }),
-        PermissionChoice(state.runtimeMode, choices.ceiling, prefs.advanced, ::setRuntimeMode), compactable?.let { CompactionOffer(it, !composing.keepHistory, catalog.canOperate, composer::setCompacts) },
-        placeholder = feedState.status?.placeholder ?: stringResource(R.string.reply_placeholder), label = stringResource(R.string.message_named, title), focus = focus, suggestion = suggestion,
-        header = { areas.slot(ThreadSlot.ComposerTop).forEach { it.content(this) } }, trailing = { areas.slot(ThreadSlot.ComposerTrailing).forEach { it.content(this) } },
-    )
-    if (!catalog.canOperate) Column { androidx.compose.material3.Text(stringResource(R.string.cannot_control_task), androidx.compose.ui.Modifier, style = app.fondation.android.ui.theme.Type.dynamic(13), color = app.fondation.android.ui.theme.Fondation.colors.muted) }
+    Column {
+        ComposerBox(
+            draft, host, facts, plan, prefs, choices,
+            PlusActions(files.room, { clipboardHasFile(context) }, pickers.camera, pickers.photos, pickers.files, { paste(clipboardFiles(context)) }, { navigator.open(Route.SettingsPage("Connectors")) }, { draft.startSkill(); runCatching { focus.requestFocus() } }),
+            PermissionChoice(state.runtimeMode, choices.ceiling, prefs.advanced, ::setRuntimeMode), compactable?.let { CompactionOffer(it, !composing.keepHistory, catalog.canOperate, composer::setCompacts) },
+            placeholder = feedState.status?.placeholder ?: stringResource(R.string.reply_placeholder), label = stringResource(R.string.message_named, title), focus = focus, suggestion = suggestion,
+            header = { areas.slot(ThreadSlot.ComposerTop).forEach { it.content(this@ThreadComposerBox) } }, trailing = { areas.slot(ThreadSlot.ComposerTrailing).forEach { it.content(this@ThreadComposerBox) } },
+        )
+        // Under the box, as wide as its text.
+        if (!catalog.canOperate) Text(stringResource(R.string.cannot_control_task), Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), Fondation.colors.muted, style = Type.dynamic(12))
+    }
     opened?.let { ref ->
         FondationSheet({ opened = null }, size = SheetSize.Medium) {
             ContextSheet(ref, ContextActions(connection == ConnectionState.ONLINE, graph.media, { navigator.openThread(it) }, { actions.openFile(it) }, { draft.contexts.remove(ref.contextId) }, skillPath = { name -> catalog.skills.firstOrNull { it.name == name }?.path?.ifEmpty { null } })) { opened = null }

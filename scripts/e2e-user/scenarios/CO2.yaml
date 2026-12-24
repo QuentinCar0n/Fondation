@@ -31,9 +31,9 @@ steps:
   - mac: { screenshot: "CO2-slot-light" }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
-  # The end of the chat: the question card is opaque, under the last message, and the pill says "question".
+  # The end of the chat: the question card is opaque, under the last message; it is on screen, so no pill says it again.
   - ios: { visible: "fd.child.question.field", timeout_ms: 15000 }
-  - ios: { visible: "Subagent has a question", timeout_ms: 5000 }
+  - ios: { gone: "Subagent has a question", timeout_ms: 5000 }
   - sleep: 1500
   - ios: { screenshot: "CO2-question-light" }
   - simulator: { appearance: "dark" }
@@ -57,7 +57,30 @@ steps:
   - simulator: { content_size: "accessibility-extra-large" }
   - sleep: 1500
   - ios: { screenshot: "CO2-cards-dark-large" }
+  # A second question comes under the first one, out of the list's sight: the pill tells of it. The first one ends, the second is seen, the pill goes.
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.3}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.4}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.5}", reason: "bench" } }
+  - daemon: { send: "One more\n/coordinate\nName the release /question" }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='waiting_for_input') == 2", timeout_ms: 20000 }
+  - ios: { visible: "Subagent has a question", timeout_ms: 8000 }
+  - ios: { visible: "Pick the transport asks", timeout_ms: 5000 }
+  - sleep: 1000
+  - ios: { screenshot: "CO2-second-question-light" }
+  - ios: { swipe: "up", on: "fd.child.question" }
+  - sleep: 1500
+  - ios: { screenshot: "CO2-second-question-scrolled-light" }
+  - ios: { visible: "Subagent has a question", timeout_ms: 5000 }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.1}", reason: "bench" } }
+  - let: { last: "items.filter((i) => i.kind.type === 'subagent').at(-1).kind.child_thread_id" }
+  - ios: { gone: "Pick the transport asks", timeout_ms: 8000 }
+  - ios: { visible: "Name the release asks", timeout_ms: 5000 }
+  - ios: { gone: "Subagent has a question", timeout_ms: 5000 }
+  - sleep: 1000
+  - ios: { screenshot: "CO2-second-question-alone-light" }
 teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${last}", reason: "bench" } }
   - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.1}", reason: "bench" } }
   - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.3}", reason: "bench" } }
   - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.4}", reason: "bench" } }

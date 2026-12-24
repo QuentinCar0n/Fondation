@@ -16,6 +16,8 @@ final class ArtifactViewerModel {
     var comparing = false
     /// A version that is no longer kept, or no answer.
     private(set) var missing: Set<Int> = []
+    /// The picture of the card, on screen until the live page is drawn.
+    var opening: CGImage?
 
     enum Sending: Equatable { case idle, sending, failed(String) }
     private(set) var sending = Sending.idle
@@ -24,8 +26,9 @@ final class ArtifactViewerModel {
     @ObservationIgnored private var attempt: (message: String, runId: String, key: String)?
     @ObservationIgnored private var lastForm: ArtifactFormDraft?
 
-    init(_ item: TurnItem, store: FondationStoreViewModel) {
+    init(_ item: TurnItem, store: FondationStoreViewModel, opening: CGImage? = nil) {
         known = item
+        self.opening = opening
         self.store = store
         draft = Self.drafts[item.id] ?? ""
     }

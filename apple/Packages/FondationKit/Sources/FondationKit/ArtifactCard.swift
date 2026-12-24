@@ -231,7 +231,10 @@ struct ArtifactCard: View {
 
     private func open() {
         guard card.hasPage, let store else { return }
-        ArtifactViewerPresenter.open(item, store: store)
+        // Text larger than the picture's would jump when the live page takes its place.
+        let same = textScale.value <= ArtifactCardMetrics.maxTextScale
+        let shown = same ? request.flatMap { ArtifactPictures.shared.ready($0.key) } : nil
+        ArtifactViewerPresenter.open(item, store: store, picture: shown)
     }
 
     /// A picture that did not load is drawn again. A page the agent could not make goes back to the agent.

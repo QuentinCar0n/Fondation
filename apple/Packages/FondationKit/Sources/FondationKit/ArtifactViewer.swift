@@ -136,6 +136,7 @@ struct ArtifactViewer: View {
             GeometryReader { room in
                 ArtifactPageView(pageID: id, html: html, look: look, label: model.title,
                                  insets: bleeds ? room.safeAreaInsets : EdgeInsets(),
+                                 onLoaded: uncover,
                                  onFailed: { failed.insert(id) },
                                  onLink: { if link == nil { link = $0 } },
                                  onForm: { model.fill($0) },
@@ -143,12 +144,29 @@ struct ArtifactViewer: View {
                                  onHost: onHost)
                     // Not at the sides: a folded iPhone or a turned one has the camera and the clock there.
                     .ignoresSafeArea(edges: bleeds ? .vertical : [])
+                    .overlay(alignment: .top) {
+                        if bleeds, version == model.card.version, let picture = model.opening {
+                            Image(decorative: picture, scale: 1).resizable().scaledToFit()
+                                .frame(width: room.size.width)
+                                .allowsHitTesting(false)
+                                .transition(.opacity)
+                        }
+                    }
             }
             .id("\(bleeds ? "page" : id)-\(reloads)")
         } else if model.card.phase == .creating {
             Color.clear
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// The page is loaded: a moment later it is painted, and the picture of the card leaves.
+    private func uncover() {
+        guard model.opening != nil else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(120))
+            withAnimation(FMotion.fade) { model.opening = nil }
         }
     }
 
@@ -411,25 +429,28 @@ private struct ArtifactVersionStrip: View {
                     .foregroundStyle(FStyle.hex(ArtifactTokens.secondaryHex(scheme)))
                     .accessibilityHidden(true) // each thumbnail says its own
             }
-            ScrollViewReader { scroller in
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 4) {
-                        ForEach(model.versions) { v in
-                            ArtifactVersionThumb(model: model, version: v, look: look).id(v.version)
-                        }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 4) { thumbs }.padding(.horizontal, 8)
+                ScrollViewReader { scroller in
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: 4) { thumbs }.padding(.horizontal, 8)
                     }
-                    .padding(.horizontal, 8)
-                    .frame(minWidth: 0)
+                    .scrollIndicators(.hidden)
+                    .defaultScrollAnchor(.trailing)
+                    .onChange(of: model.versions.count) { scroller.scrollTo(model.shown) }
                 }
-                .scrollIndicators(.hidden)
-                .defaultScrollAnchor(.trailing)
-                .onChange(of: model.versions.count) { scroller.scrollTo(model.shown) }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
         .fondationGlass(RoundedRectangle(cornerRadius: ArtifactViewerMetrics.barRadius, style: .continuous))
+    }
+
+    private var thumbs: some View {
+        ForEach(model.versions) { v in
+            ArtifactVersionThumb(model: model, version: v, look: look).id(v.version)
+        }
     }
 }
 
@@ -444,11 +465,13 @@ private struct ArtifactVersionThumb: View {
     private var selected: Bool { model.shown == version.version }
     private var name: String { ArtifactVersionText.name(version.version, current: model.card.version) }
 
+    private func pick() {
+        Haptics.play(.switchChoice)
+        model.selected = version.version == model.card.version ? nil : version.version
+    }
+
     var body: some View {
-        Button {
-            Haptics.play(.switchChoice)
-            model.selected = version.version == model.card.version ? nil : version.version
-        } label: {
+        Button(action: pick) {
             VStack(spacing: 6) {
                 ZStack {
                     FStyle.hex(look.page)
@@ -472,9 +495,10 @@ private struct ArtifactVersionThumb: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), \(ArtifactVersionText.detail(version))")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(.default, pick) // `children: .ignore` drops the action of the button
         .accessibilityIdentifier("fd.artifact.version.\(version.version)")
-        .task(id: "\(version.version == model.card.version)-\(look.script.hashValue)") {
-            await model.loadPage(version.version)
+        .task(id: "\(version.version == model.card.version)-\(model.html(version.version) == nil)-\(look.script.hashValue)") {
+            await model.loadPage(version.version) // a page that loads later, after Retry, brings its picture
             guard let html = model.html(version.version) else { return }
             picture = await ArtifactPictures.shared.picture(ArtifactPictureRequest(
                 artifact: model.card.id, version: version.version, html: html,

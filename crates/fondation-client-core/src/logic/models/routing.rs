@@ -251,7 +251,10 @@ pub fn claude_supports_fast_mode(model_id: String) -> bool {
 }
 
 /// Options of a turn, as the composer keeps them and the outbox saves them.
-#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Record,
+)]
+#[serde(default)]
 pub struct TurnOptions {
     #[uniffi(default = None)]
     pub effort: Option<String>,

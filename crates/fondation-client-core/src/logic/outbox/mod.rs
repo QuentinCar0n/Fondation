@@ -3,3 +3,4 @@
 pub mod drafts;
 pub mod messages;
 pub mod send_state;
+pub mod tasks;

@@ -1,0 +1,34 @@
+id: ART1
+title: A card whose picture did not come says so and draws it again with Retry (Mac and iPhone)
+persona: P2
+lane: [nightly]
+# Issue #30. The first picture of the card is refused by a test hook (Debug builds only): a page is in its
+# message, so taking a file away from the daemon does not make this state.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - daemon: { create_thread: { title: "ART1 picture ${uid}" } }
+  - daemon: { send: "/echo The chart of the week." }
+  - daemon: { settle: true }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${thread}", "chart"]
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system", "-FONDATION_TEST_ARTIFACT_PICTURE_FAIL", "1"] }
+  - ios: { visible: "Preview did not load", timeout_ms: 20000 }
+  - ios: { min_size: "fd.artifact.retry", size: 44 }
+  - ios: { screenshot: "ART1-no-picture" }
+  - ios: { tap: "fd.artifact.retry" }
+  - ios: { gone: "fd.artifact.retry", timeout_ms: 20000 }
+  - ios: { gone: "Preview did not load", timeout_ms: 2000 }
+  - ios: { screenshot: "ART1-picture-back" }
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.viewer", timeout_ms: 8000 }
+  - ios: { tap: "fd.artifact.close" }
+  - ios: { gone: "fd.artifact.viewer", timeout_ms: 5000 }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_TEST_ARTIFACT_PICTURE_FAIL: "1" } }
+  - mac: { visible: "Preview did not load", timeout_ms: 20000 }
+  - mac: { screenshot: "ART1-no-picture" }
+  - mac: { press: "fd.artifact.retry" }
+  - mac: { gone: "fd.artifact.retry", timeout_ms: 20000 }
+  - mac: { screenshot: "ART1-picture-back" }
+teardown:
+  - mac: { launch: true, env: {} }
+  - simulator: { appearance: "dark" }

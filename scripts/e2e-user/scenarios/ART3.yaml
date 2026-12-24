@@ -1,0 +1,58 @@
+id: ART3
+title: iPhone change typed by hand in the viewer, with the link and during a cut, sent once and never shown raw
+persona: P3
+lane: [nightly]
+devices: [ios]
+# Issues #31 and #16. The message carries one line for the agent, "[Artifact art_...]". The person sees a chip,
+# in the bubble, in the row of a message that waits, and over the field when that message is edited.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { create_thread: { title: "ART3 change ${uid}" } }
+  - daemon: { send: "/echo The chart of the week." }
+  - daemon: { settle: true }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${thread}", "chart"]
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2500
+  # Typed on the keyboard, with the link.
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - ios: { screenshot: "ART3-field-empty" }
+  - ios: { type: "fd.artifact.ask", text: "Make the bars thinner ${uid}" }
+  - ios: { screenshot: "ART3-field-typed" }
+  - ios: { tap: "fd.artifact.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('Make the bars thinner') && text.includes('[Artifact art_')) == 1", timeout_ms: 10000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 30000 }
+  - ios: { tap: "fd.artifact.close" }
+  - ios: { gone: "fd.artifact.viewer", timeout_ms: 5000 }
+  - ios: { visible: "fd.artifact.chip", timeout_ms: 8000 }
+  - ios: { gone: "[Artifact art_", timeout_ms: 1000 }
+  - ios: { screenshot: "ART3-sent" }
+  # The same during a cut.
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - net: { cut_ms: 60000 }
+  - ios: { type: "fd.artifact.ask", text: "Add the goal line ${uid}" }
+  - ios: { tap: "fd.artifact.send" }
+  - ios: { visible: "Will send when connected", timeout_ms: 15000 }
+  - ios: { screenshot: "ART3-viewer-waits" }
+  - ios: { tap: "fd.artifact.close" }
+  - ios: { gone: "fd.artifact.viewer", timeout_ms: 5000 }
+  - ios: { visible: "fd.message.outbox", timeout_ms: 5000 }
+  - ios: { gone: "[Artifact art_", timeout_ms: 1000 }
+  - ios: { screenshot: "ART3-chat-waits" }
+  # Edit: the words are in the field, the artifact is a chip over it.
+  - ios: { tap: "Edit pending message" }
+  - ios: { visible: "fd.artifact.draft", timeout_ms: 5000 }
+  - ios: { min_size: "fd.artifact.draft.remove", size: 44 }
+  - ios: { gone: "[Artifact art_", timeout_ms: 1000 }
+  - ios: { screenshot: "ART3-edit-chip" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { gone: "fd.artifact.draft", timeout_ms: 5000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('Add the goal line') && text.includes('[Artifact art_')) == 1", timeout_ms: 90000 }
+  - sleep: 8000
+  - check: { daemon: "count(items where kind=='user_message' && text.includes('Add the goal line')) == 1", blocking: true }
+  - ios: { gone: "fd.message.outbox", timeout_ms: 5000 }
+  - ios: { screenshot: "ART3-left-by-itself" }
+teardown:
+  - simulator: { appearance: "dark" }

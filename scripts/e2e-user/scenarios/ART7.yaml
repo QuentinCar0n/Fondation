@@ -1,0 +1,277 @@
+id: ART7
+title: Every ready-made block in light, dark and the largest text (iPhone and Mac)
+persona: P2
+lane: [nightly]
+# Issue #32. The 13 blocks of design/artifacts/blocks.html in four pages, each opened in the viewer. The field
+# under the page is in every capture: "Ask for a change" must be whole at the largest text, on the iPhone Duo too.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - daemon: { create_thread: { title: "ART7 blocks 1 ${uid}" }, as: page1 }
+  - daemon: { send: "/echo Blocks, page 1.", thread: "${page1}" }
+  - set: { thread: "${page1}" }
+  - daemon: { settle: true }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${page1}", "blocks", "1"]
+  - daemon: { create_thread: { title: "ART7 blocks 2 ${uid}" }, as: page2 }
+  - daemon: { send: "/echo Blocks, page 2.", thread: "${page2}" }
+  - set: { thread: "${page2}" }
+  - daemon: { settle: true }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${page2}", "blocks", "2"]
+  - daemon: { create_thread: { title: "ART7 blocks 3 ${uid}" }, as: page3 }
+  - daemon: { send: "/echo Blocks, page 3.", thread: "${page3}" }
+  - set: { thread: "${page3}" }
+  - daemon: { settle: true }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${page3}", "blocks", "3"]
+  - daemon: { create_thread: { title: "ART7 blocks 4 ${uid}" }, as: page4 }
+  - daemon: { send: "/echo Blocks, page 4.", thread: "${page4}" }
+  - set: { thread: "${page4}" }
+  - daemon: { settle: true }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${page4}", "blocks", "4"]
+  # iPhone, light.
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${page1}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "ART7-light-1-top" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-light-1-down1" }
+  - ios: { launch: ["-FONDATION_THREAD", "${page2}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "ART7-light-2-top" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-light-2-down1" }
+  - ios: { launch: ["-FONDATION_THREAD", "${page3}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "ART7-light-3-top" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-light-3-down1" }
+  - ios: { launch: ["-FONDATION_THREAD", "${page4}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "ART7-light-4-top" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-light-4-down1" }
+  # iPhone, dark.
+  - simulator: { appearance: "dark", content_size: "large" }
+  - daemon: { settings: { theme: "dark" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${page1}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "ART7-dark-1-top" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-dark-1-down1" }
+  - ios: { launch: ["-FONDATION_THREAD", "${page2}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "ART7-dark-2-top" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-dark-2-down1" }
+  - ios: { launch: ["-FONDATION_THREAD", "${page3}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "ART7-dark-3-top" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-dark-3-down1" }
+  - ios: { launch: ["-FONDATION_THREAD", "${page4}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "ART7-dark-4-top" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-dark-4-down1" }
+  # iPhone, largest.
+  - simulator: { appearance: "light", content_size: "accessibility-extra-extra-extra-large" }
+  - daemon: { settings: { theme: "light" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${page1}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "ART7-largest-1-top" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-1-down1" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-1-down2" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-1-down3" }
+  - ios: { launch: ["-FONDATION_THREAD", "${page2}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "ART7-largest-2-top" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-2-down1" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-2-down2" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-2-down3" }
+  - ios: { launch: ["-FONDATION_THREAD", "${page3}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "ART7-largest-3-top" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-3-down1" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-3-down2" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-3-down3" }
+  - ios: { launch: ["-FONDATION_THREAD", "${page4}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "ART7-largest-4-top" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-4-down1" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-4-down2" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-4-down3" }
+  # A capture is the largest window of the app: the main one is made smaller than the viewer.
+  # Mac, light.
+  - daemon: { settings: { theme: "light" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${page1}" } }
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card" }
+  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
+  - sleep: 2000
+  - mac: { screenshot: "ART7-light-1" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${page2}" } }
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card" }
+  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
+  - sleep: 2000
+  - mac: { screenshot: "ART7-light-2" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${page3}" } }
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card" }
+  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
+  - sleep: 2000
+  - mac: { screenshot: "ART7-light-3" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${page4}" } }
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card" }
+  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
+  - sleep: 2000
+  - mac: { screenshot: "ART7-light-4" }
+  # Mac, dark.
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${page1}" } }
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card" }
+  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
+  - sleep: 2000
+  - mac: { screenshot: "ART7-dark-1" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${page2}" } }
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card" }
+  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
+  - sleep: 2000
+  - mac: { screenshot: "ART7-dark-2" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${page3}" } }
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card" }
+  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
+  - sleep: 2000
+  - mac: { screenshot: "ART7-dark-3" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${page4}" } }
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card" }
+  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
+  - sleep: 2000
+  - mac: { screenshot: "ART7-dark-4" }
+  # Mac, largest.
+  - daemon: { settings: { theme: "light" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${page1}", E2E_TEXT_SIZE: "20" } }
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card" }
+  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
+  - sleep: 2000
+  - mac: { screenshot: "ART7-largest-1" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${page2}", E2E_TEXT_SIZE: "20" } }
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card" }
+  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
+  - sleep: 2000
+  - mac: { screenshot: "ART7-largest-2" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${page3}", E2E_TEXT_SIZE: "20" } }
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card" }
+  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
+  - sleep: 2000
+  - mac: { screenshot: "ART7-largest-3" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${page4}", E2E_TEXT_SIZE: "20" } }
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card" }
+  - mac: { visible: "fd.artifact.ask", timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
+  - sleep: 2000
+  - mac: { screenshot: "ART7-largest-4" }
+teardown:
+  - mac: { launch: true, env: {} }
+  - daemon: { settings: { theme: "system" } }
+  - simulator: { appearance: "dark", content_size: "large" }

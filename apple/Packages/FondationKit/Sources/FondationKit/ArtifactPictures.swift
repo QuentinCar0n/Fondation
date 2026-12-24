@@ -44,6 +44,9 @@ final class ArtifactPictures {
     /// when the card left the screen before its turn.
     func picture(_ request: ArtifactPictureRequest) async -> CGImage? {
         let key = request.key
+        #if DEBUG
+        if refuses(key) { return nil }
+        #endif
         if let hit = ready(key) { return hit }
         let file = Self.folder.appendingPathComponent(key + ".png")
         if let saved = await Self.read(file) {
@@ -63,6 +66,18 @@ final class ArtifactPictures {
         trimmed = true
         return drawn
     }
+
+    #if DEBUG
+    private var refused: Set<String> = []
+
+    /// Test hook: FONDATION_TEST_ARTIFACT_PICTURE_FAIL=1 (launch argument on iOS, environment on the Mac).
+    /// The first picture of each card does not come, the one after Retry does (scenario ART1).
+    private func refuses(_ key: String) -> Bool {
+        let name = "FONDATION_TEST_ARTIFACT_PICTURE_FAIL"
+        let on = UserDefaults.standard.string(forKey: name) ?? ProcessInfo.processInfo.environment[name]
+        return on == "1" && refused.insert(key).inserted
+    }
+    #endif
 
     private func keep(_ image: CGImage, _ key: String) {
         memory.setObject(image, forKey: key as NSString, cost: image.bytesPerRow * image.height)

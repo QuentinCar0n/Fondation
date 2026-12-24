@@ -122,6 +122,7 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.artifact.card` | Card of an artifact in a conversation (one per artifact, repeated) | `Version <n>` from the second version on. The label says the title, the type and the state |
 | `fd.artifact.retry` | Try again, on a card that failed or could not load | |
 | `fd.artifact.chip` | Under a message that asks for a change: the artifact it is about | |
+| `fd.artifact.draft` / `.remove` | Over the message field: the artifact the draft asks to change, and the cross that removes it | |
 | `fd.artifact.viewer` | Full screen (iOS) or window (Mac) of an artifact | |
 | `fd.artifact.close` / `.share` / `.compare` / `.versions` | Its controls | |
 | `fd.artifact.version.<n>` | One version in the version strip | |

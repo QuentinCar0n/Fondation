@@ -1,0 +1,53 @@
+id: ART5
+title: An artifact saved as a PDF and shared is a real file (iPhone and Mac)
+persona: P2
+lane: [nightly]
+# Issue #31. iPhone: Save as PDF through the Files sheet, the file is found on the simulator, then the share sheet
+# opens on a file. Mac: Save as PDF through the save panel, into the folder of the run.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { create_thread: { title: "ART5 files ${uid}" } }
+  - daemon: { send: "/echo The chart of the week." }
+  - daemon: { settle: true }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${thread}", "chart"]
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2500
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.viewer", timeout_ms: 8000 }
+  - sleep: 1500
+  - sh: "touch '${out}/art5-start'"
+  - ios: { tap: "fd.artifact.share" }
+  - ios: { screenshot: "ART5-menu" }
+  - ios: { tap: "Save as PDF" }
+  - sleep: 4000
+  - ios: { screenshot: "ART5-files-sheet" }
+  # The button of the Files sheet is "Save" or "Move", with the language of the simulator in English.
+  - ios: { tap: "Save" }
+  - sleep: 2500
+  - ios: { screenshot: "ART5-saved" }
+  - sh: "for d in $(xcrun simctl list devices booted | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}'); do find ~/Library/Developer/CoreSimulator/Devices/$d/data/Containers -name 'Focus time this week*.pdf' -newer '${out}/art5-start' 2>/dev/null; done | head -1 > '${out}/art5-path'; f=$(cat '${out}/art5-path'); test -n \"$f\" && head -c 5 \"$f\" | grep -q '%PDF-' && cp \"$f\" '${out}/ART5-ios.pdf'"
+  - ios: { tap: "fd.artifact.share" }
+  - ios: { tap: "Share" }
+  - sleep: 4000
+  - ios: { screenshot: "ART5-share-sheet" }
+  - ios: { visible: "Focus time this week" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { press: "fd.artifact.card" }
+  - mac: { visible: "fd.artifact.share", timeout_ms: 8000 }
+  - sleep: 1500
+  - mac: { press: "fd.artifact.share" }
+  - sleep: 600
+  - mac: { press: "Save as PDF" }
+  - sleep: 3000
+  - mac: { screenshot: "ART5-save-panel" }
+  # A path typed in the name field: the panel opens "Go to folder" on the first slash.
+  - mac: { type: "saveAsNameTextField", text: "${out}/ART5-mac.pdf" }
+  - mac: { key: "return" }
+  - sleep: 1200
+  - mac: { key: "return" }
+  - sleep: 2500
+  - sh: "find '${out}' -name 'ART5-mac*.pdf' | head -1 | xargs -I{} head -c 5 '{}' | grep -q '%PDF-'"
+teardown:
+  - mac: { launch: true, env: {} }
+  - simulator: { appearance: "dark" }

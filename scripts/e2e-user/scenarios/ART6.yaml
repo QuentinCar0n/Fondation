@@ -1,0 +1,28 @@
+id: ART6
+title: Mac scroll of a long chat with 10 artifacts is as steady as the same chat without
+persona: P2
+lane: [nightly]
+devices: [mac]
+# Issue #30. The same 40 turns twice. The rows on screen move by the wheel step only, and the list does move.
+steps:
+  - daemon: { create_thread: { title: "ART6 text only ${uid}" }, as: plain }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${plain}", "long", "0"]
+  - daemon: { create_thread: { title: "ART6 ten artifacts ${uid}" }, as: cards }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${cards}", "long", "10"]
+  - mac: { launch: true, env: { FONDATION_THREAD: "${plain}" } }
+  - mac: { visible: "fd.message.assistant", timeout_ms: 20000 }
+  - sleep: 4000
+  - mac: { scroll_probe: { target: "fd.thread.view", steps: 30, dy: 160, max_jump: 24 } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${cards}" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 4000
+  - mac: { screenshot: "ART6-end" }
+  # First pass: the pictures are drawn on the way. Second pass, from the end again: they are ready.
+  - mac: { scroll_probe: { target: "fd.thread.view", steps: 30, dy: 160, max_jump: 24 } }
+  - mac: { screenshot: "ART6-middle" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${cards}" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 4000
+  - mac: { scroll_probe: { target: "fd.thread.view", steps: 30, dy: 160, max_jump: 24 } }
+teardown:
+  - mac: { launch: true, env: {} }

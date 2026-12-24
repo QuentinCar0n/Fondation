@@ -1,0 +1,29 @@
+id: ART4
+title: Mac "Edit from here" on a change keeps the artifact as a chip, never as text
+persona: P4
+lane: [nightly]
+devices: [mac]
+# Issue #31. The line for the agent leaves the words when a message comes back to the field and returns when it is sent.
+steps:
+  - daemon: { settings: { theme: "light" } }
+  - daemon: { create_thread: { title: "ART4 edit ${uid}" } }
+  - daemon: { send: "/echo The chart of the week." }
+  - daemon: { settle: true }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${thread}", "chart"]
+  - let: { artifact: "items.find((i) => i.kind.artifact).kind.artifact.id" }
+  - daemon: { dispatch: { type: send_turn, thread_id: "${thread}", run_id: "run_art4_${uid}", text: "/echo Thinner bars\n\n[Artifact ${artifact}, version 1, \"Focus time this week\"]", attachments: [] } }
+  - daemon: { settle: true }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "fd.artifact.chip", timeout_ms: 20000 }
+  - mac: { screenshot: "ART4-sent" }
+  - mac: { press: "Edit from here" }
+  - mac: { press: "Revert and keep changes" }
+  - mac: { visible: "fd.artifact.draft", timeout_ms: 8000 }
+  - mac: { value: "fd.composer.field", equals: "/echo Thinner bars", timeout_ms: 5000 }
+  - mac: { screenshot: "ART4-edit-from-here" }
+  - mac: { press: "fd.composer.send" }
+  - mac: { gone: "fd.artifact.draft", timeout_ms: 5000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('Thinner bars') && text.includes('[Artifact art_')) == 1", timeout_ms: 15000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+teardown:
+  - mac: { launch: true, env: {} }

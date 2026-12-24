@@ -6,15 +6,20 @@ devices: [mac, ios]
 # Issue #23. A turn writes for 6 s, then ends: the live line folds away and the words already on
 # screen, the question and the first line of the answer, stay where they are. The live line leaves with
 # the first word of the answer, so no step waits for it. The place is taken after "Step 9", when no
-# new line of text comes any more on the Mac. The film of the run shows the end. The Mac has no Reduce
+# new line of text comes any more on the Mac. The film of the run shows the end on the iPhone. The film of
+# a Mac window has too few frames: there the app writes where each message is at every layout pass
+# (FONDATION_PLACE_PROBE), and checks/places.mjs fails on a jump of one frame. The Mac has no Reduce
 # Motion part: that setting is the one of the whole Mac.
 steps:
   - simulator: { appearance: "light", content_size: "large" }
   - daemon: { create_thread: { title: "ET1 end of a turn" } }
-  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_PLACE_PROBE: "${out}/ET1-places.jsonl" } }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
   - both: { visible: "fd.thread.view", timeout_ms: 15000 }
   - daemon: { send: "/longturn 6" }
+  - mac: { visible: "Step 1 done", timeout_ms: 5000 }
+  - sleep: 300
+  - let: { writes: "Date.now()" }
   - wait: { daemon: "count(items where kind=='assistant_message' && text.includes('Step 9 done')) == 1", timeout_ms: 8000 }
   - mac: { place: "/longturn 6", as: mac_before }
   - ios: { place: "/longturn 6", as: ios_before }
@@ -29,10 +34,13 @@ steps:
   - ios: { same_place: ios_before }
   - mac: { same_place: mac_answer }
   - ios: { same_place: ios_answer }
+  - let: { ended: "Date.now()" }
+  - sh: "node scripts/e2e-user/checks/places.mjs '${out}/ET1-places.jsonl' --from ${writes} --to ${ended}"
   - both: { screenshot: "ET1-ended" }
   # The same with a step before the answer: its closed fold is there from the first word.
   - daemon: { send: "/longturn 6 steps" }
   - wait: { daemon: "count(items where kind=='assistant_message' && text.includes('Step 9 done')) == 2", timeout_ms: 9000 }
+  - let: { writes: "Date.now()" }
   - mac: { place: "/longturn 6 steps", as: mac_steps }
   - ios: { place: "/longturn 6 steps", as: ios_steps }
   - both: { screenshot: "ET1-steps-running" }
@@ -42,6 +50,8 @@ steps:
   - sleep: 600
   - mac: { same_place: mac_steps }
   - ios: { same_place: ios_steps }
+  - let: { ended: "Date.now()" }
+  - sh: "node scripts/e2e-user/checks/places.mjs '${out}/ET1-places.jsonl' --from ${writes} --to ${ended}"
   - both: { screenshot: "ET1-steps-ended" }
   # iPhone with Reduce Motion (a setting of the simulator, put back after).
   - script: ["scripts/e2e-user/c2-a11y.sh", "on"]

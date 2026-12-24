@@ -422,11 +422,13 @@ public struct TurnItemRow: View {
                 .firstMessageFlight(item.id) // a new chat: it rises from the composer (#26)
                 .accessibilityElement(children: .contain)
                 .e2eMarker("fd.message.user", value: item.id)
+                .placeProbe(item.id)
 
         case "assistant_message":
             TimelineAssistantMessageRow(item: item, callbacks: callbacks)
                 .accessibilityElement(children: .contain)
                 .e2eMarker("fd.message.assistant", value: item.id)
+                .placeProbe(item.id)
 
         case "reasoning":
             TimelineReasoningRow(item: item, inProgress: item.runId == workingRunId && item.kind.durationMs == nil)

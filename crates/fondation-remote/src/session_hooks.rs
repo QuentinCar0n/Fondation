@@ -2,7 +2,7 @@
 //! `Hooks::session_mcp` and never names a feature.
 //!
 //! Registered once per runtime, in the order agents always saw the servers: browser, devices,
-//! (the bot's servers), device connectors, OnePass, memory, widgets, health, mail, then the
+//! (the bot's servers), device connectors, OnePass, secrets, memory, widgets, health, mail, then the
 //! rules of what an agent shows in the chat (a note, no server) and the coordinator. The bots
 //! decorator gives a bot home thread its own primary endpoint and its servers after the
 //! devices; a webhook turn of a bot gets the bot's servers alone, with no primary endpoint
@@ -15,7 +15,7 @@ use fondation_providers::SessionMcp;
 
 use crate::{
     FondationRuntime, agent_browser, agent_devices, apple_mail, bots_glue, coordinator_mcp,
-    device_connectors, health, memory_backup, widgets,
+    device_connectors, health, memory_backup, secret_mcp, widgets,
 };
 
 /// Which server a [`Provider`] adds.
@@ -25,6 +25,7 @@ enum Kind {
     Devices,
     DeviceConnectors,
     OnePass,
+    Secrets,
     Memory,
     Widgets,
     Health,
@@ -45,6 +46,7 @@ impl SessionMcpProvider for Provider {
             Kind::Devices => "devices",
             Kind::DeviceConnectors => "device-connectors",
             Kind::OnePass => "onepass",
+            Kind::Secrets => "secrets",
             Kind::Memory => "memory",
             Kind::Widgets => "widgets",
             Kind::Health => "health",
@@ -77,6 +79,8 @@ impl SessionMcpProvider for Provider {
                 },
                 None => SessionMcp::default(),
             },
+            // `request_secret`: every chat, bot, automation and scheduled task (#2).
+            Kind::Secrets => secret_mcp::session_for(ctx),
             // Conversation backup as memory, and the project's MEMORY.md when "Use memory in
             // new threads" is on.
             Kind::Memory => memory_backup::session_for(&rt, thread_id),
@@ -131,6 +135,7 @@ pub(crate) fn install(rt: &Arc<FondationRuntime>, hooks: &mut Hooks) {
         Kind::Devices,
         Kind::DeviceConnectors,
         Kind::OnePass,
+        Kind::Secrets,
         Kind::Memory,
         Kind::Widgets,
         Kind::Health,

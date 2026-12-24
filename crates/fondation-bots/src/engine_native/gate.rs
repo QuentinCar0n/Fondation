@@ -121,6 +121,36 @@ pub trait ToolGate: Send + Sync {
     async fn visual(&self, _turn: &NativeTurnRef, tool: &str, _: Value) -> Result<String, String> {
         Err(format!("{tool}: not available"))
     }
+    /// `request_secret`, in the bot's own chat. The person answers its card; the text names
+    /// files, never a value.
+    async fn secret(&self, _turn: &NativeTurnRef, _args: Value) -> Result<String, String> {
+        Err("request_secret: not available".into())
+    }
+}
+
+/// The outcome with the key masked in every text: helper result, error text, MCP text parts.
+pub(crate) fn redacted(mut out: GateOutcome, redactor: &Redactor) -> GateOutcome {
+    if redactor.is_empty() {
+        return out;
+    }
+    match &mut out.result {
+        Ok(resp) => {
+            if let Some(r) = resp.result.as_mut() {
+                redactor.redact_json(r);
+            }
+        }
+        Err(text) => *text = redactor.redact(text).into_owned(),
+    }
+    if let Some(parts) = out.mcp.get_mut("content").and_then(Value::as_array_mut) {
+        for part in parts {
+            if part["type"] == "text"
+                && let Some(Value::String(t)) = part.get_mut("text")
+            {
+                *t = redactor.redact(t).into_owned();
+            }
+        }
+    }
+    out
 }
 
 /// `(text, is_error)` of a bot tool as the gate answers it.

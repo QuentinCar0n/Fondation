@@ -103,6 +103,14 @@ pub trait BotHost: Send + Sync {
         let text = format!("{tool}: not available");
         Box::pin(std::future::ready(Err(text)))
     }
+    /// `request_secret` in a home thread: waits for the person, answers with paths of files,
+    /// never with a value. The default (a host without password managers) refuses.
+    fn request_secret(&self, _thread_id: &str, _args: Value) -> ShowFuture {
+        Box::pin(std::future::ready(Err(
+            "request_secret: not available".into()
+        )))
+    }
 }
 
+/// The answer of a tool the daemon runs for a bot: its text, `Err` for an error.
 pub type ShowFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Send>>;

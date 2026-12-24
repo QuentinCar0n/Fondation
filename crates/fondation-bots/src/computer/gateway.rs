@@ -22,7 +22,7 @@ use crate::approvals::{CardAnswer, PendingCard};
 use crate::computer::tools::computer_tool_specs;
 use crate::computer::{HelperError, HelperRequest, HelperResponse, InspectResult, inspect_in};
 use crate::engine_native::gate::{
-    ActionGrant, GateOutcome, NativeJournal, NativeTurnRef, ToolGate, split_result,
+    ActionGrant, GateOutcome, NativeJournal, NativeTurnRef, ToolGate, redacted, split_result,
 };
 use crate::engine_native::redact::Redactor;
 use crate::host::{BotEvent, CardRequest};
@@ -211,31 +211,6 @@ fn stored_turn_bot(rt: &BotsRuntime, turn: &NativeTurnRef) -> Result<Bot, &'stat
     }
 }
 
-/// The outcome with the key masked in every text: helper result, error text, MCP text parts.
-fn redacted(mut out: GateOutcome, redactor: &Redactor) -> GateOutcome {
-    if redactor.is_empty() {
-        return out;
-    }
-    match &mut out.result {
-        Ok(resp) => {
-            if let Some(r) = resp.result.as_mut() {
-                redactor.redact_json(r);
-            }
-        }
-        Err(text) => *text = redactor.redact(text).into_owned(),
-    }
-    if let Some(parts) = out.mcp.get_mut("content").and_then(Value::as_array_mut) {
-        for part in parts {
-            if part["type"] == "text"
-                && let Some(Value::String(t)) = part.get_mut("text")
-            {
-                *t = redactor.redact(t).into_owned();
-            }
-        }
-    }
-    out
-}
-
 /// The [`ToolGate`] of the native engine, over the daemon's bot runtime. The engines are built
 /// before the runtime that holds them: the gate is created empty and [`install`]ed once the
 /// runtime exists (until then it refuses every call and reads as stopped). The runtime then
@@ -314,6 +289,11 @@ impl ToolGate for SupervisorToolGate {
     ) -> Result<String, String> {
         let rt = self.rt().ok_or(HELPER_UNAVAILABLE_TEXT)?;
         split_result(crate::local_data::call_text(rt, &turn.bot, tool, args).await)
+    }
+
+    async fn secret(&self, turn: &NativeTurnRef, args: Value) -> Result<String, String> {
+        let rt = self.rt().ok_or(HELPER_UNAVAILABLE_TEXT)?;
+        rt.host.request_secret(&turn.thread_id, args).await
     }
 
     async fn visual(&self, turn: &NativeTurnRef, tool: &str, v: Value) -> Result<String, String> {

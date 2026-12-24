@@ -138,7 +138,7 @@ pub fn local_tool_specs() -> Vec<ToolSpec> {
 /// Tools of a vendor: OpenAI and xAI get the twelve computer tools plus the local ones;
 /// Anthropic gets the toolset, the six computer tools no member covers and the local ones.
 /// Every vendor then gets the five proactive tools (open loops, memory suggestions) and the two
-/// that show something in the chat.
+/// that show something in the chat, and `request_secret`.
 pub fn catalog_for(vendor: NativeVendor) -> ToolCatalog {
     let computer = computer_tool_specs();
     let (custom, anthropic_toolset) = match vendor {
@@ -157,6 +157,7 @@ pub fn catalog_for(vendor: NativeVendor) -> ToolCatalog {
     custom.extend(crate::proactive::tools::tool_specs());
     custom.extend(crate::local_data::tool_specs());
     custom.extend(visual_tool_specs());
+    custom.push(secret_tool_spec());
     ToolCatalog {
         custom,
         anthropic_toolset,
@@ -174,6 +175,16 @@ fn visual_tool_specs() -> Vec<ToolSpec> {
             is_action: false,
         })
         .collect()
+}
+
+fn secret_tool_spec() -> ToolSpec {
+    let (name, description, input_schema) = fondation_mcp::secret_tool::native_spec();
+    ToolSpec {
+        name,
+        description,
+        input_schema,
+        is_action: false,
+    }
 }
 
 /// Anthropic custom tool entry.
@@ -250,6 +261,10 @@ pub enum Routed {
         tool: String,
         args: Value,
     },
+    /// `request_secret`, in the bot's own chat.
+    Secret {
+        args: Value,
+    },
     /// Refused before running; the text goes back to the model as an error result.
     Invalid(String),
 }
@@ -302,6 +317,10 @@ impl std::fmt::Debug for Routed {
             Routed::Visual { tool, args } => f
                 .debug_struct("Visual")
                 .field("tool", tool)
+                .field("arg_keys", &keys(args))
+                .finish(),
+            Routed::Secret { args } => f
+                .debug_struct("Secret")
                 .field("arg_keys", &keys(args))
                 .finish(),
             Routed::Invalid(m) => f.debug_tuple("Invalid").field(&chars(m)).finish(),
@@ -551,6 +570,12 @@ fn route_custom(name: &str, input: &Value) -> Result<Routed, String> {
                 args: input.clone(),
             })
         }
+        fondation_mcp::secret_tool::NAME => {
+            object(name, input)?;
+            Ok(Routed::Secret {
+                args: input.clone(),
+            })
+        }
         other => Err(format!("unknown tool {other}")),
     }
 }
@@ -676,7 +701,8 @@ mod tests {
                 "html_render",
                 "html_preview",
                 "html_read",
-                "media_send"
+                "media_send",
+                "request_secret"
             ]
         );
     }
@@ -705,7 +731,7 @@ mod tests {
             assert!(!c.anthropic_toolset);
             assert_eq!(
                 c.custom.len(),
-                21 + crate::proactive::tools::TOOL_NAMES.len()
+                22 + crate::proactive::tools::TOOL_NAMES.len()
                     + crate::local_data::TOOL_NAMES.len()
             );
             let names: Vec<_> = c.custom.iter().map(|s| s.name).collect();

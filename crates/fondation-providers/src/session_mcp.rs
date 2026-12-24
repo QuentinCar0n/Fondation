@@ -22,11 +22,25 @@ pub const MAIL_SERVER_NAME: &str = "fondation-mail";
 /// person's answer on the approval card.
 pub const MAIL_TOOL_TIMEOUT_SECS: u64 = 11 * 60;
 
+/// The server of `request_secret` (`fondation_remote::secret_mcp`).
+pub const SECRETS_SERVER_NAME: &str = "fondation-secrets";
+/// Codex tool timeout of [`SECRETS_SERVER_NAME`]: a request waits up to 10 minutes for the person,
+/// after the password managers gave their lists.
+pub const SECRETS_TOOL_TIMEOUT_SECS: u64 = 15 * 60;
+
+/// The device connectors (`fondation_remote::device_connectors::MCP_SERVER_NAME`).
+pub const DEVICE_SERVER_NAME: &str = "fondation-device";
+/// Codex tool timeout of [`DEVICE_SERVER_NAME`]: an approval card waits 3 minutes, then the
+/// value is read.
+pub const DEVICE_TOOL_TIMEOUT_SECS: u64 = 5 * 60;
+
 /// Codex tool timeout of the HTTP MCP server `name`.
 pub fn http_tool_timeout_secs(name: &str) -> u64 {
     match name {
         COMPUTER_SERVER_NAME => COMPUTER_TOOL_TIMEOUT_SECS,
         MAIL_SERVER_NAME => MAIL_TOOL_TIMEOUT_SECS,
+        SECRETS_SERVER_NAME => SECRETS_TOOL_TIMEOUT_SECS,
+        DEVICE_SERVER_NAME => DEVICE_TOOL_TIMEOUT_SECS,
         _ => HTTP_TOOL_TIMEOUT_SECS,
     }
 }
@@ -226,6 +240,25 @@ mod tests {
         assert_eq!(a[1]["name"], "onepass");
         assert_eq!(a[1]["env"], json!([]));
         assert!(a[1].get("type").is_none());
+    }
+
+    /// A tool that waits for the person has more time than its card.
+    #[test]
+    fn codex_waits_longer_than_a_card() {
+        let session = SessionMcp {
+            servers: ["fondation-secrets", "fondation-device", "fondation-mail"]
+                .map(|name| SessionMcpServer {
+                    name: name.into(),
+                    ..browser()
+                })
+                .into(),
+            notes: vec![],
+        };
+        let c = codex_config(&session).unwrap();
+        let secs = |name: &str| c[format!("mcp_servers.{name}")]["tool_timeout_sec"].as_u64();
+        assert!(secs("fondation-secrets") > Some(10 * 60));
+        assert!(secs("fondation-device") > Some(3 * 60));
+        assert!(secs("fondation-mail") > Some(10 * 60));
     }
 
     #[test]

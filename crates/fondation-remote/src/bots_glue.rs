@@ -549,6 +549,14 @@ impl BotHost for RuntimeBotHost {
         crate::artifacts::show_for_bot(self.rt(), thread_id, tool, args)
     }
 
+    fn request_secret(
+        &self,
+        thread_id: &str,
+        args: serde_json::Value,
+    ) -> fondation_bots::host::ShowFuture {
+        crate::secret_mcp::request_for_bot(self.rt(), thread_id, &args)
+    }
+
     fn publish(&self, ev: BotEvent) {
         let Ok(rt) = self.rt() else { return };
         // A stop, a pause and a removal end what the bot left behind (C-1): its scheduled

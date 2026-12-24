@@ -10,6 +10,10 @@ the daemon sends and accepts, section 7 names the Swift files to change.
 
 ## 1. The rule
 
+Every agent has the tool `request_secret`: chats, bots, automations and scheduled tasks get it from
+the session server `fondation-secrets` (section 6c), native bots from their own engine, agents that
+the user connected to `/mcp` from there.
+
 One function decides: `SecretBroker::resolve` (`crates/fondation-runtime/src/secrets/`, held as
 `rt.secrets`). Its callers:
 
@@ -292,6 +296,25 @@ The push of a secret card has its own category, also when the chat is a bot's:
 
 It never uses `fondation.approval`, which holds "Allow for this session". When the account service
 refuses the category (HTTP 400), the daemon sends the notice as `info`, without a button.
+
+## 6c. How an agent gets the tool
+
+`fondation-secrets` (`crates/fondation-remote/src/secret_mcp.rs`, `/mcp/secrets/{thread_id}`) offers
+`request_secret` and nothing else. Every turn that has an MCP session gets it, with a short note: call
+the tool, never ask for a secret in a message. Name, text and schema are in
+`crates/fondation-mcp/src/secret_tool.rs`, shared with `/mcp` and with the native bots engine.
+
+- The chat of a request is the one in the path, checked against the bearer token of the thread.
+  `thread_id` and `value` in the arguments are not used.
+- A native bot has no browser tools, so its value is always a file (`delivery: file`), to read inside
+  the command that needs it. A stop of the turn closes the card. A turn that a webhook started has no
+  Fondation tool, this one included.
+- The tool waits up to 10 minutes. Codex gets `tool_timeout_sec` 900 for this server and 300 for
+  `fondation-device`. A client that accepts `text/event-stream` gets its stream at once and
+  `notifications/progress` every 15 seconds (`mcp_wait.rs`): Claude Code ends a call whose answer
+  does not start within 60 seconds, or that reports nothing for 5 minutes.
+- An ACP agent that does not announce `mcpCapabilities.http` gets no HTTP server, so it has no
+  `request_secret`.
 
 ## 7. Swift files to change
 

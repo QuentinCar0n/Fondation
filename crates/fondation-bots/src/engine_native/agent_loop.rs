@@ -529,7 +529,10 @@ impl Run<'_, '_> {
             Routed::Proactive { tool, args } | Routed::LocalData { tool, args } => {
                 computer_row(self.turn, tool, args)
             }
-            Routed::Invalid(_) | Routed::Team { .. } | Routed::Visual { .. } => return,
+            Routed::Invalid(_)
+            | Routed::Team { .. }
+            | Routed::Visual { .. }
+            | Routed::Secret { .. } => return,
         };
         set_status(&mut row, RowStatus::Stopped, None, None);
         self.emit(&row).await;
@@ -561,6 +564,25 @@ impl Run<'_, '_> {
             Routed::Proactive { tool, args } => self.proactive(&tool, &args).await,
             Routed::LocalData { tool, args } => self.local_data(&tool, &args).await,
             Routed::Visual { tool, args } => self.visual(&tool, args).await,
+            Routed::Secret { args } => self.secret(args).await,
+        }
+    }
+
+    /// `request_secret`: its card is its row. A webhook turn gets none, as it gets no Fondation
+    /// tool with a provider engine (Ruling I10). A stop closes the card.
+    async fn secret(&self, mut args: Value) -> CallResult {
+        if self.cfg.origin == InboxOrigin::Webhook {
+            return CallResult::error("request_secret: not available in a webhook turn");
+        }
+        self.turn.redactor.redact_json(&mut args);
+        let answer = tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => return CallResult::stopped(),
+            a = self.deps.gate.secret(self.turn, args) => a,
+        };
+        match answer {
+            Ok(text) => CallResult::ok(bounded(&text, &self.turn.redactor)),
+            Err(text) => CallResult::error(bounded(&text, &self.turn.redactor)),
         }
     }
 

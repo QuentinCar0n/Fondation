@@ -36,8 +36,8 @@ fn clip(s: &str, max: usize) -> String {
 }
 
 /// The system prompt: persona, data rule, tool rule, folders, what to show in the
-/// chat (the rules every provider gets), locked screen, memory, recent
-/// actions and the frontmost app, in this order.
+/// chat (the rules every provider gets), how to ask for a secret, locked screen, memory,
+/// recent actions and the frontmost app, in this order.
 pub fn system_prompt(
     ctx: &TurnContext,
     vendor: NativeVendor,
@@ -62,6 +62,7 @@ pub fn system_prompt(
         ),
     ];
     parts.push(fondation_mcp::visual_tools::DESIGN_RULES.to_string());
+    parts.push(fondation_mcp::secret_tool::NATIVE_NOTE.to_string());
     if ctx.screen_locked {
         parts.push(LOCKED_RULE.to_string());
     }

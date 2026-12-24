@@ -84,7 +84,8 @@ async fn sends_documented_request_shape() {
             "html_render",
             "html_preview",
             "html_read",
-            "media_send"
+            "media_send",
+            "request_secret"
         ]
     );
     assert!(tools[1]["input_schema"].is_object() && tools[1]["description"].is_string());

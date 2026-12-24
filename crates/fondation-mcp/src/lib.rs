@@ -7,6 +7,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub mod secret_tool;
 pub mod visual_tools;
 
 /// Bridge implemented by `FondationRuntime` so every catalog tool executes a real daemon operation.
@@ -169,8 +170,8 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "request_secret",
-        description: "Get a secret you need (label, reason, url, item, fields, delivery secretRef|file, timeoutMs). Fondation looks in the user's password managers first and asks the user to approve the use; only a secret nobody saved is typed in a private card. Give url for a site's login, and item (title) when you know the saved item. Waits for the answer; returns a one-use secretRef, a file, or files, never the value. Other statuses say what to do in note: declined, timed_out, source_unavailable, use_manager, site_mismatch.",
+        name: secret_tool::NAME,
+        description: secret_tool::DESC,
         eager: false,
     },
     ToolSpec {

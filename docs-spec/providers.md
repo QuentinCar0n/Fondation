@@ -99,7 +99,9 @@ Indépendants des permissions :
 
 ## 5. Orchestration MCP & Toolkits exposés aux Agents
 
-`fondationd` injecte dans chaque thread un serveur MCP authentifié permettant à **n'importe quel agent** (Claude, Codex, ACP, ou agent externe connecté via OAuth PKCE sur `/mcp`) de piloter les fonctionnalités de l'application sans jamais perdre la résilience du tour si le serveur MCP est indisponible.
+`fondationd` offre un serveur MCP authentifié (`/mcp`) permettant à un agent externe connecté via OAuth PKCE de piloter les fonctionnalités de l'application sans jamais perdre la résilience du tour si le serveur MCP est indisponible.
+
+Les agents lancés par Fondation reçoivent des serveurs de session, chacun avec ses seuls outils : `fondation-browser`, `fondation-devices`, `fondation-secrets` (`request_secret`), `fondation-memory`, `fondation-widgets`, et ceux que les réglages ou le type de fil ajoutent. Les 16 toolkits ci-dessous sont ceux de `/mcp`, pour les agents externes connectés.
 
 ### Les 16 toolkits MCP à spécifier
 | Toolkit | Rôle & outils exposés |

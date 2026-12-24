@@ -63,6 +63,7 @@ pub(crate) mod memory_backup;
 pub use memory_backup::central::{
     disable_background_work as disable_memory_background_work, model_dir as memory_model_dir,
 };
+pub(crate) mod mcp_wait;
 pub(crate) mod merge_conflicts;
 pub(crate) mod mobile_pr;
 pub(crate) mod mobile_push;
@@ -99,6 +100,7 @@ pub(crate) mod review_guide;
 pub mod schedule_options;
 pub(crate) mod scm_discovery;
 pub(crate) mod screens_extras;
+pub(crate) mod secret_mcp;
 pub mod secret_providers;
 pub(crate) mod secret_requests;
 pub mod self_update;
@@ -1656,6 +1658,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(workspace_folder::workspace_folder_router().with_state(Arc::clone(rt.core())))
         .merge(turn_queue::turn_queue_router())
         .merge(coordinator_mcp::router())
+        .merge(secret_mcp::router())
         .merge(main_chat::router())
         .merge(follow_up_api::follow_up_router())
         .merge(notice_presence::notice_presence_router())

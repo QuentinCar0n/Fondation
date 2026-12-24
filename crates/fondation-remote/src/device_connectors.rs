@@ -1775,10 +1775,14 @@ async fn mcp_device(
         }
         return Json(Value::Array(out)).into_response();
     }
-    match handle_rpc(&st.hub, &thread, &req).await {
-        Some(v) => Json(v).into_response(),
-        None => StatusCode::ACCEPTED.into_response(),
+    if req.get("id").is_none() {
+        return StatusCode::ACCEPTED.into_response();
     }
+    let hub = Arc::clone(&st.hub);
+    // A tool can wait 3 minutes for its approval card.
+    let call = req.clone();
+    let answer = async move { handle_rpc(&hub, &thread, &call).await.unwrap_or_default() };
+    crate::mcp_wait::reply_when_ready(&headers, &req, answer).await
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {

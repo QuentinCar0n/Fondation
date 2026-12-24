@@ -70,7 +70,7 @@ steps:
   # Search, edit and delete it.
   - ios: { type: "#central-memory-search", text: "wednes" }
   - ios: { gone: "Answer in short sentences.", timeout_ms: 5000 }
-  - ios: { count: "#central-memory-row", equals: 1 }
+  - ios: { gone: "Staging deploys on Tuesday.", timeout_ms: 5000 }
   - sleep: 600
   - ios: { screenshot: "MEM1-search-light" }
   - ios: { tap: "Memory actions" }
@@ -84,7 +84,7 @@ steps:
   - let: { edited: "vars.list.json.memories.filter((m) => m.text.includes('at ten')).length" }
   - check: { daemon: "vars.edited === 1", blocking: true }
   - ios: { tap: "Memory actions" }
-  - ios: { tap: { label: "Delete" } }
+  - ios: { tap: "#trash" } # The keyboard has a key "delete".
   - ios: { visible: "#central-memory-delete-confirm", timeout_ms: 5000 }
   - sleep: 400
   - ios: { screenshot: "MEM1-delete-light" }
@@ -94,16 +94,29 @@ steps:
   - ios: { visible: "Answer in short sentences.", timeout_ms: 5000 }
 
   # Two past memories, Friday and Monday: Friday comes back in the place of Tuesday.
-  - ios: { swipe: "up" }
   - ios: { tap: "#central-memory-past", timeout_ms: 5000 }
   - ios: { visible: "Replaced by: Staging deploys on Tuesday.", timeout_ms: 5000 }
-  - ios: { count: "#central-memory-restore", equals: 2 }
+  - ios: { count: "#central-memory-unused-actions", equals: 2 }
+  - ios: { min_size: "#central-memory-unused-actions" }
   - sleep: 600
   - ios: { screenshot: "MEM1-past-light" }
-  - ios: { tap: { id: "central-memory-restore", index: 1 } }
+  - ios: { tap: { id: "central-memory-unused-actions", index: 1 } }
+  - ios: { tap: { label: "Use again" } }
   - ios: { visible: "Replaced by: Staging deploys on Friday.", timeout_ms: 8000 }
-  - ios: { tap: "Close" }
-  - ios: { gone: "Past memories", timeout_ms: 5000 }
+  # Delete the past Monday: asked first, then gone from the list and from the Mac.
+  - ios: { tap: { id: "central-memory-unused-actions", index: 1 } }
+  - ios: { tap: "#trash" } # The keyboard has a key "delete".
+  - ios: { visible: "#central-memory-delete-confirm", timeout_ms: 5000 }
+  - sleep: 400
+  - ios: { screenshot: "MEM1-past-delete-light" }
+  - ios: { tap: "#central-memory-delete-confirm" }
+  - ios: { gone: "Staging deploys on Monday.", timeout_ms: 8000 }
+  - ios: { count: "#central-memory-unused-actions", equals: 1 }
+  - daemon: { get: "/api/memories?status=active&closed=true", as: closed }
+  - let: { past: "vars.closed.json.memories.map((m) => m.text)" }
+  - check: { daemon: "vars.past.length === 1 && vars.past[0] === 'Staging deploys on Tuesday.'", blocking: true }
+  - ios: { tap: "#central-memory-close" }
+  - ios: { gone: "Replaced by:", timeout_ms: 5000 }
 
   # Dark, then the largest text: nothing is cut, the buttons stay on screen.
   - daemon: { send: "One more\n/learn\nrelease notes: Release notes are written before the build, never after it." }
@@ -144,7 +157,7 @@ steps:
   - mac: { visible: "The team meets in the blue room.", timeout_ms: 15000 }
   - mac: { press: "=central-memory-reject" }
   - mac: { visible: "Nothing to review", timeout_ms: 8000 }
-  - mac: { press: "AXButton|Memories" }
+  - mac: { press: "AXButton||Memories" }
   - mac: { press: "=central-memory-add" }
   - mac: { visible: "=central-memory-text", timeout_ms: 5000 }
   - mac: { type: "=central-memory-text", text: "Icons come from the shared set" }
@@ -155,7 +168,7 @@ steps:
   - mac: { visible: "Icons come from the shared set", timeout_ms: 5000 }
   - mac: { type: "=central-memory-search", text: "icons" }
   - mac: { gone: "Answer in short sentences.", timeout_ms: 5000 }
-  - mac: { count: "=central-memory-row", equals: 1 }
+  - mac: { gone: "Staging deploys on Friday.", timeout_ms: 5000 }
   - mac: { press: "Memory actions" }
   - sleep: 300
   - mac: { press: "AXMenuItem|Edit" }
@@ -170,7 +183,8 @@ steps:
   - sleep: 300
   - mac: { press: "AXMenuItem|Delete" }
   - mac: { visible: "=central-memory-delete-confirm", timeout_ms: 5000 }
-  - mac: { press: "=central-memory-delete-confirm" }
+  # The dialog closes during the press, which macOS answers with an error: the next line is the check.
+  - mac: { press: "=central-memory-delete-confirm", optional: true }
   - mac: { visible: "No memory matches this search.", timeout_ms: 8000 }
   - mac: { press: "Clear search" }
   - mac: { visible: "Answer in short sentences.", timeout_ms: 5000 }
@@ -178,7 +192,16 @@ steps:
   - mac: { visible: "Replaced by: Staging deploys on Friday.", timeout_ms: 5000 }
   - sleep: 600
   - mac: { screenshot: "MEM1-past-light" }
-  - mac: { press: "AXButton|Close" }
+  - mac: { press: "=central-memory-unused-actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|Delete" }
+  - mac: { visible: "=central-memory-delete-confirm", timeout_ms: 5000 }
+  - mac: { screenshot: "MEM1-past-delete-light" }
+  # The dialog closes during the press, which macOS answers with an error: the next line is the check.
+  - mac: { press: "=central-memory-delete-confirm", optional: true }
+  - mac: { gone: "Replaced by: Staging deploys on Friday.", timeout_ms: 8000 }
+  - mac: { press: "=central-memory-close" }
+  - mac: { gone: "=central-memory-close", timeout_ms: 5000 }
   # Dark, with the largest text of the Mac app.
   - daemon: { send: "Last one\n/learn\ncode review: Every change is read by a second person before it ships." }
   - daemon: { settings: { theme: "dark" } }

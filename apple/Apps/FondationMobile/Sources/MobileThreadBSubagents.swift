@@ -22,7 +22,16 @@ struct MobileThreadBAgent: Identifiable, Equatable {
     /// Linked machine that runs it (task delegated there), subagentThreadTarget `linked`.
     var linkedEnvironmentId: String? = nil
     var linkedLabel: String? = nil
+    /// What a waiting agent asks for, or "Opened as a chat".
+    var cardNote: String? = nil
+    var canPromote = false
+    var canRetry = false
 
+    /// The status line's note: what it asks for, and the machine it runs on.
+    var note: String? {
+        let parts = [cardNote, linkedLabel.map { "on \($0)" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
     var live: Bool { status == "running" || status == "pending" }
     var statusLabel: String {
         switch status {
@@ -32,6 +41,9 @@ struct MobileThreadBAgent: Identifiable, Equatable {
         case "completed": return "Completed"
         case "failed": return "Failed"
         case "cancelled": return "Cancelled"
+        case "waiting_to_start": return "Waiting to start"
+        case "waiting_for_slot": return "Waiting for a slot"
+        case "paused": return "Paused"
         default: return "Interrupted"
         }
     }
@@ -65,29 +77,30 @@ enum MobileThreadBAgents {
         }
     }
 
-    /// Display title: "[role] prompt" child titles lose the role prefix (formatSubagentDisplayTitle).
-    static func title(_ raw: String?, role: String?) -> String {
-        var t = (raw ?? "").trimmingCharacters(in: .whitespaces)
-        if t.hasPrefix("["), let close = t.firstIndex(of: "]") {
-            t = String(t[t.index(after: close)...]).trimmingCharacters(in: .whitespaces)
-        }
-        if !t.isEmpty { return t }
-        let r = (role ?? "").trimmingCharacters(in: .whitespaces)
-        return r.isEmpty ? "Subagent" : r
-    }
-
     static func agent(_ item: TurnItem, store: FondationStoreViewModel) -> MobileThreadBAgent {
         let child = item.kind.childThreadId.flatMap { cid in store.shell?.activeThreads.first { $0.id == cid } }
-        let status = child.map(status(of:)) ?? (item.kind.status ?? "running")
-        let started = child?.runState.startedAtMs ?? item.createdAtMs
-        var completed: Int64? = nil
-        if let c = child, let d = c.runState.durationMs, let s = c.runState.startedAtMs { completed = s + Int64(d) }
-        else if child == nil, status != "running" { completed = item.updatedAtMs > item.createdAtMs ? item.updatedAtMs : nil }
+        // The same reading as the Mac's card (FondationKit SubagentCard).
+        let card = SubagentCard(item, child: child)
         let remote = MobileThreadBRemoteAgents.shared.remote(threadId: item.threadId, childThreadId: item.kind.childThreadId)
-        return MobileThreadBAgent(id: item.id, childThreadId: item.kind.childThreadId,
-                                  title: title(child?.title, role: item.kind.role), status: status,
-                                  provider: child?.providerInstanceId, startedAtMs: started, completedAtMs: completed,
-                                  linkedEnvironmentId: remote?.environmentId, linkedLabel: remote?.label)
+        return MobileThreadBAgent(id: item.id, childThreadId: card.childThreadId, title: card.title, status: status(of: card.state),
+                                  provider: child?.providerInstanceId, startedAtMs: card.startedAtMs, completedAtMs: card.endedAtMs,
+                                  linkedEnvironmentId: remote?.environmentId, linkedLabel: remote?.label, cardNote: card.note,
+                                  // An agent on another machine is that machine's to change.
+                                  canPromote: card.canPromote && remote == nil, canRetry: card.canRetry && remote == nil)
+    }
+
+    static func status(of state: AgentRunState) -> String {
+        switch state {
+        case .working: return "running"
+        case .waiting: return "waiting"
+        case .completed: return "completed"
+        case .failed: return "failed"
+        case .stopped: return "cancelled"
+        case .queued: return "waiting_to_start"
+        case .waitingForSlot: return "waiting_for_slot"
+        case .paused: return "paused"
+        case .idle: return "idle"
+        }
     }
 
     static func agents(of threadId: String, store: FondationStoreViewModel) -> [MobileThreadBAgent] {
@@ -158,6 +171,19 @@ struct MobileThreadBStopButton: View {
     }
 }
 
+/// Long press on an agent: Retry, Open as Chat and Copy, as on the Mac's card (#12).
+private struct MobileThreadBAgentMenu: ViewModifier {
+    let store: FondationStoreViewModel
+    let agent: MobileThreadBAgent
+
+    func body(content: Content) -> some View {
+        content.contextMenu {
+            SubagentCardActions(childThreadId: agent.childThreadId, canPromote: agent.canPromote, canRetry: agent.canRetry,
+                                copyText: "Subagent · \(agent.title)", store: store)
+        }
+    }
+}
+
 /// Status dot (SubagentStatusDot).
 private struct MobileThreadBDot: View {
     let color: Color
@@ -212,7 +238,7 @@ struct MobileThreadBSubagentGroup: View {
         } label: {
             // Title, then one status line with the live time; no spinner (#17).
             AgentRunRow(title: a.title, state: AgentRunState(cardStatus: a.status), startedAt: a.startDate,
-                        endedAt: a.endDate, note: a.linkedLabel.map { "on \($0)" }) {
+                        endedAt: a.endDate, note: a.note) {
                 if let p = a.provider { MobileProviderLogo(provider: p, size: 16).opacity(0.8) }
             }
             .frame(minHeight: 44)
@@ -224,6 +250,7 @@ struct MobileThreadBSubagentGroup: View {
         .accessibilityHint(a.childThreadId == nil ? "Provider-managed agent"
             : a.linkedLabel.map { "Opens a read-only view of this agent's chat on \($0)" } ?? "Opens this agent's chat")
         .accessibilityAddTraits(a.childThreadId == nil ? [] : .isLink)
+        .modifier(MobileThreadBAgentMenu(store: store, agent: a))
     }
 }
 
@@ -338,7 +365,7 @@ struct MobileThreadBAgentsSheet: View {
             Button { if let cid = a.childThreadId { onOpen(cid) } } label: {
                 VStack(alignment: .leading, spacing: 0) {
                     AgentRunRow(title: a.title, state: AgentRunState(cardStatus: a.status), startedAt: a.startDate,
-                                endedAt: a.endDate, note: a.linkedLabel.map { "on \($0)" })
+                                endedAt: a.endDate, note: a.note)
                     // [w4] Branche du fil de l'agent (champ « Branch »).
                     if let branch = childBranch(a) {
                         HStack(spacing: 4) {
@@ -355,6 +382,7 @@ struct MobileThreadBAgentsSheet: View {
             .disabled(a.childThreadId == nil)
             .accessibilityElement(children: .combine)
             .accessibilityHint(a.childThreadId == nil ? "Provider-managed agent. Its work appears in the transcript." : "Opens this agent's chat")
+            .modifier(MobileThreadBAgentMenu(store: store, agent: a))
             if a.live, a.childThreadId != nil { MobileThreadBStopButton(store: store, agent: a) }
         }
         .padding(.horizontal, 14)

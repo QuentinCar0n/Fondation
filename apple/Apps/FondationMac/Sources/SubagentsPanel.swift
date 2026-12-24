@@ -49,6 +49,11 @@ struct SubagentsPanelView: View {
     private func isStopped(_ t: ThreadSummary) -> Bool { stopped.contains(t.id) }
     private func isRunning(_ t: ThreadSummary) -> Bool { t.runState.isWorking && !isStopped(t) }
     private func isFailed(_ t: ThreadSummary) -> Bool { t.runState.kind == "failed" || t.runState.kind == "error" }
+    /// The agent's card in the open chat: it knows "Waiting for a slot" and "Paused" (#12).
+    private func card(_ t: ThreadSummary) -> SubagentCard? {
+        store.currentPage?.items.last { $0.kind.type == "subagent" && $0.kind.childThreadId == t.id }.map { SubagentCard($0, child: t) }
+    }
+    private func canRetry(_ t: ThreadSummary) -> Bool { card(t)?.canRetry ?? isFailed(t) }
 
     private var groups: [(name: String?, members: [ThreadSummary])] {
         var order: [String?] = []
@@ -137,7 +142,7 @@ struct SubagentsPanelView: View {
             Button { open(t) } label: {
                 AgentRunRow(title: AgentRunText.cleanTitle(t.title, role: nil), state: runState(t),
                             startedAt: t.runState.startedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) },
-                            endedAt: endedAt(t))
+                            endedAt: endedAt(t), note: card(t)?.note)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -148,13 +153,19 @@ struct SubagentsPanelView: View {
             if isRunning(t) {
                 iconButton("stop.fill", help: "Stop subagent", label: "Stop subagent \(t.title)", destructive: true, visible: show) { stop(t) }
             }
-            if isFailed(t) {
-                iconButton("arrow.clockwise", help: "Retry", label: "Retry \(t.title)", visible: show) { retry(t) }
+            if canRetry(t) {
+                // Always shown: a button that waits for the pointer does not exist for VoiceOver.
+                iconButton("arrow.clockwise", help: "Retry", label: "Retry \(t.title)") { retry(t) }
             }
         }
         .padding(.leading, indent).padding(.trailing, 8).padding(.vertical, 2)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hovered == t.id ? FStyle.fg(scheme).opacity(0.05) : .clear))
         .onHover { hovered = $0 ? t.id : (hovered == t.id ? nil : hovered) }
+        .contextMenu {
+            if let card = card(t) {
+                SubagentCardActions(childThreadId: t.id, canPromote: card.canPromote, canRetry: card.canRetry, store: store)
+            }
+        }
     }
 
     // MARK: Détail (SideThreadPane en mode sous-agent)
@@ -217,13 +228,24 @@ struct SubagentsPanelView: View {
 
     private func retry(_ t: ThreadSummary) {
         stopped.remove(t.id)
-        Task { await store.sendTurn(text: "Retry", threadId: t.id) }
+        Task {
+            if t.linkOrigin == "delegate" {
+                // Its task again, in a new agent.
+                await store.retrySubagent(threadId: t.id)
+            } else {
+                // A workflow's agent has no task of its own to start again: it is asked to go on.
+                await store.sendTurn(text: "Retry", threadId: t.id)
+            }
+        }
     }
 
     // MARK: Rendu
 
     private func statusText(_ t: ThreadSummary) -> String {
         if isStopped(t) { return "Stopped" }
+        if let card = card(t) {
+            return AgentRunText.status(card.state, startedAt: nil, endedAt: nil, now: Date(), note: card.note)
+        }
         if isFailed(t) { return "Failed" }
         switch t.runState.kind {
         case "starting": return "Starting"
@@ -235,7 +257,7 @@ struct SubagentsPanelView: View {
 
     private func runState(_ t: ThreadSummary) -> AgentRunState {
         if isStopped(t) { return .stopped }
-        return AgentRunState(t)
+        return card(t)?.state ?? AgentRunState(t)
     }
 
     private func endedAt(_ t: ThreadSummary) -> Date? {

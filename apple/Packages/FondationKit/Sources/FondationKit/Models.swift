@@ -980,7 +980,9 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
 public struct ProviderCapabilityFlags: Codable, Sendable, Equatable {
     /// The agent takes Fondation's MCP servers: needed for coordinator mode (#12).
     public var canInjectMcp: Bool?
-    enum CodingKeys: String, CodingKey { case canInjectMcp = "can_inject_mcp" }
+    /// The agent has not said yet if it takes them: the daemon asks it at the switch.
+    public var mcpUnchecked: Bool?
+    enum CodingKeys: String, CodingKey { case canInjectMcp = "can_inject_mcp", mcpUnchecked = "mcp_unchecked" }
 }
 
 public struct ServerSettings: Codable, Sendable, Equatable {

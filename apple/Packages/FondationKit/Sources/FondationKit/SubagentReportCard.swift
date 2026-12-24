@@ -15,7 +15,9 @@ public enum SubagentCardState {
     /// A card opened as a chat ("Open as Chat") no longer follows it: its thread is read instead.
     public static func isLive(_ kind: TurnItemKindDTO) -> Bool {
         if kind.status == promoted { return false }
-        return kind.startedAtMs != nil || kind.endedAtMs != nil || kind.status == "waiting_to_start"
+        // Only the daemon that keeps cards in step writes these three.
+        if ["waiting_to_start", "waiting_for_slot", "paused"].contains(kind.status) { return true }
+        return kind.startedAtMs != nil || kind.endedAtMs != nil
     }
 
     /// Card status of a sub-agent opened as a chat of its own.

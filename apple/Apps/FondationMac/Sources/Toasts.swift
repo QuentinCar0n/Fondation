@@ -112,6 +112,11 @@ struct ToastHost: View {
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .animation(.easeOut(duration: 0.18), value: center.toasts.map(\.id))
+        // Retry or Open as Chat on a sub-agent's card that did not happen (#12).
+        .onReceive(NotificationCenter.default.publisher(for: .fondationSubagentActionFailed)) { note in
+            guard let failure = note.object as? ActionFailure else { return }
+            center.show(.error, failure.title, description: failure.message, duration: 10)
+        }
     }
 }
 

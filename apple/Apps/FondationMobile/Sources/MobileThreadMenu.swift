@@ -60,9 +60,13 @@ struct MobileThreadMenuTop: View {
         .pickerStyle(.menu)
         // #12: the per-chat coordinator switch (off by default).
         if let t = thread, CoordinatorMode.canSwitch(t) {
-            let reason = CoordinatorMode.unavailableReason(t, providers: store.providers)
+            let state = store.coordinatorSwitch(t)
             Toggle(isOn: Binding(get: { t.isCoordinator }, set: { on in
                 Task {
+                    // The daemon asks an agent it does not know yet: up to 10 seconds.
+                    if on, let agent = CoordinatorMode.agentToAsk(t, providers: store.providers) {
+                        MobileToastCenter.shared.show(MobileToast(kind: .info, title: CoordinatorMode.checking(agent), duration: .seconds(15)))
+                    }
                     if await store.setCoordinatorMode(threadId: t.id, on: on) {
                         MobileToastCenter.shared.success(CoordinatorMode.confirmation(on))
                     }
@@ -71,8 +75,8 @@ struct MobileThreadMenuTop: View {
                 Label(CoordinatorMode.title, systemImage: CoordinatorMode.symbol)
             }
             .accessibilityIdentifier("fd.thread.menu.coordinator")
-            .disabled(reason != nil)
-            if let reason { Text(reason) }
+            .disabled(!state.isEnabled)
+            if let line = state.line { Text(line) }
         }
     }
 

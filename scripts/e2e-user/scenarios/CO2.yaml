@@ -1,0 +1,49 @@
+id: CO2
+title: Sub-agent cards say the same on the Mac and the iPhone, and Retry starts the task again
+persona: P4
+lane: [nightly]
+devices: [mac, ios]
+# Issue #12, docs/specs/2026-12-21-coordinator-chat.md. One sub-agent fails, one asks a question.
+# Retry (the card's menu, and a button in the Agents panel of the Mac, pressed here) runs the task
+# again in a new sub-agent. Then more agents than the account has turns for: the last ones wait.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - daemon: { create_thread: { title: "CO2 cards" } }
+  - daemon: { dispatch: { type: set_thread_mode, thread_id: "${thread}", mode: coordinator } }
+  - daemon: { send: "Split this up\n/coordinate\nCheck the links /fail\nPick the transport /question" }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='failed') == 1", timeout_ms: 20000 }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='waiting_for_input') == 1", timeout_ms: 20000 }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_SURFACE: "agents" } }
+  - mac: { visible: "Subagent, Check the links", timeout_ms: 20000 }
+  - sleep: 2500
+  - mac: { visible: "Retry [Check the links]", timeout_ms: 8000 }
+  - mac: { screenshot: "CO2-panel-light" }
+  - mac: { press: "Retry [Check the links]" }
+  - wait: { daemon: "count(items where kind=='subagent') == 3", timeout_ms: 10000 }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='failed') == 2", timeout_ms: 20000 }
+  - sleep: 1000
+  - mac: { screenshot: "CO2-retried-light" }
+  - daemon: { send: "And these\n/coordinate\nIndex the docs /hang\nRun the tests /hang\nBuild the site /hang" }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='waiting_for_slot') >= 1", timeout_ms: 20000 }
+  - let: { kids: "items.filter((i) => i.kind.type === 'subagent').map((i) => i.kind.child_thread_id)" }
+  - mac: { visible: "Waiting for a slot", timeout_ms: 8000 }
+  - mac: { screenshot: "CO2-slot-light" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - sleep: 3000
+  - ios: { dump: "CO2" }
+  - ios: { screenshot: "CO2-cards-light" }
+  - simulator: { appearance: "dark" }
+  - sleep: 1500
+  - ios: { screenshot: "CO2-cards-dark" }
+  - simulator: { content_size: "accessibility-extra-large" }
+  - sleep: 1500
+  - ios: { screenshot: "CO2-cards-dark-large" }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.1}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.3}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.4}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.5}", reason: "bench" } }
+  - daemon: { settings: { theme: "dark" } }
+  - simulator: { appearance: "dark", content_size: "large" }

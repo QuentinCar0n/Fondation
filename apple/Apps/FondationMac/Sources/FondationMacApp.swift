@@ -2889,7 +2889,7 @@ struct FondationMacRootView: View {
                     } else {
                         let canSend = !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty)
                         let sendable = canSend || cx.isPaused(store)
-                        Button { cx.routeSend(store: store, canSend: canSend, sendShortcut: sendShortcut, setText: { promptText = $0 }, submit: submitPrompt) } label: {
+                        Button { cx.routeSend(store: store, canSend: canSend, sendShortcut: sendShortcut, setText: { promptText = $0 }, submit: { submitPrompt() }) } label: {
                             // Accent du thème quand il y a un message à envoyer, pastille neutre sinon. A paused chat can
                             // be resumed with an empty field: neutral too, the limit's own button is the main one.
                             FIcon(name: .submit, size: 14, color: canSend ? FStyle.sendGlyph(scheme) : FStyle.fgMuted(scheme).opacity(0.8))
@@ -2907,7 +2907,7 @@ struct FondationMacRootView: View {
                         .accessibilityLabel(cx.sendLabel(store: store, editingQueued: queued.editing(in: store.selectedThreadId) != nil,
                                                           followUp: store.followUpSetting == FollowUpSettingValue.ask ? followUp : store.followUpSetting))
                         .accessibilityIdentifier("fd.composer.send")
-                        ComposerKeySendRegistrar(cx: cx) { opt in cx.routeSend(store: store, canSend: !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty), sendShortcut: sendShortcut, forceNewThread: opt, forceCommand: true, setText: { promptText = $0 }, submit: submitPrompt) }
+                        ComposerKeySendRegistrar(cx: cx) { opt in cx.routeSend(store: store, canSend: !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty), sendShortcut: sendShortcut, forceNewThread: opt, forceCommand: true, setText: { promptText = $0 }, submit: { submitPrompt() }) }
                     }
                 }
             }
@@ -4247,14 +4247,14 @@ struct FondationMacRootView: View {
 
     // ── Actions ──
 
-    private func submitPrompt() {
+    private func submitPrompt(followUp chosen: String? = nil) {
         if let committed = ComposerCaret.committedComposerText() { promptText = committed } // only text the user committed
         let trimmed = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !pendingAttachments.isEmpty || !cx.citations.isEmpty else { return }
         let builtin = ComposerBuiltinCommand.parse(trimmed)?.0, edit = queued.editing(in: store.selectedThreadId)
         let approval = store.selectedThread.map { ApprovalRedirect.applies(to: $0) } == true
         let message = edit == nil && !approval ? store.selectedThreadId.map { threadMessage($0, text: "") } : nil
-        if afterDictation(message, { submitPrompt() }) { return }
+        if afterDictation(message, { submitPrompt(followUp: message?.followUp) }) { return }
         // The outbox carries a message through a cut and a quit. Only what it does not carry waits here (#16).
         if edit != nil || builtin == .side || builtin == .btw || MacThreadCommand.all.contains(trimmed),
            cx.interceptSend(store: store, text: promptText, resume: { submitPrompt() }) { return }
@@ -4286,7 +4286,7 @@ struct FondationMacRootView: View {
 
         if store.selectedThreadId == nil { MacFrameProbe.mark("home-first-message") } // the step starts at the Return (issue #26)
         guard let tid = store.selectedThreadId else { submitNewChat(cx.applyReply(promptText)); return }
-        let m = threadMessage(tid, text: cx.applyReply(promptText))
+        let m = threadMessage(tid, text: cx.applyReply(promptText), followUp: chosen)
         // On this Mac first, then the field empties (#16).
         MacMessageSend.send(m, store: store, from: draftKey) { [store, cx] in
             if working { await store.migrateFollowUpSettingIfNeeded(oldKey: Pref.followUpBehavior) }
@@ -4314,13 +4314,13 @@ struct FondationMacRootView: View {
         return PendingQuestion.submit(store, text: &promptText)
     }
 
-    private func threadMessage(_ tid: String, text: String) -> OutboxMessage {
+    private func threadMessage(_ tid: String, text: String, followUp chosen: String? = nil) -> OutboxMessage {
         // Le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread.
         let send = ComposerSendTarget.resolve(
             threadProvider: store.selectedThread?.providerInstanceId, pickedModel: modelId ?? selectedModel,
             pickedExplicitly: modelPickedFor == tid, providers: store.providers, draftProvider: selectedProvider)
         var m = outboxMessage(threadId: tid, text: text, send: send)
-        m.followUp = MacFollowUpMode.requested(setting: store.followUpSetting, localPref: followUp, alternate: store.selectedThread?.runState.isWorking == true && MacThreadCommand.alternate(sendShortcut))
+        m.followUp = chosen ?? MacFollowUpMode.requested(setting: store.followUpSetting, localPref: followUp, alternate: store.selectedThread?.runState.isWorking == true && MacThreadCommand.alternate(sendShortcut))
         return m
     }
 

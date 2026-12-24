@@ -19,6 +19,9 @@ public sealed class SideChatModel
     private bool sending;
     private string state = "";
 
+    /// <summary>A message, or its new chat, that got no answer: the daemon may have it. Sent again, it keeps its ids and runs once.</summary>
+    private (string Text, List<TurnAttachment> Files, string? Parent, string Thread, string? Run, string Key)? lost, lostChat;
+
     public SideChatModel(AppModel app)
     {
         this.app = app;
@@ -114,13 +117,18 @@ public sealed class SideChatModel
                 var provider = app.Daemon.Text("default_provider_instance_id", "");
                 if (Rust.NewSideChat(text, files, app.Shell.ActiveProject?.Id ?? ProjectInfo.NoProjectId, app.Shell.ThreadId, provider.Length > 0 ? provider : null) is not { } chat) return;
                 var mine = round;
+                if (lostChat is { } c && c.Text == text && c.Parent == chat.parentThreadId && c.Files.SequenceEqual(files)) chat = chat with { threadId = c.Thread, idempotencyKey = c.Key };
                 var made = await app.Core.CreateThreadAsync(chat);
+                lostChat = made is { failure: not null, status: 0 or >= 500 } ? (text, files, chat.parentThreadId, made.threadId, null, made.idempotencyKey) : null;
                 if (made?.failure is { } why || made is null) { Back(text, files, made?.failure); return; }
                 id = made.threadId;
                 // The reader went to another thread meanwhile: the message still leaves.
                 if (mine == round) { round++; await Page.OpenAsync(id); }
             }
-            var sent = await app.Core.SendTurnAsync(ComposerViewModel.Turn(id, text, files), null);
+            var turn = ComposerViewModel.Turn(id, text, files);
+            if (lost is { } l && l.Thread == id && l.Text == text && l.Files.SequenceEqual(files)) turn = turn with { runId = l.Run, idempotencyKey = l.Key };
+            var sent = await app.Core.SendTurnAsync(turn, null);
+            lost = sent is { failure: not null, status: 0 or >= 500, idempotencyKey: { } key } ? (text, files, null, id, sent.runId, key) : null;
             if (sent.failure is { } refused) Back(text, files, refused);
             else Page.GoToEnd();
         }
@@ -133,7 +141,8 @@ public sealed class SideChatModel
 
     private void Back(string text, List<TurnAttachment> files, string? why)
     {
-        if (Text.Length == 0) Text = text;
+        // Before what was typed since: nothing is lost.
+        Text = Text.Length == 0 ? text : Rust.PromptWithLine(text, Text);
         Files.GiveBack(files);
         app.Toasts.Show(ToastKind.Error, Texts.Composer_NotStarted, why ?? "");
     }

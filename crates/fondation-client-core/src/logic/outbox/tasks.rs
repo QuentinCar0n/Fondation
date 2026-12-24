@@ -41,7 +41,7 @@ pub struct QueuedTask {
 #[uniffi::export]
 pub fn pending_task_title(text: String) -> String {
     let line = text.lines().map(swift::trim).find(|l| !l.is_empty());
-    line.map_or("New task".into(), |l| l.chars().take(80).collect())
+    line.map_or("New task".into(), |l| swift::prefix(l, 80).into())
 }
 
 fn all(state: &DeviceState) -> Vec<QueuedTask> {
@@ -105,7 +105,7 @@ pub fn drop_queued_task(state: &DeviceState, id: String) -> Result<(), StateErro
 pub fn queued_task_thread(task: QueuedTask) -> NewThread {
     NewThread {
         project_id: task.project_id,
-        title: swift::trim(&task.text).chars().take(60).collect(),
+        title: swift::prefix(swift::trim(&task.text), 60).into(),
         provider: task.provider,
         model: task.model,
         runtime_mode: task.runtime_mode,

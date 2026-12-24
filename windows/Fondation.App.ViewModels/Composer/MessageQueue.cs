@@ -67,20 +67,21 @@ public sealed class MessageQueue(ICoreClient core)
         Changed?.Invoke();
     }
 
-    /// <summary>The composer is sent while it edits: the message keeps its place; without anything left it goes.</summary>
-    internal async Task CommitEditAsync(string text, IReadOnlyList<TurnAttachment> files)
+    /// <summary>The composer is sent while it edits: the message keeps its place; without anything left it goes. Answers why the daemon did not take the change; null: it did.</summary>
+    internal async Task<string?> CommitEditAsync(string text, IReadOnlyList<TurnAttachment> files)
     {
-        if (Editing is not { } m) return;
+        if (Editing is not { } m) return null;
         Editing = null;
         List<TurnAttachment> kept = [.. files.Where(f => m.attachments.Any(a => a.hashBlake3 == f.hashBlake3))];
         if (text.Trim().Length == 0 && kept.Count == 0)
         {
             await RemoveAsync(m);
-            return;
+            return null;
         }
         list = [.. list.Select(x => x.runId == m.runId ? x with { text = text, attachments = kept } : x)];
         Changed?.Invoke();
-        await Call("PATCH", m.runId, Rust.EditQueuedTurnBody(text, kept));
+        var answer = await Call("PATCH", m.runId, Rust.EditQueuedTurnBody(text, kept));
+        return answer.Ok ? null : Rust.ActionFailureText((ushort)answer.Status, answer.Body);
     }
 
     internal Task RemoveAsync(QueuedTurn m)
@@ -122,10 +123,11 @@ public sealed class MessageQueue(ICoreClient core)
         Changed?.Invoke();
     }
 
-    private async Task Call(string method, string path, string? body)
+    private async Task<CoreAnswer> Call(string method, string path, string? body)
     {
-        if (thread is not { } id) return;
-        await core.RequestAsync(method, $"/api/threads/{id}/queue/{path}", body);
+        if (thread is not { } id) return new(0, "");
+        var answer = await core.RequestAsync(method, $"/api/threads/{id}/queue/{path}", body);
         await ShowAsync(id);
+        return answer;
     }
 }

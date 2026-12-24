@@ -24,7 +24,8 @@ pub struct OutgoingTurn {
     pub runtime_mode: Option<String>,
     pub interaction_mode: Option<String>,
     pub options: TurnOptions,
-    /// Made when `None`.
+    /// Made when `None`. To send a message again after a failure, pass the ids its
+    /// `TurnSendResult` gave back, while the text is the same: the machine then runs it once.
     pub run_id: Option<String>,
     pub idempotency_key: Option<String>,
     /// During a turn: `queue` or `steer`, chosen for this message. `None`: the machine decides.
@@ -58,6 +59,24 @@ pub struct TurnSendResult {
     pub failure: Option<String>,
     /// How a message sent during a turn was routed. Label it unless it started a turn.
     pub follow_up: Option<FollowUpRecord>,
+    /// The ids this try used, for the same message sent again (`OutgoingTurn`).
+    #[uniffi(default = None)]
+    pub run_id: Option<String>,
+    #[uniffi(default = None)]
+    pub idempotency_key: Option<String>,
+}
+
+/// Start of the key of a message that took the follow-up route. The key of a try says which
+/// route it took, so that the next try asks at the same door.
+const FOLLOW_UP: &str = "fu_";
+
+/// A message on its way for the first time, or again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Try {
+    First,
+    /// The machine may have it already, or the thread may have started to work: the message goes
+    /// under its own key first, and behind the running turn only when the machine says "busy".
+    Again,
 }
 
 async fn dispatch(calls: &dyn DaemonCalls, key: &str, command: Value) -> Answer {
@@ -85,16 +104,37 @@ async fn dispatch_reporting(
     TurnSendResult {
         status: answer.status,
         failure: dispatch_failure_text(answer.status, answer.body),
-        follow_up: None,
+        ..Default::default()
     }
 }
 
+/// The refusal of a turn for a thread that works (`OrchestratorError::ThreadBusy`).
+fn is_busy(r: &TurnSendResult) -> bool {
+    let said = r.failure.as_deref();
+    r.status == 400 && said.is_some_and(|f| f.starts_with("thread is busy"))
+}
+
+fn delivered(record: Option<FollowUpRecord>) -> TurnSendResult {
+    TurnSendResult {
+        status: 200,
+        follow_up: record,
+        ..Default::default()
+    }
+}
+
+/// The id of a follow-up: the first 12 characters of a UUID, its dash included, as in Swift.
+fn new_follow_up_key() -> String {
+    format!("{FOLLOW_UP}{}", &uuid::Uuid::new_v4().to_string()[..12])
+}
+
 /// `None`: a daemon without the route.
-async fn send_follow_up(calls: &dyn DaemonCalls, turn: &OutgoingTurn) -> Option<TurnSendResult> {
-    let id = uuid::Uuid::new_v4().to_string();
+async fn send_follow_up(
+    calls: &dyn DaemonCalls,
+    turn: &OutgoingTurn,
+    id: &str,
+) -> Option<TurnSendResult> {
     let body = json!({
-        // The first 12 characters of a UUID, its dash included, as in Swift.
-        "client_msg_id": format!("fu_{}", &id[..12]),
+        "client_msg_id": id,
         "text": turn.text,
         "mode": turn.follow_up.as_deref().unwrap_or("auto"),
         "attachments": turn.attachments,
@@ -107,24 +147,74 @@ async fn send_follow_up(calls: &dyn DaemonCalls, turn: &OutgoingTurn) -> Option<
         return None;
     }
     let record = a.ok().then(|| follow_up_record(a.body.clone())).flatten();
-    Some(match record {
-        Some(r) => TurnSendResult {
-            status: 200,
-            failure: None,
-            follow_up: Some(r),
-        },
-        None => TurnSendResult {
-            // Swift reports every failure of this route as a refusal, a lost answer too: the
-            // message has another id at each try, so the outbox must not send it again.
-            status: 409,
-            failure: Some(if a.body.is_empty() {
-                "Couldn't send the message".into()
-            } else {
-                a.body
-            }),
-            follow_up: None,
-        },
+    if record.is_some() {
+        return Some(delivered(record));
+    }
+    Some(TurnSendResult {
+        // No answer, or none that says what became of the message: the machine may have it.
+        status: if a.ok() { 0 } else { a.status },
+        failure: Some(if a.body.is_empty() {
+            "Couldn't send the message".into()
+        } else {
+            a.body
+        }),
+        ..Default::default()
     })
+}
+
+/// The machine queues the message, or steers it into the run. `key`: that of the follow-up `id`,
+/// so a message the follow-up route took already is not run again.
+async fn queue_or_steer(
+    calls: &dyn DaemonCalls,
+    turn: &OutgoingTurn,
+    id: &str,
+    steer: bool,
+) -> TurnSendResult {
+    let command = if steer {
+        json!({
+            "type": "steer_run",
+            "thread_id": turn.thread_id,
+            "steer_id": format!("str_{id}"),
+            "text": turn.text,
+            "decline_pending_request": false,
+        })
+    } else {
+        json!({
+            "type": "queue_turn",
+            "thread_id": turn.thread_id,
+            "run_id": id,
+            "text": turn.text,
+            "attachments": turn.attachments,
+        })
+    };
+    // The key the daemon itself gives a follow-up.
+    dispatch_reporting(calls, Some(format!("followup_{id}")), command).await
+}
+
+/// A follow-up whose first try got no answer. The routes the machine keeps say whether it has
+/// it; else the message goes under the key of the first try.
+async fn follow_up_again(
+    calls: &dyn DaemonCalls,
+    turn: &OutgoingTurn,
+    id: &str,
+    working: bool,
+) -> TurnSendResult {
+    let path = format!("/api/threads/{}/followups", turn.thread_id);
+    let a = calls.call("GET", path, None, TIMEOUT_MS).await;
+    if matches!(a.status, 0 | 500..) {
+        return TurnSendResult {
+            status: a.status,
+            failure: dispatch_failure_text(a.status, String::new()),
+            ..Default::default()
+        };
+    }
+    let records: Vec<FollowUpRecord> = serde_json::from_str(&a.body).unwrap_or_default();
+    if let Some(r) = records.into_iter().find(|r| r.client_msg_id == id) {
+        return delivered(Some(r));
+    }
+    let steer =
+        working && turn.attachments.is_empty() && turn.follow_up.as_deref() == Some("steer");
+    queue_or_steer(calls, turn, id, steer).await
 }
 
 /// Sends a message. During a turn the machine steers or queues it; a message with files or to
@@ -135,34 +225,65 @@ pub async fn send_turn(
     turn: OutgoingTurn,
     target: Option<TargetThread>,
 ) -> TurnSendResult {
+    let again = turn.idempotency_key.is_some();
+    let how = if again { Try::Again } else { Try::First };
+    send_turn_as(calls, turn, target, how, &|_| ()).await
+}
+
+/// `send_turn`. `new_key` hears the key of the message when its route changes it, before the
+/// request leaves: who keeps the message on the disk writes it there.
+pub(crate) async fn send_turn_as(
+    calls: &dyn DaemonCalls,
+    turn: OutgoingTurn,
+    target: Option<TargetThread>,
+    how: Try,
+    new_key_heard: &(dyn Fn(&str) + Send + Sync),
+) -> TurnSendResult {
     if swift::trim(&turn.text).is_empty() && turn.attachments.is_empty() {
         return TurnSendResult::default();
     }
+    let run_id = turn.run_id.clone().unwrap_or_else(new_run_id);
+    let key = turn.idempotency_key.clone().unwrap_or_else(new_key);
+    let ids = |r: TurnSendResult, key: String| TurnSendResult {
+        run_id: Some(run_id.clone()),
+        idempotency_key: Some(key),
+        ..r
+    };
     let working = target
         .as_ref()
         .is_some_and(|t| is_run_working(t.run_kind.clone()));
+    if key.starts_with(FOLLOW_UP) {
+        let r = follow_up_again(calls, &turn, &key, working).await;
+        return ids(r, key);
+    }
     let provider = turn.provider.as_deref().filter(|p| !p.is_empty());
     let switches = provider
         .is_some_and(|p| Some(p) != target.as_ref().map(|t| t.provider_instance_id.as_str()));
-    if working && !switches {
-        if let Some(r) = send_follow_up(calls, &turn).await {
-            return r;
+    let follow_up = || async {
+        let id = new_follow_up_key();
+        new_key_heard(&id);
+        if let Some(r) = send_follow_up(calls, &turn, &id).await {
+            return Some(ids(r, id));
         }
+        // An older daemon. A message with files goes as a turn, which it queues itself.
         if turn.attachments.is_empty() {
-            let command = json!({
-                "type": "steer_run",
-                "thread_id": turn.thread_id,
-                "steer_id": super::short_id("str"),
-                "text": turn.text,
-                "decline_pending_request": false,
-            });
-            return dispatch_reporting(calls, turn.idempotency_key, command).await;
+            let r = queue_or_steer(calls, &turn, &id, true).await;
+            return Some(ids(r, id));
         }
+        new_key_heard(&key);
+        None
+    };
+    if how == Try::First
+        && working
+        && !switches
+        && let Some(r) = follow_up().await
+    {
+        return r;
     }
     let command = json!({
         "type": "send_turn",
         "thread_id": turn.thread_id,
-        "run_id": turn.run_id.unwrap_or_else(new_run_id),
+        "run_id": run_id,
         "text": turn.text,
         "attachments": turn.attachments,
         "model_id": turn.model,
@@ -171,7 +292,15 @@ pub async fn send_turn(
         "interaction_mode": turn.interaction_mode,
         "model_options": turn.options.to_json(),
     });
-    dispatch_reporting(calls, turn.idempotency_key, command).await
+    let r = dispatch_reporting(calls, Some(key.clone()), command).await;
+    // A receipt would have answered: the machine never had this message.
+    if how == Try::Again
+        && is_busy(&r)
+        && let Some(r) = follow_up().await
+    {
+        return r;
+    }
+    ids(r, key)
 }
 
 /// A thread to create. Leave the ids out the first time; to send the create again, pass the ones
@@ -197,6 +326,8 @@ pub struct NewThread {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct NewThreadResult {
+    /// The thread that exists: send its message there. With the key of an earlier try, it is the
+    /// thread of that try.
     pub thread_id: String,
     pub idempotency_key: String,
     pub status: u16,
@@ -223,6 +354,12 @@ pub async fn create_thread(calls: &dyn DaemonCalls, new: NewThread) -> NewThread
         "is_side_chat": new.is_side_chat,
     });
     let a = dispatch(calls, &key, command).await;
+    // The receipt names the thread of the first create under this key.
+    let named = serde_json::from_str::<Value>(&a.body).ok();
+    let named = named
+        .filter(|_| a.ok())
+        .and_then(|r| r["thread_id"].as_str().map(String::from));
+    let thread_id = named.unwrap_or(thread_id);
     let text = swift::trim(&a.body);
     NewThreadResult {
         failure: (!a.ok()).then(|| {
@@ -342,10 +479,13 @@ mod tests {
         }
         let calls = Script::new([(FOLLOW, 0, String::new())]);
         let r = send_turn(&calls, turn("Hi"), working()).await;
+        // The machine may have it: the ids of this try go with the next one.
         assert_eq!(
             (r.status, r.failure.as_deref()),
-            (409, Some("Couldn't send the message"))
+            (0, Some("Couldn't send the message"))
         );
+        let id = r.idempotency_key.unwrap();
+        assert_eq!(commands(&calls)[0]["client_msg_id"], id);
     }
 
     #[tokio::test]
@@ -401,6 +541,24 @@ mod tests {
         assert_eq!((r.status, r.failure.as_deref()), (409, Some("Busy")));
     }
 
+    /// I4: three lost answers, then the user sends the same text again.
+    #[tokio::test(start_paused = true)]
+    async fn the_same_message_sent_again_keeps_the_ids_it_was_given_back() {
+        let lost = Script::new([0, 0, 0].map(|s| (DISPATCH, s, String::new())));
+        let first = send_turn(&lost, turn("Hi"), None).await;
+        assert!(first.run_id.is_some() && first.idempotency_key.is_some());
+        let again = OutgoingTurn {
+            run_id: first.run_id,
+            idempotency_key: first.idempotency_key,
+            ..turn("Hi")
+        };
+        // The thread works by now, on this message.
+        let calls = Script::new([(DISPATCH, 200, String::new())]);
+        let r = send_turn(&calls, again, working()).await;
+        assert_eq!((r.status, r.failure), (200, None));
+        assert_eq!(commands(&calls)[0], commands(&lost)[0]);
+    }
+
     fn new_thread() -> NewThread {
         NewThread {
             project_id: "p".into(),
@@ -416,6 +574,18 @@ mod tests {
             thread_id: None,
             idempotency_key: None,
         }
+    }
+
+    /// The answer of the first create was lost and its id with it: the receipt names the thread.
+    #[tokio::test]
+    async fn the_thread_is_the_one_the_receipt_names() {
+        let receipt = r#"{"idempotency_key":"k","committed_seq":1,"thread_id":"thr_first"}"#;
+        let calls = Script::new([(DISPATCH, 200, receipt.to_string())]);
+        let again = NewThread {
+            idempotency_key: Some("k".into()),
+            ..new_thread()
+        };
+        assert_eq!(create_thread(&calls, again).await.thread_id, "thr_first");
     }
 
     #[tokio::test]

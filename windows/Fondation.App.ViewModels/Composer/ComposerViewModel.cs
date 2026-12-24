@@ -55,6 +55,20 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
     private bool modeChosen;
     private bool loading;
 
+    /// <summary>A message on its way, with where it was written. The daemon has not confirmed it: it is on the disk with the draft of its thread.</summary>
+    private sealed record Leaving(string? Thread, string Written, string Text, List<TurnAttachment> Files, List<Citation> Citations, string? ReplyTo, bool Triage);
+
+    /// <summary>A message, or a new chat, that got no answer: the daemon may have it. The same text sent again keeps its ids, so it runs once.</summary>
+    private sealed record NoAnswer(string Place, string Text, List<TurnAttachment> Files, string? Id, string Key)
+    {
+        public bool Is(string place, string text, List<TurnAttachment> files) => Place == place && Text == text && Files.SequenceEqual(files);
+    }
+
+    private readonly List<Leaving> leaving = [];
+    private NoAnswer? lostTurn, lostChat;
+    private (string Parent, string Question, string Thread)? lostSide;
+    private int edits;
+
     public ComposerViewModel(AppModel app, ProviderBook providers, Action<Action> post, string pasteFolder)
     {
         (this.app, this.post) = (app, post);
@@ -80,7 +94,7 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
         // What the simple interface hides comes and goes at once.
         app.Prefs.Changed += key => { if (key is SettingsNavViewModel.ModeKey or SendKey or FollowUpKey) post(Tell); };
         app.Daemon.Changed += () => { if (Thread is null && !modeChosen) Mode = app.Daemon.Text("default_runtime_mode", Mode); Tell(); };
-        Files.Changed += () => { ShowDraftRow(); Tell(); };
+        Files.Changed += () => { ShowDraftRow(); KeepSoon(); Tell(); };
         Models.Changed += Tell;
         app.Core.Event += e =>
         {
@@ -175,6 +189,7 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
         // A change of the text gives the send up.
         Held = false;
         ShowDraftRow();
+        KeepSoon();
         Tell();
     }
 
@@ -227,15 +242,64 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
     {
         // A queued message that was being changed stays as it is in the queue.
         if (Queue.Editing is not null) { Put(""); Files.Set([]); }
-        try { Rust.SaveThreadDraft(app.Prefs.State, thread ?? New, new ThreadDraft(Text, [.. Files.Ready])); }
+        edits++;
+        // What is on its way stays with it until the daemon has it.
+        var going = leaving.Where(m => m.Thread == thread).ToList();
+        Store(thread, string.Join("\n\n", going.Select(m => m.Text).Append(Text).Where(t => t.Trim().Length > 0)), [.. going.SelectMany(m => m.Files).Concat(Files.Ready).Distinct()]);
+    }
+
+    private void Store(string? thread, string text, List<TurnAttachment> files)
+    {
+        try { Rust.SaveThreadDraft(app.Prefs.State, thread ?? New, new ThreadDraft(text, files)); }
         catch (StateException e) { app.Log($"draft not kept: {e.GetType().Name}"); }
+    }
+
+    /// <summary>After a pause in the typing the draft is on the disk: the app may end without a word.</summary>
+    private async void KeepSoon()
+    {
+        if (loading || Queue.Editing is not null) return;
+        var (mine, thread) = (++edits, ThreadId);
+        await Task.Delay(400);
+        try { post(() => { if (mine == edits && thread == ThreadId && Queue.Editing is null) SaveDraft(thread); }); }
+        catch (ObjectDisposedException) { }
+    }
+
+    /// <summary>A draft without the messages of its thread that are on their way.</summary>
+    private ThreadDraft Without(string? thread, ThreadDraft d)
+    {
+        var (text, files) = (d.text, d.attachments);
+        foreach (var m in leaving.Where(m => m.Thread == thread)) (text, files) = (Without(text, m.Text), [.. files.Except(m.Files)]);
+        return new(text, files);
+    }
+
+    private static string Without(string text, string left) => text == left ? "" : text.StartsWith(left + "\n\n", StringComparison.Ordinal) ? text[(left.Length + 2)..] : text;
+
+    /// <summary>The daemon has the message: it leaves the disk.</summary>
+    private void Left(Leaving m)
+    {
+        if (m.Thread == ThreadId)
+        {
+            leaving.Remove(m);
+            SaveDraft(ThreadId);
+            return;
+        }
+        leaving.Remove(m);
+        OffDisk(m);
+        app.Shell.Sidebar.Refresh();
+        ShowDraftRow();
+    }
+
+    /// <summary>Takes the message out of the draft kept where it was written; what was typed since stays.</summary>
+    private void OffDisk(Leaving m)
+    {
+        if (Rust.ThreadDraft(app.Prefs.State, m.Thread ?? New) is { } draft) Store(m.Thread, Without(draft.text, m.Text), [.. draft.attachments.Except(m.Files)]);
     }
 
     private void TakeDraft(string? thread)
     {
         ThreadDraft? draft = null;
-        try { draft = Rust.TakeThreadDraft(app.Prefs.State, thread ?? New); }
-        catch (StateException e) { app.Log($"draft not read: {e.GetType().Name}"); }
+        // Left on the disk while it is on screen: a crash loses nothing.
+        if (Rust.ThreadDraft(app.Prefs.State, thread ?? New) is { } saved) draft = Without(thread, saved);
         loading = true;
         Files.Set(draft?.attachments ?? []);
         Put(draft?.text ?? "");
@@ -266,7 +330,7 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
             Put("");
             Files.Set([]);
         }
-        else Rust.SaveThreadDraft(app.Prefs.State, New, new ThreadDraft("", []));
+        Store(null, "", []);
         ShowDraftRow();
     }
 
@@ -793,15 +857,20 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
         }
         if (Queue.Editing is not null)
         {
-            var (text, kept) = (Text, Files.Ready);
+            var (edited, text, kept) = (Queue.Editing, Text, Files.Ready);
             Clear();
-            await Queue.CommitEditAsync(text, kept);
+            if (await Queue.CommitEditAsync(text, kept) is not { } why) return;
+            // The daemon kept the old text: the new one is not lost.
+            app.Toasts.Show(ToastKind.Error, Texts.Composer_NotSent, why);
+            if (Queue.Messages.FirstOrDefault(m => m.runId == edited.runId) is not { } still || CanSend) { if (text.Trim().Length > 0) Put(Rust.PromptWithLine(text, Text)); return; }
+            Queue.Edit(still);
+            Files.Set(kept);
+            Put(text);
             return;
         }
         var typed = Rust.TypedCommand(Text);
         if (typed is { command: BuiltinCommand.Side or BuiltinCommand.Btw } side)
         {
-            Clear();
             await StartSideChatAsync(side.argument);
             return;
         }
@@ -830,23 +899,58 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
         Tell();
     }
 
-    /// <summary>The whole message, and its files; the composer is empty after.</summary>
-    private (string Text, List<TurnAttachment> Files) Take()
+    /// <summary>The whole message, and its files. The composer is empty after; the disk is not, see <see cref="Left"/> and <see cref="GiveBack"/>.</summary>
+    private Leaving Take()
     {
         var text = Rust.MessageToSend(Text, [.. citations.Select(c => new ComposerCitation(c.Text, c.Comment))], ReplyTo, Triage);
-        List<TurnAttachment> files = [.. Files.Ready];
+        var m = new Leaving(ThreadId, Text, text, [.. Files.Ready], [.. citations], ReplyTo, Triage);
+        leaving.Add(m);
         citations.Clear();
         ReplyTo = null;
         Triage = false;
         Clear();
-        return (text, files);
+        SaveDraft(m.Thread);
+        return m;
     }
 
-    /// <summary>A message the daemon did not take comes back, unless something new was written.</summary>
-    private void GiveBack(string text, List<TurnAttachment> files)
+    /// <summary>A message the daemon did not take comes back where it was written, before what was typed since. On another page it waits in the draft of its thread.</summary>
+    private void GiveBack(Leaving m, string? thread)
     {
-        if (Text.Trim().Length == 0) Put(text);
-        Files.GiveBack(files);
+        leaving.Remove(m);
+        // A new chat whose thread was made: its message belongs to that thread now.
+        if (m.Thread != thread) OffDisk(m);
+        if (ThreadId == thread)
+        {
+            var typed = Text;
+            if (typed.Trim().Length == 0 && citations.Count == 0 && ReplyTo is null)
+            {
+                citations.AddRange(m.Citations);
+                ReplyTo = m.ReplyTo;
+                Triage = m.Triage;
+                Put(m.Written);
+            }
+            else Put(Rust.PromptWithLine(m.Text, typed));
+            Files.GiveBack(m.Files);
+            SaveDraft(thread);
+            return;
+        }
+        var there = Rust.ThreadDraft(app.Prefs.State, thread ?? New);
+        var kept = Without(there?.text ?? "", m.Text);
+        Store(thread, kept.Length == 0 ? m.Text : m.Text + "\n\n" + kept, [.. m.Files.Concat(there?.attachments ?? []).Distinct()]);
+        app.Shell.Sidebar.Refresh();
+        ShowDraftRow();
+    }
+
+    /// <summary>The same message as the one that got no answer keeps its ids.</summary>
+    private OutgoingTurn Again(OutgoingTurn turn) => lostTurn is { } l && l.Is(turn.threadId, turn.text, turn.attachments) ? turn with { runId = l.Id, idempotencyKey = l.Key } : turn;
+
+    private static bool Unanswered(int status) => status == 0 || status >= 500;
+
+    private async Task<TurnSendResult> SendAsync(OutgoingTurn turn, TargetThread? target)
+    {
+        var sent = await app.Core.SendTurnAsync(Again(turn), target);
+        lostTurn = sent.failure is not null && Unanswered(sent.status) && sent.idempotencyKey is { } key ? new(turn.threadId, turn.text, turn.attachments, sent.runId, key) : null;
+        return sent;
     }
 
     private void Failed(string thread, string why)
@@ -859,18 +963,34 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
     {
         if (Thread?.isSideChat == true)
         {
+            // The text stays: it is a question for this chat.
             app.Toasts.Show(ToastKind.Info, Texts.Composer_NoSideOfSide);
             return;
         }
         app.Shell.Panel = app.Shell.Panel.OpenTab("sidechat");
-        if (ThreadId is not { } parent || question.Length == 0) return;
+        if (ThreadId is not { } parent || question.Length == 0) { Clear(); return; }
         var provider = app.Daemon.Text("default_provider_instance_id", "");
-        if (Rust.NewSideChat(question, [], Thread?.projectId ?? ProjectInfo.NoProjectId, parent, provider.Length > 0 ? provider : null) is not { } chat) return;
-        var made = await app.Core.CreateThreadAsync(chat);
-        if (made?.failure is { } why) { app.Toasts.Show(ToastKind.Error, Texts.Composer_NotStarted, why); return; }
-        if (made is null) return;
-        app.Conversation.ShowSideChat(made.threadId);
-        await app.Core.SendTurnAsync(Turn(made.threadId, question, []), null);
+        if (Rust.NewSideChat(question, [], Thread?.projectId ?? ProjectInfo.NoProjectId, parent, provider.Length > 0 ? provider : null) is not { } chat) { Clear(); return; }
+        var m = Take();
+        // The side chat of the same question is there: only its message was lost.
+        var there = lostSide is { } l && l.Parent == parent && l.Question == question ? l.Thread : null;
+        if (there is null)
+        {
+            var made = await app.Core.CreateThreadAsync(chat);
+            if (made is null || made.failure is not null)
+            {
+                GiveBack(m, parent);
+                app.Toasts.Show(ToastKind.Error, Texts.Composer_NotStarted, made?.failure ?? "");
+                return;
+            }
+            there = made.threadId;
+        }
+        app.Conversation.ShowSideChat(there);
+        var sent = await SendAsync(Turn(there, question, []), null);
+        lostSide = sent.failure is null ? null : (parent, question, there);
+        if (sent.failure is not { } why) { Left(m); return; }
+        GiveBack(m, parent);
+        app.Toasts.Show(ToastKind.Error, Texts.Composer_NotSent, why);
     }
 
     internal static OutgoingTurn Turn(string thread, string text, List<TurnAttachment> files) => new(thread, text, files, null, null, null, null, new TurnOptions(), null, null);
@@ -880,34 +1000,51 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
     {
         var provider = Thread?.providerInstanceId ?? "";
         var target = Models.Target(provider, DraftProvider);
-        var (text, files) = Take();
+        var m = Take();
+        var (text, files) = (m.Text, m.Files);
         if (target.provider != provider && provider.Length > 0)
         {
             // Another provider was picked: a steer would drop the switch, so it goes as a turn that waits.
             var turn = Turn(id, text, files) with { provider = target.provider, model = target.model, runtimeMode = Mode, interactionMode = Plan ? "plan" : "default", options = Models.Options() };
-            var sent = await app.Core.SendTurnAsync(turn, new TargetThread(provider, Thread?.status ?? ""));
-            if (sent.failure is { } why) { GiveBack(text, files); Failed(id, why); }
+            var sent = await SendAsync(turn, new TargetThread(provider, Thread?.status ?? ""));
+            if (sent.failure is { } why) { GiveBack(m, id); Failed(id, why); } else Left(m);
             await Queue.ShowAsync(id);
             return;
         }
         await MoveOldSettingAsync();
         var preference = app.Prefs.Text(FollowUpKey);
-        var answer = await app.Core.PostAsync($"/api/threads/{id}/followup", new
+        var mode = Rust.FollowUpRequestMode(FollowUpSetting, preference, alternate);
+        if (lostTurn is { } l && l.Is(id, text, files))
         {
-            client_msg_id = "fu_" + Guid.NewGuid().ToString("N")[..12], text, mode = Rust.FollowUpRequestMode(FollowUpSetting, preference, alternate), attachments = files.Select(Wire),
-        });
+            // Sent before, without an answer: the core asks the daemon whether it has it.
+            var sent = await SendAsync(Turn(id, text, files) with { followUp = mode }, new TargetThread(provider, Thread?.status ?? ""));
+            if (sent.failure is { } why) { GiveBack(m, id); Failed(id, why); }
+            else
+            {
+                Left(m);
+                if (sent.followUp is { startedTurn: false } known) Queue.Labels.Upsert(id, known);
+            }
+            await Queue.ShowAsync(id);
+            return;
+        }
+        // The core knows a follow-up by the start of its id (see OutgoingTurn).
+        var message = "fu_" + Guid.NewGuid().ToString("N")[..12];
+        var answer = await app.Core.PostAsync($"/api/threads/{id}/followup", new { client_msg_id = message, text, mode, attachments = files.Select(Wire) });
         if (answer.Status is 404 or 405)
         {
-            await OldFollowUpAsync(id, text, files, Rust.FollowUpBehavior(preference, alternate));
+            await OldFollowUpAsync(id, m, Rust.FollowUpBehavior(preference, alternate));
             return;
         }
         if (answer.Ok && Rust.FollowUpRecord(answer.Body) is { } record)
         {
+            Left(m);
             if (!record.startedTurn) Queue.Labels.Upsert(id, record);
         }
         else
         {
-            GiveBack(text, files);
+            // An answer that cannot be read is no refusal either.
+            if (answer.Ok || Unanswered(answer.Status)) lostTurn = new(id, text, files, null, message);
+            GiveBack(m, id);
             Failed(id, answer.Status != 0 && answer.Body.Length > 0 ? answer.Body : Texts.Composer_NotSent);
         }
         await Queue.ShowAsync(id);
@@ -916,15 +1053,17 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
     private static object Wire(TurnAttachment a) => new { hash_blake3 = a.hashBlake3, filename = a.filename, mime = a.mime, size_bytes = a.sizeBytes };
 
     /// <summary>For a daemon without the route: a steer takes no file, so a message with files is queued.</summary>
-    private async Task OldFollowUpAsync(string id, string text, List<TurnAttachment> files, string behavior)
+    private async Task OldFollowUpAsync(string id, Leaving m, string behavior)
     {
+        var (text, files) = (m.Text, m.Files);
         var steer = behavior == "steer" && files.Count == 0;
         var answer = steer
             ? await app.Core.DispatchAsync(new { type = "steer_run", thread_id = id, steer_id = "str_" + Guid.NewGuid().ToString("N")[..8], text, decline_pending_request = false })
             : await app.Core.DispatchAsync(new { type = "queue_turn", thread_id = id, run_id = "run_" + Guid.NewGuid().ToString("N")[..8], text, attachments = files.Select(Wire) });
-        if (!answer.Ok)
+        if (answer.Ok) Left(m);
+        else
         {
-            GiveBack(text, files);
+            GiveBack(m, id);
             Failed(id, steer ? Texts.Composer_NotSent : Texts.Composer_NotQueued);
         }
         await Queue.ShowAsync(id);
@@ -958,25 +1097,28 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
         }
         var (mode, plan, options) = (Mode, Plan ? "plan" : "default", Models.Options());
         var target = Models.Target(id is null ? null : Thread?.providerInstanceId, DraftProvider);
-        var written = Text;
-        var (text, files) = Take();
+        var m = Take();
+        var (text, files) = (m.Text, m.Files);
         if (several.Count > 1)
         {
-            foreach (var key in several) await SendToModelAsync(project!.Id, key, text, files, mode, plan);
+            var taken = 0;
+            foreach (var key in several) if (await SendToModelAsync(project!.Id, key, text, files, mode, plan)) taken++;
+            // The toasts say which model did not get it. With none, the text comes back.
+            if (taken > 0) Left(m); else GiveBack(m, null);
             return;
         }
         if (id is null)
         {
             var made = await CreateAsync(project!, text, target.provider, mode, plan);
-            if (made is null) { GiveBack(written, files); return; }
+            if (made is null) { GiveBack(m, null); return; }
             id = made;
         }
         await BeforeAsync(id);
         var known = app.Facts.Thread(id);
         var turn = Turn(id, text, files) with { provider = target.provider, model = target.model, runtimeMode = mode, interactionMode = plan, options = options };
-        var sent = await app.Core.SendTurnAsync(turn, known is null ? null : new TargetThread(known.providerInstanceId, known.status));
-        if (sent.failure is not { } why) return;
-        if (ThreadId == id) GiveBack(written, files);
+        var sent = await SendAsync(turn, known is null ? null : new TargetThread(known.providerInstanceId, known.status));
+        if (sent.failure is not { } why) { Left(m); return; }
+        GiveBack(m, id);
         Failed(id, why);
     }
 
@@ -989,7 +1131,11 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
         var chosen = RepositoryChoice.selected;
         if (several) await app.Core.RequestAsync("PUT", $"/api/projects/{project.Id}/worktree-repositories", JsonSerializer.Serialize(new { repositories = chosen }));
         var branch = UseWorktree && BaseBranch.Length > 0 ? BaseBranch : null;
-        var made = await app.Core.CreateThreadAsync(new NewThread(project.Id, Rust.DraftThreadTitle(text, null), provider, null, mode, plan, UseWorktree, branch, false, null, null, null));
+        // The same chat again, after a create without an answer: the daemon makes it once.
+        var place = string.Join('|', project.Id, provider, mode, plan, UseWorktree, branch);
+        var again = lostChat is { } l && l.Is(place, text, []) ? l : null;
+        var made = await app.Core.CreateThreadAsync(new NewThread(project.Id, Rust.DraftThreadTitle(text, null), provider, null, mode, plan, UseWorktree, branch, false, null, again?.Id, again?.Key));
+        lostChat = made is { failure: not null } && Unanswered(made.status) ? new(place, text, [], made.threadId, made.idempotencyKey) : null;
         if (made is null || made.failure is not null)
         {
             app.Toasts.Show(ToastKind.Error, Texts.Composer_NotStarted, made?.failure ?? "");
@@ -1026,21 +1172,22 @@ public sealed partial class ComposerViewModel : ObservableObject, Conversation.I
     }
 
     /// <summary>"Choose models": a thread for each model, in a worktree of its own, with the same message.</summary>
-    private async Task SendToModelAsync(string project, string key, string text, List<TurnAttachment> files, string mode, string plan)
+    private async Task<bool> SendToModelAsync(string project, string key, string text, List<TurnAttachment> files, string mode, string plan)
     {
         var m = Models.Model(key);
         var name = m?.shortLabel ?? key;
         if (m is null || Providers.Of(m.instanceId)?.available != true)
         {
             app.Toasts.Show(ToastKind.Error, Texts.Composer_ProviderGone.Fill(("name", name)));
-            return;
+            return false;
         }
         var made = await app.Core.CreateThreadAsync(new NewThread(project, Rust.DraftThreadTitle(text.Trim().Length == 0 ? "" : text, name), m.instanceId, m.modelId, mode, plan, true, null, false, null, null, null));
-        if (made is null || made.failure is not null) { app.Toasts.Show(ToastKind.Error, Texts.Composer_NotStarted, made?.failure ?? ""); return; }
+        if (made is null || made.failure is not null) { app.Toasts.Show(ToastKind.Error, Texts.Composer_NotStarted, made?.failure ?? ""); return false; }
         var turn = Turn(made.threadId, text, files) with { provider = m.instanceId, model = m.modelId, runtimeMode = mode, interactionMode = plan, options = Models.Options(key) };
         var sent = await app.Core.SendTurnAsync(turn, null);
         if (sent.failure is { } why) app.Toasts.Show(ToastKind.Error, Texts.Composer_NotSent, why);
         await app.Core.RefreshAsync();
+        return sent.failure is null;
     }
 
     // Out of the archive

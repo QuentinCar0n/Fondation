@@ -27,7 +27,7 @@ fn new_id(prefix: &str) -> String {
 fn title_of(text: &str) -> String {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty());
     match line {
-        Some(l) => l.chars().take(TITLE_MAX).collect(),
+        Some(l) => crate::logic::swift::prefix(l, TITLE_MAX).into(),
         None => "New thread".into(),
     }
 }
@@ -104,10 +104,20 @@ fn mode_of(picked: &str) -> RuntimeMode {
 }
 
 type Dispatched<'a> =
-    std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), ClientError>> + Send + 'a>>;
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Receipt, ClientError>> + Send + 'a>>;
+
+/// What the daemon answers to a command. A key it already ran gets the receipt of the first time.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+struct Receipt {
+    #[serde(default)]
+    thread_id: Option<String>,
+}
 
 /// Creates the thread (key `<key>:create`), then sends the first turn (key `<key>`). A failure of
 /// the second step is `PartialCreate`. `dispatch` is the transport, injected for tests.
+///
+/// The message goes to the thread the receipt names: when the answer of an earlier create was
+/// lost, that is the thread which exists, not the one named here.
 async fn create_then_send<'a>(
     dispatch: impl Fn(String, OrchestrationCommand) -> Dispatched<'a>,
     project_id: String,
@@ -119,7 +129,7 @@ async fn create_then_send<'a>(
     let thread_id = thread_id.unwrap_or_else(|| new_id("thr"));
     let run_id = options.run_id.unwrap_or_else(|| new_id("run"));
     let key = options.idempotency_key.unwrap_or_else(new_key);
-    dispatch(
+    let receipt = dispatch(
         format!("{key}:create"),
         OrchestrationCommand::CreateThread {
             thread_id: thread_id.clone(),
@@ -140,6 +150,7 @@ async fn create_then_send<'a>(
         },
     )
     .await?;
+    let thread_id = receipt.thread_id.unwrap_or(thread_id);
     let turn = send_turn(
         thread_id.clone(),
         run_id.clone(),
@@ -309,13 +320,13 @@ fn valid_kv_key(key: &str) -> bool {
 }
 
 impl FondationClient {
-    /// `dispatch_with_key` as a boxed future (for `create_then_send`).
+    /// `dispatch_receipt` for `create_then_send`.
     fn dispatch_owned(
         &self,
         key: String,
         command: OrchestrationCommand,
-    ) -> impl std::future::Future<Output = Result<(), ClientError>> + Send + '_ {
-        self.dispatch_with_key(key, command)
+    ) -> impl std::future::Future<Output = Result<Receipt, ClientError>> + Send + '_ {
+        self.dispatch_receipt(key, command)
     }
 
     /// Sends `command` under a fresh idempotency key.
@@ -330,6 +341,14 @@ impl FondationClient {
         key: String,
         command: OrchestrationCommand,
     ) -> Result<(), ClientError> {
+        self.dispatch_receipt(key, command).await.map(|_| ())
+    }
+
+    async fn dispatch_receipt(
+        &self,
+        key: String,
+        command: OrchestrationCommand,
+    ) -> Result<Receipt, ClientError> {
         let transport = crate::client::lock(&self.transport)
             .clone()
             .ok_or_else(|| ClientError::InvalidState {
@@ -346,7 +365,8 @@ impl FondationClient {
             transport
                 .post_json::<serde_json::Value>("/api/dispatch", &body)
                 .await
-                .map(|_| ())
+                // The command ran: an answer of another shape is no failure.
+                .map(|v| serde_json::from_value(v).unwrap_or_default())
         })
         .await
     }
@@ -379,6 +399,8 @@ mod tests {
         assert_eq!(title_of("  \n hello\nworld"), "hello");
         assert_eq!(title_of(""), "New thread");
         assert_eq!(title_of(&"é".repeat(100)).chars().count(), TITLE_MAX);
+        // An emoji of several scalars is one character: never cut in two.
+        assert_eq!(title_of(&"🇫🇷".repeat(70)), "🇫🇷".repeat(TITLE_MAX));
     }
 
     #[test]
@@ -412,7 +434,13 @@ mod tests {
                 g.push((key, c));
                 g.len()
             };
-            Box::pin(async move { if n >= fail_at { Err(net()) } else { Ok(()) } })
+            Box::pin(async move {
+                if n >= fail_at {
+                    Err(net())
+                } else {
+                    Ok(Receipt::default())
+                }
+            })
         };
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
@@ -453,6 +481,23 @@ mod tests {
         assert!(
             matches!(&calls[1].1, OrchestrationCommand::SendTurn { thread_id: t, .. } if *t == thread_id)
         );
+    }
+
+    #[test]
+    fn the_message_goes_to_the_thread_the_receipt_names() {
+        let seen = std::sync::Mutex::new(Vec::new());
+        let dispatch = |_: String, c: OrchestrationCommand| -> Dispatched<'_> {
+            if let OrchestrationCommand::SendTurn { thread_id, .. } = c {
+                seen.lock().unwrap().push(thread_id);
+            }
+            let thread_id = Some("thr_first".into());
+            Box::pin(std::future::ready(Ok(Receipt { thread_id })))
+        };
+        let (p, d, t) = ("p".into(), "replay".into(), "hi".into());
+        let made = create_then_send(dispatch, p, d, t, None, SendOptions::default());
+        let made = futures_util::FutureExt::now_or_never(made).unwrap();
+        assert_eq!(made.unwrap().thread_id, "thr_first");
+        assert_eq!(*seen.lock().unwrap(), ["thr_first"]);
     }
 
     #[test]

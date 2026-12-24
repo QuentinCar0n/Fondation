@@ -3,6 +3,7 @@
 //! a citation, and the prompts put aside.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::TurnAttachment;
 use crate::logic::state::{DeviceState, StateError};
@@ -125,7 +126,7 @@ pub fn follow_up_request_mode(setting: String, preference: String, alternate: bo
 /// The provider and the title of a new thread: the first 48 characters of its message.
 #[uniffi::export]
 pub fn draft_thread_title(message: String, model: Option<String>) -> String {
-    let title: String = swift::trim(&message).chars().take(48).collect();
+    let title = swift::prefix(swift::trim(&message), 48).to_string();
     match (title.is_empty(), model) {
         (true, None) => "New chat".into(),
         (true, Some(m)) => m,
@@ -156,10 +157,10 @@ pub fn composer_citation_label(text: String) -> String {
         .filter(|l| !l.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
-    if line.chars().count() <= 60 {
+    if swift::count(&line) <= 60 {
         return line;
     }
-    line.chars().take(60).collect::<String>() + "\u{2026}"
+    swift::prefix(&line, 60).to_string() + "\u{2026}"
 }
 
 /// `> ` before every line.
@@ -276,21 +277,50 @@ const STASH: &str = "composerStash";
 const STASH_KEY: &str = "prompts";
 const STASH_MOST: usize = 50;
 
+/// The rows as they are on the disk. One of another version is kept, though not shown.
+fn stash_rows(state: &DeviceState) -> Vec<Value> {
+    match state.get(STASH, STASH_KEY) {
+        Some(Value::Array(rows)) => rows,
+        _ => Vec::new(),
+    }
+}
+
+fn is_prompt(row: &Value, id: &str) -> bool {
+    row["id"].as_str() == Some(id)
+}
+
+fn read_prompt(row: &Value) -> Option<StashedPrompt> {
+    serde_json::from_value(row.clone()).ok()
+}
+
 fn has_content(text: &str, attachments: &[TurnAttachment]) -> bool {
     !swift::trim(text).is_empty() || !attachments.is_empty()
 }
 
-fn save_stash(state: &DeviceState, list: &[StashedPrompt]) -> Result<(), StateError> {
-    state.put(STASH, STASH_KEY, serde_json::json!(list))
+fn save_stash(state: &DeviceState, rows: Vec<Value>) -> Result<(), StateError> {
+    state.put(STASH, STASH_KEY, Value::Array(rows))
+}
+
+/// Puts a prompt at the top and keeps the newest ones. False: there was nothing to put.
+fn push_prompt(rows: &mut Vec<Value>, text: String, files: Vec<TurnAttachment>, now: i64) -> bool {
+    if !has_content(&text, &files) {
+        return false;
+    }
+    let prompt = StashedPrompt {
+        id: uuid::Uuid::new_v4().to_string(),
+        text,
+        attachments: files,
+        created_at_ms: now,
+    };
+    rows.insert(0, serde_json::json!(prompt));
+    rows.truncate(STASH_MOST);
+    true
 }
 
 /// The prompts put aside, the newest first.
 #[uniffi::export]
 pub fn stashed_prompts(state: &DeviceState) -> Vec<StashedPrompt> {
-    state
-        .get(STASH, STASH_KEY)
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default()
+    stash_rows(state).iter().filter_map(read_prompt).collect()
 }
 
 /// False when there is nothing to put aside.
@@ -301,22 +331,11 @@ pub fn stash_prompt(
     attachments: Vec<TurnAttachment>,
     now_ms: i64,
 ) -> Result<bool, StateError> {
-    if !has_content(&text, &attachments) {
+    let mut rows = stash_rows(state);
+    if !push_prompt(&mut rows, text, attachments, now_ms) {
         return Ok(false);
     }
-    let mut list = stashed_prompts(state);
-    let id = uuid::Uuid::new_v4().to_string();
-    list.insert(
-        0,
-        StashedPrompt {
-            id,
-            text,
-            attachments,
-            created_at_ms: now_ms,
-        },
-    );
-    list.truncate(STASH_MOST);
-    save_stash(state, &list)?;
+    save_stash(state, rows)?;
     Ok(true)
 }
 
@@ -329,21 +348,24 @@ pub fn restore_stashed_prompt(
     attachments: Vec<TurnAttachment>,
     now_ms: i64,
 ) -> Result<Option<StashedPrompt>, StateError> {
-    let mut list = stashed_prompts(state);
-    let Some(at) = list.iter().position(|p| p.id == id) else {
+    let mut rows = stash_rows(state);
+    let Some(at) = rows.iter().position(|p| is_prompt(p, &id)) else {
         return Ok(None);
     };
-    let back = list.remove(at);
-    save_stash(state, &list)?;
-    stash_prompt(state, text, attachments, now_ms)?;
+    let Some(back) = read_prompt(&rows.remove(at)) else {
+        return Ok(None);
+    };
+    push_prompt(&mut rows, text, attachments, now_ms);
+    // One write for both: a disk that refuses it changes nothing.
+    save_stash(state, rows)?;
     Ok(Some(back))
 }
 
 #[uniffi::export]
 pub fn delete_stashed_prompt(state: &DeviceState, id: String) -> Result<(), StateError> {
-    let mut list = stashed_prompts(state);
-    list.retain(|p| p.id != id);
-    save_stash(state, &list)
+    let mut rows = stash_rows(state);
+    rows.retain(|p| !is_prompt(p, &id));
+    save_stash(state, rows)
 }
 
 /// "just now", "5m ago", "3h ago", "2d ago".
@@ -492,6 +514,43 @@ mod tests {
             send_now_texts("/x".into(), false).title,
             "Start a turn with this message"
         );
+    }
+
+    #[test]
+    fn a_restore_the_disk_refuses_loses_nothing() {
+        let s = DeviceState::in_memory();
+        stash_prompt(&s, "aside".into(), vec![], 0).unwrap();
+        let id = stashed_prompts(&s)[0].id.clone();
+        // The first write of a call passes, a second one would not.
+        s.refuse_writes(STASH, 1);
+        let back = restore_stashed_prompt(&s, id, "typed".into(), vec![], 1);
+        let kept = stashed_prompts(&s);
+        assert_eq!(back.unwrap().unwrap().text, "aside");
+        assert_eq!((kept.len(), kept[0].text.as_str()), (1, "typed"));
+    }
+
+    #[test]
+    fn a_prompt_of_a_newer_version_does_not_empty_the_stash() {
+        let s = DeviceState::in_memory();
+        stash_prompt(&s, "mine".into(), vec![], 0).unwrap();
+        let mut rows = stash_rows(&s);
+        rows.push(serde_json::json!({"id": "new", "text": {"rich": true}}));
+        s.put(STASH, STASH_KEY, Value::Array(rows)).unwrap();
+        stash_prompt(&s, "again".into(), vec![], 1).unwrap();
+        let texts: Vec<_> = stashed_prompts(&s).into_iter().map(|p| p.text).collect();
+        assert_eq!(texts, ["again", "mine"]);
+        assert_eq!(
+            stash_rows(&s).len(),
+            3,
+            "the other row is still on the disk"
+        );
+    }
+
+    #[test]
+    fn titles_and_labels_never_cut_a_character() {
+        let flags = "🇫🇷".repeat(70);
+        assert_eq!(draft_thread_title(flags.clone(), None), "🇫🇷".repeat(48));
+        assert_eq!(composer_citation_label(flags), "🇫🇷".repeat(60) + "\u{2026}");
     }
 
     #[test]

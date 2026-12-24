@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::send_state::{
     MessageSendOutcome, MessageSendState, QueueOutcome, message_footnote, message_send_outcome,
@@ -14,11 +15,12 @@ use super::send_state::{
 };
 use crate::cache::now_ms;
 use crate::logic::calls::DaemonCalls;
-use crate::logic::composer::send::{OutgoingTurn, TargetThread, TurnSendResult, send_turn};
+use crate::logic::composer::send::{OutgoingTurn, TargetThread, Try, TurnSendResult, send_turn_as};
 use crate::logic::composer::{TurnAttachment, new_key, new_run_id};
 use crate::logic::failures::GENERIC;
 use crate::logic::models::routing::TurnOptions;
 use crate::logic::state::{DeviceState, StateError};
+use crate::logic::swift;
 
 const BUCKET: &str = "threadOutbox";
 const REJECTED: &str = "threadOutboxRejected";
@@ -51,7 +53,7 @@ struct Entry {
     follow_up: Option<String>,
     /// The machine of the thread: another one never gets the message. Absent: any.
     machine: Option<String>,
-    /// Order of two messages of the same millisecond.
+    /// Order of the messages, whatever the clock does. 0 in what the phone app saved.
     #[serde(default)]
     seq: u64,
 }
@@ -63,6 +65,15 @@ impl Entry {
 
     fn files(&self) -> &[TurnAttachment] {
         self.attachments.as_deref().unwrap_or_default()
+    }
+
+    /// After a send that did not end. Files are not sent again by themselves.
+    fn state_after_a_cut(&self) -> MessageSendState {
+        if self.files().is_empty() {
+            MessageSendState::Queued
+        } else {
+            MessageSendState::Failed
+        }
     }
 
     fn is_for(&self, machine: &str) -> bool {
@@ -107,10 +118,23 @@ pub struct OutboxMessage {
 }
 
 /// A text the machine refused: it goes back to the composer of its thread.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct RejectedMessage {
     pub text: String,
     pub reason: String,
+    /// The whole message, with its files, its model and its options. `None`: an older version of
+    /// the app kept the text only.
+    #[uniffi(default = None)]
+    pub turn: Option<OutgoingTurn>,
+}
+
+/// A refused message on the disk.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Rejected {
+    text: String,
+    reason: String,
+    #[serde(default)]
+    message: Option<Entry>,
 }
 
 /// The end of a direct send.
@@ -149,11 +173,7 @@ impl ThreadOutbox {
         };
         for mut m in outbox.entries() {
             if m.send_state() == MessageSendState::Sending {
-                m.state = Some(if m.files().is_empty() {
-                    MessageSendState::Queued
-                } else {
-                    MessageSendState::Failed
-                });
+                m.state = Some(m.state_after_a_cut());
                 outbox.save(&m)?;
             }
         }
@@ -172,7 +192,7 @@ impl ThreadOutbox {
             .into_values()
             .filter_map(|v| serde_json::from_value(v).ok())
             .collect();
-        all.sort_by_key(|m| (m.created_at_ms, m.seq));
+        all.sort_by_key(|m| (m.seq, m.created_at_ms));
         all
     }
 
@@ -201,9 +221,19 @@ impl ThreadOutbox {
         }
     }
 
+    /// A message without a word nor a file would hold the queue for ever.
+    fn refuse_blank(turn: &OutgoingTurn) -> Result<(), StateError> {
+        if swift::trim(&turn.text).is_empty() && turn.attachments.is_empty() {
+            return Err(StateError::InvalidValue {
+                key: "message".into(),
+            });
+        }
+        Ok(())
+    }
+
     fn new_entry(&self, machine: &str, turn: OutgoingTurn, state: MessageSendState) -> Entry {
         let id = uuid::Uuid::new_v4().to_string().to_uppercase();
-        let seq = self.entries().last().map_or(0, |m| m.seq + 1);
+        let seq = self.entries().last().map_or(1, |m| m.seq + 1);
         Entry {
             // 12 characters of a UUID, its dash included, as in Swift.
             id: format!("msg_{}", &id[..12]),
@@ -269,18 +299,25 @@ impl ThreadOutbox {
 
     /// Keeps a message for later. An error: it is not saved, the text stays in the composer.
     pub fn enqueue(&self, machine: &str, turn: OutgoingTurn) -> Result<String, StateError> {
+        Self::refuse_blank(&turn)?;
         let m = self.new_entry(machine, turn, MessageSendState::Queued);
         self.save(&m)?;
         Ok(m.id)
     }
 
-    /// "Edit" and "Delete": the message leaves the outbox.
+    /// "Edit" and "Delete": the message leaves the outbox. `None`: it is gone, or on its way: the
+    /// machine may have it already.
     pub fn take(&self, id: &str) -> Result<Option<OutgoingTurn>, StateError> {
-        let Some(m) = self.entry(id) else {
+        // Held to the end: a flush reads and marks its message under the same lock.
+        let live = self.live();
+        let on_its_way = live.flushing.as_deref() == Some(id);
+        let Some(m) = self
+            .entry(id)
+            .filter(|m| !on_its_way && m.send_state() != MessageSendState::Sending)
+        else {
             return Ok(None);
         };
         self.state.delete(BUCKET, id)?;
-        self.live().sending_since.remove(id);
         Ok(Some(m.turn()))
     }
 
@@ -292,9 +329,16 @@ impl ThreadOutbox {
         turn: OutgoingTurn,
         target: Option<TargetThread>,
     ) -> Result<DirectSend, StateError> {
+        Self::refuse_blank(&turn)?;
+        // Ids given by the caller: an earlier try, whose answer was lost.
+        let how = if turn.idempotency_key.is_some() {
+            Try::Again
+        } else {
+            Try::First
+        };
         let m = self.new_entry(machine, turn, MessageSendState::Sending);
         self.save(&m)?;
-        Ok(self.perform(calls, m, target).await)
+        Ok(self.perform(calls, m, target, how).await)
     }
 
     /// "Retry" on a failed bubble: the same ids, options and files. `None`: the message is gone,
@@ -316,7 +360,12 @@ impl ThreadOutbox {
             m
         };
         let target = find(&m.thread_id);
-        Some(self.perform(calls, m, target).await)
+        Some(self.perform(calls, m, target, Try::Again).await)
+    }
+
+    /// The key of a message follows its route, on the disk before the request leaves.
+    fn set_key(&self, id: &str, key: &str) {
+        self.update(id, |m| m.idempotency_key = Some(key.into()));
     }
 
     async fn perform(
@@ -324,13 +373,29 @@ impl ThreadOutbox {
         calls: &dyn DaemonCalls,
         m: Entry,
         target: Option<TargetThread>,
+        how: Try,
     ) -> DirectSend {
         self.update(&m.id, |m| {
             m.state = Some(MessageSendState::Sending);
             m.failure = None;
         });
         self.live().sending_since.insert(m.id.clone(), now_ms());
-        let result = send_turn(calls, m.turn(), target).await;
+        // The caller may drop the send half way (a screen that closes): the message then waits
+        // like one whose answer was lost, and is not "Sending" for ever.
+        struct Cut<'a>(&'a ThreadOutbox, Option<&'a str>);
+        impl Drop for Cut<'_> {
+            fn drop(&mut self) {
+                if let Some(id) = self.1 {
+                    self.0.live().sending_since.remove(id);
+                    self.0.update(id, |m| m.state = Some(m.state_after_a_cut()));
+                }
+            }
+        }
+        let mut cut = Cut(self, Some(&m.id));
+        let new_key = |key: &str| self.set_key(&m.id, key);
+        let result = send_turn_as(calls, m.turn(), target, how, &new_key).await;
+        cut.1 = None;
+        drop(cut);
         self.live().sending_since.remove(&m.id);
         let outcome = message_send_outcome(result.status, !m.files().is_empty());
         match outcome.next_state() {
@@ -373,52 +438,86 @@ impl ThreadOutbox {
             if !connected() {
                 return;
             }
-            // Taken back or sent another way meanwhile.
-            let Some(m) = self.entry(&m.id).filter(queued) else {
-                continue;
+            let m = {
+                // Read and marked under one lock: "Edit" takes it before, or not at all.
+                let mut live = self.live();
+                // Taken back or sent another way meanwhile.
+                let Some(m) = self.entry(&m.id).filter(queued) else {
+                    continue;
+                };
+                live.flushing = Some(m.id.clone());
+                m
             };
-            self.live().flushing = Some(m.id.clone());
-            let result = send_turn(calls, m.turn(), find(&m.thread_id)).await;
-            self.live().flushing = None;
+            // One an older version of the app let in: there is nothing to send.
+            if Self::refuse_blank(&m.turn()).is_err() {
+                self.remove(&m.id);
+                continue;
+            }
+            // Always `Again`: the machine may have it, or the message before it started a run.
+            let new_key = |key: &str| self.set_key(&m.id, key);
+            let target = find(&m.thread_id);
+            let result = send_turn_as(calls, m.turn(), target, Try::Again, &new_key).await;
             match queue_outcome(result.status) {
                 QueueOutcome::RetryLater => return,
-                QueueOutcome::Refused => self.reject(&m, result.failure),
+                QueueOutcome::Refused => {
+                    // Not kept for the composer: it must not leave the outbox either.
+                    if let Err(e) = self.reject(&m, result.failure) {
+                        tracing::error!("outbox: {e}");
+                        return;
+                    }
+                }
                 QueueOutcome::Sent => {}
             }
             self.remove(&m.id);
+            self.live().flushing = None;
         }
     }
 
     /// Kept on disk until the composer of the thread takes it.
-    fn reject(&self, m: &Entry, reason: Option<String>) {
-        let mut list = self.rejected(&m.thread_id);
-        list.push(RejectedMessage {
+    fn reject(&self, m: &Entry, reason: Option<String>) -> Result<(), StateError> {
+        let mut rows = self.rejected(&m.thread_id);
+        rows.push(serde_json::json!(Rejected {
             text: m.text.clone(),
             reason: reason.unwrap_or_else(|| GENERIC.into()),
-        });
-        if let Err(e) = self
-            .state
-            .put(REJECTED, &m.thread_id, serde_json::json!(list))
-        {
-            tracing::error!("outbox: {e}");
+            message: Some(m.clone()),
+        }));
+        self.state.put(REJECTED, &m.thread_id, Value::Array(rows))
+    }
+
+    /// As they are on the disk: one of another version stays there.
+    fn rejected(&self, thread_id: &str) -> Vec<Value> {
+        match self.state.get(REJECTED, thread_id) {
+            Some(Value::Array(rows)) => rows,
+            _ => Vec::new(),
         }
     }
 
-    fn rejected(&self, thread_id: &str) -> Vec<RejectedMessage> {
-        self.state
-            .get(REJECTED, thread_id)
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default()
-    }
-
-    /// The texts of a thread the queue could not send, oldest first: they go back to its
+    /// The messages of a thread the queue could not send, oldest first: they go back to its
     /// composer, with "Message not sent" and the reason.
     pub fn take_rejected(&self, thread_id: &str) -> Result<Vec<RejectedMessage>, StateError> {
-        let list = self.rejected(thread_id);
+        let read = |v: &Value| serde_json::from_value::<Rejected>(v.clone()).ok();
+        let (list, other): (Vec<_>, Vec<_>) = self
+            .rejected(thread_id)
+            .into_iter()
+            .partition(|v| read(v).is_some());
         if !list.is_empty() {
-            self.state.delete(REJECTED, thread_id)?;
+            let left = (!other.is_empty()).then_some(Value::Array(other));
+            self.state.write(REJECTED, vec![(thread_id.into(), left)])?;
         }
-        Ok(list)
+        Ok(list
+            .iter()
+            .filter_map(read)
+            .map(|r| RejectedMessage {
+                text: r.text,
+                reason: r.reason,
+                // Sent again, it is a new message: the machine refused this one.
+                turn: r.message.map(|m| OutgoingTurn {
+                    run_id: None,
+                    idempotency_key: None,
+                    ..m.turn()
+                }),
+            })
+            .collect())
     }
 
     /// Flushes now, then every 5 s while messages wait. `after` runs after each try. Drop it to
@@ -446,7 +545,6 @@ impl ThreadOutbox {
 mod tests {
     use super::*;
     use crate::logic::calls::testing::Script;
-    use serde_json::Value;
 
     const DISPATCH: &str = "POST /api/dispatch";
     const MAC: &str = "http://mac";
@@ -617,6 +715,188 @@ mod tests {
             ("2", GENERIC)
         );
         assert!(o.take_rejected("t").unwrap().is_empty());
+    }
+
+    /// `Script` answers when the test says so.
+    struct Slow(tokio::sync::Notify, Script);
+    impl DaemonCalls for Slow {
+        fn call<'a>(
+            &'a self,
+            method: &'static str,
+            path: String,
+            body: Option<String>,
+            timeout_ms: u64,
+        ) -> crate::logic::calls::CallFuture<'a> {
+            Box::pin(async move {
+                self.0.notified().await;
+                self.1.call(method, path, body, timeout_ms).await
+            })
+        }
+    }
+
+    const BUSY: &str = "thread is busy (state=running); use steer or queue instead";
+    const FOLLOW: &str = "POST /api/threads/t/followup";
+    const FOLLOWS: &str = "GET /api/threads/t/followups";
+    fn queued(id: &str) -> String {
+        format!(r#"{{"client_msg_id":"{id}","mode":"queue"}}"#)
+    }
+    fn running(_: &str) -> Option<TargetThread> {
+        Some(TargetThread {
+            provider_instance_id: "claude-default".into(),
+            run_kind: "running".into(),
+        })
+    }
+
+    /// I6: the thread runs because of this very message.
+    #[tokio::test(start_paused = true)]
+    async fn a_message_the_machine_has_is_not_sent_as_a_follow_up() {
+        let (_, o) = outbox();
+        let first = answers(&[0, 0, 0]);
+        o.send(&first, MAC, turn("t", "deploy"), None)
+            .await
+            .unwrap();
+        let again = answers(&[200]);
+        o.flush(&again, MAC, &|| true, &running).await;
+        assert_eq!(sent(&again)[0], sent(&first)[0]);
+        assert!(!o.holds("t"));
+    }
+
+    /// I7: the first message starts a run, the others wait behind it.
+    #[tokio::test]
+    async fn a_queue_for_one_idle_thread_refuses_nothing() {
+        let (_, o) = outbox();
+        for text in ["one", "two"] {
+            o.enqueue(MAC, turn("t", text)).unwrap();
+        }
+        let calls = Script::new([
+            (DISPATCH, 200, String::new()),
+            (DISPATCH, 400, BUSY.to_string()),
+            (FOLLOW, 200, queued("fu_1")),
+        ]);
+        flush(&o, &calls).await;
+        calls.done();
+        assert!(!o.holds("t"));
+        assert!(o.take_rejected("t").unwrap().is_empty());
+    }
+
+    /// A follow-up whose answer is lost waits, and goes again as the same follow-up.
+    #[tokio::test(start_paused = true)]
+    async fn a_lost_follow_up_is_looked_up_before_it_goes_again() {
+        for (known, last) in [(true, None), (false, Some("queue_turn"))] {
+            let (d, o) = outbox();
+            let calls = Script::new([(FOLLOW, 0, String::new())]);
+            let r = o
+                .send(&calls, MAC, turn("t", "Hi"), running("t"))
+                .await
+                .unwrap();
+            assert_eq!(r.outcome, MessageSendOutcome::Queue);
+            let first: Value =
+                serde_json::from_str(calls.bodies.lock().unwrap()[0].as_deref().unwrap()).unwrap();
+            let id = first["client_msg_id"].as_str().unwrap().to_string();
+            // Also after a quit.
+            let o = ThreadOutbox::open(d).unwrap();
+            let list = if known {
+                format!("[{}]", queued(&id))
+            } else {
+                "[]".into()
+            };
+            let mut steps = vec![(FOLLOWS, 200, list)];
+            steps.extend(last.map(|_| (DISPATCH, 200, String::new())));
+            let calls = Script::new(steps);
+            o.flush(&calls, MAC, &|| true, &nobody).await;
+            calls.done();
+            assert!(!o.holds("t"));
+            if let Some(kind) = last {
+                let sent: Value =
+                    serde_json::from_str(calls.bodies.lock().unwrap()[1].as_deref().unwrap())
+                        .unwrap();
+                assert_eq!(sent["idempotency_key"], format!("followup_{id}"));
+                assert_eq!(sent["command"]["type"], kind);
+            }
+        }
+    }
+
+    /// I8.
+    #[tokio::test]
+    async fn a_message_on_its_way_cannot_be_taken_back() {
+        let (_, o) = outbox();
+        let id = o.enqueue(MAC, turn("t", "edit me")).unwrap();
+        let calls = Slow(tokio::sync::Notify::new(), answers(&[200]));
+        let edit = async {
+            tokio::task::yield_now().await;
+            let taken = o.take(&id).unwrap();
+            calls.0.notify_one();
+            taken
+        };
+        let up = || true;
+        let (_, taken) = tokio::join!(o.flush(&calls, MAC, &up, &nobody), edit);
+        assert_eq!(taken, None);
+        assert!(!o.holds("t"));
+    }
+
+    /// I9: the screen that sent the message closes before the answer.
+    #[tokio::test]
+    async fn a_send_whose_caller_goes_away_is_not_sending_for_ever() {
+        for (t, state) in [
+            (turn("t", "Hi"), MessageSendState::Queued),
+            (with_file("Hi"), MessageSendState::Failed),
+        ] {
+            let (_, o) = outbox();
+            let calls = Slow(tokio::sync::Notify::new(), answers(&[]));
+            {
+                let send = o.send(&calls, MAC, t, None);
+                tokio::pin!(send);
+                assert!(futures_util::poll!(&mut send).is_pending());
+                assert_eq!(o.messages("t", 0)[0].state, MessageSendState::Sending);
+                assert_eq!(o.take(&o.messages("t", 0)[0].id).unwrap(), None);
+            }
+            assert_eq!(o.messages("t", 0)[0].state, state);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_message_keeps_its_files_and_stays_when_the_disk_is_full() {
+        let (d, o) = outbox();
+        o.enqueue(MAC, with_file("Hi")).unwrap();
+        d.refuse_writes(REJECTED, 0);
+        flush(&o, &answers(&[409])).await;
+        assert_eq!(texts(&o, "t"), ["Hi"], "in the outbox, not lost");
+        d.refuse_writes(REJECTED, 9);
+        flush(&o, &answers(&[409])).await;
+        let back = o.take_rejected("t").unwrap().remove(0);
+        let turn = back.turn.unwrap();
+        assert_eq!((turn.attachments.len(), turn.run_id), (1, None));
+        assert!(!o.holds("t"));
+    }
+
+    #[test]
+    fn the_order_does_not_follow_the_clock() {
+        let (_, o) = outbox();
+        for (text, at) in [("1", 5_000), ("2", 9_000), ("3", 1_000), ("4", 2_000)] {
+            let mut m = o.new_entry(MAC, turn("t", text), MessageSendState::Queued);
+            m.created_at_ms = at;
+            o.save(&m).unwrap();
+        }
+        assert_eq!(texts(&o, "t"), ["1", "2", "3", "4"]);
+    }
+
+    #[tokio::test]
+    async fn a_blank_message_never_holds_the_queue() {
+        let (_, o) = outbox();
+        assert!(o.enqueue(MAC, turn("t", " \n")).is_err());
+        assert!(
+            o.send(&answers(&[]), MAC, turn("t", ""), None)
+                .await
+                .is_err()
+        );
+        // One that an older version kept.
+        let blank = o.new_entry(MAC, turn("t", " "), MessageSendState::Queued);
+        o.save(&blank).unwrap();
+        o.enqueue(MAC, turn("t", "Hi")).unwrap();
+        let calls = answers(&[200]);
+        flush(&o, &calls).await;
+        assert_eq!(sent(&calls)[0].0, "Hi");
+        assert!(!o.holds("t"));
     }
 
     #[test]

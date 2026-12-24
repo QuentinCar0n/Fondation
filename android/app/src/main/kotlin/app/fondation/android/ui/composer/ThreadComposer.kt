@@ -73,7 +73,7 @@ class ThreadComposer(
     suspend fun takeRejected() {
         val refused = runCatching { queue.takeRejected(threadId) }.getOrDefault(emptyList())
         if (refused.isEmpty()) return
-        draft.giveBack(refused.joinToString("\n\n") { it.text }, emptyList())
+        draft.giveBack(refused.joinToString("\n\n") { it.text }, refused.flatMap { it.turn?.attachments.orEmpty() })
         notSent(refused.last().reason)
     }
 

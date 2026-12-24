@@ -91,9 +91,10 @@ pub struct MachineValues {
 impl MachineValues {
     #[uniffi::constructor]
     pub fn new(client: Arc<FondationClient>, state: Arc<DeviceState>, machine: String) -> Self {
+        let secrets = Arc::clone(&client.platform.secure_store);
         MachineValues {
             client,
-            kv: Arc::new(MachineKv::new(state, &machine)),
+            kv: Arc::new(MachineKv::new(state, secrets, &machine)),
         }
     }
 
@@ -113,7 +114,8 @@ impl MachineValues {
             .unwrap_or(MachineValue::Failed)
     }
 
-    /// Kept on the device at once, then sent. `false`: it goes again before the next read.
+    /// Kept on the device at once, then sent. `false`: it goes again before the next read; or, when
+    /// `is_pending` is false, the machine refused it and `cached` is its own value.
     pub async fn write(&self, key: String, json: String) -> Result<bool, StateError> {
         self.kv.write(&key, &json)?;
         let kv = Arc::clone(&self.kv);
@@ -121,7 +123,7 @@ impl MachineValues {
         Ok(sent.unwrap_or(false))
     }
 
-    /// Back to the default.
+    /// Back to the default. `false`: the machine did not answer, the removal goes again.
     pub async fn remove(&self, key: String) -> Result<bool, StateError> {
         let kv = Arc::clone(&self.kv);
         job(&self.client, |c| async move { kv.remove(&c, &key).await })
@@ -161,8 +163,8 @@ impl MachineSettings {
             .unwrap_or_else(|| Err(closing()))
     }
 
-    /// Changes one field and sends the settings. `false`: the change waits on the device and
-    /// goes with the next `load`.
+    /// Changes one field and sends it. `false`: the change waits on the device and goes with the
+    /// next `load`, or the machine refused it: `current` then has its own value.
     pub async fn set(&self, field: String, value_json: String) -> Result<bool, StateError> {
         let Ok(value) = serde_json::from_str(&value_json) else {
             return Err(StateError::InvalidValue { key: field });
@@ -361,12 +363,13 @@ impl ApprovalAnswers {
         self.outbox.next_attempt_at_ms()
     }
 
-    /// The answer is kept on the device before the first try.
+    /// The answer is kept on the device before the first try. `None`: nothing to post, a `flush`
+    /// meanwhile has the result.
     pub async fn answer(
         &self,
         machine: String,
         answer: NotificationAnswer,
-    ) -> Result<AnswerResult, StateError> {
+    ) -> Result<Option<AnswerResult>, StateError> {
         let o = Arc::clone(&self.outbox);
         job(&self.client, |c| async move {
             o.answer(&c, &machine, answer).await

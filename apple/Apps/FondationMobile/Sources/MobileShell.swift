@@ -2257,6 +2257,7 @@ struct MobileShellView: View {
                     // Composer iPhone à deux niveaux (style app Claude) : champ arrondi en haut, rangée d'accessoires
                     // dessous ; replié ou non, le champ est directement saisissable.
                     fullComposer(newThread: false)
+                        .holdsPullDown() // #28: only the page closes the chat
                         .modifier(MobileThreadB1ViewOnly(store: store)) // [threads-B1]
                         .firstMessageComposer()
                         .background { if embedded && !isPad { MobileComposerZoomAnchor(role: .chat).accessibilityHidden(true) } } // [motion]

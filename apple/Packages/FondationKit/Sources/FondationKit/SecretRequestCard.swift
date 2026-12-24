@@ -45,7 +45,6 @@ final class SecretAnswerDraft {
 /// confidentialité selon `delivery`, "Decline". Statuts : "Saved securely and kept private",
 /// "Declined", "Request ended". La valeur n'est jamais écrite dans la timeline ni gardée par l'app.
 struct SecretRequestCard: View {
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
     let item: TurnItem
     let callbacks: TurnItemCallbacks
@@ -154,11 +153,8 @@ struct SecretRequestCard: View {
                 }
             }
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(FondationPalette.surfaceCard(scheme))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .modifier(RequestCardFrame(padding: 16, border: Color.primary.opacity(0.1)))
         .onChange(of: status) { _, now in if now != "pending" { draft.clear() } }
         .onChange(of: draft.failure) { _, failure in
             if let failure { AccessibilityNotification.Announcement(failure).post() }

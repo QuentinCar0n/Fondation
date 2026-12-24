@@ -84,15 +84,6 @@ private struct MainChatRequestPanel: View {
     private static let tallest: CGFloat = 480
     #endif
 
-    /// The question card of the iPhone and iPad has its own button to fold it.
-    private var foldsItself: Bool {
-        #if os(iOS)
-        ask.item.kind.type == "user_input_request"
-        #else
-        false
-        #endif
-    }
-
     var body: some View {
         let open = folded != ask.id
         VStack(alignment: .leading, spacing: 0) {
@@ -117,17 +108,15 @@ private struct MainChatRequestPanel: View {
                     .accessibilityHint("Shows the next one")
                     .accessibilityIdentifier("fd.mainChat.request.next")
                 }
-                if !foldsItself {
-                    Button { folded = open ? ask.id : nil } label: {
-                        Image(systemName: open ? "chevron.down" : "chevron.up").textFont(12, weight: .semibold)
-                            .foregroundStyle(.secondary)
-                            .frame(width: Self.target, height: Self.target)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(open ? "Hide the request" : "Show the request")
-                    .accessibilityIdentifier("fd.mainChat.request.fold")
+                Button { folded = open ? ask.id : nil } label: {
+                    Image(systemName: open ? "chevron.down" : "chevron.up").textFont(12, weight: .semibold)
+                        .foregroundStyle(.secondary)
+                        .frame(width: Self.target, height: Self.target)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(open ? "Hide the request" : "Show the request")
+                .accessibilityIdentifier("fd.mainChat.request.fold")
             }
             if open {
                 ScrollView {
@@ -144,6 +133,11 @@ private struct MainChatRequestPanel: View {
         }
         .padding(.horizontal, 12)
         .modifier(ChildRequestsSurface())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("fd.mainChat.request.panel")
+        #if os(iOS)
+        .holdsPullDown { folded = ask.id } // as its button does; it never closes the chat
+        #endif
         .environment(\.timelineStore, store)
         .task(id: ask.id) {
             try? await Task.sleep(for: .milliseconds(400))

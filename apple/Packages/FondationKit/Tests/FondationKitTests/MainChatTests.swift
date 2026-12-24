@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import FondationKit
 
@@ -222,6 +223,16 @@ struct MainChatAskTests {
         #expect(MainChatAsk.index(two, shown: "apr") == 1, "an older request that comes late does not take its place")
         #expect(MainChatAsk.index(two, shown: "answered") == 0)
         #expect(MainChatAsk.index([], shown: "apr") == nil)
+    }
+
+    /// Every card starts at the edge of the panel: no frame in the frame.
+    @MainActor @Test(arguments: [true, false]) func aCardOnThePanelDrawsNoFrameOfItsOwn(onPanel: Bool) throws {
+        func width(_ card: some View) throws -> Int {
+            try #require(ImageRenderer(content: card.environment(\.requestCardFills, onPanel)).cgImage).width
+        }
+        let content = Color.white.frame(width: 100, height: 20)
+        #expect(try width(content.modifier(ApprovalCardSurface())) == (onPanel ? 100 : 100 + 2 * Int(ApprovalMetrics.padding)))
+        #expect(try width(content.modifier(RequestCardFrame(padding: 14, border: .black))) == (onPanel ? 100 : 128))
     }
 }
 

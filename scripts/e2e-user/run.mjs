@@ -349,6 +349,13 @@ async function uiAction(name, drv, a, vars, mark) {
     const f = q?.value?.frame, want = a.size ?? 44;
     r = { ok: !!f && f.width >= want - 0.5 && f.height >= want - 0.5, value: f, error: `${a.min_size}: ${f ? `${Math.round(f.width)}x${Math.round(f.height)}` : "not found"}, wanted ${want}x${want}` };
   }
+  else if (a.inside !== undefined) {
+    // `inside: <target>, of: <target>`: the first one is not cut by the top or the bottom of the second one (MC1).
+    const frame = async (t) => (await drv.cmd({ op: "query", ...(t.startsWith("fd.") ? { id: t } : { label: t }) }))?.value?.frame;
+    const f = name === "ios" ? await frame(a.inside) : null, o = name === "ios" ? await frame(a.of) : null;
+    const read = (x) => (x ? `${Math.round(x.y)} to ${Math.round(x.y + x.height)}` : "not found");
+    r = { ok: !!f && !!o && f.y >= o.y - 1 && f.y + f.height <= o.y + o.height + 1, value: { f, o }, error: name === "ios" ? `${a.inside} is at ${read(f)}, ${a.of} at ${read(o)}` : "inside: iOS only" };
+  }
   else if (a.above !== undefined) {
     // `above: <target>, below: <target>`: the first one ends before the second one starts (rows drawn over each other, PL1).
     const frame = async (t) => (await drv.cmd({ op: "query", ...(t.startsWith("fd.") ? { id: t } : t.startsWith("#") ? { id: t.slice(1) } : { label: t }) }))?.value?.frame;

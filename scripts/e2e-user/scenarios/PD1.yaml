@@ -1,0 +1,67 @@
+id: PD1
+title: iPhone, a pull down on the request panel or on the composer never closes the chat
+persona: P4
+lane: [nightly]
+devices: [ios]
+# Issue #28. A chat opens with the system's zoom, and a pull down closes it again. That close starts
+# from the page, never from the request above the composer of the main chat, nor from the composer.
+steps:
+  # The Mac's keyboard counts as a hardware one, which hides the on-screen keyboard: keep it shown.
+  - sh: "xcrun simctl spawn \"$(printenv E2E_SIM || echo iPhone)\" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO"
+  - daemon: { settings: { default_provider_instance_id: "replay" } }
+  - simulator: { appearance: "light", content_size: "large" }
+  # The composer of a chat of its own.
+  - daemon: { create_thread: { title: "PD1 chat" }, as: chat }
+  - daemon: { send: "/echo hello", thread: "${chat}" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.recent.${chat}", timeout_ms: 20000 }
+  - sleep: 1000
+  - ios: { tap: "fd.home.recent.${chat}" }
+  - ios: { value: "fd.thread.view", equals: "${chat}", timeout_ms: 10000 }
+  - sleep: 1500
+  - ios: { swipe: "pull", on: "fd.composer.mode" }
+  - sleep: 1000
+  - ios: { value: "fd.thread.view", equals: "${chat}" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.mainChat.row", timeout_ms: 20000 }
+  - ios: { tap: "fd.mainChat.row" }
+  - ios: { visible: "fd.plan.card", timeout_ms: 15000 }
+  - sleep: 1500
+  # From its first line, from its text, and from its button, which must not answer.
+  - ios: { swipe: "pull", on: "fd.mainChat.request" }
+  - ios: { gone: "fd.plan.card", timeout_ms: 5000 }
+  - sleep: 1000
+  - ios: { value: "fd.thread.view", equals: "thr_main_chat" }
+  - ios: { screenshot: "PD1-hidden" }
+  - ios: { tap: "fd.mainChat.request.fold" }
+  - ios: { visible: "fd.plan.card", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { swipe: "pull", on: "fd.plan.card" }
+  - ios: { gone: "fd.plan.card", timeout_ms: 5000 }
+  - sleep: 1000
+  - ios: { value: "fd.thread.view", equals: "thr_main_chat" }
+  - ios: { tap: "fd.mainChat.request.fold" }
+  - ios: { visible: "fd.plan.card", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { swipe: "pull", on: "fd.plan.approve" }
+  - ios: { gone: "fd.plan.card", timeout_ms: 5000 }
+  - sleep: 1000
+  - ios: { value: "fd.thread.view", equals: "thr_main_chat" }
+  - ios: { tap: "fd.mainChat.request.fold" }
+  - ios: { visible: "fd.plan.card", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { swipe: "pull", on: "fd.composer.mode" }
+  - sleep: 1000
+  - ios: { value: "fd.thread.view", equals: "thr_main_chat" }
+  # With the keyboard up, the pull puts the keyboard away. The request stays.
+  - ios: { tap: "fd.composer.field" }
+  - sleep: 1500
+  - ios: { screenshot: "PD1-keyboard" }
+  - ios: { swipe: "pull", on: "fd.mainChat.request" }
+  - sleep: 1000
+  - ios: { value: "fd.thread.view", equals: "thr_main_chat" }
+  - ios: { screenshot: "PD1-keyboard-away" }
+  - ios: { inside: "fd.plan.approve", of: "fd.mainChat.request.panel" }
+teardown:
+  - sh: "xcrun simctl spawn \"$(printenv E2E_SIM || echo iPhone)\" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool YES"
+  - daemon: { settings: { default_provider_instance_id: "claude-default" } }

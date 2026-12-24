@@ -9,6 +9,8 @@ steps:
   # The seed has a question and a command that already wait. They leave first, so one card is one request.
   - daemon: { dispatch: { type: cancel_run, thread_id: "${seed.question}", reason: "bench" } }
   - daemon: { dispatch: { type: cancel_run, thread_id: "${seed.approval}", reason: "bench" } }
+  # The Mac's keyboard counts as a hardware one, which hides the on-screen keyboard: keep it shown.
+  - sh: "xcrun simctl spawn \"$(printenv E2E_SIM || echo iPhone)\" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO"
   # The main chat starts with the default agent: one the bench has.
   - daemon: { settings: { default_provider_instance_id: "replay" } }
   - simulator: { appearance: "light", content_size: "large" }
@@ -23,7 +25,7 @@ steps:
   - sleep: 1500
   # What waited before the chat was opened is there, in full.
   - ios: { visible: "fd.plan.card", timeout_ms: 10000 }
-  - ios: { above: "fd.plan.approve", below: "fd.mainChat.status" }
+  - ios: { inside: "fd.plan.approve", of: "fd.mainChat.request.panel" }
   - ios: { screenshot: "MC1-empty-light" }
   # A second attempt finds the chat where the first one left it: go to its end.
   - ios: { swipe: "up", on: "fd.thread.view" }
@@ -43,8 +45,9 @@ steps:
   - ios: { visible: "fd.mainChat.update" }
   - ios: { count: "fd.question.card", equals: 1 }
   - sleep: 1200
-  # In full, without a scroll: the last button ends above the line of the composer.
-  - ios: { above: "fd.question.submit", below: "fd.mainChat.status" }
+  # In full, without a scroll: the panel does not cut the last button, which ends above the composer.
+  - ios: { inside: "fd.question.submit", of: "fd.mainChat.request.panel" }
+  - ios: { above: "fd.question.submit", below: "fd.composer.field" }
   - ios: { screenshot: "MC1-question-light" }
   - ios: { dump: "MC1-question" }
   - ios: { tap: "fd.question.option.1" }
@@ -119,20 +122,35 @@ steps:
   - ios: { visible: "fd.approval.card", timeout_ms: 15000 }
   # The updates of the two other chats come after the request: it stays.
   - sleep: 4000
-  - ios: { above: "fd.approval.approve", below: "fd.mainChat.status" }
+  - ios: { inside: "fd.approval.approve", of: "fd.mainChat.request.panel" }
   - ios: { screenshot: "MC1-approval-light" }
+  # A swipe down that starts on the request hides it, and the chat stays open.
+  - ios: { swipe: "down", on: "fd.mainChat.request.panel" }
+  - ios: { gone: "fd.approval.card", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { value: "fd.thread.view", equals: "thr_main_chat" }
+  - ios: { screenshot: "MC1-approval-hidden-light" }
+  - ios: { tap: "fd.mainChat.request.fold" }
+  - ios: { visible: "fd.approval.card", timeout_ms: 5000 }
+  - sleep: 800
   # Higher up in the chat, then with the keyboard open: still there.
-  - ios: { swipe: "down", on: "fd.thread.view" }
+  - ios: { swipe: "down", on: "Voice note" }
+  - ios: { swipe: "down", on: "Voice note" }
   - sleep: 1000
-  - ios: { above: "fd.approval.approve", below: "fd.mainChat.status" }
+  - ios: { value: "fd.thread.view", equals: "thr_main_chat" }
+  - ios: { inside: "fd.approval.approve", of: "fd.mainChat.request.panel" }
   - ios: { screenshot: "MC1-approval-higher-up-light" }
   - ios: { tap: "fd.composer.field" }
   - sleep: 1500
   - ios: { above: "fd.mainChat.request", below: "fd.mainChat.status" }
   - ios: { screenshot: "MC1-approval-keyboard-light" }
   - ios: { dump: "MC1-keyboard" }
-  - ios: { swipe: "down-to-edge" }
-  - sleep: 1000
+  # With the keyboard up, a pull on the request puts the keyboard away and the request stays.
+  - ios: { swipe: "pull", on: "fd.mainChat.request" }
+  - sleep: 1200
+  - ios: { value: "fd.thread.view", equals: "thr_main_chat" }
+  - ios: { inside: "fd.approval.approve", of: "fd.mainChat.request.panel" }
+  - ios: { screenshot: "MC1-approval-keyboard-away-light" }
   - ios: { tap: "fd.mainChat.status" }
   - ios: { visible: "fd.mainChat.live.chat", timeout_ms: 8000 }
   - sleep: 1200
@@ -142,7 +160,13 @@ steps:
   - sleep: 1200
   - ios: { screenshot: "MC1-live-dark" }
   - ios: { tap: "fd.mainChat.live.close" }
-  - sleep: 1200
+  # A person who opens the chat finds the request in full.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.mainChat.row", timeout_ms: 20000 }
+  - ios: { tap: "fd.mainChat.row" }
+  - ios: { visible: "fd.approval.card", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { inside: "fd.approval.approve", of: "fd.mainChat.request.panel" }
   - ios: { screenshot: "MC1-approval-dark" }
   - simulator: { content_size: "accessibility-extra-extra-extra-large" }
   - sleep: 1500
@@ -184,6 +208,7 @@ steps:
   - ios: { count: "fd.mainChat.row", equals: 0 }
   - ios: { screenshot: "MC1-off-dark" }
 teardown:
+  - sh: "xcrun simctl spawn \"$(printenv E2E_SIM || echo iPhone)\" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool YES"
   - daemon: { settings: { default_provider_instance_id: "claude-default" } }
   - daemon: { send: "/question which file?", thread: "${seed.question}" }
   - daemon: { send: "/approve push", thread: "${seed.approval}" }

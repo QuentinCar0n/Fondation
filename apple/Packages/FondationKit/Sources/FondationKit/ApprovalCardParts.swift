@@ -183,6 +183,7 @@ struct ApprovalCardSurface: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.requestCardFills) private var fills
 
     /// One pixel at least: on a 1x screen a thinner line has no left and no top edge.
     private var lineWidth: CGFloat { contrast == .increased ? 1 : max(0.5, 1 / displayScale) }
@@ -198,12 +199,16 @@ struct ApprovalCardSurface: ViewModifier {
         return scheme == .dark ? Color.white.opacity(0.08) : FStyle.border(scheme)
     }
 
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: ApprovalMetrics.radius, style: .continuous)
-        content
-            .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(fill, in: shape)
-            .overlay(shape.strokeBorder(stroke, lineWidth: lineWidth))
+    @ViewBuilder func body(content: Content) -> some View {
+        if fills {
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            let shape = RoundedRectangle(cornerRadius: ApprovalMetrics.radius, style: .continuous)
+            content
+                .padding(padding)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(fill, in: shape)
+                .overlay(shape.strokeBorder(stroke, lineWidth: lineWidth))
+        }
     }
 }

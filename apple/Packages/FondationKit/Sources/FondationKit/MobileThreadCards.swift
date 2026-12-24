@@ -85,12 +85,17 @@ struct MThreadPressStyle: ButtonStyle {
 /// Carte : `rounded-[20px] border border-border bg-card-alt p-4`.
 private struct MThreadCard: ViewModifier {
     @Environment(\.colorScheme) private var scheme
-    func body(content: Content) -> some View {
-        content
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(MThread.cardAlt(scheme), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(MThread.border(scheme), lineWidth: 1))
+    @Environment(\.requestCardFills) private var fills
+    @ViewBuilder func body(content: Content) -> some View {
+        if fills {
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            content
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(MThread.cardAlt(scheme), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(MThread.border(scheme), lineWidth: 1))
+        }
     }
 }
 

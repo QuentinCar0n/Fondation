@@ -321,6 +321,10 @@ final class CommandServer: XCTestCase {
             case "down-to-edge":
                 let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
                 from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
+            // A slow pull of 240 pt from the middle of the element, however small it is (PD1).
+            case "pull":
+                let from = el.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 240)))
             case let d: throw CommandError.failed("unknown direction: \(d ?? "nil")")
             }
             return NSNull()

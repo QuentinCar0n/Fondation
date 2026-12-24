@@ -11,6 +11,7 @@ struct MobileUserInputFormCard: View {
     @Environment(\.timelineStore) private var store
     @Environment(\.timelineCanOperateThread) private var canOperate
     @Environment(\.questionAnswerField) private var answerField // [wave19] QuestionAttachments
+    @Environment(\.requestCardFills) private var fills
     @TextSize private var promptSize: CGFloat = 16
     let item: TurnItem
     var callbacks = TurnItemCallbacks()
@@ -105,25 +106,11 @@ struct MobileUserInputFormCard: View {
         let live = MobileThreadCards.isLive(item, store)
         return VStack(alignment: .leading, spacing: 8) {
             if !live { MobileRequestGoneNotice() }
-            HStack(spacing: 0) {
-                Button { withAnimation(.easeOut(duration: 0.2)) { collapsed = true } } label: {
-                    HStack(spacing: 8) {
-                        QuestionStepTitle(count: questions.count, index: active, layout: .phone)
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
-                            .dynamicTypeSize(...DynamicTypeSize.xxLarge) // stays in its circle
-                            .foregroundStyle(MThread.secondaryFg(scheme))
-                            .frame(width: 32, height: 32)
-                            .background(MThread.grouped(scheme), in: Circle())
-                            .frame(width: 44, height: 44)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(MThreadPressStyle())
-                .accessibilityLabel("Hide \(stepText.lowercased())")
-                stopButton
+            if !fills {
+                header
+            } else if questions.count > 1 { // the panel folds it, and Stop is in the chat its title opens
+                QuestionStepTitle(count: questions.count, index: active, layout: .phone)
             }
-            .padding(.trailing, -6)
 
             QuestionFormCard(questions: questions, drafts: $drafts, active: $active, layout: .phone,
                              locked: !live || !canOperate || uploading, responding: responding, error: error,
@@ -135,6 +122,28 @@ struct MobileUserInputFormCard: View {
         // A form waits for the daemon's reply itself; a plain answer goes through the app's action.
         .modifier(MThreadRespondingUnlock(responding: plain ? $responding : .constant(false), requestId: plain ? item.kind.requestId : nil, store: store))
         .mThreadCard()
+    }
+
+    private var header: some View {
+        HStack(spacing: 0) {
+            Button { withAnimation(.easeOut(duration: 0.2)) { collapsed = true } } label: {
+                HStack(spacing: 8) {
+                    QuestionStepTitle(count: questions.count, index: active, layout: .phone)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge) // stays in its circle
+                        .foregroundStyle(MThread.secondaryFg(scheme))
+                        .frame(width: 32, height: 32)
+                        .background(MThread.grouped(scheme), in: Circle())
+                        .frame(width: 44, height: 44)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(MThreadPressStyle())
+            .accessibilityLabel("Hide \(stepText.lowercased())")
+            stopButton
+        }
+        .padding(.trailing, -6)
     }
 
     /// The app's field with attachments: a plain question sends files with its answer, a form does not.

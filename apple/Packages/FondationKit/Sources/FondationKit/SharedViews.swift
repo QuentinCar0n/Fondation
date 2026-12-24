@@ -1298,10 +1298,7 @@ struct ProposedPlanCard: View {
                 }
             }
         }
-        .padding(14)
-        .background(FondationPalette.surfaceCard(scheme))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(FondationPalette.strongBorder(scheme), lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .modifier(RequestCardFrame(padding: 14, border: FondationPalette.strongBorder(scheme), lineWidth: 0.5))
     }
 
     #if os(macOS)

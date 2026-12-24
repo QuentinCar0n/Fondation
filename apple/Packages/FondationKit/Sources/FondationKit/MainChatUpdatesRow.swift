@@ -173,8 +173,31 @@ struct MainChatLine: View {
 }
 
 extension EnvironmentValues {
-    /// The Mac's approval card takes the width it is given, with no room for the conversation's icons.
+    /// The request sits in a panel that has the surface, the edges and the button to fold it: its card
+    /// takes the whole width and draws no frame of its own.
     @Entry var requestCardFills = false
+}
+
+/// The frame of a request card in its own chat. In a panel (`requestCardFills`) the panel is the frame.
+struct RequestCardFrame: ViewModifier {
+    let padding: CGFloat
+    let border: Color
+    var lineWidth: CGFloat = 1
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.requestCardFills) private var fills
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if fills {
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            content
+                .padding(padding)
+                .background(FondationPalette.surfaceCard(scheme))
+                .overlay(shape.strokeBorder(border, lineWidth: lineWidth))
+                .clipShape(shape)
+        }
+    }
 }
 
 /// The request of another chat, drawn by the card its own chat uses. The answer goes to that chat.
@@ -183,24 +206,26 @@ struct MainChatRequestCard: View {
     let store: FondationStoreViewModel
 
     var body: some View {
-        #if os(macOS)
-        if item.kind.type == "user_input_request" {
-            MainChatQuestionForm(item: item, store: store)
-        } else {
-            card
+        Group {
+            #if os(macOS)
+            if item.kind.type == "user_input_request" {
+                MainChatQuestionForm(item: item, store: store)
+            } else {
+                card
+            }
+            #else
+            if item.kind.type == "proposed_plan" {
+                MainChatPlanCard(item: item, callbacks: Self.callbacks(store, threadId: item.threadId))
+            } else {
+                card
+            }
+            #endif
         }
-        #else
-        if item.kind.type == "proposed_plan" {
-            MainChatPlanCard(item: item, callbacks: Self.callbacks(store, threadId: item.threadId))
-        } else {
-            card
-        }
-        #endif
+        .environment(\.requestCardFills, true)
     }
 
     private var card: some View {
         TurnItemRow(item: item, callbacks: Self.callbacks(store, threadId: item.threadId))
-            .environment(\.requestCardFills, true)
     }
 
     static func callbacks(_ store: FondationStoreViewModel, threadId: String) -> TurnItemCallbacks {
@@ -260,7 +285,7 @@ struct MainChatPlanCard: View {
 
 #if os(macOS)
 /// A question of another chat on the Mac, where a chat's own questions sit in its composer's drawer:
-/// the same form, in a card.
+/// the same form, on the panel.
 struct MainChatQuestionForm: View {
     let item: TurnItem
     let store: FondationStoreViewModel
@@ -268,7 +293,6 @@ struct MainChatQuestionForm: View {
     @State private var active = 0
     @State private var responding = false
     @State private var error: String?
-    @Environment(\.colorScheme) private var scheme
 
     private var plain: Bool { (item.kind.questions ?? []).isEmpty }
     private var questions: [UserInputQuestionDTO] {
@@ -281,10 +305,7 @@ struct MainChatQuestionForm: View {
         QuestionFormCard(questions: questions, drafts: $drafts, active: $active, layout: .mac,
                          responding: responding, error: error, dismissible: plain || item.kind.dismissible == true,
                          onSubmit: { submit($0) }, onDismiss: { dismiss() })
-            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(FondationPalette.surfaceCard(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(FondationPalette.strongBorder(scheme)))
             .accessibilityElement(children: .contain)
             .e2eMarker("fd.question.card", value: item.kind.requestId ?? "")
     }

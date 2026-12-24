@@ -131,7 +131,7 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.artifact.status` | Pill over the page while the agent updates it, or when it failed | |
 | `fd.mainChat.row` | First row of the chats list (iPhone, iPad, Mac): the main chat, or the offer to open it | |
 | `fd.mainChat.updates` / `.update` | Main chat: one `chat_updates` item, one line per chat in it (repeated) | |
-| `fd.mainChat.request` / `.next` / `.fold` | Main chat, above the message field: the chat whose request waits, the next request (from two on), hide or show the card. The card is the usual `fd.question.card`, `fd.approval.card` or `fd.plan.card` | |
+| `fd.mainChat.request` / `.next` / `.fold` / `.panel` | Main chat, above the message field: the chat whose request waits, the next request (from two on), hide or show the card, the whole panel. The card is the usual `fd.question.card`, `fd.approval.card` or `fd.plan.card` | |
 | `fd.mainChat.status` | Main chat: the line above the message field, opens the live view | |
 | `fd.mainChat.live.section` | Live view: header of one state | `<state> <count>` |
 | `fd.mainChat.live.chat` / `.close` / `.empty` | Live view: one chat (repeated), Close, no chat active | |
@@ -178,7 +178,7 @@ Endpoints: `GET /health` -> `{"ok":true}`. `POST /cmd` with one JSON command, an
 | `doubleTap` | `id` or `label`, `timeout_ms` | Waits for the element on screen, taps its centre twice as fast as a finger (scenario step `double_tap`, BT1 and QU1: one page pushed, one answer sent). |
 | `type` | `id`, `text`, `clear` (bool) | Taps the field, optionally clears it, types the text. |
 | `key` | `key` (`return`, `delete`) | Types that key into the focused element. |
-| `swipe` | `id` (optional), `direction` (`up`/`down`/`left`/`right`, `edge-left`/`edge-right`, `down-to-edge`) | Swipes on the element or the app. `down-to-edge` drags from the page to the bottom edge, over the keyboard. |
+| `swipe` | `id` (optional), `direction` (`up`/`down`/`left`/`right`, `edge-left`/`edge-right`, `down-to-edge`, `pull`) | Swipes on the element or the app. `down-to-edge` drags from the page to the bottom edge, over the keyboard. `pull` drags 240 pt down from the middle of the element. |
 | `wait` | `id` or `label`, `timeout_ms`, `gone` (bool) | Waits for existence (or disappearance). |
 | `query` | `id` or `label` | `{exists, count, hittable, label, value, frame}`; `count` = number of matches. |
 | `tree` | | `app.debugDescription` (the accessibility tree as text). |
@@ -338,6 +338,9 @@ whose own `mac-ax` is older than a command the scenario needs.
 
 **Touch targets** (iOS step). `min_size: <target>` with `size` (default 44) fails unless the
 element's frame is at least that wide and tall (BT1).
+
+**A cut control** (iOS step). `inside: <target>` with `of: <target>` fails when the first one goes past the top or
+the bottom of the second one: a button that a panel cuts (MC1).
 
 **Rows over each other** (iOS step). `above: <target>` with `below: <target>` fails unless the first
 element ends before the second one starts. The timeline places its rows itself, so a row with a wrong

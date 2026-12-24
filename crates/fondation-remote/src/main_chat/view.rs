@@ -232,9 +232,11 @@ pub fn decision_of(item: &TurnItem) -> Option<ChatDecision> {
 fn decisions(state: &OrchestratorState) -> HashMap<&str, Vec<(&TurnItem, ChatDecision)>> {
     let plans = state.plan_items.values().filter(|i| {
         matches!(&i.kind, TurnItemKind::ProposedPlan { approved: None, .. })
-            // A plan of an earlier turn was answered by going on.
+            // A plan of an earlier turn was answered by going on. One of a stopped turn or of a
+            // settled chat waits for nobody.
             && state.threads.get(&i.thread_id).is_some_and(|t| {
-                !thread_is_working(&t.run_state)
+                matches!(t.run_state, RunState::Completed { .. })
+                    && t.settled_at_ms.is_none()
                     && t.queued_turns == 0
                     && current_run_id(&t.run_state) == Some(i.run_id.as_str())
             })

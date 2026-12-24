@@ -533,3 +533,80 @@ async fn its_agent_is_told_who_wrote_the_message() {
     let context = take_context(&rig.rt, MAIN_CHAT_ID, Some("Earlier".into())).unwrap();
     assert!(!context.contains(told));
 }
+
+#[tokio::test]
+async fn off_then_on_a_question_keeps_its_one_entry() {
+    let rig = Rig::opened("mc_again").await;
+    rig.chat("a_ask", "web", "Asks");
+    rig.say("a_ask", "/approve");
+    let request = rig.until_waiting("a_ask").await;
+    rig.flush();
+    assert_eq!(rig.entries().len(), 1);
+    close(&rig.rt).unwrap();
+    rig.open().await.unwrap();
+    rig.flush();
+    assert_eq!(rig.entries().len(), 1, "told once");
+    rig.run(OrchestrationCommand::RespondApproval {
+        thread_id: "a_ask".into(),
+        request_id: request,
+        decision: ApprovalDecision::ApproveOnce,
+    })
+    .unwrap();
+    rig.flush();
+    assert!(rig.entries()[0][0].cleared_at_ms.is_some(), "and closed");
+}
+
+#[tokio::test]
+async fn a_plan_waits_only_while_its_chat_does() {
+    let rig = Rig::new("mc_plan");
+    for id in ["p_open", "p_settled", "p_stopped", "p_failed", "p_before"] {
+        rig.chat(id, "web", id);
+        rig.say(id, "/plan");
+        rig.until_done(id).await;
+    }
+    let run = |id: &str| {
+        fondation_orchestrator::current_run_id(&rig.thread(id).run_state)
+            .unwrap()
+            .to_string()
+    };
+    rig.open().await.unwrap();
+    let settle = |id: &str| {
+        rig.run(OrchestrationCommand::SettleThread {
+            thread_id: id.into(),
+            settled: true,
+        })
+        .unwrap();
+    };
+    let waiting = || {
+        let mut ids: Vec<String> = rig
+            .view()
+            .chats
+            .into_iter()
+            .filter(|c| c.state == "waiting")
+            .map(|c| c.thread_id)
+            .collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(waiting().len(), 5);
+    rig.flush();
+    let told = rig.entries().len();
+    settle("p_settled");
+    settle("p_before");
+    let stopped = RunState::Cancelled {
+        run_id: run("p_stopped"),
+    };
+    rig.put("p_stopped", stopped);
+    rig.put("p_failed", failed(&run("p_failed"), "Boom"));
+    assert_eq!(waiting(), ["p_open"]);
+    rig.flush();
+    let open: Vec<String> = rig
+        .entries()
+        .into_iter()
+        .flatten()
+        .filter(|u| u.event == chat_event::NEEDS_DECISION && u.cleared_at_ms.is_none())
+        .map(|u| u.thread_id)
+        .collect();
+    assert_eq!(open, ["p_open"]);
+    assert_eq!(rig.entries().len(), told, "an old end is no news");
+}

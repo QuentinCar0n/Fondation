@@ -120,7 +120,10 @@ pub(super) fn spawn_with(rt: &Arc<FondationRuntime>, timing: Timing) {
 /// The part of each chat's state an entry can come from, to skip the many events of a turn that
 /// only moves on.
 #[derive(Default)]
-struct LastStates(HashMap<String, (std::mem::Discriminant<RunState>, String, u32, bool)>);
+struct LastStates(HashMap<String, LastState>);
+
+/// Run state, run, open requests, then: messages wait, archived, settled.
+type LastState = (std::mem::Discriminant<RunState>, String, u32, [bool; 3]);
 
 impl LastStates {
     fn changed(&mut self, ev: &DomainEvent) -> bool {
@@ -132,7 +135,11 @@ impl LastStates {
                         .unwrap_or_default()
                         .to_string(),
                     t.pending_approvals,
-                    t.queued_turns > 0,
+                    [
+                        t.queued_turns > 0,
+                        t.archived_at_ms.is_some(),
+                        t.settled_at_ms.is_some(),
+                    ],
                 );
                 if self.0.get(&t.id) == Some(&now) {
                     return false;
@@ -152,22 +159,42 @@ impl LastStates {
     }
 }
 
-/// Turns the main chat on. Turns that ended before are not news; open questions are.
+/// Turns the main chat on. Turns that ended before are not news; open questions are, unless their
+/// entry is there from the last time it was on: the entry goes on, and closes with its question.
 pub(super) fn turn_on(rt: &FondationRuntime, service: &MainChat) -> Result<(), String> {
     let state = load(rt)?;
     let mut doc = service.doc.lock();
     let mut next = Doc {
         enabled: true,
+        pending: doc.pending.clone(),
         ..Default::default()
     };
-    for s in view::signals(&state, |_| false) {
-        if s.ends {
-            let at_ms = state.threads[&s.thread_id].updated_at_ms;
+    // The main chat may have been deleted and made again meanwhile.
+    next.open_rows = doc.open_rows.clone();
+    next.open_rows
+        .retain(|r| matches!(rt.store.item_ordinal(&r.id), Ok(Some(_))));
+    for key in next
+        .open_rows
+        .iter()
+        .chain(&next.pending)
+        .flat_map(open_keys)
+    {
+        let at = doc.seen.get(&key).copied().unwrap_or_else(now_ms);
+        next.seen.insert(key, at);
+    }
+    // Every ended turn, also that of a chat with an open plan or in the archive: it is no news
+    // when the plan is closed or the chat comes back.
+    for t in state.threads.values() {
+        if matches!(
+            t.run_state,
+            RunState::Completed { .. } | RunState::Failed { .. }
+        ) && let Some(run) = fondation_orchestrator::current_run_id(&t.run_state)
+        {
             next.ended.insert(
-                s.thread_id,
+                t.id.clone(),
                 Ended {
-                    run_id: s.run_id,
-                    at_ms,
+                    run_id: run.into(),
+                    at_ms: t.updated_at_ms,
                 },
             );
         }

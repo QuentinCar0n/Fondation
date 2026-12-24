@@ -25,7 +25,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 const THREAD: &str = "thr_login";
-const PASSWORD: &str = "fake-pass-never-shown";
+const PASSWORD: &str = "fake-pass+never shown&1";
 
 struct Fake {
     site: String,
@@ -133,6 +133,7 @@ async fn serve_fixtures() -> u16 {
                 let n = sock.read(&mut buf).await.unwrap_or(0);
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
                 let path = req.split_whitespace().nth(1).unwrap_or("/");
+                let path = path.split('?').next().unwrap_or("/");
                 let body =
                     std::fs::read(root.join(path.trim_start_matches('/'))).unwrap_or_default();
                 let head = format!(
@@ -306,6 +307,99 @@ async fn the_agent_never_sees_nor_asks_for_a_saved_password() {
         json!({ "tabId": tab }),
     )
     .await;
+}
+
+/// A form can put the password in the address of the next page: the card for that page, the tab
+/// list, the network list and the stored events show the address without it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_password_in_the_address_of_the_next_page_is_not_shown() {
+    let (host, _dir, rt) = spawn_server().await;
+    let http = app_auth::http(rt.store.data_dir());
+    let port = serve_fixtures().await;
+    let page = format!("http://127.0.0.1:{port}/signin-get.html");
+    rt.secrets
+        .set_sources(vec![Arc::new(Fake { site: page.clone() })]);
+    let mut events = rt.events_tx.subscribe();
+    let call = |tool: &'static str, args: Value| mcp(&http, &host, tool, args);
+
+    if call("preview_status", json!({ "thread_id": THREAD })).await["available"] != true {
+        eprintln!("no Chromium on this host; skipping");
+        return;
+    }
+    let tab = call("preview_open", json!({ "thread_id": THREAD, "url": page })).await["tabId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut told = String::new();
+    let mut card = None;
+    while card.is_none() {
+        let (_, ev) = tokio::time::timeout(Duration::from_secs(20), events.recv())
+            .await
+            .expect("an approval, then a card for the next page")
+            .unwrap();
+        told.push_str(&serde_json::to_string(&ev).unwrap());
+        let DomainEvent::TurnItemUpserted(i) = &ev else {
+            continue;
+        };
+        match &i.kind {
+            TurnItemKind::ApprovalRequest {
+                request_id,
+                decision: None,
+                ..
+            } => {
+                rt.dispatch(CommandEnvelope {
+                    idempotency_key: "yes".into(),
+                    command: OrchestrationCommand::RespondApproval {
+                        thread_id: THREAD.into(),
+                        request_id: request_id.clone(),
+                        decision: ApprovalDecision::ApproveOnce,
+                    },
+                })
+                .unwrap();
+                for _ in 0..100 {
+                    let st = call("preview_status", json!({ "tabId": tab })).await;
+                    if st["login"]["state"] == "filled" {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                call(
+                    "preview_evaluate",
+                    json!({ "tabId": tab, "expression": "document.getElementById('go').click()" }),
+                )
+                .await;
+            }
+            TurnItemKind::BrowserIntervention { url, title, .. } => {
+                card = Some((url.clone(), title.clone()));
+            }
+            _ => {}
+        }
+    }
+    let (url, title) = card.unwrap();
+    assert_eq!(url, page);
+    assert!(title.contains("••••"), "{title}");
+
+    let snap = call("preview_snapshot", json!({ "tabId": tab })).await;
+    told.push_str(&snap.to_string());
+    told.push_str(
+        &call("preview_status", json!({ "tabId": tab }))
+            .await
+            .to_string(),
+    );
+    let pending: Value = http
+        .get(format!("http://{host}/api/preview-stream/interventions"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    told.push_str(&pending.to_string());
+    let stored = rt.store.get_thread_page(THREAD, None, 100).unwrap();
+    told.push_str(&serde_json::to_string(&stored).unwrap());
+    assert!(told.contains("signin-get.html?user="), "{told}");
+    assert!(!told.contains("fake-pass"), "{told}");
+    call("fondation_preview_close", json!({ "tabId": tab })).await;
 }
 
 /// What the settings page reads.

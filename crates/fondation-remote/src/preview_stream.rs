@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 
 use crate::preview_browser::{self, Session};
 use crate::preview_control::{self, ControlRequest, PreviewControl};
+use crate::preview_login;
 
 pub const CLOSE_GONE: u16 = 4404;
 pub const CLOSE_UNAVAILABLE: u16 = 4500;
@@ -40,13 +41,13 @@ fn controller_for(c: &PreviewControl, me: &str) -> &'static str {
 fn control_message(s: &Session, me: &str, interactive: bool) -> String {
     let c = preview_control::control_of(&s.tab_id);
     let dialog = s.page.state.lock().dialog.clone();
-    json!({
+    preview_login::hidden(json!({
         "type": "control",
         "canOperate": interactive,
         "controller": controller_for(&c, me),
         "generation": c.generation,
         "dialog": dialog,
-    })
+    }))
     .to_string()
 }
 
@@ -465,7 +466,9 @@ async fn upload_route(Query(q): Query<HashMap<String, String>>, mut form: Multip
 /// `download` notice for viewers. `url` lets a viewer say where the file came from
 /// .
 fn download_message(d: &fondation_browser::page::DownloadInfo) -> Value {
-    json!({ "type": "download", "id": d.id, "fileName": d.file_name, "sizeBytes": d.size_bytes, "url": d.url })
+    preview_login::hidden(
+        json!({ "type": "download", "id": d.id, "fileName": d.file_name, "sizeBytes": d.size_bytes, "url": d.url }),
+    )
 }
 
 async fn download_route(Query(q): Query<HashMap<String, String>>) -> Response {

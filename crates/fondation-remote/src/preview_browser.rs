@@ -126,10 +126,11 @@ fn resolve_tab(rt: &FondationRuntime, args: &Value) -> Result<Arc<Session>, Stri
 
 fn upsert_tab_info(rt: &FondationRuntime, s: &Session) {
     let st = s.page.state.lock();
+    let (url, title) = preview_login::shown(&st.url, &st.title);
     let info = PreviewTabInfo {
         tab_id: s.tab_id.clone(),
-        url: st.url.clone(),
-        title: st.title.clone(),
+        url,
+        title,
         width: st.width,
         height: st.height,
         appearance: st.color_scheme.clone(),
@@ -383,6 +384,7 @@ fn spawn_watcher(rt: Arc<FondationRuntime>, s: Arc<Session>) {
                 reasons.push("dialog".into());
             }
             upsert_tab_info(&rt, &s);
+            let (url, title) = preview_login::shown(&url, &title);
             update_card(&rt, &s, &mut card, reasons, &url, &title);
         }
     });

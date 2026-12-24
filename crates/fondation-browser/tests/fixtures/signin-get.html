@@ -1,0 +1,14 @@
+<!doctype html>
+<title>Sign in</title>
+<!-- The form puts its fields in the address of the next page, which asks for a person. -->
+<form method="get" action="/signin-get.html">
+  <input name="user" autocomplete="username" placeholder="Email">
+  <input name="pass" type="password" autocomplete="current-password" placeholder="Password">
+  <button id="go">Sign in</button>
+</form>
+<script>
+  if (location.search) {
+    document.title = location.href;
+    document.body.innerHTML = '<div class="g-recaptcha" data-sitekey="local-test-only" style="width:300px;height:80px">I\'m not a robot</div>';
+  }
+</script>

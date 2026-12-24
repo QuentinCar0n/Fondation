@@ -375,9 +375,11 @@ Fondation, after the approval of OnePass, would close the second and third gaps.
 - The device tools `secret_get` and `onepassword_get` keep their own card (once, deny). A refusal
   given here does not cover them.
 - A sign-in in two pages (email first, password next) fills only the page with the password.
-- Fondation hides a typed secret in the results of the browser tools. An agent that drives the
-  page can still encode it in a script, or see it in a screenshot of a text field. An agent that
-  gets a file can read this file.
+- Fondation hides a typed secret in the results of the browser tools, also as an address, a JSON
+  text, HTML or base64 writes it (`preview_login/typed.rs`). When the address of a page holds it,
+  the card, the tab list and the stored events keep the address without its query, or only the
+  site. An agent that drives the page can still encode it in a script, or see it in a screenshot
+  of a text field. An agent that gets a file can read this file.
 
 ## 10. Decisions
 

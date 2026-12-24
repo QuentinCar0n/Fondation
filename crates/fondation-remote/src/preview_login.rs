@@ -21,6 +21,9 @@ use crate::FondationRuntime;
 use crate::preview_browser::Session;
 use crate::preview_control;
 
+mod typed;
+use typed::Typed;
+
 const WAIT: Duration = Duration::from_secs(600);
 /// Shorter values would hide ordinary words of a page.
 const MIN_HIDDEN: usize = 4;
@@ -30,7 +33,7 @@ const MIN_HIDDEN: usize = 4;
 struct Tab {
     login: Value,
     /// Secrets typed in this tab, hidden in what the tools return. In memory only.
-    typed: Vec<SecretValue>,
+    typed: Vec<Typed>,
 }
 
 fn tabs() -> &'static Mutex<HashMap<String, Tab>> {
@@ -49,31 +52,41 @@ pub(crate) fn note_typed(tab_id: &str, value: &str) {
     }
     let mut tabs = tabs().lock();
     let typed = &mut tabs.entry(tab_id.into()).or_default().typed;
-    if !typed.iter().any(|v| v.expose() == value) {
-        typed.push(SecretValue::new(value.into()));
+    if !typed.iter().any(|t| t.is(value)) {
+        typed.push(Typed::new(value));
     }
+}
+
+fn typed_in(tabs: &HashMap<String, Tab>) -> Vec<&Typed> {
+    tabs.values().flat_map(|t| &t.typed).collect()
+}
+
+/// The address and the title of a page for its card, the tab list and the stored events. A form
+/// can put what was typed in the address of the next page.
+pub(crate) fn shown(url: &str, title: &str) -> (String, String) {
+    let tabs = tabs().lock();
+    let typed = typed_in(&tabs);
+    (
+        typed::address(&typed, url),
+        typed::hide(&typed, title).into_owned(),
+    )
+}
+
+/// `v` without the secrets typed in the tabs.
+pub(crate) fn hidden(mut v: Value) -> Value {
+    let tabs = tabs().lock();
+    typed::hide_in(&typed_in(&tabs), &mut v);
+    v
 }
 
 /// The result of a tool without the secrets typed in its tab, and with the state of the
 /// sign-in. A page can show a typed secret, and an agent can read a field with a script.
 pub(crate) fn clean(result: Result<Value, String>) -> Result<Value, String> {
     let tabs = tabs().lock();
-    let typed: Vec<&str> = tabs
-        .values()
-        .flat_map(|t| t.typed.iter().map(SecretValue::expose))
-        .collect();
-    let hide = |text: &mut String| {
-        for v in &typed {
-            if text.contains(v) {
-                *text = text.replace(v, "••••");
-            }
-        }
-    };
+    let typed = typed_in(&tabs);
     match result {
         Ok(mut v) => {
-            if !typed.is_empty() {
-                hide_in(&mut v, &hide);
-            }
+            typed::hide_in(&typed, &mut v);
             if let Some(login) = v["tabId"]
                 .as_str()
                 .and_then(|id| tabs.get(id))
@@ -84,19 +97,7 @@ pub(crate) fn clean(result: Result<Value, String>) -> Result<Value, String> {
             }
             Ok(v)
         }
-        Err(mut e) => {
-            hide(&mut e);
-            Err(e)
-        }
-    }
-}
-
-fn hide_in(v: &mut Value, hide: &impl Fn(&mut String)) {
-    match v {
-        Value::String(s) => hide(s),
-        Value::Array(a) => a.iter_mut().for_each(|x| hide_in(x, hide)),
-        Value::Object(o) => o.values_mut().for_each(|x| hide_in(x, hide)),
-        _ => {}
+        Err(e) => Err(typed::hide(&typed, &e).into_owned()),
     }
 }
 
@@ -334,5 +335,26 @@ mod tests {
         );
         forget("tab_clean");
         assert!(clean(Ok(json!({ "tabId": "tab_clean" }))).unwrap()["login"].is_null());
+    }
+
+    /// A form with the GET method puts what was typed in the address of the next page.
+    #[test]
+    fn an_address_with_a_typed_secret_is_shown_without_it() {
+        note_typed("tab_address", "fake pass+1&2");
+        let url = "https://a.test/in?user=q&pass=fake+pass%2B1%262";
+        assert_eq!(
+            shown(url, &format!("Loading {url}")),
+            (
+                "https://a.test/in".into(),
+                "Loading https://a.test/in?user=q&pass=••••".into()
+            )
+        );
+        let network = json!([{ "method": "GET", "url": url, "status": 200 }]);
+        let out = clean(Ok(json!({ "url": url, "network": network }))).unwrap();
+        let masked = "https://a.test/in?user=q&pass=••••";
+        assert_eq!(out["url"], masked);
+        assert_eq!(out["network"][0]["url"], masked);
+        assert_eq!(hidden(json!({ "url": url }))["url"], masked);
+        forget("tab_address");
     }
 }

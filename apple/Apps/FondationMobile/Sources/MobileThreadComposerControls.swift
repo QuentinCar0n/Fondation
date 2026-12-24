@@ -167,6 +167,26 @@ enum MobileSendControl: Equatable {
         guard canSend else { return .stop }
         return followUp == .ask ? .choose : .sendOrChoose
     }
+
+    /// "Ask each time" asks whatever sent the message: the arrow of a dictation and the Return key open the
+    /// same two choices as a tap on the button.
+    static func asks(working: Bool, picked: MobileFollowUp?, setting: String) -> Bool {
+        working && picked == nil && setting == MobileFollowUp.ask.rawValue
+    }
+}
+
+/// "Choose how to send this message", for a message that did not leave from the button.
+struct MobileFollowUpQuestion: ViewModifier {
+    @Binding var isPresented: Bool
+    let onSend: (MobileFollowUp) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Choose how to send this message", isPresented: $isPresented, titleVisibility: .visible) {
+            ForEach(MobileFollowUp.ask.choices, id: \.rawValue) { choice in
+                Button(choice.title) { onSend(choice) }
+            }
+        }
+    }
 }
 
 /// Bouton d'action du composer : "Stop agent" (danger) quand l'agent travaille et que le brouillon est
@@ -182,6 +202,18 @@ struct MobileComposerActionButton: View {
     var blockedReason: String? = nil
 
     var body: some View {
+        control.background {
+            // Command-Return, as on the send button of a chat at rest: a menu takes no shortcut of its own.
+            if canSend, blockedReason == nil {
+                Button("") { onSend(nil) }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    @ViewBuilder private var control: some View {
         switch MobileSendControl.of(working: working, canSend: canSend, saving: blockedReason == "Saving…", followUp: followUp) {
         case .saving:
             // [threads-B1] A queued edit being saved keeps a disabled send button labelled "Saving…".

@@ -21,6 +21,14 @@ enum MacFollowUpMode {
         }
         return alternate ? "opposite" : "auto"
     }
+
+    /// With "Send with: Command + Enter", Command-Shift-Return sends what is typed the other way. The same keys
+    /// send the first queued message when the field is empty.
+    static func sendsTyped(_ text: String, sendShortcut: String) -> Bool {
+        let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+        return sendShortcut == "cmdEnter" && flags.contains([.command, .shift])
+            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 }
 
 /// Settings > Chat > Follow-ups: the shared choice, and in Ask the default plus its shortcut.

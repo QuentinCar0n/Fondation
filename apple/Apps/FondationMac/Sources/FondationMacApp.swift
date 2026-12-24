@@ -3904,7 +3904,7 @@ struct FondationMacRootView: View {
         case "pullRequest.copyNumber": if let pr = envLinkedPR { _ = shellCopy("#\(pr.number)", what: "PR number") }
         case "editor.openFavorite": guard let pid = store.activeProject?.id else { return false }; Task { await store.openInEditor(projectId: pid) }
         // File des messages : ⇧⌘↵ / ⌃↵ envoie le premier, ⌥↑ édite le dernier.
-        case "thread.steerQueuedMessage":
+        case "thread.steerQueuedMessage": if MacFollowUpMode.sendsTyped(promptText, sendShortcut: sendShortcut) { submitPrompt(); return true }
             guard let first = queued.messages(for: store.selectedThreadId).first else { return false }
             let working = store.selectedThread?.runState.isWorking ?? false
             Task { await queued.sendNow(first.id, store: store, isWorking: working) }

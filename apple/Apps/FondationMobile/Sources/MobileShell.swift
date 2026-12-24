@@ -1247,6 +1247,7 @@ struct MobileShellView: View {
                 hint: promptText.isEmpty && b1Suggestion != nil ? "Space to use" : "", // [threads-B1] placeholderHint
                 onTextChange: { old, new in b1HandleTextChange(old: old, new: new) },
                 onReturnSend: { guard canSend else { return false }; submit(); return true })
+                .modifier(MobileFollowUpQuestion(isPresented: $askFollowUp) { submit($0) })
             // Rangée d'accessoires : contrôles de 44 pt à 4 pt du bord (rayon 22 dans un coin de 26 : concentrique).
             // iPhone pendant la dictée (style app Claude) : [X] [forme d'onde] [stop] [envoyer].
             // A risky mode (Full access) stays visible as one quiet line, the chip itself left the row.
@@ -1396,6 +1397,7 @@ struct MobileShellView: View {
     }
 
     private func submit() { submit(nil) }
+    @State private var askFollowUp = false // "Ask each time", for a message that did not leave from the button (#11)
 
     /// The reply quote and context chips are part of the sent text: cleared only once a send path
     /// takes it, never before an early return that keeps the draft (UI audit iOS #3).
@@ -1572,6 +1574,11 @@ struct MobileShellView: View {
             var m = OutboxMessage(threadId: tid, text: text)
             m.route = .decline // kept on this device until the host has it (#16)
             MobileMessageSend.send(m, store: store, from: voiceKey, inPlace: true)
+            return
+        }
+        if MobileSendControl.asks(working: openThreadId != nil && openThread?.runState.isWorking == true, picked: followUp,
+                                  setting: store.followUpSetting) {
+            askFollowUp = true
             return
         }
         // The message is written on this device before the field empties and before any request (#16).

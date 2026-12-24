@@ -199,7 +199,7 @@ struct MacMissingWorkspaceCard: View {
                             Button("Continue without project") { Task { await continueWithoutProject() } }
                         }
                         Button(checking ? "Checking…" : "Check again") { Task { await check() } }
-                            .buttonStyle(.borderless).disabled(checking)
+                            .buttonStyle(.borderless).controlText().disabled(checking)
                     }
                     .controlSize(.small)
                 }

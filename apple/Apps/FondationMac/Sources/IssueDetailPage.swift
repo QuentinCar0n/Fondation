@@ -326,13 +326,13 @@ struct IssueDetailPage: View {
                 }
             HStack {
                 if d.commentAudiences?.contains("internal") == true {
-                    Menu(internalNote ? "Internal note" : "Reply to customer") {
+                    Menu {
                         Picker("Comment audience", selection: $internalNote) {
                             Text("Internal note").tag(true)
                             Text("Reply to customer").tag(false)
                         }
                         .pickerStyle(.inline)
-                    }
+                    } label: { ControlTitle(internalNote ? "Internal note" : "Reply to customer") }
                     .menuStyle(.borderlessButton).fixedSize().textFont(FStyle.small)
                 }
                 if d.isOpen {
@@ -420,11 +420,11 @@ struct IssueDetailPage: View {
                 Button("Link to this chat") { setIssueLinked(current, true) }
                     .buttonStyle(.link).textFont(12)
             }
-            Menu("Link to chat") {
+            Menu {
                 ForEach(threads.filter { !ThreadLinkedIssues.numbers($0.id).contains(number) }, id: \.id) { t in
                     Button(t.title.isEmpty ? "Untitled chat" : t.title) { setIssueLinked(t.id, true) }
                 }
-            }
+            } label: { ControlTitle("Link to chat") }
             .menuStyle(.borderlessButton).fixedSize().textFont(11)
             .disabled(threads.isEmpty)
             .help("Link issue to a chat").accessibilityLabel("Link issue to a chat")

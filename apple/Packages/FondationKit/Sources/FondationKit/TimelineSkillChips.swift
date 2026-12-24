@@ -197,7 +197,7 @@ struct SkillMentionCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let path = skill?.path, !path.isEmpty {
                 Button("View instructions") { onViewInstructions(path) }
-                    .buttonStyle(.bordered)
+                    .fBorderedButton()
                     .controlSize(.small)
             }
         }

@@ -66,14 +66,14 @@ private struct AppNoticeButtonStyle: ViewModifier {
         } else if #available(macOS 26.0, iOS 26.0, *) {
             switch role {
             case .primary: styled.fAccentProminentButton()
-            case .secondary: styled.buttonStyle(.glass)
-            case .destructive: styled.buttonStyle(.glass)
+            case .secondary: styled.fGlassButton()
+            case .destructive: styled.fGlassButton()
             }
         } else {
             switch role {
             case .primary: styled.fAccentProminentButton(glass: false)
-            case .secondary: styled.buttonStyle(.bordered)
-            case .destructive: styled.buttonStyle(.bordered).tint(.primary)
+            case .secondary: styled.fBorderedButton()
+            case .destructive: styled.fBorderedButton().tint(.primary)
             }
         }
     }

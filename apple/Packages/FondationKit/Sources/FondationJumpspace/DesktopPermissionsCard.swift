@@ -53,7 +53,7 @@ struct DesktopPermissionsCard: View {
                 .accessibilityHint("Opens the setting on your Mac")
                 .accessibilityIdentifier("fd.desktop.permissions.show")
                 Button("Close") { onClose() }
-                    .buttonStyle(.bordered)
+                    .fBorderedButton()
                     .accessibilityIdentifier("fd.desktop.permissions.close")
             }
             if shown == .failed {

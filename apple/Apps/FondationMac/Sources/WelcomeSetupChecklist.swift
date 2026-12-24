@@ -186,10 +186,10 @@ struct WelcomeSetupChecklist<AgentRows: View, FoundProjects: View>: View {
                 OnbButton("Choose folder…", kind: .primary, size: .sm, busy: addingFolder) { chooseFolder() }
                     .disabled(addingFolder)
             } else if store.isConnected {
-                Menu("Add") {
+                Menu {
                     Button("Choose folder…") { chooseFolder() }
                     Button("Find my projects") { findProjects() }
-                }
+                } label: { ControlTitle("Add") }
                 .menuStyle(.borderlessButton).fixedSize().textFont(.style(.callout))
                 .disabled(addingFolder || findingProjects)
                 .accessibilityLabel("Add a project")

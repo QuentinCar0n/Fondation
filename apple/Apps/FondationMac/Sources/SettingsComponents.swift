@@ -951,7 +951,7 @@ struct SPicker: View {
             SSegmented(value: $value, options: options, label: label)
         } else if details.isEmpty, icon == nil, dots.isEmpty {
             Picker(label, selection: $value) {
-                ForEach(shownOptions, id: \.0) { o in Text(o.1).tag(o.0) }
+                ForEach(shownOptions, id: \.0) { o in Text(o.1).tag(o.0) }.controlText()
             }
             .pickerStyle(.menu)
             .labelsHidden()
@@ -982,6 +982,7 @@ struct SPicker: View {
                 }
                 Text(options.first(where: { $0.0 == value })?.1 ?? value).lineLimit(1)
             }
+            .controlText()
         }
         .menuStyle(.button)
         .fixedSize()
@@ -1095,7 +1096,7 @@ struct SButton: View {
 struct SNativeButtonStyle: ViewModifier {
     let prominent: Bool
     func body(content: Content) -> some View {
-        if prominent { content.fAccentProminentButton(glass: false) } else { content.buttonStyle(.bordered) }
+        if prominent { content.fAccentProminentButton(glass: false) } else { content.fBorderedButton() }
     }
 }
 
@@ -1118,6 +1119,7 @@ struct SGhostButton: View {
             .foregroundStyle(.secondary)
         }
         .buttonStyle(.borderless)
+        .controlText()
         .controlSize(.small)
         .fixedSize()
     }

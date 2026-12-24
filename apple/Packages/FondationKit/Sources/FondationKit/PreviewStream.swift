@@ -479,6 +479,9 @@ public struct PreviewStreamView: View {
                     }
                     Spacer(minLength: 0)
                     Link(destination: dl.url) { Label("Download \(dl.name)", systemImage: "arrow.down.circle") }
+                        #if os(macOS)
+                        .buttonStyle(.link) // The button style of the window would draw a bordered button.
+                        #endif
                         .textFont(12)
                 }
                 .padding(8)
@@ -587,7 +590,7 @@ public struct PreviewStreamView: View {
             if let c = client.control, c.canOperate {
                 if c.controller == "you" {
                     Button("Release control") { client.releaseControl() }
-                        .buttonStyle(.bordered).controlSize(.small)
+                        .fBorderedButton().controlSize(.small)
                         .accessibilityIdentifier("previewStreamRelease")
                 } else {
                     Button("Take control") { client.takeControl() }
@@ -683,7 +686,7 @@ public struct PreviewStreamView: View {
                     }
                     if !client.gone {
                         Button(client.hostSetupCommand != nil ? "Try again" : "Reconnect") { client.stop(); client.start(maxWidth: 1280, maxHeight: 1280) }
-                            .buttonStyle(.bordered)
+                            .fBorderedButton()
                     }
                 }
             case .streaming: EmptyView()
@@ -714,7 +717,7 @@ public struct PreviewStreamView: View {
                                             password: d.type == "auth" ? password : nil)
                         password = ""
                     }
-                    .buttonStyle(.bordered)
+                    .fBorderedButton()
                 }
             } else {
                 Text("Take control to respond.").textFont(12).foregroundStyle(.secondary)
@@ -731,7 +734,7 @@ public struct PreviewStreamView: View {
             HStack {
                 Spacer()
                 Button("Cancel") { Task { uploadError = await client.upload([]) } }.buttonStyle(.plain)
-                Button(client.fileChooser?.multiple == true ? "Choose files" : "Choose file") { picking = true }.buttonStyle(.bordered)
+                Button(client.fileChooser?.multiple == true ? "Choose files" : "Choose file") { picking = true }.fBorderedButton()
                     .accessibilityHint("Choose files for the page")
             }
         }
@@ -807,7 +810,7 @@ struct BrowserInterventionCard: View {
                         .fProminentButton(fill: 0xFF9500, glass: false)
                         .accessibilityIdentifier("browserInterventionTake")
                     Button("Hand back") { callbacks.onRequestAction(.browserControl(tabId: tab, take: false)) }
-                        .buttonStyle(.bordered)
+                        .fBorderedButton()
                         .accessibilityIdentifier("browserInterventionRelease")
                 }
             }

@@ -183,7 +183,7 @@ public struct FEmptyState: View {
             if let message { Text(message) }
         } actions: {
             if let action {
-                Button(action.0, action: action.1).buttonStyle(.bordered)
+                Button(action.0, action: action.1).fBorderedButton()
             }
         }
     }

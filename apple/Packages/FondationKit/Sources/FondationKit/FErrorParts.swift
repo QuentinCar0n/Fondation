@@ -53,6 +53,7 @@ public struct FErrorDetailsToggle: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
+        .controlText()
         .controlSize(.small)
         .fixedSize()
         .accessibilityLabel(open ? "Hide details" : "Show details")
@@ -78,6 +79,7 @@ public struct FErrorDetailsBox: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(copied ? "Copied" : "Copy") { copy() }
                 .buttonStyle(.borderless)
+                .controlText()
                 .controlSize(.small)
                 .accessibilityLabel(copied ? "Copied" : "Copy details")
         }

@@ -94,11 +94,11 @@ struct WidgetsSettingsSheet: View {
                 }
                 Spacer()
                 PageInfoNotesButton(pageTitle: "Widgets", notes: infoNotes)
-                Menu("Add template") {
+                Menu {
                     ForEach(model.templates, id: \.id) { t in
                         Button(t.name) { Task { await model.install(baseURL, t.id) } }
                     }
-                }
+                } label: { ControlTitle("Add template") }
                 .fixedSize()
                 .disabled(model.templates.isEmpty)
             }

@@ -308,9 +308,9 @@ struct NoticeRequestRow: View {
             let base = content.buttonBorderShape(.capsule).controlSize(.regular)
             switch role {
             case .primary: base.fAccentProminentButton(glass: false)
-            case .secondary: base.buttonStyle(.bordered).tint(.primary)
+            case .secondary: base.fBorderedButton().tint(.primary)
             // "Not now" refuses, it destroys nothing: the same grey as in a chat (ApprovalCard).
-            case .destructive: base.buttonStyle(.bordered).tint(.primary)
+            case .destructive: base.fBorderedButton().tint(.primary)
             }
         }
     }

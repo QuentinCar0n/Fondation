@@ -615,7 +615,7 @@ public struct ConversationMemorySettingsView: View {
                     Picker("Project", selection: Binding(
                         get: { model.memoryProjectId.isEmpty ? (projects.first?.id ?? "") : model.memoryProjectId },
                         set: { id in Task { await model.loadMemory(projectId: id) } })) {
-                        ForEach(projects) { Text($0.name).tag($0.id) }
+                        ForEach(projects) { Text($0.name).tag($0.id) }.controlText()
                     }
                     .labelsHidden().pickerStyle(.menu).fixedSize()
                 }

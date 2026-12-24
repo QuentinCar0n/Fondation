@@ -27,17 +27,23 @@ struct MainPageTitle: View {
                     .lineLimit(1)
                 Text("/").textFont(13).foregroundStyle(FStyle.textDim(scheme))
                 Picker("Filter by state", selection: $state) {
-                    Text("Open").tag("open")
-                    Text("Closed").tag("closed")
-                    Text("Merged").tag("merged")
-                    Text("All").tag("all")
+                    Group {
+                        Text("Open").tag("open")
+                        Text("Closed").tag("closed")
+                        Text("Merged").tag("merged")
+                        Text("All").tag("all")
+                    }
+                    .controlText()
                 }
                 .labelsHidden().fixedSize()
                 .accessibilityLabel("Filter by state")
                 Picker("Filter by involvement", selection: $involvement) {
-                    Text("All").tag("all")
-                    Text("Reviewing").tag("reviewing")
-                    Text("Authored").tag("authored")
+                    Group {
+                        Text("All").tag("all")
+                        Text("Reviewing").tag("reviewing")
+                        Text("Authored").tag("authored")
+                    }
+                    .controlText()
                 }
                 .labelsHidden().fixedSize()
                 .accessibilityLabel("Filter by involvement")

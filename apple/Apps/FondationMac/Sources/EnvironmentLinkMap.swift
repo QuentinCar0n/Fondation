@@ -748,7 +748,7 @@ struct LinkSeveralSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Access").settingsFont(12, .medium)
             Picker("Access", selection: $access) {
-                ForEach(MachineLinkAccess.levels, id: \.value) { l in Text(l.label).tag(l.value) }
+                ForEach(MachineLinkAccess.levels, id: \.value) { l in Text(l.label).tag(l.value) }.controlText()
             }
             .labelsHidden().pickerStyle(.menu).frame(width: 200).disabled(busy)
             Text(MachineLinkAccess.levels.first { $0.value == access }?.detail ?? "").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))

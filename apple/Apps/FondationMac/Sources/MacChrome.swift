@@ -1140,9 +1140,12 @@ struct CustomSnoozeDialog: View {
                     }
                     field("Unit") {
                         Picker("Unit", selection: $unit) {
-                            Text("Minutes").tag("minutes")
-                            Text("Hours").tag("hours")
-                            Text("Days").tag("days")
+                            Group {
+                                Text("Minutes").tag("minutes")
+                                Text("Hours").tag("hours")
+                                Text("Days").tag("days")
+                            }
+                            .controlText()
                         }
                         .labelsHidden().pickerStyle(.menu).frame(height: 32)
                         .accessibilityLabel("Unit")

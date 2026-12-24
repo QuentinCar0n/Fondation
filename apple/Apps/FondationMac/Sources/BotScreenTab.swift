@@ -61,7 +61,7 @@ struct BotScreenTab: View {
                 .disabled(busy || store.botsStopped)
         case .idle, .working, .waitingApproval:
             Button { run { await store.pauseBot(bot.id) } } label: { Label("Take control", systemImage: "hand.raised") }
-                .buttonStyle(.bordered)
+                .fBorderedButton()
                 .disabled(busy)
                 .help("Pause the bot so you can use the Mac. It stays paused until you resume it.")
         case .blocked:

@@ -132,11 +132,11 @@ private struct NodeView: View {
         let id = "fd.declarative.button.\(action.id)"
         if role == "destructive" {
             Button(title, role: .destructive) { onAction(action.id, [:]) }
-                .buttonStyle(.bordered)
+                .fBorderedButton()
                 .accessibilityIdentifier(id)
         } else if role == "secondary" {
             Button(title) { onAction(action.id, [:]) }
-                .buttonStyle(.bordered)
+                .fBorderedButton()
                 .accessibilityIdentifier(id)
         } else {
             Button(title) { onAction(action.id, [:]) }

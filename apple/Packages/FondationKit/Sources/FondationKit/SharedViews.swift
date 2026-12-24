@@ -521,7 +521,7 @@ public struct TurnItemRow: View {
                             .textFont(11.5, design: .monospaced)
                             if let p = item.kind.path {
                                 Button("Open diff") { callbacks.onOpenDiffFile(p) }
-                                    .buttonStyle(.bordered)
+                                    .fBorderedButton()
                                     .controlSize(.small)
                             }
                         }
@@ -620,7 +620,7 @@ public struct TurnItemRow: View {
                     Button("Rollback") {
                         callbacks.onRollbackCheckpoint(cpId)
                     }
-                    .buttonStyle(.bordered)
+                    .fBorderedButton()
                     .controlSize(.mini)
                 }
             }
@@ -1288,7 +1288,7 @@ struct ProposedPlanCard: View {
                         sentDecision = false
                         callbacks.onApprovePlan(item.id, false, "Adjust the plan")
                     }
-                    .buttonStyle(.bordered)
+                    .fBorderedButton()
                     .accessibilityIdentifier("fd.plan.revise")
                 }
             }

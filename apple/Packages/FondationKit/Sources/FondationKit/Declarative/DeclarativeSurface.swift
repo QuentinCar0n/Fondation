@@ -199,7 +199,7 @@ public struct DeclarativeSurface: View {
                 case let .failed(text):
                     VStack(spacing: 12) {
                         Text(text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        Button("Try again") { attempt += 1 }.buttonStyle(.bordered)
+                        Button("Try again") { attempt += 1 }.fBorderedButton()
                     }
                     .frame(maxWidth: .infinity, minHeight: 120)
                     .accessibilityIdentifier("fd.declarative.error")

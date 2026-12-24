@@ -953,9 +953,12 @@ struct PullRequestDetailPage: View {
             HStack(spacing: 8) {
                 if composerMode == "review" {
                     Picker("Review verdict", selection: $reviewVerdict) {
-                        Text("Comment").tag("comment")
-                        Text("Approve").tag("approve")
-                        Text("Request changes").tag("request_changes")
+                        Group {
+                            Text("Comment").tag("comment")
+                            Text("Approve").tag("approve")
+                            Text("Request changes").tag("request_changes")
+                        }
+                        .controlText()
                     }
                     .fixedSize()
                 }
@@ -1661,11 +1664,11 @@ struct PullRequestDetailPage: View {
                         .help("Unlink from this chat").accessibilityLabel("Unlink from this chat")
                 }
             }
-            Menu("Link to chat") {
+            Menu {
                 ForEach(threads.filter { !linkedNumbers($0.id).contains(number) }, id: \.id) { t in
                     Button(t.title.isEmpty ? "Untitled chat" : t.title) { setLinked(t.id, true) }
                 }
-            }
+            } label: { ControlTitle("Link to chat") }
             .menuStyle(.borderlessButton).fixedSize().textFont(11)
             .disabled(threads.isEmpty)
         }

@@ -481,11 +481,11 @@ struct QuestionGlassButton: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if !glass {
-            if prominent { content.fAccentProminentButton(glass: false) } else { content.buttonStyle(.bordered) }
+            if prominent { content.fAccentProminentButton(glass: false) } else { content.fBorderedButton() }
         } else if #available(macOS 26.0, iOS 26.0, *) {
-            if prominent { content.fAccentProminentButton() } else { content.buttonStyle(.glass).tint(.primary) }
+            if prominent { content.fAccentProminentButton() } else { content.fGlassButton().tint(.primary) }
         } else {
-            if prominent { content.fAccentProminentButton(glass: false) } else { content.buttonStyle(.bordered).tint(.primary) }
+            if prominent { content.fAccentProminentButton(glass: false) } else { content.fBorderedButton().tint(.primary) }
         }
     }
 }

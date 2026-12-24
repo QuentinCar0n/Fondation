@@ -424,10 +424,10 @@ public struct MergeConflictsView: View {
                     .disabled(busy)
             } else if !d.resolved {
                 if !d.segments.isEmpty {
-                    Toggle("Base", isOn: $showBase).toggleStyle(.button)
+                    Toggle(isOn: $showBase) { ControlTitle("Base") }.toggleStyle(.button)
                         .help("Show the common ancestor")
                 }
-                Menu("Accept all") {
+                Menu {
                     Button("Accept all ours (\(state?.oursLabel ?? "HEAD"))") { Task { await resolveSide("ours") } }
                     Button("Accept all theirs (\(state?.theirsLabel ?? "incoming"))") { Task { await resolveSide("theirs") } }
                     if !d.segments.isEmpty {
@@ -436,7 +436,7 @@ public struct MergeConflictsView: View {
                         Button("Theirs for every block") { fill("theirs") }
                         Button("Both for every block") { fill("both") }
                     }
-                }
+                } label: { ControlTitle("Accept all") }
                 .fixedSize()
                 if !d.binary {
                     Button("Edit") { manualText = d.working ?? ""; manual = true }
@@ -488,7 +488,7 @@ public struct MergeConflictsView: View {
                 Spacer()
                 ForEach([("ours", "Ours"), ("theirs", "Theirs"), ("both", "Both")] + (showBase ? [("base", "Base")] : []), id: \.0) { key, label in
                     Button(label) { choices[index] = key; editingBlock = nil }
-                        .buttonStyle(.bordered)
+                        .fBorderedButton()
                         .tint(choice == key ? FStyle.accent(scheme) : nil)
                         .accessibilityAddTraits(choice == key ? .isSelected : [])
                 }
@@ -497,7 +497,7 @@ public struct MergeConflictsView: View {
                     choices[index] = "custom"
                     editingBlock = index
                 }
-                .buttonStyle(.bordered)
+                .fBorderedButton()
                 .tint(choice == "custom" ? FStyle.accent(scheme) : nil)
             }
             .controlSize(.mini)

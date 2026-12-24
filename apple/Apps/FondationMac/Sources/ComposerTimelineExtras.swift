@@ -1643,7 +1643,7 @@ struct AddProjectToMachineDialog: View {
             VStack(alignment: .leading, spacing: 4) {
                 if machines.count > 1 {
                     Picker("Machine to add the project to", selection: Binding(get: { target?.environmentId }, set: { targetId = $0; error = nil })) {
-                        ForEach(machines) { m in Text(m.name).tag(Optional(m.environmentId)) }
+                        ForEach(machines) { m in Text(m.name).tag(Optional(m.environmentId)) }.controlText()
                     }
                     .labelsHidden().controlSize(.small)
                     .accessibilityLabel("Machine to add the project to")

@@ -121,7 +121,7 @@ struct MarkdownImageTile: View {
             Spacer(minLength: 6)
             Button("Retry") { retry() }
                 .textFont(12, weight: .medium)
-                .buttonStyle(.bordered)
+                .fBorderedButton()
                 .controlSize(.small)
             if case .host(let path) = source, let host, e.reason != "outside-workspace" {
                 Button(opening ? "Opening…" : "Open on Mac") {
@@ -132,7 +132,7 @@ struct MarkdownImageTile: View {
                     }
                 }
                 .textFont(12, weight: .medium)
-                .buttonStyle(.bordered)
+                .fBorderedButton()
                 .controlSize(.small)
                 .disabled(opening)
             }

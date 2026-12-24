@@ -133,7 +133,7 @@ public struct McpSignInSheet: View {
                     Button { copy(p.authorizationURL.absoluteString) } label: {
                         Label("Copy link", systemImage: copied ? "checkmark" : "doc.on.doc")
                     }
-                    .buttonStyle(.borderless).controlSize(.small)
+                    .buttonStyle(.borderless).controlText().controlSize(.small)
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Address of the page your browser opened").textFont(13)

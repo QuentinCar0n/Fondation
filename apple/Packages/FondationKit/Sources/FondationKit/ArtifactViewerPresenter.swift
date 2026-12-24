@@ -167,7 +167,7 @@ private struct ArtifactWindowRoot: View {
         ArtifactViewer(model: model)
             .preferredColorScheme(scheme)
             .environment(\.timelineStore, model.store)
-            .environment(\.appFonts, fonts)
+            .appTextSize(fonts)
             .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
                 let now = AppFonts.load()
                 if now != fonts { fonts = now }

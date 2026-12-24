@@ -242,7 +242,7 @@ public struct RemoteDesktopView: View {
                 Text(r.message).textFont(14).foregroundStyle(.white.opacity(0.75))
                     .multilineTextAlignment(.center).frame(maxWidth: 300)
                 HStack(spacing: 10) {
-                    Button("Close") { close() }.buttonStyle(.bordered)
+                    Button("Close") { close() }.fBorderedButton()
                     if r.canRetry {
                         Button(r.asksAgain ? "Ask again" : "Try again") { s.retry() }.fAccentProminentButton(glass: false)
                     }
@@ -814,7 +814,7 @@ struct DesktopApprovalWaitCard: View {
                     .padding(.horizontal, 12).padding(.vertical, 7)
                     .background(.white.opacity(0.1), in: Capsule())
                 Button("Cancel", role: .cancel) { onCancel() }
-                    .buttonStyle(.bordered)
+                    .fBorderedButton()
                     .padding(.top, 4)
             }
             .padding(24)

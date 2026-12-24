@@ -513,8 +513,11 @@ struct ContinueElsewhereDialog: View {
                 }
             } else {
                 Picker("Machine", selection: $selected) {
-                    Text("Choose a machine").tag(String?.none)
-                    ForEach(machines) { m in Text(Self.machineLabel(m)).tag(Optional(m.environmentId)) }
+                    Group {
+                        Text("Choose a machine").tag(String?.none)
+                        ForEach(machines) { m in Text(Self.machineLabel(m)).tag(Optional(m.environmentId)) }
+                    }
+                    .controlText()
                 }
                 .labelsHidden()
                 if let m = machines.first(where: { $0.environmentId == selected }), m.status != "connected" {

@@ -43,6 +43,26 @@ import UIKit
         #expect(font(DataType.caption, 1.25) != font(DataType.caption, 1))
     }
 
+    /// "Add account", the size picker, Cancel: 13 points at the default Text size, as the system draws
+    /// them, and as large as the text beside them at the others (#21).
+    @Test func theNativeControlsFollowTheMacSetting() {
+        for size in [ControlSize.mini, .small, .regular, .large] {
+            #expect(ControlTextSize.points(size, scale: 1) == nil)
+        }
+        #expect(ControlTextSize.points(.regular, scale: 1.25) == TextGrowth.points(13, macScale: 1.25))
+        #expect(ControlTextSize.points(.large, scale: 1.25) == 16.5)
+        #expect(ControlTextSize.points(.small, scale: 1.25) == 14)
+        #expect(ControlTextSize.points(.small, scale: 0.75) == 10)
+    }
+
+    /// The sizes in the table are those of the system, so nothing jumps when the setting leaves its default.
+    @Test func theControlSizesAreThoseOfTheSystem() {
+        let sizes: [(ControlSize, NSControl.ControlSize)] = [(.mini, .mini), (.small, .small), (.regular, .regular), (.large, .large)]
+        for (size, native) in sizes {
+            #expect(ControlTextSize.points(size) == NSFont.systemFontSize(for: native), "\(size)")
+        }
+    }
+
     /// The table of sizes is the one macOS draws, so nothing moves at the default Text size.
     @Test func theStyleSizesAreThoseOfTheSystem() {
         let styles: [(Font.TextStyle, NSFont.TextStyle)] = [

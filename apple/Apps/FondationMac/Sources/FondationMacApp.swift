@@ -2364,8 +2364,7 @@ struct FondationMacRootView: View {
         let store = store
         return v
             .environment(\.colorScheme, scheme)
-            .environment(\.appFonts, appFonts)
-            .environment(\.markdownTextStyle, appFonts.markdownStyle)
+            .appTextSize(appFonts)
             .tint(FStyle.accent(scheme))
             .environment(\.timelineContext, TimelineContext(page: page))
             .environment(\.timelineCommandOutputCut, { [store] cid in store.commandOutputIsCut(cid) })

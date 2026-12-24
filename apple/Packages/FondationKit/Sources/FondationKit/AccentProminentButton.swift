@@ -66,6 +66,7 @@ private struct MacProminentStyle: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button(role: configuration.role, action: configuration.trigger) {
             configuration.label
+                .controlText()
                 .foregroundStyle(activeState == .inactive ? AnyShapeStyle(.primary) : AnyShapeStyle(label))
                 .opacity(isEnabled ? 1 : 0.5)
         }

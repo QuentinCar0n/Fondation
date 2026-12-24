@@ -75,7 +75,7 @@ struct MarkdownLargeTextView: View {
                             Text("Show full message")
                         }
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.borderless).controlText()
                     .disabled(parsing)
                     .accessibilityLabel(parsing ? "Formatting the full message" : "Show full message")
                 }

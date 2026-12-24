@@ -58,7 +58,7 @@ struct AutomationPage: View {
         }
         .background(FondationPalette.contentBg(scheme))
         .quickLookPreview($previewURL)
-        .task(id: automationId) {
+        .task(id: "\(automationId) \(automations.api?.isConnected ?? false)") { // again when the daemon is back, not 20 s later
             while !Task.isCancelled {
                 let d = await automations.loadDetail(automationId)
                 if d == nil, automations.available, !automations.automations.contains(where: { $0.id == automationId }) {

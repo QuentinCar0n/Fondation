@@ -12,6 +12,15 @@ final class ReconnectKeepsContentTests: XCTestCase {
         XCTAssertFalse(MobileReconnectRules.replacesPage(connected: true, loaded: false))
     }
 
+    func testALoadedTerminalStaysWhenItsAccessCannotBeReadAgain() {
+        let had = MobileTerminalAccess.granted(read: true, operate: true), cut = MobileTerminalAccess.failed("cut")
+        XCTAssertEqual(MobileReconnectRules.access(cut, was: had, loaded: true), had)
+        XCTAssertEqual(MobileReconnectRules.access(cut, was: had, loaded: false), cut, "nothing on screen: the page says it")
+        XCTAssertEqual(MobileReconnectRules.access(cut, was: .checking, loaded: true), cut)
+        let removed = MobileTerminalAccess.granted(read: false, operate: false)
+        XCTAssertEqual(MobileReconnectRules.access(removed, was: had, loaded: true), removed, "the Mac took the right away")
+    }
+
     func testAMacPairedDirectlyIsNotSwappedForAMachineOfTheAccount() {
         let saved = ["http://192.168.1.20:7433", "http://127.0.0.1:52001"]
         func keeps(_ url: String) -> Bool { MobileReconnectRules.keepsMachineInUse(url: URL(string: url)!, saved: saved) }

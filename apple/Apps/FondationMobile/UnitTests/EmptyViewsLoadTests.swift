@@ -82,6 +82,42 @@ final class EmptyViewsLoadTests: XCTestCase {
         XCTAssertTrue(automations.available, "the row never asked the host")
     }
 
+    /// Opened while the Mac does not answer (a tap on a notification, a cut), then the Mac is back.
+    private func assertLoadsWhenTheMacIsBack<Page: View>(answer: String, _ page: (FondationStoreViewModel, AutomationsStore) -> Page,
+                                                         loaded: (AutomationsStore) -> Bool, line: UInt = #line) async throws {
+        let store = FondationStoreViewModel(baseURL: try XCTUnwrap(URL(string: "http://127.0.0.1:9")))
+        let automations = AutomationsStore()
+        window.rootViewController = UIHostingController(rootView: NavigationStack { page(store, automations) })
+        window.isHidden = false
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertFalse(loaded(automations), line: line)
+        let host = try LoopbackHost(answer: answer)
+        self.host = host
+        store.baseURL = try await host.start()
+        store.isConnected = true
+        try await wait { loaded(automations) }
+        XCTAssertTrue(loaded(automations), "the page did not ask again", line: line)
+    }
+
+    func testTheAutomationsPageLoadsWhenTheMacIsBack() async throws {
+        try await assertLoadsWhenTheMacIsBack(answer: #"{"automations":[],"stopped":false}"#,
+                                              { MobileAutomationsList(store: $0, automations: $1) }, loaded: { $0.available })
+    }
+
+    func testThePageOfAnAutomationLoadsWhenTheMacIsBack() async throws {
+        let answer = #"""
+        {"automation":{"active_run_id":null,"created_at":1,"enabled":true,"glyph":"🌙","id":"aut_01","last_run":null,"name":"Nights","needs_review":0,
+         "next_run_at":null,"queued":0,"running":false,"scope":{"kind":"projects","project_ids":["beta"]},
+         "settings":{"budget_usd":4.0,"draft_pr":true,"issue_timeout_minutes":90,"label":"fondation:auto","max_tries":2,"model":null,"provider":null},
+         "template":"nightly_issue_fixer","tint":["#1e3a8a","#7c3aed"],"trigger":{"endTime":"06:00","timeOfDay":"02:00","weekdays":[0]},
+         "unseen_digest":null,"updated_at":1,"window_open":false},
+         "last_run":null,"last_run_items":[],"projects":[],"queue":[],"review":[],
+         "stats":{"avg_minutes":null,"cost_last_night":0,"fixed_this_week":0,"success_rate":null},"stopped":false}
+        """#
+        try await assertLoadsWhenTheMacIsBack(answer: answer, { MobileAutomationPage(store: $0, automationId: "aut_01", automations: $1) },
+                                              loaded: { $0.details["aut_01"] != nil })
+    }
+
     /// Why ThreadStatusStrip and MobileConnectionStatusBar keep their Group: its `.onChange` runs, empty or not.
     func testAnEmptyGroupStillHearsAChange() async throws {
         let model = Heard()

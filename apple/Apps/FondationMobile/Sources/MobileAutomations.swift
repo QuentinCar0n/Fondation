@@ -175,7 +175,7 @@ struct MobileAutomationsList: View {
         .background(MStyle.screen.ignoresSafeArea())
         .pageInfoNote("", "Let the night shift fix bugs: an automation picks labeled issues and fixes them while you sleep.")
         .msPageInfo()
-        .mobileConnectionStatus(store, visible: !automations.automations.isEmpty) // the list stays through a cut (issue #8)
+        .mobileConnectionStatus(store) // the list stays through a cut, and "Loading automations" says what it waits for (issue #8)
         .navigationTitle("Automations")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -187,7 +187,7 @@ struct MobileAutomationsList: View {
             }
         }
         .refreshable { await automations.load() }
-        .task {
+        .task(id: store.isConnected) { // again when the Mac is back: a page opened during a cut has nothing yet
             if automations.api == nil { automations.api = store }
             await automations.load()
         }
@@ -276,14 +276,14 @@ struct MobileAutomationPage: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(MStyle.screen.ignoresSafeArea())
-        .mobileConnectionStatus(store, visible: detail != nil)
+        .mobileConnectionStatus(store)
         .navigationTitle(detail?.automation.name ?? "Automation")
         .navigationBarTitleDisplayMode(.inline)
         .quickLookPreview($previewURL)
         .refreshable { await automations.loadDetail(automationId) }
         .onAppear { MobileAutomationsSelection.shared.activeId = automationId }
         .onDisappear { if MobileAutomationsSelection.shared.activeId == automationId { MobileAutomationsSelection.shared.activeId = nil } }
-        .task(id: automationId) {
+        .task(id: "\(automationId) \(store.isConnected)") { // again when the Mac is back, not 20 s later
             if automations.api == nil { automations.api = store }
             while !Task.isCancelled {
                 let d = await automations.loadDetail(automationId)

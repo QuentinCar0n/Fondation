@@ -9,6 +9,13 @@ enum MobileReconnectRules {
     /// stays on screen, with the connection chip under the header.
     static func replacesPage(connected: Bool, loaded: Bool) -> Bool { !connected && !loaded }
 
+    /// What a page may do is read again after a cut. Cut again before the answer, a page that is loaded keeps what it
+    /// had, and the next connection asks again.
+    static func access(_ now: MobileTerminalAccess, was: MobileTerminalAccess, loaded: Bool) -> MobileTerminalAccess {
+        if case .failed = now, was.canRead, loaded { return was }
+        return now
+    }
+
     /// The Mac in use was paired directly (its own address): the account's machines never take its
     /// place while it does not answer. The machines of the account all have a loopback address.
     @MainActor static func keepsMachineInUse(url: URL, saved: [String]) -> Bool {

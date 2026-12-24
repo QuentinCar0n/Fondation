@@ -125,8 +125,9 @@ struct MobileScreensTerminalScreen: View {
 
     private func connect() async {
         guard MobileConnectionPhase.of(store) == .connected else { return }
-        access = await MobileTerminalAccess.load(store.baseURL)
-        guard access.canRead else { return }
+        let now = await MobileTerminalAccess.load(store.baseURL)
+        access = MobileReconnectRules.access(now, was: access, loaded: screenLoaded)
+        guard now.canRead else { return }
         await bootstrap()
         // [chat-ui] Reconnexion (tunnel revenu) : l'écran est relu, rien ne reste figé.
         await resync()

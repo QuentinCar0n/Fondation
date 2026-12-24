@@ -531,12 +531,15 @@ struct IssueDetailPage: View {
         let body = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
         if closeWithComment {
+            let isInternal = internalNote // the audience the person sees when confirming
+            let twoAudiences = detail?.commentAudiences?.contains("internal") == true
             pending = ForgeConfirmation(
-                title: "Comment and close #\(number)?", message: "Your comment is posted, then the issue is closed as completed.",
+                title: "Comment and close #\(number)?",
+                message: "Your \(isInternal ? "internal note" : twoAudiences ? "reply to the customer" : "comment") is posted, then the issue is closed as completed.",
                 confirmLabel: "Comment and close"
             ) { _ in
                 Task {
-                    guard await perform(.issueComment(body: body)) else { return }
+                    guard await perform(.issueComment(body: body, internal: isInternal)) else { return }
                     comment = ""
                     closeWithComment = false
                     _ = await perform(.issueClose(reason: "completed"))

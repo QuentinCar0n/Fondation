@@ -572,7 +572,8 @@ public enum ForgeAction: Sendable, Equatable {
     /// `reason` : completed, not planned.
     case issueClose(reason: String? = nil)
     case issueReopen
-    case issueComment(body: String, internal: Bool = false)
+    /// `internal` has no default: a forgotten audience would send a private note to the customer.
+    case issueComment(body: String, internal: Bool)
     case issueEditTitle(String)
     case issueEditLabels(add: [String], remove: [String])
     case prEditBody(String)

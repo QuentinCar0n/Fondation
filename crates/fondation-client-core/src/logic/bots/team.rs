@@ -48,7 +48,7 @@ pub fn bot_room_bar_text() -> String {
 pub fn bot_team_error_text(error: BotApiError) -> String {
     match (error.status, error.code.as_deref()) {
         (0, _) => words("Could not reach the Mac."),
-        (_, Some("local_token_required")) => NativeRefusal::LocalTokenRequired.message().into(),
+        (_, Some("local_token_required")) => NativeRefusal::LocalTokenRequired.message(),
         (_, Some("operate_required")) => "This connection cannot change bots.".into(),
         (_, Some("not_found")) => "This bot no longer exists.".into(),
         (_, Some("room_read_only")) => {

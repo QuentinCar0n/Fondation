@@ -331,7 +331,7 @@ pub fn bot_error_view(error: BotApiError, native_engine: bool) -> BotErrorView {
         field: refusal
             .and_then(NativeRefusal::field)
             .filter(|f| native_engine || *f == NativeField::Engine),
-        message: refusal.map_or(error.message, |r| r.message().into()),
+        message: refusal.map_or(error.message, |r| r.message()),
         refusal,
     }
 }

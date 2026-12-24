@@ -1,14 +1,16 @@
 //! BROWSER: the built-in browser (`SurfaceViews.swift`, `BrowserRecording.swift`,
 //! `BrowserLocalServers.swift`): address bar, history, zoom, device toolbar, drawing, captures and
-//! the servers of this machine. The page itself, its find and its capture are native.
+//! the servers of this machine, the profiles and their cookies. The page itself, its find and its capture are native.
 
 mod address;
 mod capture;
+mod cookies;
 mod device;
 mod servers;
 
 pub use address::*;
 pub use capture::*;
+pub use cookies::*;
 pub use device::*;
 pub use servers::*;
 

@@ -12,3 +12,4 @@ pub mod setup;
 pub mod touch;
 pub mod video;
 pub mod wall;
+pub mod windows_words;

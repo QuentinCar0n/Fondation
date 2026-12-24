@@ -6,3 +6,4 @@ pub mod control;
 pub mod interventions;
 mod session;
 pub mod stream;
+pub mod tabs;

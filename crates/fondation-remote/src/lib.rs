@@ -28,6 +28,7 @@ pub(crate) mod composer;
 pub(crate) mod connection_scopes;
 pub(crate) mod coordinator;
 pub(crate) mod coordinator_mcp;
+pub mod daemon_cards;
 pub(crate) mod device_approval;
 pub mod device_connectors;
 pub mod device_hosts;
@@ -1198,9 +1199,9 @@ impl FondationRuntime {
                 text,
                 answers,
             } => {
-                // An Apple Mail send card goes back to the waiting `mail_send` call.
-                if request_id.starts_with(apple_mail::REQUEST_PREFIX) {
-                    apple_mail::resolve(&request_id, approved);
+                // A card of a daemon tool (an email, a widget) goes back to the waiting call.
+                if daemon_cards::is_one(&request_id) {
+                    daemon_cards::resolve(&request_id, approved);
                     return;
                 }
                 // The use of a saved secret goes back to the request that waits for it.

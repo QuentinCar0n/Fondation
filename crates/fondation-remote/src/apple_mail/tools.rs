@@ -161,16 +161,7 @@ impl Outgoing {
     }
 }
 
-/// The person's answer to the card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Approval {
-    Allowed,
-    Declined,
-    /// Nobody answered in time.
-    TimedOut,
-    /// The card could not be shown (no running turn in this thread).
-    NoCard,
-}
+pub use crate::daemon_cards::Answer as Approval;
 
 #[async_trait]
 pub trait Approver: Send + Sync {

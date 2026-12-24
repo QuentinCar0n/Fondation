@@ -212,6 +212,7 @@ fn build(p: Parts) -> Template {
             sources: obj(p.sources),
             actions: obj(p.actions),
             layouts: obj(json!({ "small": p.small, "medium": p.medium, "large": p.large })),
+            commands: None,
             created_at_ms: 0,
             updated_at_ms: 0,
             resolved: Resolved {

@@ -42,6 +42,9 @@ pub const SECRET_APPROVAL_PREFIX: &str = "secapr_";
 /// Request ids of the cards that ask to send an email.
 pub const MAIL_APPROVAL_PREFIX: &str = "mailreq_";
 
+/// Request ids of the cards that ask to run the commands of a widget.
+pub const WIDGET_APPROVAL_PREFIX: &str = "wdgreq_";
+
 impl ApprovalDecision {
     /// `(approved, text)` of the `ResolveProviderRequest` effect this answer produces.
     pub fn resolution(&self) -> (bool, Option<String>) {

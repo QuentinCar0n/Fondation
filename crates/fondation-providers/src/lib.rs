@@ -18,7 +18,8 @@ pub mod session_mcp;
 pub mod turn_usage;
 
 pub use session_mcp::{
-    MAIL_SERVER_NAME, SessionMcp, SessionMcpServer, SessionMcpStdio, notes_mark,
+    MAIL_SERVER_NAME, SessionMcp, SessionMcpServer, SessionMcpStdio, WIDGETS_SERVER_NAME,
+    notes_mark,
 };
 pub use turn_usage::TurnUsage;
 

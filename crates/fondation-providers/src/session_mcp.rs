@@ -25,6 +25,12 @@ pub const MAIL_SERVER_NAME: &str = "fondation-mail";
 /// person's answer on the approval card.
 pub const MAIL_TOOL_TIMEOUT_SECS: u64 = 11 * 60;
 
+/// Home Screen widgets (`fondation_remote::widgets::mcp`).
+pub const WIDGETS_SERVER_NAME: &str = "fondation-widgets";
+/// Codex tool timeout of [`WIDGETS_SERVER_NAME`]: a card about the commands of a widget waits 10
+/// minutes, then its sources are read.
+pub const WIDGETS_TOOL_TIMEOUT_SECS: u64 = 11 * 60;
+
 /// The server of `request_secret` (`fondation_remote::secret_mcp`).
 pub const SECRETS_SERVER_NAME: &str = "fondation-secrets";
 /// Codex tool timeout of [`SECRETS_SERVER_NAME`]: a request waits up to 10 minutes for the person,
@@ -45,6 +51,7 @@ pub fn http_tool_timeout_secs(name: &str) -> u64 {
     match name {
         COMPUTER_SERVER_NAME => COMPUTER_TOOL_TIMEOUT_SECS,
         MAIL_SERVER_NAME => MAIL_TOOL_TIMEOUT_SECS,
+        WIDGETS_SERVER_NAME => WIDGETS_TOOL_TIMEOUT_SECS,
         SECRETS_SERVER_NAME => SECRETS_TOOL_TIMEOUT_SECS,
         DEVICE_SERVER_NAME => DEVICE_TOOL_TIMEOUT_SECS,
         _ => HTTP_TOOL_TIMEOUT_SECS,
@@ -169,6 +176,7 @@ fn codex_never_asks(server: &str, mode: RuntimeMode) -> bool {
 fn asks_itself(server: &str, mode: RuntimeMode) -> &'static [&'static str] {
     match server {
         MAIL_SERVER_NAME => &["mail_send"],
+        WIDGETS_SERVER_NAME => &["widget_preview", "widget_save"],
         DEVICE_SERVER_NAME => &["secret_get", "onepassword_get"],
         COMPUTER_SERVER_NAME if mode == RuntimeMode::Supervised => &COMPUTER_ACTIONS,
         _ => &[],
@@ -346,6 +354,7 @@ mod tests {
             VISUALS_SERVER_NAME,
             SECRETS_SERVER_NAME,
             MAIL_SERVER_NAME,
+            WIDGETS_SERVER_NAME,
             DEVICE_SERVER_NAME,
             COMPUTER_SERVER_NAME,
             "fondation-browser",
@@ -397,6 +406,9 @@ mod tests {
             }
             assert_eq!(of(MAIL_SERVER_NAME, Some("mail_send")), "approve");
             assert!(of(MAIL_SERVER_NAME, Some("mail_read")).is_null());
+            assert_eq!(of(WIDGETS_SERVER_NAME, Some("widget_save")), "approve");
+            assert_eq!(of(WIDGETS_SERVER_NAME, Some("widget_preview")), "approve");
+            assert!(of(WIDGETS_SERVER_NAME, Some("widget_delete")).is_null());
             assert_eq!(of(DEVICE_SERVER_NAME, Some("secret_get")), "approve");
             assert_eq!(of(DEVICE_SERVER_NAME, Some("onepassword_get")), "approve");
             // Only Supervised cards every action of a bot.

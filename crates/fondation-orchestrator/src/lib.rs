@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use fondation_protocol::{
     ApprovalDecision, DomainEvent, InteractionMode, MAIL_APPROVAL_PREFIX, OrchestrationCommand,
     OutboxEffect, Project, QueuedTurn, RunState, RuntimeMode, SECRET_APPROVAL_PREFIX, SteerEntry,
-    ThreadSummary, TurnChoices, TurnItem, TurnItemKind,
+    ThreadSummary, TurnChoices, TurnItem, TurnItemKind, WIDGET_APPROVAL_PREFIX,
 };
 
 mod account_switch;
@@ -1150,11 +1150,15 @@ fn decide_inner(
                     let rid = run_id.clone();
                     let req = request_id.clone();
                     if decline_pending_request {
-                        // The card of a saved secret or of an email is answered by the daemon,
+                        // The card of a saved secret, of an email or of a widget is answered by the daemon,
                         // which hands no words on: the agent reads them as a message.
-                        if [SECRET_APPROVAL_PREFIX, MAIL_APPROVAL_PREFIX]
-                            .iter()
-                            .any(|card| req.starts_with(card))
+                        if [
+                            SECRET_APPROVAL_PREFIX,
+                            MAIL_APPROVAL_PREFIX,
+                            WIDGET_APPROVAL_PREFIX,
+                        ]
+                        .iter()
+                        .any(|card| req.starts_with(card))
                         {
                             queued_steers.push(entry);
                         }
@@ -4875,6 +4879,7 @@ mod tests {
             (approval_kind("secapr_a"), true),
             (question_kind("secapr_b"), true),
             (approval_kind("mailreq_a"), true),
+            (approval_kind("wdgreq_a"), true),
             // The agent program hands on the words of its own requests.
             (approval_kind("a1"), false),
         ] {

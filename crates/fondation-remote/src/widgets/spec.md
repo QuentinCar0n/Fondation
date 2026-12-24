@@ -111,7 +111,10 @@ brown, gray, white, black, clear. `ink`, `ink2`, `surface`, `tint` and `onTint` 
 - `{ "kind": "command", "command": "gh api notifications --jq length", "cwd": "~/code/app", "timeoutSeconds": 20 }`:
   runs with `sh -c` on the Mac (the user's PATH). Stdout that parses as JSON is JSON, else trimmed text. This
   is how a widget reads Gmail, Slack, GitHub, calendars or local files: through a CLI or a script the user has.
-  Same `pointer`, `pluck`, `limit` as http.
+  Same `pointer`, `pluck`, `limit` as http. `cwd` is a whole path (from `/` or `~/`) that exists; without it,
+  the home folder.
+  Outside Full access, the user sees the commands of the widget (sources and buttons) on one card, once. A new
+  command, or another folder, asks again; a refresh does not. After a "Not now", nothing is saved.
 - `{ "kind": "fondation", "query": "threads" }`: `{running, waiting, failed, total, items: [{title, state, url}]}`;
   `"usage"`: the subscription limits report of `/api/usage/limits` (`{pools: [{label, accounts: [{windows: [{label,
   remaining}]}]}]}`).

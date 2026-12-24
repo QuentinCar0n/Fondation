@@ -36,9 +36,10 @@ export function words(wav) {
 
 /// Its pitch: 300 Hz for the first word, 100 Hz more for each of the next (DictationBenchSound.pitch).
 function word(voice) {
-  let first = -1, last = -1, periods = -1;
-  for (let i = 1; i < voice.length; i++) {
-    if (voice[i - 1] < 0 && voice[i] >= 0) { if (first < 0) first = i; last = i; periods++; }
+  let first = -1, last = -1, periods = -1, low = false;
+  for (let i = 0; i < voice.length; i++) {
+    if (voice[i] < -500) low = true; // the hiss of the room, at the ends of the voice, never gets there
+    else if (low && voice[i] > 500) { low = false; if (first < 0) first = i; last = i; periods++; }
   }
   const hz = periods > 0 ? (16000 * periods) / (last - first) : 0;
   return WORDS[Math.round((hz - 300) / 100)] ?? "unknown";

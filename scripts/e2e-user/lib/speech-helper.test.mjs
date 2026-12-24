@@ -35,6 +35,8 @@ test("one word per voice, in order, and none for a quiet room", () => {
   assert.deepEqual(words(wav(3)), []);
   assert.deepEqual(words(wav(0.1, ...Array.from({ length: 19 }, () => 0.3)).subarray(0)).length, 10);
   assert.deepEqual(words(Buffer.from("no sound")), []);
+  // A segment that does not start on a frame: the hiss around the voice, 8000 Hz, is not its pitch (DV2 read bravo as echo).
+  for (let ms = 1; ms < 20; ms++) assert.deepEqual(words(wav(1 + ms / 1000, 0.5, 0.7, 0.5, 0.5, 0.5, 0.5)), ["alpha", "bravo", "charlie"], `${ms} ms`);
 });
 
 test("it answers the daemon line by line", () => {

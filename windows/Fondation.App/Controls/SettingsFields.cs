@@ -113,7 +113,8 @@ public static class Fields
 
     /// <summary>STextArea.</summary>
     public static TextBox Area(string value, string placeholder, double height = 96, string label = "", bool mono = false) =>
-        Text(value, placeholder, double.NaN, mono, height, label).With(b => { b.AcceptsReturn = true; b.TextWrapping = TextWrapping.Wrap; b.VerticalContentAlignment = VerticalAlignment.Top; });
+        // The text after AcceptsReturn: a field of one line keeps the first line only.
+        Text("", placeholder, double.NaN, mono, height, label).With(b => { b.AcceptsReturn = true; b.Text = value; b.TextWrapping = TextWrapping.Wrap; b.VerticalContentAlignment = VerticalAlignment.Top; });
 
     /// <summary>SStepperField: a number that stays in its range; what is no number goes back.</summary>
     public static TextBox Number(int value, int least, int most, Action<int> changed, string label, double width = 80)

@@ -302,13 +302,13 @@ internal sealed partial class DiffPanelView : UserControl
     private Border Write(string path, DiffCell line)
     {
         var box = ForgeKit.Editor("", Texts.Review_Placeholder, Texts.Diff_AddComment, 32, 170, 12.5).Id("fd.diff.comment");
-        var send = SoftButton.Action(Texts.Pull_Comment, () => model.Comment(path, line, box.Text), true, height: 24).Id("fd.diff.comment.send");
+        var send = SoftButton.Action(Texts.Pull_Comment, () => model.Comment(path, line, box.Lines()), true, height: 24).Id("fd.diff.comment.send");
         send.IsEnabled = false;
         box.TextChanged += (_, _) => send.IsEnabled = box.Text.Trim().Length > 0;
         box.PreviewKeyDown += (_, e) =>
         {
             // Enter sends, Shift+Enter makes a line.
-            if (e.Key == VirtualKey.Enter && !ChatViews.RowSurface.Down(VirtualKey.Shift)) model.Comment(path, line, box.Text); else if (e.Key == VirtualKey.Escape) model.Write(null); else return;
+            if (e.Key == VirtualKey.Enter && !ChatViews.RowSurface.Down(VirtualKey.Shift)) model.Comment(path, line, box.Lines()); else if (e.Key == VirtualKey.Escape) model.Write(null); else return;
             e.Handled = true;
         };
         box.Loaded += (_, _) => box.Focus(FocusState.Programmatic);

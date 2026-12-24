@@ -152,7 +152,7 @@ internal sealed partial class IssuesPageView : UserControl, ITitleBarContent, IP
     private ForgeRow Row(ActivityIssue i)
     {
         var content = Kit.Line(12, ("Auto", ForgeKit.StatusIcon(ForgeKit.OfIssue(i.state.Equals("OPEN", StringComparison.OrdinalIgnoreCase))).With(x => x.VerticalAlignment = VerticalAlignment.Top).Pad(0, 2, 0, 0)),
-            ("*", Kit.Column(2, Kit.Text(i.title, 14, "AuFg").With(t => { t.Opacity = 0.94; t.Height = 20; }).Tip(i.title), new MetaLine(services, i.projectName, i.number, i.author, i.updatedAt, i.labels))));
+            ("*", Kit.Column(2, Kit.Text(i.title, 14, "AuFg").With(t => { t.Opacity = 0.94; t.MinHeight = 20; }).Tip(i.title), new MetaLine(services, i.projectName, i.number, i.author, i.updatedAt, i.labels))));
         return new ForgeRow(content, Texts.List_Row.Fill(("title", i.title), ("number", i.number), ("project", i.projectName)), "fd.issues.row." + i.key, () => Open(i), () =>
         [
             new("open", Texts.List_OpenOnGitHub) { Icon = AppIcon.Open, Run = () => services.OpenLink(i.url) },
@@ -182,7 +182,7 @@ internal sealed partial class IssuePageView : UserControl
         UseSystemFocusVisuals = false;
         field = ForgeKit.Editor("", Texts.Pull_CommentPlaceholder, Texts.Pull_CommentPlaceholder, 90, 200).Id("fd.issue.composer");
         var foot = new Part(() => (page.Detail?.isOpen, page.HasAudiences, page.Internal, page.Closes, page.CanComment), Foot);
-        field.TextChanged += (_, _) => { page.Text = field.Text; foot.Refresh(); };
+        field.TextChanged += (_, _) => { page.Text = field.Lines(); foot.Refresh(); };
         field.OnCtrlEnter(() => _ = page.SubmitAsync());
         Part ring = new(() => page.Loading || page.Busy, () => page.Loading || page.Busy ? ForgeKit.Ring().With(r => { r.HorizontalAlignment = HorizontalAlignment.Right; r.VerticalAlignment = VerticalAlignment.Top; }) : null),
             title = new(() => (page.Title, editingTitle), Title), meta = new(() => (page.Detail, page.Busy), Meta), banner = new(() => page.Banner, () => page.Banner is { } b ? ForgeKit.Banner(b, () => page.Say(null)) : null),
@@ -218,7 +218,7 @@ internal sealed partial class IssuePageView : UserControl
 
     private void Draw()
     {
-        if (field.Text != Page.Text) field.Text = Page.Text;
+        if (field.Lines() != Page.Text) field.Text = Page.Text;
         foreach (var p in parts) p.Refresh();
         if (Page.Detail is not null) { if (!ReferenceEquals(body.Content, content)) body.Content = content; }
         else if (Page.Error.Length > 0) body.Content = new NamedGroup(new EmptyState(Texts.Issue_LoadFailed, Page.Error, AppIcon.Warning, action: (Texts.Connection_Retry, () => _ = Page.LoadAsync()))).Named(Texts.Issue_LoadFailed, "fd.issue.failed");
@@ -280,7 +280,7 @@ internal sealed partial class IssuePageView : UserControl
         if (Page.Detail is not { } d) return null;
         if (!editingBody) return ForgeKit.Section(Texts.Pull_Description, "", ForgeKit.Text(services, d.body.Trim().Length == 0 ? Texts.Pull_NoDescription : d.body), ForgeKit.Link(Texts.Pull_EditDescription, () => { editingBody = true; Draw(); }).Id("fd.issue.editBody"));
         var box = ForgeKit.Editor(d.body, "", Texts.Pull_Description, 120, 280).Id("fd.issue.body.field");
-        async Task Save() { if (await Page.SaveBodyAsync(box.Text)) { editingBody = false; Draw(); } }
+        async Task Save() { if (await Page.SaveBodyAsync(box.Lines())) { editingBody = false; Draw(); } }
         box.Loaded += (_, _) => box.Focus(FocusState.Programmatic);
         return ForgeKit.Section(Texts.Pull_Description, "", box, Kit.Row(8, SoftButton.Action(Texts.Setting_Cancel, () => { editingBody = false; Draw(); }), SoftButton.Action(Texts.Pull_Save, () => _ = Save(), true).Id("fd.issue.body.save")).With(r => r.HorizontalAlignment = HorizontalAlignment.Right));
     }

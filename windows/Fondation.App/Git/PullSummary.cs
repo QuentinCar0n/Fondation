@@ -40,7 +40,7 @@ internal static class CommentParts
             busy = true;
             button!.IsEnabled = false;
             ((button.Content as StackPanel)?.Children[0] as TextBlock)?.SetValue(TextBlock.TextProperty, Texts.Pull_Saving);
-            await save(box.Text);
+            await save(box.Lines());
         }
         button = SoftButton.Action(Texts.Pull_Save, () => _ = Go(), true, height: 24);
         box.TextChanged += (_, _) => button.IsEnabled = !busy && box.Text.Trim().Length > 0;
@@ -102,7 +102,7 @@ internal sealed partial class PullSummary : UserControl, IPullTab
         var body = d.pull.body;
         if (!editingBody) return ForgeKit.Section(Texts.Pull_Description, "", ForgeKit.Text(services, body.Trim().Length == 0 ? Texts.Pull_NoDescription : body), ForgeKit.Link(Texts.Pull_EditDescription, () => { editingBody = true; Draw(); }).Id("fd.pull.editBody"));
         var box = ForgeKit.Editor(body, "", Texts.Pull_Description, 120, 280).Id("fd.pull.body.field");
-        async Task Save() { if (await page.SaveBodyAsync(box.Text)) { editingBody = false; Draw(); } }
+        async Task Save() { if (await page.SaveBodyAsync(box.Lines())) { editingBody = false; Draw(); } }
         box.Loaded += (_, _) => box.Focus(FocusState.Programmatic);
         return ForgeKit.Section(Texts.Pull_Description, "", box, Kit.Row(8, SoftButton.Action(Texts.Setting_Cancel, () => { editingBody = false; Draw(); }), SoftButton.Action(Texts.Pull_Save, () => _ = Save(), true).Id("fd.pull.body.save")));
     }
@@ -286,7 +286,7 @@ internal sealed partial class PullComposer : UserControl
         field = ForgeKit.Editor("", Texts.Pull_CommentPlaceholder, Texts.Pull_Composer, 90, 200).Id("fd.pull.composer");
         field.TextChanged += (_, _) =>
         {
-            page.ComposerText = field.Text;
+            page.ComposerText = field.Lines();
             foot!.Refresh();
             hints!.Refresh();
         };
@@ -304,7 +304,7 @@ internal sealed partial class PullComposer : UserControl
     {
         all.Shown(page.ComposerOpen);
         open.Shown(!page.ComposerOpen);
-        if (field.Text != page.ComposerText) field.Text = page.ComposerText;
+        if (field.Lines() != page.ComposerText) field.Text = page.ComposerText;
         field.PlaceholderText = page.Reviewing ? Texts.Pull_ReviewPlaceholder : Texts.Pull_CommentPlaceholder;
         field.Named(page.Reviewing ? Texts.Pull_ReviewSummary : Texts.Pull_Composer);
         field.Shown(!previewing);

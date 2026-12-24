@@ -158,7 +158,7 @@ internal static class ForgeKit
     /// <summary>ActivityLabelChip: a dot and the name.</summary>
     public static FrameworkElement LabelChip(string name) => new Border
     {
-        Height = 18, CornerRadius = new CornerRadius(9), Padding = new Thickness(6, 0, 6, 0), Background = Tokens.Brush("AuFg", 0.04), BorderBrush = Tokens.Brush("AuFg", 0.07), BorderThickness = new Thickness(1),
+        Height = 18 * TextScale, CornerRadius = new CornerRadius(9), Padding = new Thickness(6, 0, 6, 0), Background = Tokens.Brush("AuFg", 0.04), BorderBrush = Tokens.Brush("AuFg", 0.07), BorderThickness = new Thickness(1),
         Child = Kit.Row(4, Dot(Rust.BadgeTint(name), 6), Kit.Text(name, 11, "AuMuted", FontWeights.Medium)),
     };
 
@@ -168,7 +168,7 @@ internal static class ForgeKit
     public static StackPanel LabelStrip(IReadOnlyList<string> labels, int most)
     {
         var row = Kit.Row(4, [.. labels.Take(most).Select(LabelChip)]);
-        if (labels.Count > most) row.Children.Add(new Border { Height = 18, CornerRadius = new CornerRadius(9), Padding = new Thickness(5, 0, 5, 0), Background = Tokens.Brush("AuFg", 0.04), Child = Kit.Text($"+{labels.Count - Math.Max(0, most)}", 11, "AuMuted", FontWeights.Medium) });
+        if (labels.Count > most) row.Children.Add(new Border { Height = 18 * TextScale, CornerRadius = new CornerRadius(9), Padding = new Thickness(5, 0, 5, 0), Background = Tokens.Brush("AuFg", 0.04), Child = Kit.Text($"+{labels.Count - Math.Max(0, most)}", 11, "AuMuted", FontWeights.Medium) });
         return row.Tip(string.Join(", ", labels));
     }
 
@@ -199,7 +199,7 @@ internal static class ForgeKit
     /// <summary>ActivityStateChip.</summary>
     public static FrameworkElement StateChip(AppIcon icon, string title, Brush ink, string tip = "") => new Grid
     {
-        Height = 20, VerticalAlignment = VerticalAlignment.Center,
+        Height = 20 * TextScale, VerticalAlignment = VerticalAlignment.Center,
         Children =
         {
             new Border { CornerRadius = new CornerRadius(10), Background = ink, Opacity = 0.10 },
@@ -230,7 +230,7 @@ internal static class ForgeKit
     /// <summary>ActivityStaleBanner.</summary>
     public static FrameworkElement Stale(string message, Action retry) => new Border
     {
-        Height = 36, CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(0, 0, 0, 8), Background = Tokens.Brush("Removed", 0.06), BorderBrush = Tokens.Brush("Removed", 0.18), BorderThickness = new Thickness(1),
+        MinHeight = 36, CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(0, 0, 0, 8), Background = Tokens.Brush("Removed", 0.06), BorderBrush = Tokens.Brush("Removed", 0.18), BorderThickness = new Thickness(1),
         Child = Kit.Line(8, ("Auto", Mark(AppIcon.Error, 14, Tokens.Brush("Removed"))), ("*", Small(message).Tip(message)), ("Auto", Chrome(Texts.Connection_Retry, retry))),
     };
 
@@ -298,6 +298,12 @@ internal static class ForgeKit
         ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
         return box;
     }
+
+    /// <summary>What is written, with the line ends of every other text: a TextBox has \r.</summary>
+    public static string Lines(this TextBox box) => box.Text.Replace("\r\n", "\n").Replace('\r', '\n');
+
+    /// <summary>The size of text that Windows is set to, read when the app starts as WinUI does.</summary>
+    public static readonly double TextScale = new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
 
     /// <summary>Ctrl+Enter in a field.</summary>
     public static T OnCtrlEnter<T>(this T box, Action run) where T : UIElement

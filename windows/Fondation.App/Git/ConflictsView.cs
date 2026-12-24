@@ -24,14 +24,18 @@ internal sealed partial class ConflictsView : UserControl
         error = new Part(() => model.Error, () => model.Error.Length == 0 ? null : Kit.Text(model.Error, 12, "Stop", wrap: true).With(t => { t.IsTextSelectionEnabled = true; t.Margin = new Thickness(14, 6, 14, 6); }).Id("fd.conflicts.error"));
         files = new Part(() => (model.State, model.Selected), Files);
         var picks = 0;
-        body = new Part(() => (model.File, model.Selected, model.Manual is null, model.ShowBase, model.Busy, model.State, picks), Body);
-        var card = Kit.Box(Kit.Stack(0, ("Auto", head), ("Auto", Kit.Rule()), ("Auto", error), ("*", body)), "Canvas", "Hairline", 12).With(b => Motion.Shadow(b, 48));
+        var none = new Part(() => Going(model.State), () => Going(model.State) ? null : Kit.Text(Texts.Conflict_None, 13, "TextMuted").With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
+        body = new Part(() => (model.File, model.Selected, model.Manual is null, model.ShowBase, model.Busy, model.State, picks), Detail);
+        var going = Kit.Line(0, ("230", files), ("1", new Border { Background = Tokens.Brush("Hairline") }), ("*", body));
+        var place = new Grid { Children = { none, going } };
+        var card = Kit.Box(Kit.Stack(0, ("Auto", head), ("Auto", Kit.Rule()), ("Auto", error), ("*", place)), "Canvas", "Hairline", 12).With(b => Motion.Shadow(b, 48));
         Content = card.Named(Texts.Conflict_Title, "fd.conflicts");
         void Draw()
         {
             // A choice changes no object: it is counted.
             picks++;
-            foreach (var p in new[] { head, error, files, body }) p.Refresh();
+            foreach (var p in new[] { head, error, files, body, none }) p.Refresh();
+            going.Shown(Going(model.State));
         }
         this.While(() =>
         {
@@ -74,13 +78,6 @@ internal sealed partial class ConflictsView : UserControl
         if (await Dialogs.AskAsync(XamlRoot, Texts.Conflict_AbortTitle.Fill(("operation", model.State?.operation ?? "merge")), Texts.Conflict_AbortText, Texts.Conflict_Abort, true)) await model.AbortAsync();
     }
 
-    private UIElement Body()
-    {
-        if (!Going(model.State)) return Kit.Text(Texts.Conflict_None, 13, "TextMuted").With(t => t.HorizontalAlignment = HorizontalAlignment.Center);
-        (files.Parent as Panel)?.Children.Remove(files);
-        return Kit.Line(0, ("230", files), ("1", new Border { Background = Tokens.Brush("Hairline") }), ("*", Detail()));
-    }
-
     private UIElement Files()
     {
         var rows = Kit.Column(2, [.. (model.State?.files ?? []).Select(f =>
@@ -88,7 +85,7 @@ internal sealed partial class ConflictsView : UserControl
             var face = Kit.Line(7, ("Auto", f.resolved ? Kit.Icon(AppIcon.CheckCircle, 14, "Done") : ForgeKit.Mark(AppIcon.Warning, 14, Tokens.Fixed(ForgeKit.Amber))),
                 ("*", Kit.Column(1, Kit.Text(f.path[(f.path.LastIndexOf('/') + 1)..], 12.5, "Text"), Kit.Text(f.resolved ? Texts.Conflict_IsResolved : f.kindLabel, 10.5, "TextMuted")))).With(g => g.Padding = new Thickness(8, 5, 8, 5));
             return SoftButton.OfRow(face, () => _ = model.OpenAsync(f.path), 36, 6).Colors(model.Selected == f.path ? "FgActiveTab" : null, "FgHover").Tip(f.path)
-                .Named((f.resolved ? Texts.Conflict_FileResolved : Texts.Conflict_FileKind).Fill(("path", f.path), ("kind", f.kindLabel)), "fd.conflicts.file." + f.path).State(model.Selected == f.path ? "selected" : "");
+                .Named(f.resolved ? Texts.Conflict_FileResolved.Fill(("path", f.path)) : Texts.Conflict_FileKind.Fill(("path", f.path), ("kind", f.kindLabel)), "fd.conflicts.file." + f.path).State(model.Selected == f.path ? "selected" : "");
         })]);
         return new Border { Background = Tokens.Brush("Sidebar"), CornerRadius = new CornerRadius(0, 0, 0, 12), Child = new ScrollViewer { Content = rows.Pad(8, 8, 8, 8), IsTabStop = false } };
     }
@@ -107,7 +104,7 @@ internal sealed partial class ConflictsView : UserControl
             box.FontFamily = Families.Mono;
             box.TextWrapping = TextWrapping.NoWrap;
             // TextBox writes \r for a new line.
-            box.TextChanged += (_, _) => model.Manual = box.Text.Replace("\r\n", "\n").Replace('\r', '\n');
+            box.TextChanged += (_, _) => model.Manual = box.Lines();
             content = box.Pad(12, 8, 12, 12);
         }
         else if (f.binary || f.segments.Count == 0) content = Sides(f);
@@ -168,7 +165,7 @@ internal sealed partial class ConflictsView : UserControl
             }
             if (blocks) Add(Texts.Conflict_Apply, () => _ = model.ApplyAsync(), "apply", model.AllChosen ? Texts.Conflict_ApplyTip : Texts.Conflict_ApplyWait, true, model.AllChosen);
         }
-        return Kit.Line(8, ("Auto", name), ("*", count), ("Auto", row)).With(g => g.Padding = new Thickness(12, 8, 12, 8));
+        return Kit.Line(8, ("Auto", name), ("*", count ?? (UIElement)new Border()), ("Auto", row)).With(g => g.Padding = new Thickness(12, 8, 12, 8));
     }
 
     private double place;
@@ -201,7 +198,7 @@ internal sealed partial class ConflictsView : UserControl
     {
         var choice = model.ChoiceOf(c.index);
         SoftButton Mini(string title, ConflictChoice to) => ForgeKit.Chrome(title, () => model.Choose(c.index, to), height: 22).Colors(choice == to ? "AccentSoft" : "AuControl", "AuFgHover", choice == to ? "Accent" : "AuControlBorder").State(choice == to ? "selected" : "").Id($"fd.conflicts.{c.index}.{to}");
-        var head = Kit.Line(6, ("Auto", Kit.Text(Texts.Conflict_Block.Fill(("number", c.index + 1)), 11.5, "TextStrong", FontWeights.SemiBold)), ("*", choice is { } now ? Kit.Text("· " + Rust.ConflictChoiceCaption(now), 11.5, "TextMuted") : null),
+        var head = Kit.Line(6, ("Auto", Kit.Text(Texts.Conflict_Block.Fill(("number", c.index + 1)), 11.5, "TextStrong", FontWeights.SemiBold)), ("*", choice is { } now ? Kit.Text("· " + Rust.ConflictChoiceCaption(now), 11.5, "TextMuted") : new Border()),
             ("Auto", Kit.Row(4, Mini(Texts.Conflict_Ours, ConflictChoice.Ours), Mini(Texts.Conflict_Theirs, ConflictChoice.Theirs), Mini(Texts.Conflict_Both, ConflictChoice.Both), model.ShowBase ? Mini(Texts.Conflict_Base, ConflictChoice.Base) : null,
                 ForgeKit.Chrome(Texts.Conflict_Edit, () => model.Edit(c.index, c.ours), height: 22).Id($"fd.conflicts.{c.index}.edit"))));
         TextBox? box = null;
@@ -209,7 +206,7 @@ internal sealed partial class ConflictsView : UserControl
         {
             box = ForgeKit.Editor(model.CustomOf(c.index), "", $"{Texts.Conflict_Edit} {c.index + 1}", 80, 260, 11.5).Id($"fd.conflicts.{c.index}.custom");
             box.FontFamily = Families.Mono;
-            box.TextChanged += (_, _) => model.Write(c.index, box.Text.Replace("\r\n", "\n").Replace('\r', '\n'));
+            box.TextChanged += (_, _) => model.Write(c.index, box.Lines());
         }
         string Title(string side, string? label) => string.IsNullOrEmpty(label) ? side : Texts.Conflict_Pane.Fill(("title", side), ("label", label));
         Border Pane(string title, string text, string brush, bool chosen) => new()

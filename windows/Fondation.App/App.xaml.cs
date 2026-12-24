@@ -21,6 +21,8 @@ public partial class App : Application
         this.instance = instance;
         InitializeComponent();
         UnhandledException += (_, e) => log.Write($"unhandled: {e.Exception}");
+        // A call that nobody waits for fails in silence otherwise.
+        TaskScheduler.UnobservedTaskException += (_, e) => log.Write($"unobserved: {e.Exception}");
     }
 
     protected override async void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)

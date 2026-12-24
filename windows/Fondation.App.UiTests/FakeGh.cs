@@ -42,7 +42,7 @@ internal static class FakeGh
               try {
                 File.AppendAllText(Path.Combine(home, "calls.txt"), string.Join(" ", a).Replace("\n", " ").Replace("\r", "") + "\n");
                 S = D(J.DeserializeObject(File.ReadAllText(F)));
-                object fail; if (S.TryGetValue("fail", out fail)) foreach (var f in D(fail)) if (string.Join(" ", a).Contains(f.Key)) return Fail((string)f.Value);
+                object fail; if (S.TryGetValue("fail", out fail) && fail != null) foreach (var f in D(fail)) if (string.Join(" ", a).Contains(f.Key)) return Fail((string)f.Value);
                 var code = Run(a);
                 return code;
               } finally { one.ReleaseMutex(); }

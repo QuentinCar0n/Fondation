@@ -90,7 +90,7 @@ internal sealed partial class DiffList : UserControl
     private void Fit()
     {
         var least = Math.Max(0, ActualWidth - Inset.Left - Inset.Right);
-        repeater.Width = Look.Wrap || Longest == 0 ? least : Math.Max(least, Longest * Look.Size * 0.6 + 130);
+        repeater.Width = Look.Wrap || Longest == 0 ? least : Math.Max(least, Longest * Look.Size * 0.6 * ForgeKit.TextScale + 130 * ForgeKit.TextScale);
         Scroll.HorizontalScrollMode = Look.Wrap || Longest == 0 ? ScrollMode.Disabled : ScrollMode.Auto;
     }
 
@@ -296,7 +296,7 @@ internal sealed partial class LineView : UserControl
                 return t;
             }
             (old, now, sign, code) = (Word(1, "TextDim"), Word(2, "TextDim"), Word(3, "TextDim"), Word(4, "AuFg"));
-            foreach (var n in new[] { old, now }) { n.Width = look.NumberWidth; n.TextAlignment = TextAlignment.Right; }
+            foreach (var n in new[] { old, now }) { n.Width = look.NumberWidth * ForgeKit.TextScale; n.TextAlignment = TextAlignment.Right; }
             sign.TextAlignment = TextAlignment.Center;
             code.TextTrimming = TextTrimming.CharacterEllipsis;
             if (!look.Gutter) return;

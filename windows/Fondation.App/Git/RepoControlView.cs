@@ -172,7 +172,7 @@ internal sealed partial class CommitDialog : UserControl
         var count = Kit.Text("", 12, "TextMuted").Id("fd.commit.count");
         var all = ForgeKit.Check(Texts.Commit_IncludeAll, true, model.IncludeAll).Id("fd.commit.all");
         var message = ForgeKit.Editor("", Texts.Commit_Placeholder, Texts.Commit_Message, 64, 130).Id("fd.commit.message");
-        message.TextChanged += (_, _) => model.Message = message.Text;
+        message.TextChanged += (_, _) => model.Message = message.Lines();
         var branch = Fields.Text("", Texts.Commit_BranchName, double.NaN, label: Texts.Commit_NewBranchName).Id("fd.commit.branch").Shown(false);
         branch.TextChanged += (_, _) => { if (model.NewBranch is not null) model.NewBranch = branch.Text; };
         var error = GitDialogs.Error();
@@ -249,6 +249,8 @@ internal sealed partial class PublishDialog : UserControl
         {
             var name = Fields.Text(model.Repository, model.Placeholder, double.NaN, height: 32, label: Texts.Publish_Repository).Id("fd.publish.repository");
             name.TextChanged += (_, _) => model.Repository = name.Text;
+            // The button that was pressed is gone, and the keyboard with it.
+            name.Loaded += (_, _) => name.Focus(FocusState.Programmatic);
             var note = Kit.Text(Texts.Publish_PublicNote, 12, "TextMuted").Shown(model.IsPublic);
             var remote = Fields.Text(model.Remote, "origin", double.NaN, label: Texts.Publish_Remote);
             remote.TextChanged += (_, _) => model.Remote = remote.Text;
@@ -285,7 +287,7 @@ internal sealed partial class CreatePullDialog : UserControl
         var title = Fields.Text(model.Title, Texts.CreatePull_TitlePlaceholder, double.NaN, height: 32, label: Texts.CreatePull_TitleLabel).Id("fd.createPull.title");
         title.TextChanged += (_, _) => model.Title = title.Text;
         var body = ForgeKit.Editor("", "", Texts.CreatePull_Description, 90, 180).Id("fd.createPull.body");
-        body.TextChanged += (_, _) => model.Body = body.Text;
+        body.TextChanged += (_, _) => model.Body = body.Lines();
         var error = GitDialogs.Error();
         var ring = ForgeKit.Ring();
         async Task Create() { if (await model.CreateAsync()) close(); }

@@ -288,6 +288,7 @@ public sealed partial class GitUiTest(ITestOutputHelper output)
         Banner(app, "Title updated");
         AppDriver.Until("the new title", () => app.Find("fd.pull.title").Name == "Checkout keeps the address");
         Press(app, "fd.pull.editBody");
+        Assert.Contains("draft", Any(app, "fd.pull.body.field").AsTextBox().Text);
         Type(app, "fd.pull.body.field", "A shorter text.");
         Press(app, "fd.pull.body.save");
         Banner(app, "Description updated");

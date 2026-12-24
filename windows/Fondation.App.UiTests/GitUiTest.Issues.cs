@@ -73,7 +73,7 @@ public sealed partial class GitUiTest
         Press(app, "fd.issue.comment");
         Answer(app, "Comment and close #12?", "Comment and close");
         Banner(app, "Commented and closed #12");
-        app.Find("fd.issue.closed");
+        AppDriver.Until("the end of the issue", () => app.Window.FindFirstDescendant(c => c.ByName("closed this as Completed")));
         app.ScrollTo("fd.issue.content", 100);
         app.SetMode("Light");
         AppDriver.Shot("issue-04-closed-light", app.Window);
@@ -86,7 +86,7 @@ public sealed partial class GitUiTest
         Press(app, "fd.issue.editTitle");
         Type(app, "fd.issue.title.field", "Another");
         Press(app, "fd.issue.title.save");
-        Banner(app, "HTTP 403: Must have triage rights");
+        Banner(app, "forge CLI error: HTTP 403: Must have triage rights");
         FakeGh.Set("fail", null);
         Escape();
         Press(app, "fd.issue.start");
@@ -146,9 +146,16 @@ public sealed partial class GitUiTest
 
     /// <summary>The settings of Windows for the eyes: text at 150 %, then a contrast theme.</summary>
     [UiFact]
-    public Task Large_text_and_a_contrast_theme() => Run("sight", async app =>
+    public async Task Large_text_and_a_contrast_theme()
     {
         using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Accessibility");
+        key.SetValue("TextScaleFactor", 150, Microsoft.Win32.RegistryValueKind.DWord);
+        try { await Run("sight", app => Eyes(app, key)); }
+        finally { key.DeleteValue("TextScaleFactor", false); }
+    }
+
+    private static async Task Eyes(AppDriver app, Microsoft.Win32.RegistryKey key)
+    {
         void Look(string name)
         {
             app.Click("fd.pulls.row.prj_1#101");
@@ -165,8 +172,7 @@ public sealed partial class GitUiTest
         {
             app.Click("fd.sidebar.activity");
             app.Find("fd.pulls.row.prj_1#101");
-            key.SetValue("TextScaleFactor", 150, Microsoft.Win32.RegistryValueKind.DWord);
-            await Task.Delay(1500);
+            // The size of the text is read when the app starts.
             Look("sight-large");
             key.DeleteValue("TextScaleFactor");
             SightUiTest.Contrast(true);
@@ -182,5 +188,5 @@ public sealed partial class GitUiTest
             key.DeleteValue("TextScaleFactor", false);
             SightUiTest.Contrast(false);
         }
-    });
+    }
 }

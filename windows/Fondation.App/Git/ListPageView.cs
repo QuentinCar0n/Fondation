@@ -104,11 +104,11 @@ internal sealed partial class ListHeader : Grid
 
     private void Fit()
     {
-        var compact = ActualWidth < CompactBelow;
+        var compact = ActualWidth < CompactBelow * ForgeKit.TextScale;
         group.Shown(!compact);
         more.Shown(compact);
         // Too narrow for the switch and the search: the switch goes into the menu.
-        title.Shown(ActualWidth >= 440);
+        title.Shown(ActualWidth >= 440 * ForgeKit.TextScale);
     }
 }
 
@@ -279,7 +279,7 @@ internal sealed partial class MetaLine : Panel
 
     public MetaLine(AppServices services, string projectName, ulong number, string by, string updatedAt, IReadOnlyList<string> labels)
     {
-        Height = 18;
+        Height = 18 * ForgeKit.TextScale;
         TextBlock Word(string text) => Kit.Text(text, 12, "AuMuted");
         TextBlock Dot() => Word("·").With(t => t.Opacity = 0.7);
         Children.Add(new ProjectBadge { ProjectName = projectName, Size = 13, VerticalAlignment = VerticalAlignment.Center }.Tip(projectName));
@@ -300,7 +300,7 @@ internal sealed partial class MetaLine : Panel
 
     protected override Windows.Foundation.Size MeasureOverride(Windows.Foundation.Size available)
     {
-        foreach (var c in Children) c.Measure(new(double.PositiveInfinity, 18));
+        foreach (var c in Children) c.Measure(new(double.PositiveInfinity, Height));
         HashSet<UIElement> All(params UIElement?[] without) => [.. Children.Where(c => !without.Contains(c))];
         // The first that fits.
         foreach (var next in new[] { All(none), All(two), All(two, none), All(two, none, project), All(two, none, project, author) })
@@ -308,7 +308,7 @@ internal sealed partial class MetaLine : Panel
             shown = next;
             if (Total(next) <= available.Width) break;
         }
-        return new(Math.Min(available.Width, Total(shown)), 18);
+        return new(Math.Min(available.Width, Total(shown)), Height);
     }
 
     private static double Total(IEnumerable<UIElement> all) => all.Sum(c => c.DesiredSize.Width + 5) - 5;
@@ -320,7 +320,7 @@ internal sealed partial class MetaLine : Panel
         {
             var d = c.DesiredSize;
             if (!shown.Contains(c)) { c.Arrange(new(-10_000, 0, d.Width, d.Height)); continue; }
-            c.Arrange(new(x, Math.Max(0, (18 - d.Height) / 2), d.Width, d.Height));
+            c.Arrange(new(x, Math.Max(0, (Height - d.Height) / 2), d.Width, d.Height));
             x += d.Width + 5;
         }
         return final;
@@ -334,7 +334,7 @@ internal static class KindToggle
     {
         var (pulls, issues) = (services.Prefs.Bool("pref.nav.prs"), services.Prefs.Bool("pref.nav.issues"));
         if (!(pulls && issues)) return Kit.Text(current == PageIds.Issues ? Texts.Issues_Title : Texts.Pulls_Title, 14, "Fg", FontWeights.Medium).Heading(1).Id("fd.page.title");
-        return new Segmented([(PageIds.PullRequests, Texts.Pulls_Title), (PageIds.Issues, Texts.Issues_Title)], current, to => services.Post(() => services.Shell.ShowPage(to)), Texts.List_Kinds) { Width = 210 }.Id("fd.list.kind");
+        return new Segmented([(PageIds.PullRequests, Texts.Pulls_Title), (PageIds.Issues, Texts.Issues_Title)], current, to => services.Post(() => services.Shell.ShowPage(to)), Texts.List_Kinds) { Width = 210 * ForgeKit.TextScale }.Id("fd.list.kind");
     }
 
     /// <summary>The same choice as lines of the menu of a narrow page.</summary>

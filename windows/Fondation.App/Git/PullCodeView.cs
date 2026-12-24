@@ -240,10 +240,10 @@ internal sealed partial class PullCodeView : UserControl, IPullTab
     private Border Draft(ReviewLine line)
     {
         var box = ForgeKit.Editor("", Texts.Review_Placeholder, Texts.Review_LineComment, 60, 140, 12.5).Id("fd.pull.draft");
-        var add = SoftButton.Action(Texts.Code_AddToReview, () => page.AddDraft(box.Text), true, height: 24).Tip("Ctrl+Enter").Id("fd.pull.draft.add");
+        var add = SoftButton.Action(Texts.Code_AddToReview, () => page.AddDraft(box.Lines()), true, height: 24).Tip("Ctrl+Enter").Id("fd.pull.draft.add");
         add.IsEnabled = false;
         box.TextChanged += (_, _) => add.IsEnabled = box.Text.Trim().Length > 0;
-        box.OnCtrlEnter(() => page.AddDraft(box.Text));
+        box.OnCtrlEnter(() => page.AddDraft(box.Lines()));
         box.KeyDown += (_, e) => { if (e.Key == VirtualKey.Escape) { page.CancelDraft(); e.Handled = true; } };
         box.Loaded += (_, _) => box.Focus(FocusState.Programmatic);
         return new Border
@@ -316,7 +316,7 @@ internal sealed partial class ThreadCard : UserControl
         var box = ForgeKit.Editor(reply, Texts.Review_Reply, Texts.Review_ReplyLabel, 32, 130, 12.5).Id("fd.review.reply.field");
         var post = SoftButton.Action(busy ? Texts.Review_Posting : Texts.Review_Reply, () => _ = Send(), true, height: 24).Named(Texts.Review_PostReply, "fd.review.reply.post");
         post.IsEnabled = !busy && reply.Trim().Length > 0;
-        box.TextChanged += (_, _) => { reply = box.Text; post.IsEnabled = !busy && reply.Trim().Length > 0; };
+        box.TextChanged += (_, _) => { reply = box.Lines(); post.IsEnabled = !busy && reply.Trim().Length > 0; };
         box.OnCtrlEnter(() => _ = Send());
         box.Loaded += (_, _) => { if (!busy) box.Focus(FocusState.Programmatic); };
         return Kit.Column(6, box, Kit.Row(6, SoftButton.Action(Texts.Setting_Cancel, () => { replying = false; Draw(); }, height: 24), post).With(r => r.HorizontalAlignment = HorizontalAlignment.Right));

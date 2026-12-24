@@ -204,11 +204,11 @@ internal sealed partial class PullRow : ForgeRow
     private bool busy, origin;
 
     public PullRow(AppServices services, PullList list, ActivityPullRequest p, Action open, RowsView rows)
-        : this(services, list, p, open, rows, new Grid { Height = 40 }, Checks(p), Review(p)) { }
+        : this(services, list, p, open, rows, new Grid { MinHeight = 40 }, Checks(p), Review(p)) { }
 
     private PullRow(AppServices services, PullList list, ActivityPullRequest p, Action open, RowsView rows, Grid right, FrameworkElement? checks, FrameworkElement? review)
         : base(Kit.Line(12, ("Auto", ForgeKit.StatusIcon(ForgeKit.Of(Rust.PullStatus(p.state, p.isDraft).status)).With(i => i.VerticalAlignment = VerticalAlignment.Top).Pad(0, 2, 0, 0)),
-            ("*", Kit.Column(2, Kit.Text(p.title, 14, "AuFg").With(t => { t.Opacity = 0.94; t.Height = 20; }).Tip(p.title),
+            ("*", Kit.Column(2, Kit.Text(p.title, 14, "AuFg").With(t => { t.Opacity = 0.94; t.MinHeight = 20; }).Tip(p.title),
                 new MetaLine(services, p.projectName, p.number, p.author, p.updatedAt, p.labels).Tip(Texts.Pulls_Branches.Fill(("head", p.headRef), ("base", p.baseRef))))), ("Auto", right)),
             Texts.List_Row.Fill(("title", p.title), ("number", p.number), ("project", p.projectName)), "fd.pulls.row." + p.key, open,
             () => Menu(services, p), () => list.Prefetch(p))

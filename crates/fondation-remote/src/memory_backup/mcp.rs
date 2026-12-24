@@ -133,7 +133,8 @@ fn run_tool(
                 thread_id,
                 name,
                 &format!(
-                    "{q}{}",
+                    "{}{}",
+                    super::central::loggable(q),
                     project
                         .map(|p| format!(" (project {p})"))
                         .unwrap_or_default()
@@ -189,6 +190,11 @@ fn run_tool(
         "memory_note" => {
             let title = arg(args, "title").ok_or("memory_note needs a title.")?;
             let text = arg(args, "text").ok_or("memory_note needs a text.")?;
+            // The note is masked when written; a password in a sentence would stay readable.
+            let masked = super::redact::redact(text, &[]).replace(super::redact::MASK, "");
+            if fondation_memory::guard::secret_in(title, &masked) {
+                return Err(fondation_memory::guard::SECRET_REFUSED.into());
+            }
             let path = svc.write_note(title, text)?;
             svc.mark_dirty(thread_id);
             svc.wake();

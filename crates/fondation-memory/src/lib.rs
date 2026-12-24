@@ -19,6 +19,7 @@
 //! Embeddings ([`embed`]) come from a local multilingual model downloaded on first use; until it
 //! is ready, recall is keyword only and never waits for it.
 
+mod credentials;
 pub mod embed;
 pub mod guard;
 pub mod inject;
@@ -30,6 +31,8 @@ pub mod text;
 
 #[cfg(test)]
 mod correction_tests;
+#[cfg(test)]
+mod guard_tests;
 #[cfg(test)]
 mod tests;
 

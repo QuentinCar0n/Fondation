@@ -20,7 +20,7 @@ fn runtime(dir: &Path) -> Arc<FondationRuntime> {
     FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0)
 }
 
-async fn call(
+pub(super) async fn call(
     app: &axum::Router,
     method: &str,
     uri: &str,

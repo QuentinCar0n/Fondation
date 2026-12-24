@@ -118,7 +118,7 @@ pub fn run(
             let hits = c.recall(q, scopes, limit.clamp(1, 30));
             let ids: Vec<String> = hits.iter().map(|h| h.memory.id.clone()).collect();
             let _ = c.store.touch_used(&ids, crate::now_ms());
-            log(q, hits.len());
+            log(super::loggable(q), hits.len());
             let list: Vec<Value> = hits
                 .iter()
                 .map(|h| {

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::text::{clean_text, normalize_subject, normalize_text, subject_key};
 use crate::{
     EMBEDDING_DIMS, Kind, Memory, MemoryError, MemoryPatch, NewMemory, Result, Scope, Status,
-    schema,
+    guard, schema,
 };
 
 const COLUMNS: &str = "id, scope, kind, text, subject, source, status, valid_from, valid_to, \
@@ -118,6 +118,7 @@ impl MemoryStore {
         if text.is_empty() {
             return Err(MemoryError::Invalid("A memory needs a text.".into()));
         }
+        no_secret(&m.subject, &text)?;
         let by_user = m.source == "user";
         let mut subject = normalize_subject(&m.subject);
         let mut c = self.conn.lock();
@@ -275,6 +276,7 @@ impl MemoryStore {
         let mut c = self.conn.lock();
         let tx = c.transaction()?;
         let m = get_in(&tx, id)?.ok_or(MemoryError::NotFound)?;
+        no_secret(&m.subject, &m.text)?;
         tx.execute(
             "UPDATE memories SET status = 'active', valid_from = ?2, updated_at = ?2, \
              valid_to = NULL, superseded_by = NULL, hidden_at = NULL WHERE id = ?1",
@@ -302,6 +304,40 @@ impl MemoryStore {
             superseded: closes.first().map(|o| o.id.clone()),
             duplicate: false,
         })
+    }
+
+    /// Active memories that hold a secret, written before the check existed: back to Pending,
+    /// where no agent reads them and where the person rewords or deletes them. Returns the count.
+    pub fn set_secrets_aside(&self, now: i64) -> Result<usize> {
+        let mut c = self.conn.lock();
+        let tx = c.transaction()?;
+        let found: Vec<String> = {
+            let mut st = tx.prepare(
+                "SELECT id, subject, text FROM memories WHERE status = 'active' \
+                 AND valid_to IS NULL",
+            )?;
+            let rows = st.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+                .into_iter()
+                .filter(|(_, subject, text)| guard::secret_in(subject, text))
+                .map(|(id, _, _)| id)
+                .collect()
+        };
+        for id in &found {
+            tx.execute(
+                "UPDATE memories SET status = 'pending', hidden_at = NULL, updated_at = ?2 \
+                 WHERE id = ?1",
+                params![id, now],
+            )?;
+        }
+        tx.commit()?;
+        Ok(found.len())
     }
 
     pub fn reject(&self, id: &str, now: i64) -> Result<Memory> {
@@ -343,6 +379,10 @@ impl MemoryStore {
         }
         if let Some(pin) = p.pinned {
             m.pinned = pin;
+        }
+        // A pin or a new scope says nothing new: what is already there can still be changed.
+        if p.text.is_some() || p.subject.is_some() {
+            no_secret(p.subject.as_deref().unwrap_or(&m.subject), &m.text)?;
         }
         let only_pin =
             p.text.is_none() && p.scope.is_none() && p.kind.is_none() && p.subject.is_none();
@@ -631,13 +671,17 @@ impl MemoryStore {
         })
     }
 
-    /// Restores memories from a backup: unknown ids are inserted, known ones left alone.
+    /// Restores memories from a backup: unknown ids are inserted, known ones left alone, those
+    /// that hold a secret left out.
     /// Returns how many were added.
     pub fn restore(&self, memories: &[Memory]) -> Result<usize> {
         let mut c = self.conn.lock();
         let tx = c.transaction()?;
         let mut added = 0;
         for m in memories {
+            if guard::secret_in(&m.subject, &m.text) {
+                continue;
+            }
             let n = tx.execute(
                 "INSERT OR IGNORE INTO memories (id, scope, kind, text, subject, source, status, \
                  valid_from, valid_to, superseded_by, pinned, confidence, sensitivity, \
@@ -705,6 +749,13 @@ impl MemoryStore {
         };
         Ok((q("active")?, q("pending")?))
     }
+}
+
+fn no_secret(subject: &str, text: &str) -> Result<()> {
+    if guard::secret_in(subject, text) {
+        return Err(MemoryError::Invalid(guard::SECRET_REFUSED.into()));
+    }
+    Ok(())
 }
 
 fn get_in(c: &Connection, id: &str) -> Result<Option<Memory>> {

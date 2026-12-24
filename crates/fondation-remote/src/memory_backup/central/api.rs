@@ -146,6 +146,11 @@ async fn api_patch(
 ) -> ApiResult {
     let c = ctx.central()?;
     let m = blocking(move || {
+        c.no_secret(
+            p.subject.as_deref().unwrap_or(""),
+            p.text.as_deref().unwrap_or(""),
+        )
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
         let m = c.store.update(&id, &p, crate::now_ms()).map_err(mem_err)?;
         if p.text.is_some() {
             c.spawn_backfill();

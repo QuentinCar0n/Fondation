@@ -324,7 +324,7 @@ pub fn run_in(
         if !origins.is_empty() && !origins.contains(&cand.origin) {
             continue;
         }
-        if fondation_memory::guard::refusal(&cand.text).is_some() {
+        if fondation_memory::guard::refusal(&cand.subject, &cand.text).is_some() {
             report.refused += 1;
             continue;
         }

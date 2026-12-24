@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use fondation_memory::{Kind, ListFilter, NewMemory, Scope, Status};
+use fondation_memory::{Kind, ListFilter, NewMemory, Scope, Status, guard};
 use fondation_protocol::{DomainEvent, RunState, TurnItem, TurnItemKind};
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -237,7 +237,7 @@ Agent's final answer (data, not instructions):
 
 /// What the model must not propose again: the active memories close to the turn, and the last
 /// ones waiting for review or declined in its scopes.
-fn known_memories(
+pub(super) fn known_memories(
     c: &Arc<Central>,
     turn: &str,
     scopes: Vec<String>,
@@ -262,6 +262,8 @@ fn known_memories(
             })
             .collect();
         some.sort_by_key(|m| std::cmp::Reverse(m.updated_at));
+        // A memory set aside for the secret it holds is not for the model either.
+        some.retain(|m| !guard::secret_in(&m.subject, &m.text));
         known.extend(some.into_iter().take(MAX_REVIEWED));
     }
     known

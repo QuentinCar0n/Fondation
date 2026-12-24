@@ -322,13 +322,13 @@ fn injection_respects_the_budget_and_puts_pinned_first() {
 
 #[test]
 fn guards_refuse_secrets_and_health() {
-    assert!(guard::refusal("token: ghp_abcdefghijklmnopqrstuvwxyz123456").is_some());
-    assert!(guard::refusal("The API key = sk-abcdefghijklmnopqrstu").is_some());
-    assert!(guard::refusal("Sa fréquence cardiaque au repos est 52.").is_some());
-    assert!(guard::refusal("Takes medication every morning.").is_some());
-    assert!(guard::refusal("Prefers tabs over spaces.").is_none());
-    assert!(guard::refusal("Les règles du projet sont dans CONTRIBUTING.md.").is_none());
-    assert!(guard::refusal("Set font weight to 600 for titles.").is_none());
+    assert!(guard::refusal("", "token: ghp_abcdefghijklmnopqrstuvwxyz123456").is_some());
+    assert!(guard::refusal("", "The API key = sk-abcdefghijklmnopqrstu").is_some());
+    assert!(guard::refusal("", "Sa fréquence cardiaque au repos est 52.").is_some());
+    assert!(guard::refusal("", "Takes medication every morning.").is_some());
+    assert!(guard::refusal("", "Prefers tabs over spaces.").is_none());
+    assert!(guard::refusal("", "Les règles du projet sont dans CONTRIBUTING.md.").is_none());
+    assert!(guard::refusal("", "Set font weight to 600 for titles.").is_none());
 }
 
 #[test]

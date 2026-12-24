@@ -2,9 +2,9 @@
 //! its embedding model (downloaded on first use, with progress), the guarded write path shared
 //! by agents and extraction, and recall for a turn.
 //!
-//! Every write that is not the user's goes through the same guards: known secrets masked
-//! (`redact`), anything that still looks like a credential or is about health refused
-//! (`fondation_memory::guard`). A close memory never makes a write disappear: "run the tests
+//! No write holds a secret, the user's included: the store refuses what looks like a credential
+//! (`fondation_memory::guard`), this file refuses the values the daemon knows. What agents,
+//! extraction and import write is masked first (`redact`), and refused when it is about health. A close memory never makes a write disappear: "run the tests
 //! with B" is as close to "with A" as a duplicate is. The subject, or the id the writer names,
 //! says what a write replaces; close memories left alive are shown to the writing agent
 //! ([`Central::similar`]). Logs carry counts, scopes and durations, never memory text.
@@ -16,6 +16,8 @@ mod correction_tests;
 pub mod extract;
 #[cfg(test)]
 mod extract_tests;
+#[cfg(test)]
+mod guard_tests;
 pub mod import;
 #[cfg(test)]
 mod import_tests;
@@ -121,6 +123,12 @@ pub fn shared(rt: &Arc<FondationRuntime>) -> Option<Arc<Central>> {
             return None;
         }
     };
+    // Written before the store refused them: agents stop reading them, nothing is deleted.
+    match store.set_secrets_aside(now_ms()) {
+        Ok(0) => {}
+        Ok(n) => tracing::warn!(memories = n, "memory_secrets_set_aside"),
+        Err(e) => tracing::warn!(error = %e, "memory_secrets_check_failed"),
+    }
     let c = Arc::new(Central {
         store,
         embedder: Embedder::new(&dir.join("models")),
@@ -165,17 +173,30 @@ impl Central {
         v
     }
 
-    /// Writes a memory. The user's own writes skip the guards (they chose the text); agents'
-    /// and extraction's are masked, and refused when secret or health.
+    /// Refuses a text that holds a secret or a value the daemon knows to be one.
+    pub fn no_secret(&self, subject: &str, text: &str) -> Result<(), String> {
+        let known = self.known_secrets().iter().any(|k| {
+            k.trim().len() >= 6 && (text.contains(k.trim()) || subject.contains(k.trim()))
+        });
+        if known || guard::secret_in(subject, text) {
+            tracing::info!(reason = "secret", "memory_write_refused");
+            return Err(guard::SECRET_REFUSED.into());
+        }
+        Ok(())
+    }
+
+    /// Writes a memory. Nobody stores a secret. The user may write about their health; agents'
+    /// and extraction's texts are masked first, and refused when they are about health.
     pub fn write(&self, mut m: NewMemory) -> Result<AddOutcome, String> {
         let started = Instant::now();
         let by_user = m.source == "user";
         if !by_user {
             m.text = super::redact::redact(&m.text, &self.known_secrets());
-            if let Some(why) = guard::refusal(&m.text) {
-                tracing::info!(reason = why, "memory_write_refused");
-                return Err(why.into());
-            }
+        }
+        self.no_secret(&m.subject, &m.text)?;
+        if !by_user && let Some(why) = guard::refusal(&m.subject, &m.text) {
+            tracing::info!(reason = why, "memory_write_refused");
+            return Err(why.into());
         }
         let vector = self
             .embedder
@@ -349,6 +370,15 @@ impl Central {
     /// Model state for the Memory page: phase, bytes, total.
     pub fn model_status(&self) -> serde_json::Value {
         json!({ "phase": self.embedder.phase(), "totalBytes": embed::total_bytes() })
+    }
+}
+
+/// A search as the access log keeps it.
+pub fn loggable(query: &str) -> &str {
+    if guard::looks_secret(query) {
+        "a search that holds a secret"
+    } else {
+        query
     }
 }
 

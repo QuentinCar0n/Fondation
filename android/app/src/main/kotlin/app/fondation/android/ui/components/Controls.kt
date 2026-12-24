@@ -152,7 +152,7 @@ fun PlainTextField(
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = action),
         keyboardActions = KeyboardActions { onAction() },
         decorationBox = { field ->
-            Box(contentAlignment = Alignment.CenterStart) {
+            Box(contentAlignment = if (style.textAlign == androidx.compose.ui.text.style.TextAlign.Center) Alignment.Center else Alignment.CenterStart) {
                 if (value.isEmpty()) Text(placeholder, style = style, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 field()
             }

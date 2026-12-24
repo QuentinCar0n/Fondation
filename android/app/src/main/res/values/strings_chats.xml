@@ -175,4 +175,18 @@
     <string name="archive_unarchive_failed">Could not unarchive thread</string>
     <string name="archive_delete">Delete thread?</string>
     <string name="archive_delete_failed">Could not delete thread</string>
+    <string name="arrange_close">Close arrange threads</string>
+    <string name="arrange_help">Drag to reorder, pin, or settle. Changes save when you drop.</string>
+    <string name="arrange_pinned">Pinned (%1$d)</string>
+    <string name="arrange_active">Active (%1$d)</string>
+    <string name="arrange_snoozed">Snoozed (%1$d)</string>
+    <string name="arrange_settled">Settled (%1$d)</string>
+    <string name="arrange_reorder">Reorder %1$s</string>
+    <string name="arrange_show_more">Show more (%1$d settled hidden)</string>
+    <string name="arrange_loading">Loading</string>
+    <string name="arrange_load_failed">Could not load older threads. Retry</string>
+    <string name="arrange_failed">Could not move thread</string>
+    <string name="arrange_failed_detail">The environment did not accept the new order.</string>
+    <string name="chats_filter_all">All chats</string>
+    <string name="chats_filter_named">Filter by project: %1$s</string>
 </resources>

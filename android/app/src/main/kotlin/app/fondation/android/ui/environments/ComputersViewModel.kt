@@ -4,14 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.fondation.android.BuildConfig
 import app.fondation.android.data.DaemonApi
+import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.HostControl
 import app.fondation.android.data.MachineBook
 import app.fondation.android.data.PresenceState
 import app.fondation.android.data.SavedMachine
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.UUID
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -24,37 +22,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import uniffi.fondation_client_core.LinkedMachine
 import uniffi.fondation_client_core.MachineDiagnosis
+import uniffi.fondation_client_core.MachineHealth
 import uniffi.fondation_client_core.MachineProbe
 import uniffi.fondation_client_core.linkedMachines
 import uniffi.fondation_client_core.machineDiagnosis
 import uniffi.fondation_client_core.typedAddress
-
-/** What a machine answered to `GET /api/health`: null [status], nothing. */
-data class Health(val status: Int?, val version: String? = null, val error: String? = null)
-
-/** Asks a machine by its address, without any token. */
-suspend fun askHealth(address: String, timeoutMs: Int = 4_000): Health = withContext(Dispatchers.IO) {
-    try {
-        val c = URL("${address.trimEnd('/')}/api/health").openConnection() as HttpURLConnection
-        c.connectTimeout = timeoutMs
-        c.readTimeout = timeoutMs
-        try {
-            val status = c.responseCode
-            val body = (if (status < 400) c.inputStream else c.errorStream)?.use { it.readNBytes(64 * 1024).decodeToString() }.orEmpty()
-            val version = runCatching { Json.parseToJsonElement(body).jsonObject["version"]?.jsonPrimitive?.content }.getOrNull()
-            Health(status, version, "HTTP $status".takeIf { status != 200 })
-        } finally { c.disconnect() }
-    } catch (e: Exception) {
-        if (e is kotlinx.coroutines.CancellationException) throw e
-        Health(null, error = e.message ?: e.javaClass.simpleName)
-    }
-}
 
 data class Trouble(val machineId: String, val attempts: Int, val traceId: String, val diagnosis: MachineDiagnosis)
 
@@ -64,8 +38,7 @@ data class ComputersState(val trouble: Trouble? = null, val linked: List<LinkedR
 
 /** The Computers page: why the machine in use does not answer, and the ones linked to it. */
 class ComputersViewModel(
-    private val book: MachineBook, private val daemon: DaemonApi, private val presence: StateFlow<PresenceState>, val host: HostControl,
-    private val health: suspend (String) -> Health = { askHealth(it) },
+    private val repo: FondationRepository, private val book: MachineBook, private val daemon: DaemonApi, private val presence: StateFlow<PresenceState>, val host: HostControl,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ComputersState())
     val state: StateFlow<ComputersState> = _state.asStateFlow()
@@ -85,15 +58,17 @@ class ComputersViewModel(
         }
     }
 
+    private suspend fun health(address: String): MachineHealth = repo.call { machineHealth(address) }.getOrElse { MachineHealth(null, null, null) }
+
     private suspend fun probe(m: SavedMachine) {
         var attempts = 0
         val trace = UUID.randomUUID().toString().take(8)
         while (true) {
             val h = health(m.url)
-            if (h.status == 200) return _state.update { it.copy(trouble = null) }
+            if (h.status?.toInt() == 200) return _state.update { it.copy(trouble = null) }
             attempts++
             val said = machineDiagnosis(
-                MachineProbe(m.label, !presence.value.networkAvailable, h.status?.toUShort(), h.error, attempts.toUInt(), trace, "Direct", BuildConfig.VERSION_NAME, h.version),
+                MachineProbe(m.label, !presence.value.networkAvailable, h.status, h.error, attempts.toUInt(), trace, "Direct", BuildConfig.VERSION_NAME, h.version),
             )
             _state.update { it.copy(trouble = Trouble(m.id, attempts, trace, said)) }
             delay(PROBE_EVERY_MS)
@@ -104,7 +79,7 @@ class ComputersViewModel(
         val answer = daemon.get("/api/peers").getOrNull()?.takeIf { it.ok } ?: return
         val list = runCatching { linkedMachines(answer.body) }.getOrNull() ?: return
         _state.update { it.copy(linked = list.map { m -> LinkedRow(m, null) }) }
-        val rows = coroutineScope { list.map { m -> async { LinkedRow(m, health(m.address).status == 200) } }.awaitAll() }
+        val rows = coroutineScope { list.map { m -> async { LinkedRow(m, health(m.address).status?.toInt() == 200) } }.awaitAll() }
         _state.update { it.copy(linked = rows) }
     }
 

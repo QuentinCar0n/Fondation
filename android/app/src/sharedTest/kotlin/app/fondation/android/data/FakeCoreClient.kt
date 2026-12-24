@@ -73,6 +73,8 @@ class FakeCoreClient private constructor(
         return i >= 0
     }
     override fun forgetPairedMachine(endpoint: String) { paired.removeAll { it.endpoint == endpoint } }
+    @Volatile var health = MachineHealth(null, null, "connection refused")
+    override suspend fun machineHealth(address: String) = health
     @Volatile var launchImpl: suspend ((HostLaunchStep, Int) -> Unit) -> HostLaunchStep = { HostLaunchStep.Done }
     override suspend fun launchHostApp(onStep: (HostLaunchStep, Int) -> Unit) = launchImpl(onStep).also { onStep(it, 0) }
     val openedThreads = CopyOnWriteArrayList<String>()
@@ -114,6 +116,8 @@ class FakeCoreClient private constructor(
         createFailure?.let { throw it }
         return CreatedThread("t", "r", options.idempotencyKey ?: "k")
     }
+    val newThreads = CopyOnWriteArrayList<NewThread>()
+    override suspend fun createThreadWith(new: NewThread): NewThreadResult? { newThreads.add(new); return NewThreadResult("tw", new.idempotencyKey ?: "k", 200u, null) }
     @Volatile var approvalGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile var approvalFailure: Throwable? = null
     override suspend fun answerApproval(threadId: String, requestId: String, approve: Boolean) {

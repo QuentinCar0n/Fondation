@@ -16,6 +16,7 @@ class UniffiCoreClient(private val client: FondationClient) : CoreClient, Thread
     override fun usePairedMachine(endpoint: String) = client.usePairedMachine(endpoint)
     override fun movePairedMachine(from: String, to: String) = client.movePairedMachine(from, to)
     override fun forgetPairedMachine(endpoint: String) = client.forgetPairedMachine(endpoint)
+    override suspend fun machineHealth(address: String) = client.machineHealth(address)
     override suspend fun resumePairing(requestId: String) = client.resumePairing(requestId)
     override suspend fun openThread(threadId: String) = client.openThread(threadId)
     override fun timeline(threadId: String) = client.timeline(threadId)
@@ -28,6 +29,7 @@ class UniffiCoreClient(private val client: FondationClient) : CoreClient, Thread
         threadId: String?,
         options: SendOptions,
     ) = client.createThread(projectId, providerInstanceId, text, threadId, options)
+    override suspend fun createThreadWith(new: NewThread) = client.createThreadWith(new)
     override suspend fun answerApproval(threadId: String, requestId: String, approve: Boolean) =
         client.answerApproval(threadId, requestId, approve)
     override suspend fun answerQuestion(threadId: String, requestId: String, text: String) =

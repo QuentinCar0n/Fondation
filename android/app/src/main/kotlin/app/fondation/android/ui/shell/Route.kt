@@ -39,7 +39,7 @@ sealed interface Route : NavKey {
     @Serializable data class Draft(val projectId: String? = null) : Route
     @Serializable data object ChooseProject : Route
     @Serializable data class CustomSnooze(val threadIds: List<String>) : MediumSheet
-    @Serializable data object ArrangeThreads : FullSheet
+    @Serializable data object ArrangeThreads : Cover
     @Serializable data class BranchPicker(val projectId: String) : FullSheet
     @Serializable data object EnvironmentPicker : Route
     @Serializable data class Repositories(val projectId: String) : FullSheet

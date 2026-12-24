@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,6 +50,7 @@ import app.fondation.android.ui.theme.tabular
 import kotlinx.coroutines.delay
 import uniffi.fondation_client_core.ChatPullRequest
 import uniffi.fondation_client_core.ChatRow
+import uniffi.fondation_client_core.ThreadPressure
 import uniffi.fondation_client_core.ChatShelf
 import uniffi.fondation_client_core.ChatStatus
 import uniffi.fondation_client_core.elapsedShortBetween
@@ -94,7 +96,7 @@ private fun rememberSeconds(running: Boolean): Long {
 /** The title and one quiet line: status, time, project, issue and pull request. */
 @Composable
 fun ChatRowView(
-    row: ChatRow, place: RowPlace, shows: RowShows, issues: List<IssueLink>, selected: Boolean?, modifier: Modifier = Modifier,
+    row: ChatRow, place: RowPlace, shows: RowShows, issues: List<IssueLink>, selected: Boolean?, modifier: Modifier = Modifier, pressure: ThreadPressure? = null,
     onIssues: () -> Unit = {}, onPullRequest: (Long) -> Unit = {},
 ) {
     val c = Fondation.colors
@@ -114,11 +116,20 @@ fun ChatRowView(
                     row.title.ifBlank { stringResource(R.string.untitled_thread) }, Modifier.weight(1f), style = Type.scaled(16), color = c.fg,
                     maxLines = if (selected != null || shows.twoLines) 2 else 1, overflow = TextOverflow.Ellipsis,
                 )
+                pressure?.let { PressureMark(it) }
                 if (row.pinned && place != RowPlace.Flat) Symbol(Sym.PinFilled, 10, tint = c.tertiary)
             }
             SecondLine(row, place, shows, issues, onIssues, onPullRequest)
         }
     }
+}
+
+/** The agent of this thread weighs on a machine that is short of memory or processors. */
+@Composable
+private fun PressureMark(p: ThreadPressure) {
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.pressable({ open = true }).semantics { contentDescription = p.detail }.padding(horizontal = 4.dp)) { Symbol(Sym.Warning, 11, tint = Fondation.colors.warning) }
+    if (open) app.fondation.android.ui.components.InfoAlert(p.title, p.detail) { open = false }
 }
 
 @Composable

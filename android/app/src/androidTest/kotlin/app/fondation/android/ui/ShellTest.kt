@@ -14,6 +14,7 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -108,7 +109,8 @@ class ShellTest {
         val h = host { shell.openSettings() }
         text("Search settings").assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasContentDescription("Search settings")).performTextInput("arch")
-        text("Archived chats").performClick()
+        // The list behind the sheet has a row of the same name.
+        compose.onAllNodesWithText("Archived chats").onLast().performClick()
         waitFor("Could not load every archive")
         Espresso.pressBack()
         compose.waitForIdle()

@@ -92,6 +92,9 @@ private fun more(row: ChatRow, thread: ThreadView, state: ChatsState, ctl: Chats
             add(MenuItem(text(R.string.chats_move_down), Sym.ExpandDown, enabled = down != null) { down?.let(vm::reorderPinned) })
         }
     }))
+    val branch = thread.branch
+    val project = thread.projectId
+    if (!branch.isNullOrEmpty() && project != null) add(MenuItem(text(R.string.chats_new_on_branch), Sym.Branch) { ctl.newChatOnBranch(project, branch) })
     add(MenuItem(text(R.string.chats_continue_elsewhere), Sym.ContinueElsewhere) { ctl.navigator.open(Route.Handoff(row.id)) })
     add(MenuItem(text(R.string.chats_copy_thread), Sym.Bubble) { copy(row.title) })
     add(MenuItem(text(R.string.chats_copy_id), Sym.Copy) { copy(row.id) })

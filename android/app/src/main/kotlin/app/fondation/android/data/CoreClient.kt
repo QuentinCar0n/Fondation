@@ -19,6 +19,8 @@ interface CoreClient : ThreadCalls {
     /** The same machine at another address. False: no machine is paired at [from]. */
     fun movePairedMachine(from: String, to: String): Boolean
     fun forgetPairedMachine(endpoint: String)
+    /** What a machine answers at its address, without a token. */
+    suspend fun machineHealth(address: String): MachineHealth
     suspend fun resumePairing(requestId: String): PairOutcome
     suspend fun openThread(threadId: String)
     fun timeline(threadId: String): List<TimelineItemView>
@@ -30,6 +32,8 @@ interface CoreClient : ThreadCalls {
         threadId: String?,
         options: SendOptions,
     ): CreatedThread
+    /** A thread with every choice of the new chat, without its message. */
+    suspend fun createThreadWith(new: NewThread): NewThreadResult?
     suspend fun answerApproval(threadId: String, requestId: String, approve: Boolean)
     suspend fun answerQuestion(threadId: String, requestId: String, text: String)
     suspend fun interrupt(threadId: String)

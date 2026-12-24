@@ -1,18 +1,21 @@
 package app.fondation.android.ui.home
 
-import androidx.compose.ui.res.stringResource
-import app.fondation.android.R
+import androidx.compose.runtime.Composable
 import app.fondation.android.ui.areaViewModel
 import app.fondation.android.ui.registry.Area
-import app.fondation.android.ui.registry.Placeholder
+import app.fondation.android.ui.registry.ScreenScope
 import app.fondation.android.ui.shell.Route
 
 /** The new chat screen and its pickers (HOME). */
 val HomeArea = Area("home") {
-    screen<Route.ChatsRoot> { HomeScreen(areaViewModel { HomeViewModel(it.repository) }, navigator, root = true) }
-    screen<Route.Home> { HomeScreen(areaViewModel { g -> HomeViewModel(g.repository).also { vm -> it.projectId?.let(vm::onProject) } }, navigator, projectId = it.projectId) }
-    // A draft in a project is the new chat screen with this project, until the thread area has its own.
-    screen<Route.Draft> { HomeScreen(areaViewModel { g -> HomeViewModel(g.repository).also { vm -> it.projectId?.let(vm::onProject) } }, navigator, projectId = it.projectId) }
-    screen<Route.Repositories> { Placeholder(stringResource(R.string.title_repositories), it) }
-    screen<Route.BranchPicker> { Placeholder(stringResource(R.string.title_branch), it) }
+    screen<Route.ChatsRoot> { NewChat(null, root = true) }
+    screen<Route.Home> { NewChat(it.projectId) }
+    // A draft in a project is the new chat screen with this project.
+    screen<Route.Draft> { NewChat(it.projectId) }
+    screen<Route.Repositories> { RepositoriesSheet(graph.newChat, navigator::back) }
+    screen<Route.BranchPicker> { BranchSheet(graph.newChat, navigator::back) }
 }
+
+@Composable
+private fun ScreenScope.NewChat(projectId: String?, root: Boolean = false) =
+    HomeScreen(areaViewModel { g -> HomeViewModel(g.repository, g.daemon, g.newChat).also { vm -> projectId?.let(vm::onProject) } }, graph, navigator, root = root, projectId = projectId)

@@ -27,6 +27,7 @@ import app.fondation.android.push.PushRegistrar
 import app.fondation.android.ui.composer.DraftStore
 import app.fondation.android.ui.composer.MachineCatalog
 import app.fondation.android.data.networkPath
+import app.fondation.android.ui.home.NewChatPlace
 import app.fondation.android.ui.projects.AppAccessSuggestion
 import app.fondation.android.ui.shell.AppShortcuts
 import app.fondation.android.ui.thread.list.ScrollMemory
@@ -117,6 +118,9 @@ class AppGraph(
 
     /** The app and the service of the machine in use. */
     val host = HostControl(repository, daemon, scope)
+
+    /** Where the next new chat starts. */
+    val newChat = NewChatPlace(repository, daemon)
 
     /** Work that goes on when the screen that started it is left. */
     fun launch(block: suspend AppGraph.() -> Unit) { scope.launch { block() } }

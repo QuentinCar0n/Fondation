@@ -1,6 +1,5 @@
 package app.fondation.android.ui.chats
 
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.fondation.android.R
@@ -9,7 +8,6 @@ import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.LocalSettings
 import app.fondation.android.ui.areaViewModel
 import app.fondation.android.ui.registry.Area
-import app.fondation.android.ui.registry.Placeholder
 import app.fondation.android.ui.registry.SettingsGroup
 import app.fondation.android.ui.registry.SettingsPageSpec
 import app.fondation.android.ui.shell.Route
@@ -27,7 +25,7 @@ val ChatsArea = Area("chats") {
         val vm = areaViewModel { SnoozeViewModel(it.repository, it.daemon) }
         CustomSnooze({ vm.snooze(route.threadIds, it); navigator.back() }, navigator::back)
     }
-    screen<Route.ArrangeThreads> { Placeholder(stringResource(R.string.title_arrange_threads), it) }
+    screen<Route.ArrangeThreads> { ArrangeScreen(areaViewModel { ArrangeViewModel(it.repository, it.daemon) }, navigator::back) }
     settingsPage(
         SettingsPageSpec("Archive", R.string.title_archived_chats, Sym.Archive, SettingsGroup.App, 50) {
             ArchivedChatsScreen(areaViewModel { ArchivedChatsViewModel(it.repository, it.daemon) }, navigator::back)

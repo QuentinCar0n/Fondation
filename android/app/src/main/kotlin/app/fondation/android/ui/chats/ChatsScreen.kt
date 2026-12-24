@@ -34,7 +34,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.fondation.android.R
 import app.fondation.android.ui.components.BrandTitle
 import app.fondation.android.ui.components.FondationPage
@@ -67,6 +70,7 @@ fun ChatsScreen(viewModel: ChatsViewModel, navigator: Navigator, modifier: Modif
     val state by viewModel.state.collectAsStateWithLifecycle()
     val shell by navigator.shell.state.collectAsStateWithLifecycle()
     val tablet = LocalTablet.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val graph = LocalGraph.current
     val toasts = LocalToasts.current
     val haptics = rememberHaptics()
@@ -92,6 +96,7 @@ fun ChatsScreen(viewModel: ChatsViewModel, navigator: Navigator, modifier: Modif
             }
         }
     }
+    LaunchedEffect(viewModel, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.watchPressure() } }
     // A row that moves away under the finger must not leave its buttons open.
     LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress) { swipes.open = null; keyboard?.hide() } }
     LaunchedEffect(searching) { if (searching) { list.scrollToItem(0); runCatching { focus.requestFocus() } } }
@@ -99,7 +104,7 @@ fun ChatsScreen(viewModel: ChatsViewModel, navigator: Navigator, modifier: Modif
     BackHandler(state.selection != null) { viewModel.select(null) }
     BackHandler(searching && state.selection == null) { closeSearch() }
 
-    val controller = ChatsController(viewModel, navigator, state, haptics, { ask = it }) { searching = true }
+    val controller = ChatsController(viewModel, navigator, state, haptics, graph, { ask = it }) { searching = true }
     var underHeader by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
     FondationPage(
@@ -112,6 +117,7 @@ fun ChatsScreen(viewModel: ChatsViewModel, navigator: Navigator, modifier: Modif
             }
         },
         actions = {
+            if (tablet) { ProjectFilterButton(controller); HistoryButton(controller) }
             if (tablet) RoundBarButton(if (searching) Sym.Close else Sym.Search, stringResource(if (searching) R.string.close_search else R.string.chats_search_threads), { if (searching) closeSearch() else searching = true })
             NewChatButton({ navigator.shell.compose() })
         },

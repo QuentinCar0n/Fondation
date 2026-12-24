@@ -1,5 +1,6 @@
 package app.fondation.android.ui.home
 
+import app.fondation.android.data.CoreDaemonApi
 import app.fondation.android.data.FakeCoreClient
 import app.fondation.android.data.FondationRepository
 import app.fondation.android.data.UiError
@@ -16,6 +17,7 @@ import app.fondation.android.support.endViewModels
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import uniffi.fondation_client_core.ClientException
+import uniffi.fondation_client_core.JsonResponse
 import uniffi.fondation_client_core.ProjectView
 import uniffi.fondation_client_core.SecureStore
 import uniffi.fondation_client_core.ShellView
@@ -43,10 +45,13 @@ class HomeViewModelTest {
     private val repo = FondationRepository({ fake }, scope, MemStore())
     private val dispatcher = StandardTestDispatcher()
     private lateinit var vm: HomeViewModel
+    private lateinit var place: NewChatPlace
 
     @BeforeTest fun setUp() {
         Dispatchers.setMain(dispatcher)
-        vm = HomeViewModel(repo)
+        val api = CoreDaemonApi(repo)
+        place = NewChatPlace(repo, api)
+        vm = HomeViewModel(repo, api, place)
     }
 
     @AfterTest fun tearDown() = endViewModels(dispatcher, scope, listOf(vm))
@@ -64,6 +69,8 @@ class HomeViewModelTest {
         // The shell is read lazily on the first client use.
         scope.launch { repo.call { } }
         settle { vm.state.value.projects.size == 2 }
+        vm.onProject("p1")
+        settle { place.state.value.project?.id == "p1" }
     }
 
     private fun TestScope.collectIds(): MutableList<String> {
@@ -187,5 +194,70 @@ class HomeViewModelTest {
         gate.complete(Unit)
         settle { !vm.state.value.sending }
         assertEquals("hello and more", vm.state.value.draft)
+    }
+
+    private fun answers(vararg routes: Pair<String, String>) {
+        val map = routes.toMap()
+        fake.requestImpl = { _, path, _ -> map[path].let { JsonResponse(if (it == null) 404u else 200u, it, null, emptyList()) } }
+    }
+
+    @Test fun aChatWithoutAProjectAsksTheMachineForItsFolder() = runTest(dispatcher) {
+        ready()
+        val ids = collectIds()
+        vm.onProject(null)
+        vm.onDraft("hello")
+        vm.send()
+        settle { vm.state.value.startFailure != null }
+        assertEquals("hello", vm.state.value.draft, "nothing is lost")
+        vm.startFailureSeen()
+        answers("/api/shell/no-project" to """{"project_id":"prj_no_project"}""")
+        vm.send()
+        settle { ids.isNotEmpty() }
+        assertEquals("prj_no_project", fake.createCalls.single().projectId)
+    }
+
+    @Test fun aWorktreeStartsFromTheBranchPicked() = runTest(dispatcher) {
+        ready()
+        val ids = collectIds()
+        answers(
+            "/api/projects/p1/git/status" to """{"is_repo":true,"branch":"main","dirty_files":0,"ahead":0,"behind":0,"push_hooks":null}""",
+            "/api/projects/p1/git/refs" to """[{"name":"main","is_current":true,"is_remote":false},{"name":"origin/fix","is_current":false,"is_remote":true}]""",
+        )
+        place.readGit("p1")
+        place.setWorktree(true)
+        assertTrue(place.pick("origin/fix"))
+        assertEquals("From fix (remote)", place.state.value.branches().label)
+        vm.onDraft("hello")
+        fake.sendFailure = ClientException.Network("down")
+        vm.send()
+        settle { vm.state.value.error != null && !vm.state.value.sending }
+        fake.sendFailure = null
+        vm.send()
+        settle { ids.isNotEmpty() }
+        val made = fake.newThreads.single()
+        assertEquals(true to "origin/fix", made.useWorktree to made.baseBranch)
+        assertEquals(listOf("tw", "tw"), fake.sendCalls.map { it.threadId }, "one thread, its message sent again")
+    }
+
+    @Test fun nothingIsSentWhileTheProjectIsCloned() = runTest(dispatcher) {
+        ready()
+        answers("/api/projects/p1/clone" to """{"phase":"failed","message":"No access"}""")
+        place.act(CloneAct.Retry)
+        assertEquals(CloneAct.Retry to "An error occurred.", place.state.value.cloneFailure)
+        answers("/api/projects/p1/clone" to """{"phase":"cloning","message":null}""", "/api/projects/p1/clone/retry" to "{}")
+        place.act(CloneAct.Retry)
+        assertEquals("Cloning One", place.state.value.clone?.title)
+        vm.onDraft("hello")
+        vm.send()
+        advanceUntilIdle()
+        assertTrue(fake.createCalls.isEmpty() && !vm.state.value.sending)
+    }
+
+    @Test fun aBranchThatDoesNotSwitchSaysWhy() = runTest(dispatcher) {
+        ready()
+        fake.requestImpl = { _, _, _ -> JsonResponse(409u, """{"error":"Local changes"}""", null, emptyList()) }
+        assertTrue(!place.pick("fix"))
+        assertEquals("Local changes", place.state.value.failure)
+        assertEquals(null, place.state.value.draft.branch)
     }
 }

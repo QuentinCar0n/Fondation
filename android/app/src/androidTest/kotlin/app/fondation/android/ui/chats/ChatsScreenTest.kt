@@ -94,7 +94,7 @@ class ChatsScreenTest {
         compose.onNodeWithText("Show all 4").performClick()
         waitFor("Rename the build scripts")
         compose.onNodeWithContentDescription("Clear filter").performClick()
-        waitFor("Summary of the scheduler chapter")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("Clear filter")).fetchSemanticsNodes().isEmpty() }
         scrollTo("Upgrade the linter")
         compose.waitForIdle()
         compose.onNodeWithText("Upgrade the linter").assertIsDisplayed()

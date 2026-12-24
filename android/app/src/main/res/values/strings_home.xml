@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the new chat page. -->
+<resources>
+    <string name="home_opens_chats">Opens your chats, projects, bots and settings.</string>
+    <string name="home_recents">Recent chats</string>
+    <string name="home_needs_you">Needs you</string>
+    <string name="home_working">Working</string>
+    <string name="home_opens_chat">Opens the chat</string>
+    <string name="home_continue">Continue %1$s</string>
+    <string name="home_project">Project</string>
+    <string name="home_project_named">Project: %1$s</string>
+    <string name="home_opens_projects">Opens the project picker</string>
+    <string name="home_computer">Computer</string>
+    <string name="home_offline">%1$s, offline</string>
+    <string name="home_base_branch">Base branch</string>
+    <string name="home_new_worktree_from">%1$s, new worktree</string>
+    <string name="home_branch_spoken">Branch: %1$s</string>
+    <string name="home_base_branch_spoken">Base branch: %1$s</string>
+    <string name="home_each_repository">Each repository starts from its own default branch</string>
+    <string name="home_new_worktree">New worktree</string>
+    <string name="home_current_checkout">Current checkout</string>
+    <string name="home_to_checkout">Switches to the current checkout</string>
+    <string name="home_to_worktree">Switches to a new worktree</string>
+    <string name="home_from_remote">Start from remote</string>
+    <string name="home_worktree_footer">The chat starts in a new worktree from the branch you pick.</string>
+    <string name="home_checkout_footer">The chat runs in the current checkout. Picking a branch checks it out.</string>
+    <string name="home_find_branch">Find a branch</string>
+    <string name="home_loading_branches">Loading branches…</string>
+    <string name="home_no_branches">No branches available</string>
+    <string name="home_no_match">No matching branches</string>
+    <string name="home_switch_failed">Could not switch branch</string>
+    <string name="home_switching">Switching branch...</string>
+    <string name="home_loading_repositories">Loading repositories…</string>
+    <string name="home_no_repositories">This project tracks no repositories</string>
+    <string name="home_choose_repositories">Choose the repositories this thread works on.</string>
+    <string name="home_own_worktree">Each gets its own worktree on the thread\'s branch.</string>
+    <string name="home_select_all">Select all</string>
+    <string name="home_select_none">Select none</string>
+    <string name="home_checked">checked</string>
+    <string name="home_unchecked">unchecked</string>
+    <string name="home_repositories_spoken">Repositories in the new worktree: %1$s</string>
+    <string name="home_repositories_hint">Chooses the repositories the new worktree holds</string>
+    <string name="home_repositories_failed">The choice could not be saved</string>
+    <string name="home_remove_project">Remove project</string>
+    <string name="home_cancel_clone_failed">Failed to cancel clone</string>
+    <string name="home_retry_clone_failed">Failed to retry clone</string>
+    <string name="home_remove_project_failed">Failed to remove project</string>
+    <string name="home_wait_clone">Wait for the project clone to finish.</string>
+    <string name="home_wait_branch">Choose a base branch before creating a worktree.</string>
+    <string name="home_environment_spoken">Choose environment, %1$s, %2$s</string>
+    <string name="home_share_gone">The shared content is no longer in the inbox. You can continue editing this task draft.</string>
+    <string name="home_opens_settings">Opens settings and your Fondation account.</string>
+    <string name="home_place">Where the chat starts</string>
+</resources>

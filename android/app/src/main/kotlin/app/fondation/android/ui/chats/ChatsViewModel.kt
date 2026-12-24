@@ -177,6 +177,9 @@ class ChatsViewModel(
         data.backup()
     }
 
+    /** Every 20 s while the list is on screen. */
+    suspend fun watchPressure() { while (true) { if (repo.connection.value == ConnectionState.ONLINE) data.pressure(); delay(PRESSURE_EVERY_MS) } }
+
     fun refresh() {
         if (local.value.refreshing) return
         local.update { it.copy(refreshing = true) }
@@ -443,7 +446,7 @@ class ChatsViewModel(
     }
 
     companion object {
-        const val SEARCH_PAUSE_MS = 250L
+        const val PRESSURE_EVERY_MS = 20_000L; const val SEARCH_PAUSE_MS = 250L
         const val UNDO_MS = 8_000L
         private val SHELVES = listOf(ChatKeys.SHELF_WORKING, ChatKeys.SHELF_SNOOZED, ChatKeys.SHELF_SETTLED)
     }

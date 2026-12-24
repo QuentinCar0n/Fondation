@@ -14,8 +14,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import uniffi.fondation_client_core.HostPressureSample
 import uniffi.fondation_client_core.ProjectRepository
 import uniffi.fondation_client_core.ThreadView
+import uniffi.fondation_client_core.hostPressure
 import uniffi.fondation_client_core.projectRepositories
 import uniffi.fondation_client_core.threadList
 
@@ -36,6 +38,8 @@ data class ChatsExtras(
     val pullRequests: Map<String, Long> = emptyMap(),
     val issues: Map<String, List<IssueLink>> = emptyMap(),
     val backupExcluded: Set<String> = emptySet(),
+    /** The machine is short of memory or processors. */
+    val pressure: HostPressureSample? = null,
 )
 
 class ChatsData(private val api: DaemonApi) {
@@ -87,6 +91,8 @@ class ChatsData(private val api: DaemonApi) {
         val ids = config["excludedThreads"] as? JsonArray ?: return
         _extras.update { it.copy(backupExcluded = ids.mapNotNull { id -> id.jsonPrimitive.contentOrNull }.toSet()) }
     }
+
+    suspend fun pressure() { body("/api/host-pressure")?.let { b -> val p = runCatching { hostPressure(b) }.getOrNull(); _extras.update { it.copy(pressure = p?.takeIf { s -> s.kinds.isNotEmpty() }) } } }
 
     /** Threads with a message that holds [query]. Null: the search did not work. */
     suspend fun messageHits(query: String): Set<String>? {

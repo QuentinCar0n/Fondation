@@ -66,18 +66,20 @@ class ConnectScreenTest {
     }
 
     private fun waitFor(s: String, n: Int = 1) = compose.waitUntil(8_000) { compose.onAllNodes(hasText(s, substring = true)).fetchSemanticsNodes().size >= n }
+    /** The one of the sheet in front: the composer of the new chat is behind it. */
+    private fun field() = compose.onAllNodes(hasSetTextAction()).onLast()
     private fun called(part: String) = compose.waitUntil(5_000) { client.accountCalls.any { part in it } }
 
     @Test fun signInTakesEightDigitsThenShowsTheProfile() {
         host(Route.Account)
         waitFor("Sign in once to connect")
         compose.onNodeWithText("Continue with e-mail").assertIsNotEnabled()
-        compose.onNode(hasSetTextAction()).performTextInput("sam@example.com")
+        field().performTextInput("sam@example.com")
         compose.onNodeWithText("Continue with e-mail").performClick()
         waitFor("Code sent to sam@example.com")
-        compose.onNode(hasSetTextAction()).performTextInput("1234-567")
+        field().performTextInput("1234-567")
         compose.onNodeWithText("Sign in").assertIsNotEnabled()
-        compose.onNode(hasSetTextAction()).performTextInput("8")
+        field().performTextInput("8")
         client.overviewImpl = { SampleAccount.overview() }
         compose.onNodeWithText("Sign in").performClick()
         waitFor("Sam Rivers")
@@ -112,7 +114,7 @@ class ConnectScreenTest {
         host(Route.LinkMachine, account = SampleAccount.overview())
         waitFor("Find machine")
         compose.onNodeWithText("Find machine").assertIsNotEnabled()
-        compose.onNode(hasSetTextAction()).performTextInput("wxyz1234")
+        field().performTextInput("wxyz1234")
         compose.onNodeWithText("Find machine").performClick()
         waitFor("Link Garage server")
         compose.onNodeWithText("Link Garage server").performClick()
@@ -121,6 +123,7 @@ class ConnectScreenTest {
 
     @Test fun anotherComputerIsUsedAndOneIsForgotten() {
         val h = host(Route.Environments)
+        client.onUse = { h.graph.secureStore.set("current_endpoint", it) }
         waitFor("192.0.2.8")
         compose.onNodeWithContentDescription("Expand details for 192.0.2.8").performClick()
         compose.onNodeWithContentDescription("Enable 192.0.2.8").performClick()
@@ -139,11 +142,11 @@ class ConnectScreenTest {
         val h = host(Route.AddComputer())
         waitFor("Tap to scan")
         compose.onNodeWithContentDescription("Add computer").assertIsNotEnabled()
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput("192.0.2.9:7433")
+        compose.onNodeWithText("Address").performTextInput("192.0.2.9:7433")
         compose.onNodeWithContentDescription("Add computer").assertIsEnabled().performClick()
         waitFor("Enter the pairing code this machine shows.")
         assertTrue(client.codeCalls.isEmpty())
-        compose.onAllNodes(hasSetTextAction())[1].performTextInput("tkt_1")
+        compose.onNodeWithText("Code").performTextInput("tkt_1")
         compose.onNodeWithContentDescription("Add computer").performClick()
         compose.waitUntil(5_000) { client.codeCalls.singleOrNull()?.address == "http://192.0.2.9:7433" }
         compose.waitUntil(5_000) { h.shell.state.value.sheets.isEmpty() }
@@ -157,7 +160,7 @@ class ConnectScreenTest {
         compose.onNodeWithText("Pair again").performClick()
         waitFor("Scan Mac QR code")
         compose.onNodeWithText("Pair now").assertIsNotEnabled()
-        compose.onNode(hasSetTextAction()).performTextInput("fondation://pair?env=e&endpoint=http")
+        field().performTextInput("fondation://pair?env=e&endpoint=http")
         compose.onNodeWithText("Pair now").performClick()
         waitFor("This pairing link is incomplete.")
     }
@@ -215,7 +218,7 @@ class ConnectScreenTest {
         compose.onNodeWithText("Scan the code on your Mac").performClick()
         waitFor("Scan Mac QR code")
         shot("scan", look)
-        compose.onNode(hasSetTextAction()).performTextInput("fondation://pair?env=e&endpoint=http://192.0.2.7:7433&pk=k#secret=s")
+        field().performTextInput("fondation://pair?env=e&endpoint=http://192.0.2.7:7433&pk=k#secret=s")
         compose.onNodeWithText("Pair now").performClick()
         waitFor("Approve on your Mac")
         shot("approve", look)

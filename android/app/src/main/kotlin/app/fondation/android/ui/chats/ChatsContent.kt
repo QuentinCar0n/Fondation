@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.fondation.android.AppGraph
 import app.fondation.android.R
 import app.fondation.android.data.LocalSettings
 import app.fondation.android.data.SettingKeys
@@ -69,6 +70,7 @@ import uniffi.fondation_client_core.ChatProject
 import uniffi.fondation_client_core.ChatRow
 import uniffi.fondation_client_core.ChatSections
 import uniffi.fondation_client_core.ChatShelf
+import uniffi.fondation_client_core.threadPressure
 import uniffi.fondation_client_core.ChatStatus
 import uniffi.fondation_client_core.ChatSwipe
 import uniffi.fondation_client_core.ConnectionPhase
@@ -83,7 +85,7 @@ private const val SETTLED_PAGE = 25
 
 /** What the rows ask of the page. */
 class ChatsController(
-    val viewModel: ChatsViewModel, val navigator: Navigator, val state: ChatsState, private val haptics: Haptics, val ask: (ChatAsk) -> Unit, val openSearch: () -> Unit,
+    val viewModel: ChatsViewModel, val navigator: Navigator, val state: ChatsState, private val haptics: Haptics, private val graph: AppGraph, val ask: (ChatAsk) -> Unit, val openSearch: () -> Unit,
 ) {
     fun swipeHaptic() = haptics.play(HapticMoment.Swipe)
     fun open(row: ChatRow) {
@@ -93,6 +95,11 @@ class ChatsController(
     }
     fun openIssues(row: ChatRow) = open(row)
     fun newChat(projectId: String) = navigator.shell.openDraft(projectId)
+    /** The branch is checked out first, then the chat starts there. */
+    fun newChatOnBranch(projectId: String, branch: String) {
+        graph.launch { newChat.switchTo(projectId, branch) }
+        newChat(projectId)
+    }
     fun filter(projectId: String?) = navigator.shell.filterProject(projectId)
     fun snooze(ids: List<String>, until: Long) {
         if (until <= System.currentTimeMillis()) return ask(ChatAsk.SnoozePast)
@@ -466,6 +473,8 @@ private fun LazyItemScope.ChatItem(row: ChatRow, place: RowPlace, state: ChatsSt
                     onClick(hint) { ctl.open(row); true }
                     if (chosen == null) customActions = listOfNotNull(issueAction) + (leading + trailing).map { b -> CustomAccessibilityAction(b.spoken) { b.run(); true } }
                 },
+            // Only a chat at work can be the one that weighs.
+            pressure = state.extras.pressure?.takeIf { row.isWorking }?.let { threadPressure(it, row.id) },
             onIssues = { ctl.openIssues(row) }, onPullRequest = { n -> ctl.navigator.shell.showPullRequest(row.projectId, n) },
         )
         PagedMenu(menu, { menu = false }, rowActions.menu)

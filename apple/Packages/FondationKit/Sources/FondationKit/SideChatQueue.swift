@@ -1,5 +1,18 @@
 import SwiftUI
 
+/// "Ask each time" in the side chat (#11): the button and the Return key open the same two choices.
+struct SideChatSendQuestion: ViewModifier {
+    @Binding var isPresented: Bool
+    let onSend: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Choose how to send this message", isPresented: $isPresented, titleVisibility: .visible) {
+            Button("Queue") { onSend(FollowUpSettingValue.queue) }
+            Button("Steer now") { onSend(FollowUpSettingValue.steer) }
+        }
+    }
+}
+
 /// The messages that wait in the side chat, above its field (#11): their words, why they wait, "Send now" and
 /// Remove, as in the main chat.
 struct SideChatQueue: View {

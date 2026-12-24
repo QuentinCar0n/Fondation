@@ -4070,6 +4070,7 @@ public struct SideChatView: View {
     @State private var attachments: [AssetRef] = []
     @State private var pickingFile = false
     @State private var uploading = false
+    @State private var asking = false // "Ask each time": Queue or Steer now (#11)
     @State private var unsent: SideChatMessage? // not taken by the host: its text is back in the field (#16)
 
     public init(store: FondationStoreViewModel, onClose: @escaping () -> Void = {}, onAddToChat: ((String) -> Void)? = nil,
@@ -4146,6 +4147,7 @@ public struct SideChatView: View {
             SideChatQueue(store: store)
                 .padding(.horizontal, 12)
             composer
+                .modifier(SideChatSendQuestion(isPresented: $asking) { send($0) })
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
         }
@@ -4256,14 +4258,15 @@ public struct SideChatView: View {
         }
     }
 
-    private func send() {
+    private func send(_ followUp: String? = nil) {
         let msg = sidePrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let files = attachments
         guard !msg.isEmpty || !files.isEmpty else { return }
+        if followUp == nil, SideChatMessage.asks(setting: store.followUpSetting, thread: sideThread) { asking = true; return }
         sidePrompt = ""
         attachments = []
         let last = unsent, m = SideChatMessage(text: msg, files: files, parent: store.selectedThreadId, project: store.activeProject?.id,
-                                               provider: store.settings?.defaultProviderInstanceId ?? "claude-default")
+                                               provider: store.settings?.defaultProviderInstanceId ?? "claude-default", followUp: followUp)
         unsent = nil
         Task {
             unsent = await store.sendSideChat(m, last: last)

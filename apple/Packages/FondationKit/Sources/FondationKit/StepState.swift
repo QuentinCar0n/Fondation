@@ -9,14 +9,16 @@ public enum StepState: Equatable, Sendable {
 }
 
 public extension TurnItem {
-    /// nil for what is not a step, or for a step whose provider gives no state (a search).
+    /// nil for what is not a step, or for a step without a known state (a command left in the
+    /// background, a search saved by an older daemon).
     var stepState: StepState? {
         switch kind.type {
         case "command_execution":
             if let code = kind.exitCode { return code == 0 ? .done : .failed }
+            if kind.background == true { return nil }
             // A stopped command keeps no exit code, only the time it took.
             return kind.durationMs == nil ? .running : .stopped
-        case "dynamic_tool", "mcp_tool_call", "subagent", "file_change":
+        case "dynamic_tool", "mcp_tool_call", "subagent", "file_change", "file_search", "web_search":
             switch kind.status ?? "" {
             case "running", "in_progress", "inProgress", "starting", "waiting_for_input", "waiting_for_slot", "waiting_to_start": return .running
             case "failed", "error": return .failed
@@ -36,7 +38,7 @@ public enum CommandOutputWords {
         case .running?: return "Running, no output yet"
         case .stopped?: return "Stopped"
         case .failed?: return "Exit code \(item.kind.exitCode ?? 1)"
-        default: return "No output."
+        default: return item.kind.background == true ? "Started in the background" : "No output."
         }
     }
 

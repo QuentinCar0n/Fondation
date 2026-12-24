@@ -32,11 +32,11 @@ public enum TimelineToolCallFilter {
         return failedStatuses.contains(item.kind.status ?? "")
     }
 
-    /// The tool call is still running: a command of the working run with no exit code yet, or a
+    /// The tool call is still running: a command of the working run that has not ended, or a
     /// running status.
     public static func running(_ item: TurnItem, workingRunId: String?) -> Bool {
         if item.kind.type == "command_execution" {
-            return item.kind.exitCode == nil && item.runId == workingRunId
+            return item.stepState == .running && item.runId == workingRunId
         }
         return runningStatuses.contains(item.kind.status ?? "")
     }

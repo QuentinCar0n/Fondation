@@ -85,13 +85,16 @@ public enum FActivity {
     }
 
     public static func label(_ last: TurnItem?) -> String {
-        guard let k = last?.kind else { return "Working" }
+        guard let last else { return "Working" }
+        let k = last.kind
         switch k.type {
-        case "command_execution": return k.exitCode == nil ? "Running a command" : "Working"
+        case "command_execution": return last.stepState == .running ? "Running a command" : "Working"
         case "file_change": return "Editing a file"
         case "reasoning": return "Thinking"
-        case "web_search": return "Searching the web"
-        case "file_search": return "Searching files"
+        case "web_search", "file_search":
+            // Without a state: a daemon that gives none.
+            guard last.stepState == nil || last.stepState == .running else { return "Working" }
+            return k.type == "web_search" ? "Searching the web" : "Searching files"
         case "dynamic_tool", "mcp_tool_call":
             if let n = k.name, let l = ToolActivity.label(name: n, summary: k.summary, status: k.status) { return l }
             return "Using a tool"

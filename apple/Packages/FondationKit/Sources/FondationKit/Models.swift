@@ -234,6 +234,8 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     public let cwd: String?
     public let exitCode: Int32?
     public let durationMs: UInt64?
+    /// `command_execution`: started in the background, the agent went on. No exit code and no duration.
+    public let background: Bool?
     public let path: String?
     public let status: String?
     public let query: String?
@@ -404,6 +406,7 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
         case detail
         case providerInstanceId = "provider_instance_id"
         case backgroundFork = "background_fork"
+        case background
     }
 }
 

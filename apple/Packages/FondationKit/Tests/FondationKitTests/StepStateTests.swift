@@ -30,6 +30,25 @@ struct StepStateTests {
         #expect(item(["type": "file_change", "path": "a", "status": "failed"]).stepState == .failed)
         #expect(item(["type": "file_change", "path": "a", "status": "modified"]).stepState == .done)
         #expect(item(["type": "web_search", "query": "q"]).stepState == nil)
+        #expect(item(["type": "web_search", "query": "q", "status": "running"]).stepState == .running)
+        #expect(item(["type": "file_search", "query": "q", "status": "completed"]).stepState == .done)
+        #expect(item(["type": "file_search", "query": "q", "status": "stopped"]).stepState == .stopped)
+    }
+
+    @Test func aSearchThatEndedIsNoLongerWhatTheAgentDoes() {
+        func label(_ kind: [String: Any]) -> String { FActivity.label(in: [item(kind)], runId: "r1", naming: true) }
+        #expect(label(["type": "web_search", "query": "q", "status": "running"]) == "Searching the web")
+        #expect(label(["type": "web_search", "query": "q", "status": "completed"]) == "Working")
+        #expect(label(["type": "file_search", "query": "q"]) == "Searching files")
+    }
+
+    @Test func aCommandLeftInTheBackgroundNeitherRunsNorEnded() {
+        let server = item(["type": "command_execution", "command": "npm run dev", "background": true])
+        #expect(server.stepState == nil && server.shownStepState(workingRunId: "r1") == nil)
+        #expect(CommandOutputWords.empty(server) == "Started in the background")
+        #expect(FActivity.label(in: [server], runId: "r1", naming: true) == "Working")
+        #expect(ThreadStatusLine.currentStep([server], runId: "r1") == nil)
+        #expect(!TimelineToolCallFilter.running(server, workingRunId: "r1"))
     }
 
     @Test func theClosedLineNamesTheRunningCommand() {

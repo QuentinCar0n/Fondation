@@ -175,7 +175,7 @@ public struct ThreadStatusLine: Equatable, Sendable {
         if let running = run.first(where: { $0.stepState == .running }) { return step(running) }
         // A step that ended says nothing about now, nor do the ones before it.
         guard let latest = run.first(where: { step($0) != nil }) else { return nil }
-        let ended = latest.stepState != nil && latest.kind.type != "file_change"
+        let ended = latest.kind.background == true || latest.stepState != nil && latest.kind.type != "file_change"
         return ended ? nil : step(latest)
     }
 

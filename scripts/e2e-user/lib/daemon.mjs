@@ -29,8 +29,17 @@ export function ownPlaces(data) {
     FONDATION_BOTS_ROOT: at("bots"), FONDATION_WORKFLOWS_DIR: at("workflows"), FONDATION_NO_PROJECT_DIR: at("no-project"),
     FONDATION_SPEECH_DIR: at("speech-models"), FONDATION_TRIAGE_DIR: at("triage"),
     FONDATION_VAULT_MEMORY: "1", FONDATION_GITHUB_APP_MEMORY: "1", FONDATION_PROVIDER_ENV_STORE: "file",
-    FONDATION_ONEPASS_MCP: at("no-onepass"), FONDATION_OP_PATH: at("no-op"),
+    FONDATION_ONEPASS_MCP: at("no-onepass"), FONDATION_OP_PATH: at("no-op"), FONDATION_CLAUDE_SIGN_IN: "none",
   };
+}
+
+/// The stores of secrets of a run are its own: a scenario cannot give its daemon those of the person at this Mac.
+const SECRETS = ["FONDATION_VAULT_MEMORY", "FONDATION_GITHUB_APP_MEMORY", "FONDATION_PROVIDER_ENV_STORE", "FONDATION_ONEPASS_MCP", "FONDATION_OP_PATH", "FONDATION_CLAUDE_SIGN_IN"];
+
+/// The stores of secrets that `env` does not keep in the run whose data folder is `data`.
+export function secretsOutside(env, data) {
+  const own = ownPlaces(data);
+  return SECRETS.filter((k) => env[k] !== own[k]);
 }
 
 /// The folders that `env` gives to a daemon and that are not under `root`.
@@ -66,6 +75,8 @@ export class Daemon {
     delete env.FONDATION_EMBEDDED;
     const away = placesOutside(env, this.root);
     if (away.length) throw new Error(`refusing to start the bench daemon with a folder outside ${this.root}: ${away.join(", ")}`);
+    const open = secretsOutside(env, this.data);
+    if (open.length) throw new Error(`refusing to start the bench daemon on the secrets of this Mac: ${open.join(", ")}`);
     const fd = fs.openSync(this.log, "a");
     const args = ["--data-dir", this.data, "up", "--port", String(this.port)];
     if (this.share) args.push("--share");

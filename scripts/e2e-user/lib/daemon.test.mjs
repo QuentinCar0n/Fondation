@@ -5,7 +5,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { Daemon, ownPlaces, placesOutside } from "./daemon.mjs";
+import { Daemon, ownPlaces, placesOutside, secretsOutside } from "./daemon.mjs";
 
 const REPO = path.resolve(import.meta.dirname, "../../..");
 const BIN = process.env.E2E_DAEMON_BIN ?? "/tmp/fd-e2e-build/fondationd";
@@ -33,6 +33,20 @@ test("a folder outside the run is refused, and the daemon does not start", async
   assert.deepEqual(placesOutside({ FONDATION_BOTS_ROOT: "/Users/someone/.fondation/bots", FONDATION_SPEECH_DIR: "/run/speech", FONDATION_PORT: "1" }, "/run"), ["FONDATION_BOTS_ROOT=/Users/someone/.fondation/bots"]);
   assert.equal(placesOutside({ FONDATION_BOTS_ROOT: "/run/../home" }, "/run").length, 1);
   assert.equal(placesOutside({ FONDATION_BOTS_ROOT: "" }, "/run").length, 1);
+});
+
+test("a daemon on the vault, the GitHub sign-in or the provider keys of this Mac does not start", async () => {
+  const own = ownPlaces("/run/data");
+  assert.deepEqual(secretsOutside(own, "/run/data"), []);
+  for (const [name, value] of [["FONDATION_VAULT_MEMORY", ""], ["FONDATION_GITHUB_APP_MEMORY", undefined], ["FONDATION_PROVIDER_ENV_STORE", "keychain"], ["FONDATION_ONEPASS_MCP", "/usr/bin/onepass"], ["FONDATION_OP_PATH", "/usr/bin/op"], ["FONDATION_CLAUDE_SIGN_IN", ""]]) {
+    assert.deepEqual(secretsOutside({ ...own, [name]: value }, "/run/data"), [name]);
+  }
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "fd-secrets-"));
+  try {
+    const d = new Daemon({ bin: "/usr/bin/false", root, port: 47999, env: { FONDATION_VAULT_MEMORY: "" } });
+    await assert.rejects(d.start(), /on the secrets of this Mac: FONDATION_VAULT_MEMORY/);
+    assert.equal(d.child ?? null, null);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 /// The daemon itself, with an empty home folder: whatever it writes there, it would write in the real one.

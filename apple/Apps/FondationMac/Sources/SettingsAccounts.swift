@@ -168,11 +168,10 @@ private struct AddAccountSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Add account").textFont(16, weight: .semibold)
-            Picker("Provider", selection: $provider) {
+            FSegmentedPicker("Provider", selection: $provider, showsTitle: true) {
                 Text("Claude").tag("claude")
                 Text("Codex").tag("codex")
             }
-            .pickerStyle(.segmented)
             TextField("Name", text: $name, prompt: Text("Work"))
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("fd.settings.accounts.name")

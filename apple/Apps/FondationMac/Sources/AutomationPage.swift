@@ -679,11 +679,10 @@ struct AutomationSettingsTab: View {
                         .textFont(12.5, design: .monospaced)
                 }
                 row("Projects") {
-                    Picker("", selection: $allProjects) {
+                    FSegmentedPicker("Projects", selection: $allProjects, width: 260) {
                         Text("All projects").tag(true)
                         Text("Selected projects").tag(false)
                     }
-                    .labelsHidden().pickerStyle(.segmented).frame(width: 260)
                 }
                 if !allProjects {
                     VStack(alignment: .leading, spacing: 6) {

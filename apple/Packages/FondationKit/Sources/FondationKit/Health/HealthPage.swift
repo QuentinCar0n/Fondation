@@ -248,12 +248,9 @@ struct HealthTabs: View {
     let platform: HealthPlatform
 
     var body: some View {
-        // Native segmented control: Liquid Glass on iOS 26 and macOS 26.
-        Picker("Section", selection: $tab) {
+        FSegmentedPicker("Section", selection: $tab) {
             ForEach(HealthTab.allCases) { t in Text(t.rawValue).tag(t) }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
         .frame(maxWidth: platform == .mac ? 360 : .infinity, alignment: .leading)
     }
 }

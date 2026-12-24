@@ -30,11 +30,10 @@ struct SidebarRowLayoutSheet: View {
             HStack {
                 Text("Preview").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
                 Spacer()
-                Picker("Preview", selection: $multiEnv) {
+                FSegmentedPicker("Preview", selection: $multiEnv, width: 280) {
                     Text("One environment").tag(false)
                     Text("Multiple environments").tag(true)
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 280)
                 SButton("Randomize") { sample = (sample + 1) % Self.samples.count }
             }
             preview

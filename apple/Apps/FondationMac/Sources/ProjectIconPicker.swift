@@ -138,13 +138,11 @@ struct ProjectIconPickerSheet: View {
                 Text("Choose an icon, emoji, or monogram.").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
             }
             preview
-            Picker("Icon type", selection: $tab) {
+            FSegmentedPicker("Icon type", selection: $tab) {
                 Text("Icons").tag("icons")
                 Text("Emoji").tag("emoji")
                 Text("Monogram").tag("monogram")
             }
-            .pickerStyle(.segmented).labelsHidden()
-            .accessibilityLabel("Icon type")
             if tab != "emoji" { colorRow }
             Group {
                 switch tab {

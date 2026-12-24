@@ -910,17 +910,15 @@ struct PullRequestDetailPage: View {
     private func composer(_ d: PullRequestFullDetail) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Picker("Composer mode", selection: $composerMode) {
+                FSegmentedPicker("Composer mode", selection: $composerMode) {
                     Text("Comment").tag("comment")
                     Text(pendingLineComments.isEmpty ? "Review" : "Review (\(pendingLineComments.count))").tag("review")
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
                 Spacer()
-                Picker("Markdown editor mode", selection: $composerPreview) {
+                FSegmentedPicker("Markdown editor mode", selection: $composerPreview) {
                     Text("Write").tag(false)
                     Text("Preview").tag(true)
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
                 Button { composerOpen = false } label: { Image(systemName: "xmark").glyphFont(11) }
                     .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
                     .help("Close composer").accessibilityLabel("Close composer")

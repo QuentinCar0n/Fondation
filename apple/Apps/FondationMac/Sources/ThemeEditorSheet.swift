@@ -43,12 +43,10 @@ struct ThemeEditorSheet: View {
                                 .accessibilityLabel("Theme name")
                         }
                         section("Appearance") {
-                            Picker("Theme appearance", selection: $appearance) {
+                            FSegmentedPicker("Theme appearance", selection: $appearance, width: 180) {
                                 Text("Light").tag("light")
                                 Text("Dark").tag("dark")
                             }
-                            .pickerStyle(.segmented).labelsHidden().frame(width: 180)
-                            .accessibilityLabel("Theme appearance")
                         }
                         section("Colors", detail: "Two colors, rest derived") {
                             colorRow("Accent", $accent)

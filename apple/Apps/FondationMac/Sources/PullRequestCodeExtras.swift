@@ -172,12 +172,10 @@ struct PrCodeToolbar: View {
                     .textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
             }
             Spacer()
-            Picker("Diff layout", selection: $layout) {
+            FSegmentedPicker("Diff layout", selection: $layout, symbols: true) {
                 Image(systemName: "rectangle.split.1x2").tag("stacked").help("Stacked diff view").accessibilityLabel("Stacked diff view")
                 Image(systemName: "rectangle.split.2x1").tag("split").help("Split diff view").accessibilityLabel("Split diff view")
             }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-            .accessibilityLabel("Diff layout")
             Menu {
                 Button(hideWhitespace ? "Show whitespace changes" : "Hide whitespace changes") { hideWhitespace.toggle() }
                 Button(wrap ? "Disable line wrapping" : "Enable line wrapping") { wrap.toggle() }

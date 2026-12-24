@@ -55,6 +55,34 @@ import UIKit
         #expect(ControlTextSize.points(.small, scale: 0.75) == 10)
     }
 
+    /// A menu opened at another Text size, then at the default one again.
+    @Test func theMenusFollowTheMacSettingAndGoBack() {
+        let menu = NSMenu()
+        let usual = menu.font.pointSize
+        MenuTextSize.apply(to: menu, scale: 1)
+        #expect(menu.font.pointSize == usual)
+        MenuTextSize.apply(to: menu, scale: 1.25)
+        MenuTextSize.apply(to: menu, scale: 1.25) // opened twice, grown once
+        #expect(menu.font.pointSize == TextGrowth.points(usual, macScale: 1.25))
+        MenuTextSize.apply(to: menu, scale: 1)
+        #expect(menu.font.pointSize == usual)
+    }
+
+    /// As the native segmented control: equal segments, or each its own width when they do not fit.
+    @Test func theSegmentsShareTheWidthOfTheWidestWhenTheyFit() {
+        #expect(SegmentWidths.fit([53, 85, 89], in: nil) == [89, 89, 89])
+        #expect(SegmentWidths.fit([53, 85, 89], in: 267) == [89, 89, 89])
+        #expect(SegmentWidths.fit([128, 158], in: 280) == [128, 158])
+        #expect(SegmentWidths.fit([], in: 100).isEmpty)
+    }
+
+    @Test func theArrowKeysStopAtTheEndsOfTheSegments() {
+        #expect(SegmentWidths.neighbour(of: "b", in: ["a", "b", "c"], step: 1) == "c")
+        #expect(SegmentWidths.neighbour(of: "a", in: ["a", "b", "c"], step: -1) == nil)
+        #expect(SegmentWidths.neighbour(of: "c", in: ["a", "b", "c"], step: 1) == nil)
+        #expect(SegmentWidths.neighbour(of: "x", in: ["a", "b", "c"], step: 1) == nil)
+    }
+
     /// The sizes in the table are those of the system, so nothing jumps when the setting leaves its default.
     @Test func theControlSizesAreThoseOfTheSystem() {
         let sizes: [(ControlSize, NSControl.ControlSize)] = [(.mini, .mini), (.small, .small), (.regular, .regular), (.large, .large)]

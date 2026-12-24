@@ -10,7 +10,7 @@ struct DiagnosticsPanels: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker("Diagnostics section", selection: $tab) {
+            FSegmentedPicker("Diagnostics section", selection: $tab, width: 600) {
                 Text("Processes").tag("processes")
                 Text("Resource monitor").tag("monitor")
                 Text("Resource History").tag("history")
@@ -18,7 +18,6 @@ struct DiagnosticsPanels: View {
                 Text("OpenTelemetry").tag("otel")
                 Text("Crashes").tag("crashes")
             }
-            .pickerStyle(.segmented).labelsHidden().frame(width: 600)
             if !store.isConnected {
                 Text("Connect an environment to see diagnostics.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             }

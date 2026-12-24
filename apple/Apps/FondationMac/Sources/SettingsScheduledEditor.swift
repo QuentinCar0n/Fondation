@@ -426,14 +426,12 @@ struct ScheduledTaskEditorSheet: View {
             HStack {
                 Text("Schedule").settingsFont(13, .medium)
                 Spacer()
-                Picker("Schedule type", selection: Binding(get: { o.mode }, set: { setMode($0) })) {
+                FSegmentedPicker("Schedule type", selection: Binding(get: { o.mode }, set: { setMode($0) })) {
                     Text("At a time").tag("fixed_time")
                     Text("Once").tag("once")
                     Text("Every interval").tag("interval")
                     Text("On webhook").tag("webhook")
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .accessibilityLabel("Schedule type")
             }
             switch o.mode {
             case "webhook":

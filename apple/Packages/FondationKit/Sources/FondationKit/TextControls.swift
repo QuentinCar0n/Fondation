@@ -8,8 +8,8 @@ import SwiftUI
 //
 // A button with no style takes it from `appTextSize`, set once at the root of the window. A button
 // with a style, a menu or a picker asks for it with `fBorderedButton`, `fGlassButton` or
-// `controlText`. The segments of `.pickerStyle(.segmented)` take no font at all: they stay at 13
-// points, `SSegmented` in the settings follows the text size.
+// `controlText`. The segments of `.pickerStyle(.segmented)` take no font at all and stay at 13
+// points: use `FSegmentedPicker`.
 
 /// Sizes of the text in the controls of the Mac.
 enum ControlTextSize {
@@ -117,3 +117,35 @@ public extension View {
     }
     #endif
 }
+
+#if os(macOS)
+/// The entries of an open menu at the size of the app's text. The Mac draws them at 13 points unless
+/// the menu has a font, and SwiftUI gives it none: it is set when the menu opens, for every menu of
+/// the app at once. The menu bar keeps the size of the system, as in the other apps.
+@MainActor
+public enum MenuTextSize {
+    /// Size each menu came with, to go back to it with the setting.
+    private static let sizes = NSMapTable<NSMenu, NSNumber>.weakToStrongObjects()
+    private static var observer: NSObjectProtocol?
+
+    public static func start() {
+        guard observer == nil else { return }
+        // On no queue: the font has to be there before the menu takes its size.
+        observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+            nonisolated(unsafe) let menu = note.object as? NSMenu
+            MainActor.assumeIsolated {
+                guard let menu, menu !== NSApp.mainMenu else { return }
+                apply(to: menu, scale: AppFonts.load().textScale)
+            }
+        }
+    }
+
+    static func apply(to menu: NSMenu, scale: CGFloat) {
+        let usual = sizes.object(forKey: menu).map { CGFloat($0.doubleValue) } ?? menu.font.pointSize
+        let size = TextGrowth.points(usual, macScale: scale)
+        guard menu.font.pointSize != size else { return }
+        sizes.setObject(NSNumber(value: Double(usual)), forKey: menu)
+        menu.font = .menuFont(ofSize: size)
+    }
+}
+#endif

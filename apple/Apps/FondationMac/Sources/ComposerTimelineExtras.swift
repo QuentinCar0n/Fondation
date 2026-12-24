@@ -1707,12 +1707,10 @@ struct AddProjectToMachineDialog: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Clone over").textFont(13, weight: .medium)
             if source?.sshUrl != nil, source?.httpsUrl != nil {
-                Picker("Clone protocol", selection: $protocolChoice) {
+                FSegmentedPicker("Clone protocol", selection: $protocolChoice) {
                     Text("SSH").tag("ssh")
                     Text("HTTPS").tag("https")
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .accessibilityLabel("Clone protocol")
             }
             Text(cloneURL ?? (source == nil ? "…" : "No remote")).textFont(11, design: .monospaced)
                 .foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1).truncationMode(.middle)

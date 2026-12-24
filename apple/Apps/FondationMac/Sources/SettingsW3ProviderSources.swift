@@ -250,10 +250,9 @@ struct AddTextGeneratorSheet: View {
                 HStack { Spacer(); SButton("Done", prominent: true) { onDone(g) } }
             } else {
                 Text("Service").settingsFont(12, .medium)
-                Picker("Service", selection: $preset) {
+                FSegmentedPicker("Service", selection: $preset) {
                     ForEach(Self.presets, id: \.id) { Text($0.label).tag($0.id) }
                 }
-                .pickerStyle(.segmented).labelsHidden()
                 .onChange(of: preset) { _, p in baseUrl = Self.presets.first { $0.id == p }?.url ?? ""; error = nil }
                 if preset == "custom" {
                     Text("Base URL").settingsFont(12, .medium)

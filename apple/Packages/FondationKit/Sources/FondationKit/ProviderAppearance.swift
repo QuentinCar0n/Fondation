@@ -190,20 +190,16 @@ public struct ProviderAppearanceEditor<Logo: View>: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Typography").textFont(13, weight: .medium).foregroundStyle(.secondary)
-                Picker("Font", selection: Binding(get: { appearance.fontDesign ?? "default" },
-                                                  set: { appearance.fontDesign = $0 == "default" ? nil : $0 })) {
+                FSegmentedPicker("Font", selection: Binding(get: { appearance.fontDesign ?? "default" },
+                                                            set: { appearance.fontDesign = $0 == "default" ? nil : $0 }), showsTitle: true) {
                     ForEach(ProviderAppearance.fontDesigns, id: \.id) { d in
                         Text(d.label).textFont(13, design: ProviderAppearance(fontDesign: d.id).swiftUIDesign).tag(d.id)
                     }
                 }
-                .pickerStyle(.segmented)
-                .accessibilityLabel("Typography")
-                Picker("Weight", selection: Binding(get: { appearance.fontWeight ?? "regular" },
-                                                    set: { appearance.fontWeight = $0 == "regular" ? nil : $0 })) {
+                FSegmentedPicker("Weight", selection: Binding(get: { appearance.fontWeight ?? "regular" },
+                                                              set: { appearance.fontWeight = $0 == "regular" ? nil : $0 }), showsTitle: true) {
                     ForEach(ProviderAppearance.fontWeights, id: \.id) { w in Text(w.label).tag(w.id) }
                 }
-                .pickerStyle(.segmented)
-                .accessibilityLabel("Weight")
             }
         }
     }

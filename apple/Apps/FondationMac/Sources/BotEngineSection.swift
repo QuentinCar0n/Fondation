@@ -123,12 +123,10 @@ struct BotEngineSection: View {
 
     private var kindRow: some View {
         row("Engine", style == .settings ? (showsNative ? "The daemon calls the vendor's API with your key and counts what it costs." : "The agent that runs the bot's turns, as for a chat.") : "") {
-            Picker("Engine", selection: Binding(get: { showsNative ? "native" : "provider" }, set: { switchKind($0) })) {
+            FSegmentedPicker("Engine", selection: Binding(get: { showsNative ? "native" : "provider" }, set: { switchKind($0) })) {
                 Text("Provider").tag("provider")
                 Text("Native API").tag("native")
             }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-            .accessibilityLabel("Engine")
         } below: {
             fieldRefusal(.engine)
         }

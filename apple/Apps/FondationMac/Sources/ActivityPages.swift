@@ -3080,13 +3080,11 @@ struct WorkflowsPage: View {
                 }
                 .accessibilityLabel("Environment")
             }
-            Picker("How to show workflows", selection: $view) {
+            FSegmentedPicker("How to show workflows", selection: $view) {
                 Text("Runs").tag("runs")
                 Text("Questions").tag("questions")
                 Text("Definitions").tag("definitions")
             }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-            .accessibilityLabel("How to show workflows")
         }
         .padding(.horizontal, 20).frame(height: 52)
     }
@@ -3149,12 +3147,10 @@ struct WorkflowsPage: View {
                     .keyboardShortcut(.cancelAction)
                 }
                 Spacer()
-                Picker("Runs to show", selection: $runScope) {
+                FSegmentedPicker("Runs to show", selection: $runScope) {
                     Text("Needs you").tag("queue")
                     Text("All runs").tag("all")
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .accessibilityLabel("Runs to show")
             }
             .padding(.horizontal, 20).padding(.top, 10)
             if let linkProblem {

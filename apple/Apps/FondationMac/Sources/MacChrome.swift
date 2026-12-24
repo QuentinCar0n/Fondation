@@ -1088,12 +1088,10 @@ struct CustomSnoozeDialog: View {
 
     var body: some View {
         SidebarDialog(title: "Custom snooze", subtitle: "Choose when snoozed chats return to your inbox.", onClose: onClose) {
-            Picker("Schedule type", selection: $mode) {
+            FSegmentedPicker("Schedule type", selection: $mode) {
                 Text("Date and time").tag("date")
                 Text("Duration").tag("duration")
             }
-            .pickerStyle(.segmented).labelsHidden()
-            .accessibilityLabel("Schedule type")
             .onChange(of: mode) { _, _ in error = nil }
             if mode == "date" {
                 HStack(alignment: .top, spacing: 12) {

@@ -111,13 +111,11 @@ struct HealthMetricDetail: View {
     }
 
     private var picker: some View {
-        Picker("Range", selection: Binding(get: { span }, set: { r in withAnimation(DataMotion.change) { span = r } })) {
+        FSegmentedPicker("Range", selection: Binding(get: { span }, set: { r in withAnimation(DataMotion.change) { span = r } })) {
             ForEach(HealthDetailRange.allCases) { r in
                 Text(r.rawValue).tag(r).accessibilityLabel(r.spoken)
             }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
         .frame(maxWidth: platform == .mac ? 400 : .infinity)
     }
 

@@ -19,6 +19,6 @@ struct AppFontsRoot: ViewModifier {
         // The stored values (not the defaults above) decide: a key never set keeps each view's own size.
         let fonts = AppFonts.load()
         _ = (textSize, monoFamily, codeSize, separate, promptFamily, promptSize, terminalFamily, terminalSize, renderMath)
-        return content.appTextSize(fonts)
+        return content.appTextSize(fonts).onAppear { MenuTextSize.start() }
     }
 }

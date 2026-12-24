@@ -465,7 +465,7 @@ struct AddEnvironmentSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add computer").textFont(16, weight: .semibold)
-            Picker("Connection", selection: $mode) {
+            FSegmentedPicker("Connection", selection: $mode, width: 240) {
                 Text("Remote link").tag("link")
                 Text("SSH").tag("ssh")
             }

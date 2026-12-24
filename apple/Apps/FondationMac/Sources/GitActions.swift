@@ -408,23 +408,21 @@ struct PublishDialog: View {
             } else if step == 0 {
                 Text("Pick where to host it, then point us at a repo to push to.").textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
                 Text("Provider").textFont(12, weight: .medium)
-                Picker("Provider", selection: $provider) {
+                FSegmentedPicker("Provider", selection: $provider) {
                     Text("GitHub").tag("github")
                     Text("GitLab").tag("gitlab")
                     Text("Other").tag("other")
                 }
-                .pickerStyle(.segmented).labelsHidden().accessibilityLabel("Provider")
                 HStack { Button("Cancel", action: onClose); Spacer(); Button("Next") { step = 1 }.keyboardShortcut(.defaultAction) }
             } else {
                 Text("Repository").textFont(12, weight: .medium)
                 TextField(provider == "github" ? "\(name) (or a URL)" : "git@host:owner/\(name).git", text: $repository)
                     .textFieldStyle(.roundedBorder).accessibilityLabel("Repository")
                 Text("Visibility").textFont(12, weight: .medium)
-                Picker("Visibility", selection: $isPublic) {
+                FSegmentedPicker("Visibility", selection: $isPublic) {
                     Text("Private").tag(false)
                     Text("Public").tag(true)
                 }
-                .pickerStyle(.segmented).labelsHidden().accessibilityLabel("Visibility")
                 if isPublic { Text("Anyone on the web").textFont(12).foregroundStyle(FStyle.textMuted(scheme)) }
                 DisclosureGroup("Advanced", isExpanded: $advanced) {
                     HStack(spacing: 12) {
@@ -434,8 +432,7 @@ struct PublishDialog: View {
                         }
                         VStack(alignment: .leading) {
                             Text("Protocol").textFont(12, weight: .medium)
-                            Picker("Protocol", selection: $proto) { Text("SSH").tag("ssh"); Text("HTTPS").tag("https") }
-                                .pickerStyle(.segmented).labelsHidden().accessibilityLabel("Protocol")
+                            FSegmentedPicker("Protocol", selection: $proto) { Text("SSH").tag("ssh"); Text("HTTPS").tag("https") }
                         }
                     }
                     .padding(.top, 6)

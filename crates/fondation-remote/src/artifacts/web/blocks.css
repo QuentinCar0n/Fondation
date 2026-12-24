@@ -65,12 +65,12 @@
 .fd-timeline time{display:block;font-size:.8rem;color:var(--fd-ink-2);font-variant-numeric:tabular-nums}
 .fd-timeline b{display:block;font-weight:600}
 .fd-timeline span{font-size:.9rem;color:var(--fd-ink-2)}
-.fd-form{display:grid;gap:.9rem}
+.fd-form{display:grid;grid-template-columns:minmax(0,1fr);gap:.9rem}
 .fd-form label{display:grid;gap:.3em;font-size:.88rem;font-weight:500}
 .fd-form :is(input,select,textarea){width:100%;min-width:0;min-height:44px;padding:.5em .7em;font:400 max(16px,1rem) var(--fd-font);color:var(--fd-ink);background:var(--fd-inset);border:1px solid var(--fd-line);border-radius:var(--fd-radius-in)}
-.fd-form select:not([multiple],[size]){appearance:none;padding-right:2.2em;background-image:linear-gradient(45deg,transparent 50%,var(--fd-ink-2) 50%),linear-gradient(-45deg,transparent 50%,var(--fd-ink-2) 50%);background-size:6px 6px;background-position:calc(100% - 20px) 50%,calc(100% - 14px) 50%;background-repeat:no-repeat}
+.fd-form select:not([multiple],[size]){appearance:none;padding-right:2.2em;background-image:linear-gradient(45deg,transparent 50%,var(--fd-ink-2) 50%),linear-gradient(-45deg,transparent 50%,var(--fd-ink-2) 50%);background-size:.36em .36em;background-position:calc(100% - 1.18em) 50%,calc(100% - .82em) 50%;background-repeat:no-repeat}
 .fd-form label:has(>:is([type=checkbox],[type=radio])){display:flex;align-items:center;gap:.6em;min-height:44px;font-size:1rem;font-weight:400}
 .fd-form :is([type=checkbox],[type=radio]){width:1.3rem;height:1.3rem;min-height:0;margin:0;flex:none;accent-color:var(--fd-accent)}
-.fd-form button{min-height:44px;padding:.5em 1em;border:0;border-radius:var(--fd-radius-in);background:var(--fd-accent);color:var(--fd-on-accent);font:600 1rem var(--fd-font)}
+.fd-form button{min-height:44px;padding:.5em min(1em,6vw);border:0;border-radius:var(--fd-radius-in);background:var(--fd-accent);color:var(--fd-on-accent);font:600 1rem var(--fd-font)}
 .fd-form button[hidden]{display:none}
 .fd-form :focus-visible{outline:2px solid var(--fd-accent);outline-offset:2px}

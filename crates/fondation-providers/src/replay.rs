@@ -479,7 +479,7 @@ impl ProviderAdapter for ReplayAdapter {
             }))
             .await;
 
-        // `/coordinate` (#12) and `/learn` (#15): the agent calls the tools of its session once per
+        // `/coordinate` (#12), `/learn` (#15) and `/chats` (#28): the agent calls the tools of its session once per
         // following line, then ends its turn (replay_coordinate.rs).
         if let Some(text) = coordinate::answer(&req.session_mcp.servers, &req.text).await {
             let _ = tx

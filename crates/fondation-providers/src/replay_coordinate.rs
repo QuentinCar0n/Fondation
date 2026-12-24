@@ -2,8 +2,10 @@
 //! `agent_start` on its session's `fondation-agents` MCP server once per line after the trigger,
 //! as a real model would, then ends its turn. Each line is a sub-agent's task (`/question` in a
 //! task makes that sub-agent ask the user). `/learn` (#15) calls `memory_remember` the same way,
-//! once per line: what the person did not ask for waits for their review. For the E2E bench and
-//! manual tests.
+//! once per line: what the person did not ask for waits for their review. `/chats` (#28), in the main
+//! chat: each line after it is an order for another chat ([`Order`]), done with `chat_send`,
+//! `chat_stop` or `chat_start`, the line itself as the person's words. For the E2E bench and manual
+//! tests.
 
 use std::time::Duration;
 
@@ -37,7 +39,18 @@ pub(crate) async fn answer(servers: &[SessionMcpServer], text: &str) -> Option<S
             Err(e) => format!("Could not start sub-agents: {e}"),
         });
     }
-    if !(text.lines()).any(|l| l.trim().eq_ignore_ascii_case("/learn")) {
+    let says = |trigger: &str| (text.lines()).any(|l| l.trim().eq_ignore_ascii_case(trigger));
+    if says("/chats") {
+        let mut done = Vec::new();
+        for (i, line) in lines_after(text, "/chats").iter().enumerate() {
+            done.push(match carry_out(servers, 2 * i + 1, line).await {
+                Ok(text) => text,
+                Err(e) => format!("Could not do \"{line}\": {e}"),
+            });
+        }
+        return Some(done.join("\n\n"));
+    }
+    if !says("/learn") {
         return None;
     }
     let facts = lines_after(text, "/learn");
@@ -79,6 +92,68 @@ async fn propose_all(servers: &[SessionMcpServer], facts: &[String]) -> Result<(
         .await?;
     }
     Ok(())
+}
+
+/// What a line after `/chats` asks for.
+#[derive(Debug, PartialEq)]
+enum Order<'a> {
+    /// `Tell <title>: <message>`
+    Tell(&'a str, &'a str),
+    /// `Stop <title>`
+    Stop(&'a str),
+    /// `Start <title> in <project>: <task>`
+    Start(&'a str, &'a str, &'a str),
+}
+
+fn order(line: &str) -> Option<Order<'_>> {
+    let (verb, rest) = line.split_once(' ')?;
+    match verb.to_lowercase().as_str() {
+        "tell" => rest.split_once(": ").map(|(chat, m)| Order::Tell(chat, m)),
+        "stop" => Some(Order::Stop(rest.trim_end_matches('.'))),
+        "start" => {
+            let (head, task) = rest.split_once(": ")?;
+            let (title, project) = head.rsplit_once(" in ")?;
+            Some(Order::Start(title, project, task))
+        }
+        _ => None,
+    }
+}
+
+/// The id of the chat `title` in the text of `chat_list`: `- [state] "title" (id) in project, ...`.
+fn chat_id<'a>(list: &'a str, title: &str) -> Option<&'a str> {
+    let row = format!("\"{title}\" (");
+    let (_, rest) = list.split_once(&row)?;
+    rest.split_once(')').map(|(id, _)| id)
+}
+
+/// Does one line and says so. It uses the call ids `id` and `id + 1`.
+async fn carry_out(servers: &[SessionMcpServer], id: usize, line: &str) -> Result<String, String> {
+    const SERVER: &str = "fondation-agents";
+    let find = async |title: &str| {
+        let list = call(servers, SERVER, id, "chat_list", json!({ "limit": 100 })).await?;
+        chat_id(&list, title)
+            .map(String::from)
+            .ok_or_else(|| format!("there is no chat {title}."))
+    };
+    let (tool, arguments, said) = match order(line).ok_or("it is no order for a chat.")? {
+        Order::Tell(chat, text) => (
+            "chat_send",
+            json!({ "chat": find(chat).await?, "text": text, "person_words": line }),
+            format!("Sent to {chat}."),
+        ),
+        Order::Stop(chat) => (
+            "chat_stop",
+            json!({ "chat": find(chat).await?, "person_words": line }),
+            format!("Stopped {chat}."),
+        ),
+        Order::Start(title, project, task) => (
+            "chat_start",
+            json!({ "title": title, "project": project, "task": task }),
+            format!("Started {title}."),
+        ),
+    };
+    call(servers, SERVER, id + 1, tool, arguments).await?;
+    Ok(said)
 }
 
 /// The text a tool of one of the session's servers answers.
@@ -166,5 +241,29 @@ mod tests {
             lines_after("From the team\n/learn\nStaging runs at night.", "/learn"),
             vec!["Staging runs at night."]
         );
+    }
+
+    #[test]
+    fn a_line_after_chats_is_an_order_for_a_chat() {
+        assert_eq!(
+            order("Tell Ship the site: Use the staging host first."),
+            Some(Order::Tell("Ship the site", "Use the staging host first."))
+        );
+        assert_eq!(
+            order("Stop Index the site."),
+            Some(Order::Stop("Index the site"))
+        );
+        assert_eq!(
+            order("Start Check in on links in notes-app: Look for dead links."),
+            Some(Order::Start(
+                "Check in on links",
+                "notes-app",
+                "Look for dead links."
+            ))
+        );
+        assert_eq!(order("Hello there"), None);
+        let list = "Other chats now: 2 running.\n- [running] \"Ship\" (thr_1) in Web, for 2 min\n- [running] \"Ship the site\" (thr_2) in Web, for 2 min";
+        assert_eq!(chat_id(list, "Ship the site"), Some("thr_2"));
+        assert_eq!(chat_id(list, "Alpha"), None);
     }
 }

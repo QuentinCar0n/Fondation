@@ -196,5 +196,9 @@ schemes:
       config: Debug
       targets:
         - FondationMobileUITests
+      # Xcode films every run into the simulator (tmp/Attachments, up to 400 MB) and only cleans up after a run that
+      # ends by itself: the bench stops its runner, so nothing ever went. The bench takes its own pictures and films.
+      captureScreenshotsAutomatically: false
+      preferredScreenCaptureFormat: screenshots
     archive:
       config: Release

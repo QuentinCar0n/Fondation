@@ -29,7 +29,7 @@ import uniffi.fondation_client_core.MachineLink
 val ConnectArea = Area("connect") {
     screen<Route.Pairing> { PairingRoute(it.link) }
     screen<Route.Account> { AccountRoute() }
-    screen<Route.SignIn> { AccountRoute() }
+    screen<Route.SignIn> { SignInSheet(graph.account, navigator) }
     screen<Route.DeviceApproval> { AccountRoute() }
     screen<Route.Profile> { AccountRoute() }
     screen<Route.ProfilePhoto> { AccountRoute() }

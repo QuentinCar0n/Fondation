@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.fondation.android.AppGraph
 import app.fondation.android.R
+import app.fondation.android.data.AccountRepository
 import app.fondation.android.ui.components.AlertButton
 import app.fondation.android.ui.components.FondationAlert
 import app.fondation.android.ui.components.InfoAlert
@@ -48,15 +50,33 @@ import uniffi.fondation_client_core.pairingTexts
 
 private const val OPT_OUT = "fondation.mobile.connectOnboarding.optOut."
 
-/** Reads the account while the app is in front, in every state of the app. */
+/** Reads the account while the app is in front, in every state of the app, and hurries a connection lost in the background. */
 @Composable
 fun FollowAccount(graph: AppGraph) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(graph, lifecycle) {
+        var first = true
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (!first && graph.repository.chosen.value != null && graph.repository.connection.value == ConnectionState.OFFLINE) graph.launch { repository.retryNow() }
+            first = false
             val job = graph.account.follow()
             try { awaitCancellation() } finally { job.cancel() }
         }
+    }
+}
+
+/** "Sign in", from the header of the list. It closes once somebody is signed in. */
+@Composable
+fun SignInSheet(account: AccountRepository, navigator: Navigator) {
+    val state by account.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.signedIn) { if (state.signedIn) navigator.back() }
+    LaunchedEffect(Unit) { account.reload() }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        SheetHeader(
+            stringResource(R.string.title_sign_in), leading = { LinkButton(stringResource(R.string.cancel), navigator::back, weight = FontWeight.Normal) },
+            trailing = { LinkButton(stringResource(R.string.settings), { navigator.back(); navigator.shell.openSettings() }) },
+        )
+        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(20.dp)) { SignInPage(state, account) }
     }
 }
 

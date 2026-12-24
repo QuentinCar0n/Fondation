@@ -51,4 +51,8 @@
     <string name="home_share_gone">The shared content is no longer in the inbox. You can continue editing this task draft.</string>
     <string name="home_opens_settings">Opens settings and your Fondation account.</string>
     <string name="home_place">Where the chat starts</string>
+    <string name="home_account">Account, %1$s</string>
+    <string name="home_signed_out">Account, signed out</string>
+    <string name="home_opens_account">Opens your account and settings.</string>
+    <string name="home_opens_sign_in">Opens sign-in.</string>
 </resources>

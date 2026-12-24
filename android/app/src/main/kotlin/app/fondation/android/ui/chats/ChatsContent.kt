@@ -95,7 +95,12 @@ class ChatsController(
         viewModel.visited(row.id)
         navigator.openThread(row.id)
     }
-    fun openIssues(row: ChatRow) = open(row)
+    /** One issue opens; several are in the thread, which lists them. */
+    fun openIssues(row: ChatRow) {
+        val number = state.extras.issues[row.id].orEmpty().singleOrNull()?.number ?: return open(row)
+        viewModel.visited(row.id)
+        navigator.open(Route.Issue(row.projectId, number))
+    }
     fun newChat(projectId: String) = navigator.shell.openDraft(projectId)
     /** The branch is checked out first, then the chat starts there. */
     fun newChatOnBranch(projectId: String, branch: String) {

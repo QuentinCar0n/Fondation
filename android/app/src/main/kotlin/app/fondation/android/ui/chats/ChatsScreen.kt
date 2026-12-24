@@ -53,6 +53,7 @@ import app.fondation.android.ui.components.SheetSize
 import app.fondation.android.ui.components.ToastAction
 import app.fondation.android.ui.shell.LocalSelectedDetail
 import app.fondation.android.ui.shell.LocalTabBarHeight
+import app.fondation.android.ui.home.ListAccountButton
 import app.fondation.android.ui.pairing.ConnectionChip
 import app.fondation.android.ui.shell.LocalGraph
 import app.fondation.android.ui.shell.LocalTablet
@@ -82,6 +83,7 @@ fun ChatsScreen(viewModel: ChatsViewModel, navigator: Navigator, modifier: Modif
     var searching by rememberSaveable { mutableStateOf(false) }
     var ask by remember { mutableStateOf<ChatAsk?>(null) }
     val retry = stringResource(R.string.try_again)
+    val account by graph.account.state.collectAsStateWithLifecycle()
     val unsent by graph.tasks.unsent.collectAsStateWithLifecycle()
     var discarding by remember { mutableStateOf<UnsentTask?>(null) }
     LaunchedEffect(shell.listOpen, shell.chats) { graph.tasks.refresh() }
@@ -113,10 +115,10 @@ fun ChatsScreen(viewModel: ChatsViewModel, navigator: Navigator, modifier: Modif
     val density = LocalDensity.current
     FondationPage(
         modifier,
-        title = { if (tablet) BrandTitle() else Box(Modifier.weight(1f), Alignment.Center) { PageTitle(stringResource(R.string.product)) } },
+        title = { if (tablet) BrandTitle() else Box(Modifier.weight(1f), Alignment.Center) { PageTitle(account.name ?: stringResource(R.string.product)) } },
         leading = {
             if (!tablet) {
-                RoundBarButton(Sym.Account, stringResource(R.string.settings), { navigator.shell.openSettings() }, size = 19)
+                ListAccountButton(account) { if (account.loaded && !account.signedIn) navigator.open(Route.SignIn) else navigator.shell.openSettings() }
                 NotificationsButton(0, { navigator.open(Route.NotificationInbox) })
             }
         },

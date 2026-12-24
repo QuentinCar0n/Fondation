@@ -50,7 +50,7 @@ sealed interface Route : NavKey {
     @Serializable data object Welcome : Cover
     @Serializable data object WhatsNew : FullSheet
     @Serializable data object Account : Route
-    @Serializable data object SignIn : Route
+    @Serializable data object SignIn : FullSheet
     @Serializable data object DeviceApproval : Route
     @Serializable data object Profile : Route
     @Serializable data object ProfilePhoto : FullSheet

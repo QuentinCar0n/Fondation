@@ -42,12 +42,14 @@ import app.fondation.android.ui.chats.MenuItem
 import app.fondation.android.ui.chats.PagedMenu
 import app.fondation.android.ui.components.NO_PROJECT_ID
 import app.fondation.android.ui.components.ProjectIcon
+import app.fondation.android.ui.components.RoundBarButton
 import app.fondation.android.ui.components.Spinner
 import app.fondation.android.ui.components.Symbol
 import app.fondation.android.ui.components.Wordmark
 import app.fondation.android.ui.components.pressable
 import app.fondation.android.ui.pairing.ProfileAvatar
 import app.fondation.android.ui.symbols.Sym
+import app.fondation.android.ui.theme.Dimens
 import app.fondation.android.ui.theme.Fondation
 import app.fondation.android.ui.theme.Type
 import app.fondation.android.ui.theme.tabular
@@ -85,6 +87,16 @@ fun AccountPicture(account: AccountState, size: Int) {
     val ring = Modifier.border(0.5.dp, c.fg.copy(alpha = 0.08f), CircleShape)
     if (account.signedIn && account.overview != null) ProfileAvatar(account, size, ring)
     else Box(Modifier.size(size.dp).background(c.fg.copy(alpha = 0.08f), CircleShape).then(ring), Alignment.Center) { Symbol(Sym.PersonFilled, size * 0.42f, tint = c.fg) }
+}
+
+/** Who is signed in, in the header of the list. A person when nobody is: it opens the sign-in. */
+@Composable
+fun ListAccountButton(account: AccountState, onOpen: () -> Unit) {
+    val out = account.loaded && !account.signedIn
+    val spoken = if (out) stringResource(R.string.home_signed_out) else stringResource(R.string.home_account, account.name ?: stringResource(R.string.product))
+    val hint = stringResource(if (out) R.string.home_opens_sign_in else R.string.home_opens_account)
+    if (out || account.overview == null) RoundBarButton(Sym.Account, spoken, onOpen, size = 19)
+    else Box(Modifier.size(Dimens.roundButton).pressable(onOpen, label = hint).semantics(mergeDescendants = true) { contentDescription = spoken }, Alignment.Center) { AccountPicture(account, 40) }
 }
 
 /** The latest chats over the composer, one line each. */

@@ -196,6 +196,7 @@ Endpoints: `GET /health` -> `{"ok":true}`. `POST /cmd` with one JSON command, an
 | `audit` | | `app.performAccessibilityAudit()` (iOS 17+), issues collected without failing the test: `ok` = no issue, `value` = `[{type, element, description}]` (`element` = identifier, else label), `error` = `"<n> issues"`. |
 | `rotate` | `orientation` (`portrait`, `landscape`, `landscapeRight`, `upsideDown`) | Device orientation (G5). |
 | `allowNotifications` | none | Opens Settings › Notifications in the app, turns on Device Notifications and taps Allow on the system prompt; does nothing when already allowed (C5: `simctl privacy` has no notifications service). |
+| `systemButton` | `labels` (default `Allow`, `OK`), `timeout_ms` | Taps the first of these buttons that the system shows over the app: the permission of the first use of Face ID, or its Cancel (#2). The value is the text of the alert. |
 | `notification` | `text`, `timeout_ms` | Finds a notification whose label contains `text` (banner, else Notification Center) and taps it (C5). |
 
 Element lookup: an `id` ending in `.` is a prefix (`fd.sidebar.thread.` matches every row); a

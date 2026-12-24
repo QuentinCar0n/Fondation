@@ -490,6 +490,21 @@ final class CommandServer: XCTestCase {
             _ = app.wait(for: .runningForeground, timeout: 5)
             return NSNull()
 
+        case "systemButton":
+            // #2: a button of the system over the app, which the app does not hold: the permission of the first use of
+            // Face ID, or its Cancel. The first of `labels` that shows. The value is the text of the alert, if any.
+            let labels = cmd["labels"] as? [String] ?? ["Allow", "OK"]
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            var button: XCUIElement?
+            guard waitUntil(timeout, {
+                button = labels.map { system.buttons[$0].firstMatch }.first { $0.exists }
+                return button != nil
+            }), let button else { throw CommandError.failed("no system button \(labels.joined(separator: ", "))") }
+            let alert = system.alerts.firstMatch
+            let text = alert.exists ? alert.label : ""
+            button.tap()
+            return text
+
         case "audit":
             // G3: accessibility audit of the current screen. Issues are collected (handler returns true,
             // so none fails the test) and the answer is ok:false when there is at least one.

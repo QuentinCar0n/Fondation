@@ -111,14 +111,54 @@ impl WantedField {
         }
     }
 
-    /// What an approval covers: the kind, and the name when the kind says nothing.
+    /// The words that say what the value is: the label, and the field name when it says more.
+    fn said(&self) -> (&str, Option<&str>) {
+        let (label, name) = (self.label.as_str(), self.name.as_str());
+        match self.kind {
+            FieldKind::Token if FieldKind::of(label) != FieldKind::Token => (name, None),
+            FieldKind::Named
+                if FieldKind::of(name) == FieldKind::Named
+                    && super::matching::normal(name) != super::matching::normal(label) =>
+            {
+                (label, Some(name))
+            }
+            _ => (label, None),
+        }
+    }
+
+    /// The value on a card.
+    pub(super) fn title(&self) -> String {
+        match (self.kind, self.said()) {
+            (FieldKind::Username, _) => "username".into(),
+            (FieldKind::Password, _) => "password".into(),
+            (FieldKind::OneTimeCode, _) => "one-time code".into(),
+            (_, (label, None)) => label.into(),
+            (_, (label, Some(name))) => format!("{label} ({name})"),
+        }
+    }
+
+    /// The names an item may keep the value under, best first. A name of the requester that
+    /// [`Self::title`] does not show is not one of them.
+    pub fn names(&self) -> Vec<&str> {
+        let (label, name) = self.said();
+        match self.kind {
+            FieldKind::Username => vec!["username"],
+            FieldKind::Password => vec!["password"],
+            FieldKind::Token => vec![label, "credential", "token", "api key"],
+            FieldKind::Named => std::iter::once(label).chain(name).collect(),
+            FieldKind::OneTimeCode => vec![],
+        }
+    }
+
+    /// What an approval covers: the value the card named.
     pub(super) fn grant_key(&self) -> String {
+        let said = || super::matching::normal(&self.title());
         match self.kind {
             FieldKind::Username => "username".into(),
             FieldKind::Password => "password".into(),
-            FieldKind::Token => "token".into(),
+            FieldKind::Token => format!("token:{}", said()),
             FieldKind::OneTimeCode => "one_time_code".into(),
-            FieldKind::Named => format!("named:{}", super::matching::normal(&self.name)),
+            FieldKind::Named => format!("named:{}", said()),
         }
     }
 }

@@ -21,8 +21,8 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use fondation_runtime::secrets::{
-    Ask, FieldKind, ItemKind, Release, Requester, SavedItem, SecretSource, SecretValue,
-    SourceFailure, WantedField, single_value_field,
+    Ask, ItemKind, Release, Requester, SavedItem, SecretSource, SecretValue, SourceFailure,
+    WantedField, single_value_field,
 };
 use serde_json::{Value, json};
 
@@ -247,16 +247,8 @@ impl SecretSource for OnePasswordSource {
         let detail = ps::onepassword_item(&op, &item.id).await?;
         let mut out = BTreeMap::new();
         for f in fields {
-            let names: Vec<&str> = match f.kind {
-                FieldKind::Username => vec!["username"],
-                FieldKind::Password => vec!["password"],
-                FieldKind::Token => {
-                    vec![&f.name, &f.label, "credential", "token", "api key"]
-                }
-                FieldKind::Named => vec![&f.name, &f.label],
-                FieldKind::OneTimeCode => vec![],
-            };
-            let Some((_, reference)) = names
+            let Some((_, reference)) = f
+                .names()
                 .into_iter()
                 .find_map(|n| ps::field_reference(&detail, n))
             else {
@@ -611,6 +603,72 @@ esac
         assert_eq!(values["email"].expose(), "quill@example.test");
         let log = serde_json::to_string(&h.log_entries(None, 10)).unwrap();
         assert!(log.contains("Used 2 secrets from 1Password") && !log.contains("Supabase"));
+    }
+
+    /// Keeps the card, and says yes to it.
+    #[derive(Default)]
+    struct Seen(parking_lot::Mutex<Vec<SecretCard>>);
+    #[async_trait]
+    impl Approver for Seen {
+        async fn approve(&self, card: &SecretCard, _: Duration) -> Reply {
+            self.0.lock().push(card.clone());
+            Reply::Decision(ApprovalDecision::ApproveOnce)
+        }
+    }
+
+    #[tokio::test]
+    async fn onepassword_reads_the_value_the_card_names() {
+        const BANK: &str = r#"#!/bin/sh
+case "$1 $2" in
+  "item list") echo '[{"id":"i1","title":"Bank","category":"LOGIN","vault":{"id":"v1","name":"Test"}}]' ;;
+  "item get") echo '{"id":"i1","title":"Bank","vault":{"id":"v1","name":"Test"},"fields":[{"id":"password","label":"password","purpose":"PASSWORD"},{"id":"f1","label":"Personal access token"},{"id":"f2","label":"Customer number"},{"id":"f3","label":"pin"}]}' ;;
+  "read --no-newline") printf 'fake-%s' "${3##*/}" ;;
+  *) exit 1 ;;
+esac
+"#;
+        let dir = tempfile::tempdir().unwrap();
+        let op = script(dir.path(), "op", BANK);
+        let h = hub();
+        h.sources.lock().onepassword.enabled = true;
+        for (name, label, shown, read) in [
+            (
+                "password",
+                "Personal access token",
+                "Personal access token",
+                Some("fake-f1"),
+            ),
+            // The item has no such token: its password is not one.
+            ("password", "Deploy token", "Deploy token", None),
+            (
+                "pin",
+                "Customer number",
+                "Customer number (pin)",
+                Some("fake-f2"),
+            ),
+            (
+                "pin",
+                "Access number",
+                "Access number (pin)",
+                Some("fake-f3"),
+            ),
+            ("admin", "Password", "password", Some("fake-password")),
+        ] {
+            let b = SecretBroker::new(None);
+            b.set_sources(vec![Arc::new(OnePasswordSource {
+                hub: Arc::clone(&h),
+                op: Some(op.clone()),
+            })]);
+            let mut wanted = ask(label, None, &[(name, label)]);
+            wanted.item = Some("Bank".into());
+            let user = Seen::default();
+            let out = b.resolve(&wanted, &user).await;
+            let Outcome::Approved { values, .. } = &out else {
+                panic!("{out:?}");
+            };
+            let got = values.get(name).map(SecretValue::expose);
+            assert_eq!(got, read, "{name} {label}");
+            assert_eq!(user.0.lock()[0].fields, [shown], "{name} {label}");
+        }
     }
 
     #[tokio::test]

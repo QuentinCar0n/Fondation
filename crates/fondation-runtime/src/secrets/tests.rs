@@ -407,6 +407,32 @@ async fn a_session_approval_stays_in_its_session() {
     assert_eq!(user.shown(), 1);
 }
 
+/// An approval covers the value its card named, not another one under the same field name.
+#[tokio::test]
+async fn an_approval_covers_only_the_value_the_card_named() {
+    let src = FakeSource::with("fake", vec![supabase()]);
+    let b = broker(&[&src]);
+    let ask = |name: &str, label: &str| {
+        let mut ask = login_ask("https://supabase.com");
+        ask.item = Some("it_supa".into());
+        ask.fields = vec![WantedField::new(name, label, true)];
+        ask
+    };
+    for (name, label, other) in [
+        ("value", "Customer number", "Recovery number"),
+        ("secret", "Read token", "Admin token"),
+    ] {
+        let user = Script::says([ApprovalDecision::ApproveSession]);
+        assert!(approved(&b.resolve(&ask(name, label), &user).await));
+        assert!(user.cards.lock()[0].detail.contains(label), "{label}");
+        let again = b.resolve(&ask(name, label), &Script::default()).await;
+        assert!(approved(&again), "{label}");
+        let user = Script::says([ApprovalDecision::ApproveOnce]);
+        assert!(approved(&b.resolve(&ask(name, other), &user).await));
+        assert_eq!(user.shown(), 1, "{other}");
+    }
+}
+
 /// Nobody can say which command will read the file: an approval is good for one use.
 #[tokio::test]
 async fn a_command_is_approved_one_use_at_a_time() {

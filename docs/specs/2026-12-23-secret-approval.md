@@ -74,7 +74,9 @@ Card texts, in English, written by the daemon:
   the host of the page, `a command the agent runs`, `a page in the browser`, or the name of the
   extension (`the extension <id>`).
 - Detail, one line each, in this order. A line without a value is left out.
-  - `Values: username, password` (also `API token`, or the label of the field)
+  - `Values: username, password` (also the label of a token or of another field, with the name of
+    the field when it says more: `Customer number (pin)`). Only these names are looked for in the
+    item, and an approval covers only the values named here.
   - `Vault: <name>`
   - `Site: <host>` (only for a command)
   - `Asked by: <requester>`

@@ -155,13 +155,7 @@ fn shown(text: &str) -> String {
 }
 
 fn field_title(f: &WantedField) -> String {
-    match f.kind {
-        FieldKind::Username => "username".into(),
-        FieldKind::Password => "password".into(),
-        FieldKind::Token => "API token".into(),
-        FieldKind::OneTimeCode => "one-time code".into(),
-        FieldKind::Named => shown(&f.label),
-    }
+    shown(&f.title())
 }
 
 impl SecretBroker {

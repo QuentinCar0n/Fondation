@@ -22,9 +22,10 @@ struct ArtifactTokensTests {
 
     private func inTheme<T>(_ theme: FondationThemeID, _ body: () throws -> T) rethrows -> T {
         let store = FondationThemeStore.shared
-        let before = store.theme
-        store.theme = theme
-        defer { store.theme = before }
+        let before = (store.theme, store.claudeSerif, store.codexGreen)
+        // The options of a theme are saved settings: another test, or an earlier run, may have changed them.
+        (store.theme, store.claudeSerif, store.codexGreen) = (theme, true, false)
+        defer { (store.theme, store.claudeSerif, store.codexGreen) = before }
         return try body()
     }
 

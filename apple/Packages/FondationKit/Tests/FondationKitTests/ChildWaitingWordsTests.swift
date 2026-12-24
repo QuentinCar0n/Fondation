@@ -62,10 +62,31 @@ struct ChildRequestsInlineTests {
         #expect(!inline.isShown("a", in: "parent"))
     }
 
-    @Test func aCardIsSeenWhenEnoughOfItIsOnScreen() {
-        #expect(ChildRequestsInline.isSeen(height: 240, visible: 240))
-        #expect(!ChildRequestsInline.isSeen(height: 240, visible: 70))
-        #expect(ChildRequestsInline.isSeen(height: 900, visible: 320), "taller than the list")
-        #expect(!ChildRequestsInline.isSeen(height: 0, visible: 0))
+    @Test func aRequestTheCardIsAboutToReadBringsNoPill() {
+        let inline = ChildRequestsInline()
+        #expect(!inline.isShown("a", in: "parent"), "no card reads the requests of this chat")
+        inline.setRead("parent", [])
+        #expect(inline.isShown("a", in: "parent"), "it has just begun to wait")
+        // Read, and nothing the card can show: only its own chat takes the answer.
+        inline.setRead("parent", ["a"])
+        #expect(!inline.isShown("a", in: "parent"))
+        inline.set("parent", ["a"])
+        #expect(inline.isShown("a", in: "parent"))
+        inline.set("parent", [])
+        inline.setRead("parent", nil)
+        #expect(!inline.isShown("a", in: "parent"))
+    }
+
+    @Test func theNewMessagesButtonIsShortBesideACard() {
+        let inline = ChildRequestsInline()
+        #expect(!inline.hasCard(in: "parent"))
+        inline.set("parent", ["a"])
+        #expect(inline.hasCard(in: "parent") && !inline.hasCard(in: "other"))
+        inline.set("parent", [])
+        #expect(!inline.hasCard(in: "parent"))
+        #expect(NewMessagesWords.label(2, beside: true) == "2")
+        #expect(NewMessagesWords.label(2, beside: false) == "2 new messages")
+        #expect(NewMessagesWords.label(1, beside: false) == "1 new message")
+        #expect(NewMessagesWords.spoken(1) == "1 new message" && NewMessagesWords.spoken(3) == "3 new messages")
     }
 }

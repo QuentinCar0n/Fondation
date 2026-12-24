@@ -25,31 +25,99 @@ enum ChildQuestion: Equatable {
     }
 }
 
+/// What became of an answer.
+enum ChildAnswerResult: Equatable {
+    /// The daemon has it.
+    case sent
+    /// It did not arrive, or the daemon refused it: the words of the card, nil when the store says it itself.
+    case kept(String?)
+}
+
+/// The answers of a card. Each goes to the sub-agent that asked, whatever is on screen when it leaves.
+@MainActor
+enum ChildAnswer {
+    static func send(_ text: String, to entry: ChildRequestEntry, question: UserInputQuestionDTO?, _ store: FondationStoreViewModel) async -> ChildAnswerResult {
+        guard let rid = entry.item.kind.requestId else { return .kept(nil) }
+        guard let question else { return await plain(text, entry, rid, store) }
+        return result(await store.respondUserInput(threadId: entry.threadId, requestId: rid, answers: [question.id: .text(text)]))
+    }
+
+    static func send(_ answers: [String: UserInputAnswerDTO], to entry: ChildRequestEntry, _ store: FondationStoreViewModel) async -> ChildAnswerResult {
+        guard let rid = entry.item.kind.requestId else { return .kept(nil) }
+        guard isPlain(entry) else { return result(await store.respondUserInput(threadId: entry.threadId, requestId: rid, answers: answers)) }
+        guard let answer = PendingUserInput.plainAnswer(answers, options: entry.item.kind.options ?? []) else { return .kept(nil) }
+        return await plain(answer, entry, rid, store)
+    }
+
+    static func dismiss(_ entry: ChildRequestEntry, _ store: FondationStoreViewModel) async -> ChildAnswerResult {
+        guard let rid = entry.item.kind.requestId else { return .kept(nil) }
+        guard isPlain(entry) else { return result(await store.dismissUserInput(threadId: entry.threadId, requestId: rid)) }
+        return await plain("", entry, rid, store)
+    }
+
+    static func isPlain(_ entry: ChildRequestEntry) -> Bool { (entry.item.kind.questions ?? []).isEmpty }
+
+    /// A failure shows as the store's own notice.
+    private static func plain(_ text: String, _ entry: ChildRequestEntry, _ rid: String, _ store: FondationStoreViewModel) async -> ChildAnswerResult {
+        await store.respondUserInput(threadId: entry.threadId, requestId: rid, answer: text) ? .sent : .kept(nil)
+    }
+
+    private static func result(_ error: String?) -> ChildAnswerResult { error.map { .kept($0) } ?? .sent }
+}
+
+/// Who asks, and which of the requests that wait this one is.
+struct ChildRequestHeader: View {
+    @Environment(\.colorScheme) private var scheme
+    let title: String
+    let place: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .textFont(14, weight: .bold)
+                .foregroundStyle(FStyle.fg(scheme))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let place {
+                Text(place)
+                    .textFont(13, weight: .medium)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .accessibilityLabel("Request \(place)")
+                    .accessibilityIdentifier("fd.child.place")
+            }
+        }
+    }
+}
+
 /// A sub-agent's question, as a row or as a form.
 struct ChildQuestionView: View {
     let store: FondationStoreViewModel
     let entry: ChildRequestEntry
-    let onDone: () async -> Void
+    var place: String?
+    @Binding var text: String
+    @Binding var drafts: [String: PendingUserInputDraft]
+    let onEnd: (Bool) async -> Void
 
     var body: some View {
         switch ChildQuestion.of(entry.item) {
         case .row(let question)?:
-            ChildQuestionRow(store: store, threadId: entry.threadId, title: entry.title, item: entry.item,
-                             question: question, onDone: onDone)
+            ChildQuestionRow(store: store, entry: entry, place: place, question: question, text: $text, onEnd: onEnd)
         case .form(let questions)?:
-            ChildQuestionForm(store: store, entry: entry, questions: questions, onDone: onDone)
+            ChildQuestionForm(store: store, entry: entry, place: place, questions: questions, drafts: $drafts, onEnd: onEnd)
         case nil: EmptyView()
         }
     }
 }
 
 private struct ChildQuestionForm: View {
-    @Environment(\.colorScheme) private var scheme
     let store: FondationStoreViewModel
     let entry: ChildRequestEntry
+    let place: String?
     let questions: [UserInputQuestionDTO]
-    let onDone: () async -> Void
-    @State private var drafts: [String: PendingUserInputDraft] = [:]
+    @Binding var drafts: [String: PendingUserInputDraft]
+    /// Whether the daemon has the answer.
+    let onEnd: (Bool) async -> Void
     @State private var active = 0
     @State private var responding = false
     @State private var error: String?
@@ -60,16 +128,12 @@ private struct ChildQuestionForm: View {
     private static let layout = QuestionFormLayout.phone
     #endif
 
-    private var plain: Bool { (entry.item.kind.questions ?? []).isEmpty }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(ChildQuestionRow.asks(entry.title))
-                .textFont(14, weight: .bold)
-                .foregroundStyle(FStyle.fg(scheme))
+            ChildRequestHeader(title: ChildQuestionRow.asks(entry.title), place: place)
             if questions.count > 1 { QuestionStepTitle(count: questions.count, index: active, layout: Self.layout) }
             QuestionFormCard(questions: questions, drafts: $drafts, active: $active, layout: Self.layout,
-                             responding: responding, error: error, dismissible: plain || entry.item.kind.dismissible == true,
+                             responding: responding, error: error, dismissible: ChildAnswer.isPlain(entry) || entry.item.kind.dismissible == true,
                              onSubmit: { submit($0) }, onDismiss: { dismiss() })
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -78,31 +142,22 @@ private struct ChildQuestionForm: View {
     }
 
     private func submit(_ answers: [String: UserInputAnswerDTO]) {
-        run { rid in
-            guard plain else { return await store.respondUserInput(threadId: entry.threadId, requestId: rid, answers: answers) }
-            guard let answer = PendingUserInput.plainAnswer(answers, options: entry.item.kind.options ?? []) else { return nil }
-            // A failure shows as the store's own notice.
-            _ = await store.respondUserInput(threadId: entry.threadId, requestId: rid, answer: answer)
-            return nil
-        }
+        run { await ChildAnswer.send(answers, to: entry, store) }
     }
 
     private func dismiss() {
-        run { rid in
-            guard plain else { return await store.dismissUserInput(threadId: entry.threadId, requestId: rid) }
-            _ = await store.respondUserInput(threadId: entry.threadId, requestId: rid, answer: "")
-            return nil
-        }
+        run { await ChildAnswer.dismiss(entry, store) }
     }
 
     /// One answer per request: a second tap before the redraw could send it twice.
-    private func run(_ send: @escaping (String) async -> String?) {
-        guard !responding, let rid = entry.item.kind.requestId else { return }
+    private func run(_ send: @escaping () async -> ChildAnswerResult) {
+        guard !responding else { return }
         responding = true
         error = nil
         Task {
-            error = await send(rid)
-            await onDone()
+            let result = await send()
+            if case .kept(let words) = result { error = words }
+            await onEnd(result == .sent)
             responding = false
         }
     }
@@ -111,18 +166,19 @@ private struct ChildQuestionForm: View {
 struct ChildQuestionRow: View {
     @Environment(\.colorScheme) private var scheme
     let store: FondationStoreViewModel
-    let threadId: String
-    let title: String
-    let item: TurnItem
-    var question: UserInputQuestionDTO?
-    let onDone: () async -> Void
-    @State private var text = ""
+    let entry: ChildRequestEntry
+    let place: String?
+    let question: UserInputQuestionDTO?
+    @Binding var text: String
+    /// Whether the daemon has the answer.
+    let onEnd: (Bool) async -> Void
     @State private var sending = false
     @State private var error: String?
     @FocusState private var focused: Bool
 
     static func asks(_ title: String) -> String { "\(AgentRunText.cleanTitle(title, role: nil)) asks" }
 
+    private var item: TurnItem { entry.item }
     private var options: [UserInputOptionDTO] {
         question?.options ?? (item.kind.options ?? []).map { UserInputOptionDTO(label: $0, value: $0) }
     }
@@ -130,9 +186,7 @@ struct ChildQuestionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(Self.asks(title))
-                .textFont(14, weight: .bold)
-                .foregroundStyle(FStyle.fg(scheme))
+            ChildRequestHeader(title: Self.asks(entry.title), place: place)
             Text(question?.question ?? item.kind.prompt ?? "")
                 .textFont(15)
                 .foregroundStyle(FStyle.fg(scheme))
@@ -175,7 +229,7 @@ struct ChildQuestionRow: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityLabel("Send answer to \(title)")
+                    .accessibilityLabel("Send answer to \(entry.title)")
                     .accessibilityIdentifier("fd.child.question.send")
                 }
             }
@@ -190,23 +244,14 @@ struct ChildQuestionRow: View {
 
     private func send(_ answer: String) {
         let a = answer.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !a.isEmpty, !sending, let rid = item.kind.requestId else { return }
+        guard !a.isEmpty, !sending else { return }
         sending = true
         error = nil
         Task {
-            let sent: Bool
-            if let question {
-                error = await store.respondUserInput(threadId: threadId, requestId: rid, answers: [question.id: .text(a)])
-                sent = error == nil
-            } else {
-                sent = await store.respondUserInput(threadId: threadId, requestId: rid, answer: a)
-            }
+            let result = await ChildAnswer.send(a, to: entry, question: question, store)
             // Refused or never received (daemon stopped, connection lost): the answer stays for a retry.
-            if sent {
-                text = ""
-                focused = false
-            }
-            await onDone()
+            if case .kept(let words) = result { error = words } else { focused = false }
+            await onEnd(result == .sent)
             sending = false
         }
     }

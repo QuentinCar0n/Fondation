@@ -46,6 +46,19 @@ final class MediaVideoStage {
 
     func pause() { session?.engine.pause() }
 
+    #if os(macOS)
+    /// From the actions of the card. The system leaves its own full screen button out of a narrow film.
+    func playFullScreen(_ file: MediaFile, card: String) async {
+        if session(card)?.active != true { play(file, card: card) }
+        // Its card takes the player at the next pass, and an empty screen shows nothing.
+        for _ in 0..<100 {
+            guard let session = session(card), session.failure == nil else { return }
+            if session.mounted, session.ready { return session.fillScreen() }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+    #endif
+
     func stop() {
         guard let old = session else { return }
         left[old.file.id] = old.finished || old.engine.position <= 0 ? nil : old.engine.position
@@ -85,6 +98,8 @@ final class MediaVideoSession: NSObject {
     var mounted: Bool { screen.viewIfLoaded?.window != nil }
     #else
     @ObservationIgnored let screen = AVPlayerView()
+    /// While the film fills the screen from the actions of its card: what brings it back.
+    @ObservationIgnored fileprivate var waysBack: (key: Any?, away: (any NSObjectProtocol)?)?
     var mounted: Bool { screen.window != nil }
     #endif
 
@@ -138,6 +153,9 @@ final class MediaVideoSession: NSObject {
     }
 
     func close() {
+        #if os(macOS)
+        leaveScreen()
+        #endif
         watch = nil
         engine.close()
         screen.player = nil
@@ -149,6 +167,9 @@ final class MediaVideoSession: NSObject {
             switch phase {
             case .ended:
                 finished = true
+                #if os(macOS)
+                leaveScreen()
+                #endif
                 if !fullScreen { stage?.stop() }
             case .playing: (finished, renewed) = (false, false)
             case .failed: MediaPlayback.rest()
@@ -268,6 +289,39 @@ struct MediaVideoSurface: UIViewRepresentable {
 extension MediaVideoSession: @preconcurrency AVPlayerViewDelegate {
     func playerViewWillEnterFullScreen(_ v: AVPlayerView) { fullScreen = true }
     func playerViewDidExitFullScreen(_ v: AVPlayerView) { leftFullScreen(playing: false) }
+
+    /// Escape, another app or the end of the film brings it back to its card.
+    func fillScreen() {
+        guard !fullScreen, let display = screen.window?.screen else { return }
+        fullScreen = true
+        screen.showsFullScreenToggleButton = false
+        guard screen.enterFullScreenMode(display, withOptions: [.fullScreenModeAllScreens: false]) else {
+            screen.showsFullScreenToggleButton = true
+            fullScreen = false
+            return
+        }
+        screen.window?.makeFirstResponder(screen)
+        waysBack = (
+            NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard event.keyCode == 53 else { return event }
+                MainActor.assumeIsolated { self?.leaveScreen() }
+                return nil
+            },
+            NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { @Sendable [weak self] _ in
+                MainActor.assumeIsolated { self?.leaveScreen() }
+            }
+        )
+    }
+
+    fileprivate func leaveScreen() {
+        guard let back = waysBack else { return }
+        waysBack = nil
+        if let key = back.key { NSEvent.removeMonitor(key) }
+        if let away = back.away { NotificationCenter.default.removeObserver(away) }
+        screen.exitFullScreenMode(options: nil)
+        screen.showsFullScreenToggleButton = true
+        leftFullScreen(playing: false)
+    }
 }
 
 struct MediaVideoSurface: NSViewRepresentable {

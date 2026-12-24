@@ -68,6 +68,7 @@ struct MediaCardShell<Content: View, Detail: View>: View {
     let title: String
     let files: [MediaFile]
     var onTranscript: (() -> Void)?
+    var onFullScreen: (() -> Void)?
     /// The longest text `detail` will ever show: its room never changes, so the title never moves.
     let widest: String?
     @ViewBuilder let detail: Detail
@@ -81,11 +82,11 @@ struct MediaCardShell<Content: View, Detail: View>: View {
             content
                 .frame(maxWidth: .infinity)
                 .clipped()
-                .contextMenu { MediaMenuItems(files: files, anchor: anchor, onTranscript: onTranscript) }
+                .contextMenu { MediaMenuItems(files: files, anchor: anchor, onTranscript: onTranscript, onFullScreen: onFullScreen) }
             Rectangle().fill(DataSurface.hairline(scheme)).frame(height: 0.5)
             HStack(spacing: 0) {
                 line
-                MediaMenuButton(title: title, files: files, anchor: anchor, onTranscript: onTranscript)
+                MediaMenuButton(title: title, files: files, anchor: anchor, onTranscript: onTranscript, onFullScreen: onFullScreen)
             }
         }
         .dataCardSurface(scheme)
@@ -140,11 +141,12 @@ private struct MediaMenuButton: View {
     let files: [MediaFile]
     let anchor: MediaAnchor
     let onTranscript: (() -> Void)?
+    let onFullScreen: (() -> Void)?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let progress = MediaExport.shared.progress(files)
-        Menu { MediaMenuItems(files: files, anchor: anchor, onTranscript: onTranscript) } label: {
+        Menu { MediaMenuItems(files: files, anchor: anchor, onTranscript: onTranscript, onFullScreen: onFullScreen) } label: {
             ZStack {
                 if let progress {
                     MediaRing(part: progress, color: DataSurface.primary(scheme))
@@ -171,9 +173,11 @@ struct MediaMenuItems: View {
     let files: [MediaFile]
     let anchor: MediaAnchor
     var onTranscript: (() -> Void)?
+    var onFullScreen: (() -> Void)?
 
     var body: some View {
         let export = MediaExport.shared
+        if let onFullScreen { Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right", action: onFullScreen) }
         if let onTranscript { Button("Transcript", systemImage: "text.quote", action: onTranscript) }
         if export.progress(files) != nil {
             Button("Cancel", systemImage: "xmark", role: .cancel) { export.cancel(files) }

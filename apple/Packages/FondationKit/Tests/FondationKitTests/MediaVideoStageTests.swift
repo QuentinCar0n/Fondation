@@ -35,6 +35,25 @@ struct MediaVideoStageTests {
         }
     }
 
+    #if os(macOS)
+    /// "Full screen" plays the film, then waits for the card to show it. A film that stops meanwhile fills nothing.
+    @Test func fullScreenWaitsForItsCardAndEndsWithTheFilm() async throws {
+        try await clip { file in
+            let asked = Task { await stage.playFullScreen(file, card: "c") }
+            for _ in 0..<40 where stage.session("c") == nil { try await Task.sleep(for: .milliseconds(25)) }
+            let session = try #require(stage.session("c"))
+            #expect(session.active)
+            #expect(!session.fullScreen && session.screen.window == nil, "no card shows it")
+            session.fillScreen()
+            #expect(!session.fullScreen)
+            stage.stop()
+            let end = ContinuousClock.now + .seconds(2)
+            await asked.value
+            #expect(ContinuousClock.now < end)
+        }
+    }
+    #endif
+
     @Test func theControlsOfTheSystemDoNotPlayDuringADictation() async throws {
         try await clip { file in
             let lease = arbiter.acquireDictation()

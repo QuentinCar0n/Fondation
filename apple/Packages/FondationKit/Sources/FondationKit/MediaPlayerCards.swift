@@ -58,7 +58,7 @@ struct MediaVideoCard: View {
         let stage = MediaVideoStage.shared, session = stage.session(id)
         // While it plays, its own controls say where it is.
         let at = session == nil ? stage.position(of: file) : 0
-        MediaCardShell(title: file.title, files: [file], onTranscript: file.hash == nil ? nil : { reading = true },
+        MediaCardShell(title: file.title, files: [file], onTranscript: file.hash == nil ? nil : { reading = true }, onFullScreen: fullScreen,
                        widest: MediaTime.detail(at: file.seconds, of: file.seconds)) {
             Text(MediaTime.detail(at: at, of: file.seconds) ?? "")
         } content: {
@@ -83,6 +83,15 @@ struct MediaVideoCard: View {
             reading = false
             stage.play(file, card: id, at: at)
         })
+    }
+
+    /// On the iPhone and iPad the player always has its own button.
+    private var fullScreen: (() -> Void)? {
+        #if os(macOS)
+        { Task { await MediaVideoStage.shared.playFullScreen(file, card: id) } }
+        #else
+        nil
+        #endif
     }
 
     private func cover(_ session: MediaVideoSession?) -> some View {

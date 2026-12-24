@@ -174,7 +174,7 @@ Endpoints: `GET /health` -> `{"ok":true}`. `POST /cmd` with one JSON command, an
 
 | `op` | Fields | Does |
 |---|---|---|
-| `tap` | `id` or `label` (both: the element that has the two), `index` (default 0), `timeout_ms` | Waits for the element to exist and be hittable, taps it. |
+| `tap` | `id` or `label` (both: the element that has the two), `index` (default 0), `timeout_ms`, `edge` (`top`/`bottom`) | Waits for the element to exist and be hittable, taps it: in its middle, or 2 pt inside that edge (WK3). |
 | `doubleTap` | `id` or `label`, `timeout_ms` | Waits for the element on screen, taps its centre twice as fast as a finger (scenario step `double_tap`, BT1 and QU1: one page pushed, one answer sent). |
 | `type` | `id`, `text`, `clear` (bool) | Taps the field, optionally clears it, types the text. |
 | `key` | `key` (`return`, `delete`) | Types that key into the focused element. |
@@ -330,9 +330,10 @@ teardown gives `env: {}`. The folder needs a file named `ggml-tiny.bin` (empty),
 
 **The service away** (daemon step). `service: stop`, then `service: start` on the same data. `freeze` keeps the connections open instead.
 
-**A command that prints for a while** (CMD1, WK5). `fixtures/command-agent.mjs` is an agent that speaks ACP: it is
+**A command that prints for a while** (CMD1, WK3, WK4, WK5). `fixtures/command-agent.mjs` is an agent that speaks ACP: it is
 registered with `daemon: { post: "/api/providers" }`, and `/build <n>` in a message makes it print n numbered lines, one per
-half second. `lines: "line 001"` with `at_least`, `at_most` or `exactly` reads that output on screen, Mac or iPhone, and fails
+half second. `/build <n> write <m>` then makes it write an answer that counts to m at the same pace.
+`lines: "line 001"` with `at_least`, `at_most` or `exactly` reads that output on screen, Mac or iPhone, and fails
 when a line is missing, doubled or out of order. A hole that closes within `timeout_ms` passes, with its time in the journal.
 `${proxy}` is the address of the cut proxy: a Mac app launched with `FONDATION_DAEMON_URL: "${proxy}"` is cut by `net` too.
 

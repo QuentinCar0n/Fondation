@@ -156,7 +156,7 @@ export class IOSDriver {
 
   // Normalized actions (same names as MacDriver).
   press(target) { return this.tap(target); }
-  tap(target, timeout_ms = 5000) { return this.cmd({ op: "tap", ...sel(target), timeout_ms }); }
+  tap(target, timeout_ms = 5000, edge = undefined) { return this.cmd({ op: "tap", ...sel(target), timeout_ms, edge }); }
   doubleTap(target, timeout_ms = 5000) { return this.cmd({ op: "doubleTap", ...sel(target), timeout_ms }); }
   type(target, text, clear = false) { return this.cmd({ op: "type", ...sel(target), text, clear }); }
   key(k) { return this.cmd({ op: "key", key: k === "cmd+return" ? "return" : k }); }

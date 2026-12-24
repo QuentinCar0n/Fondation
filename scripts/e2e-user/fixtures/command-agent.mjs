@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// An agent of the bench that runs long commands (CMD1, WK5). It speaks ACP, as OpenCode does, so its output takes the way
+// An agent of the bench that runs long commands (CMD1, WK3, WK4, WK5). It speaks ACP, as OpenCode does, so its output takes the way
 // of a real agent: the daemon's driver, the output store, the stream to the apps. No account, no model, no real command.
 //   /build <n>       one command that prints `line 001`, `line 002`... up to n, one per half second, then ends
 //   /build <n> ask   then asks to run a second command, which prints n lines too once it is allowed
-// Between its last command and its answer the turn stays quiet for 30 s: the scenario reads the whole output then.
+//   /build <n> write <m>   then writes an answer that counts to m, one number per half second, and lets it stand
+// Between its last command, or the last number, and its end the turn stays quiet for 30 s: the scenario looks then.
 //   --every <ms>, --quiet <ms>: other times (used by scripts/e2e-user/lib/command-agent.test.mjs)
 import readline from "node:readline";
 
@@ -39,14 +40,18 @@ async function allowed(n) {
 }
 
 async function prompt(id, text) {
-  const [, lines, ask] = text.match(/\/build (\d+)( ask)?/) ?? [];
+  // The daemon starts a new session after a stop and hands it the earlier messages: the last request is the one of this turn.
+  const [, lines, ask, numbers] = [...text.matchAll(/\/build (\d+)(?:( ask)| write (\d+))?/g)].at(-1) ?? [];
+  const say = (words) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: words } });
   if (lines) {
     update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "I build the site first." } });
     await command(0, Number(lines));
     if (ask && await allowed(1)) await command(1, Number(lines));
+    if (numbers) say("Pages checked:");
+    for (let i = 1; i <= Number(numbers ?? 0); i++) { await sleep(every); say(` ${i}`); }
     await sleep(quiet);
   }
-  update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "The site is built." } });
+  if (!numbers) say("The site is built.");
   send({ id, result: { stopReason: "end_turn" } });
 }
 

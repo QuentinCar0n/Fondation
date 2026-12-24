@@ -340,7 +340,11 @@ async function uiAction(name, drv, a, vars, mark) {
   else if (a.press !== undefined) r = a.choose ? await drv.choose(a.press, a.choose) : await drv.press(a.press);
   // `menu: <target>, choose: <item>`: the context menu, by a right click on the Mac and a long press on the iPhone.
   else if (a.menu !== undefined) r = await drv.menu(a.menu, a.choose);
-  else if (a.tap !== undefined) r = await drv.tap(a.tap);
+  else if (a.tap !== undefined) {
+    // `tap: <target>, edge: top | bottom`: the last points that belong to the element, not its middle (WK3).
+    if (a.edge && name !== "ios") r = { ok: false, error: "tap at an edge: iOS only" };
+    else r = a.edge ? await drv.tap(a.tap, 5000, a.edge) : await drv.tap(a.tap);
+  }
   else if (a.hover !== undefined) r = await drv.hover?.(a.hover) ?? { ok: false, error: "hover: Mac only" };
   else if (a.double_tap !== undefined) r = await drv.doubleTap?.(a.double_tap) ?? { ok: false, error: "double_tap: iOS only" };
   else if (a.min_size !== undefined) {

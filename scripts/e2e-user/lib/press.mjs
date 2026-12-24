@@ -1,8 +1,9 @@
 // A press that is judged by what it did, not by its return code alone (WK3, WK4, WK5).
 //
 // AXPress answers -25200 (kAXErrorFailure) for some presses that did their work. B7 found it on a menu row that closes its popover
-// while AppKit still runs the press. WK3 has it on the chevron alone, which the press turns into the line with its words; WK2 presses
-// the same row when it already has its words and gets no error. The likely cause is the element that changes under the press: not proven.
+// while AppKit still runs the press. WK3 has it in some runs
+// on the header of a fold, which opens or closes under the press, and not in others. The likely cause is the element that changes under
+// the press: not proven.
 // That one code, and no other, is settled by the result the scenario states. The press is never sent twice.
 
 const UNSURE = /^AXPress error -25200$/;

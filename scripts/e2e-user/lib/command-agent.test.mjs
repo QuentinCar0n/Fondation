@@ -39,3 +39,15 @@ test("the second command waits for the person", async () => {
   assert.ok(calls(yes).some((u) => u.rawInput?.command === COMMANDS[1]));
   assert.ok(!calls(await turn("Build the site /build 2 ask", false)).some((u) => u.rawInput?.command === COMMANDS[1]));
 });
+
+test("an answer is written number by number after the command", async () => {
+  const got = (await turn("Build the site /build 1 write 3")).map((m) => m.params?.update).filter(Boolean);
+  const words = got.filter((u) => u.sessionUpdate === "agent_message_chunk").map((u) => u.content.text);
+  assert.deepEqual(words, ["Pages checked:", " 1", " 2", " 3"]);
+  assert.ok(got.findIndex((u) => u.status === "completed") < got.findIndex((u) => u.sessionUpdate === "agent_message_chunk"));
+});
+
+test("a new session gets the earlier messages too: the last request counts", async () => {
+  const got = (await turn("Build the site /build 2 write 5\nBuild the site /build 1 write 2")).map((m) => m.params?.update).filter(Boolean);
+  assert.deepEqual(got.filter((u) => u.sessionUpdate === "agent_message_chunk").map((u) => u.content.text), ["Pages checked:", " 1", " 2"]);
+});

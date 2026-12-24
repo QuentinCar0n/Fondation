@@ -3,39 +3,38 @@ title: The steps open and close while the daemon is away (Mac and iPhone)
 persona: P3
 lane: [nightly]
 devices: [mac, ios]
-# Issue #7. The turn works when both apps lose the daemon for 45 s (the Mac app goes through the cut proxy here too). The
-# line says "Last seen working", and the steps already on the device open and close. What the reader chose stays after it.
+# Issues #7 and #23. The answer is being written when both apps lose the daemon for 45 s (the Mac app goes through the cut
+# proxy here too). The line says "Last seen working", and the fold above the answer opens and closes the steps already on
+# the device. What the reader chose stays after it. The agent is fixtures/command-agent.mjs.
 steps:
   - check: { daemon: "vars.proxy" }
   - simulator: { appearance: "light", content_size: "large" }
   - daemon: { settings: { theme: "light" } }
-  - daemon: { create_thread: { title: "WK4 away" } }
+  - sh: "install -m 755 scripts/e2e-user/fixtures/command-agent.mjs '${root}/command-agent.mjs'"
+  - daemon: { post: "/api/providers", body: { instance_id: "bench-commands", label: "Bench commands", driver_kind: "acp", binary_path: "${root}/command-agent.mjs", args: [], default_model: null, enabled: true } }
+  - daemon: { create_thread: { title: "WK4 away", provider: "bench-commands" } }
   - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DAEMON_URL: "${proxy}" } }
   - mac: { visible: "fd.composer.field", timeout_ms: 15000 }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
-  - daemon: { send: "please run /longturn 180 steps" }
-  - wait: { daemon: "run.state == 'running'", timeout_ms: 8000 }
-  - mac: { visible: "thinking-row", timeout_ms: 5000 }
-  - ios: { visible: "#b2-thinking-row", timeout_ms: 5000 }
-  - sleep: 2000
+  - daemon: { send: "Build the site /build 2 write 180" }
+  - wait: { daemon: "items.some((i) => i.kind.type === 'assistant_message')", timeout_ms: 15000 }
+  - both: { visible: "Pages checked", timeout_ms: 5000 }
   - net: { cut_ms: 45000 }
   - both: { visible: "Last seen working", timeout_ms: 20000 }
-  - mac: { value: "thinking-row", equals: "Collapsed" }
+  - mac: { value: "Ran 1 command", equals: "Collapsed" }
   - mac: { screenshot: "WK4-away-closed" }
-  - mac: { press: "thinking-row", then: { value: "Expanded" } }
+  - mac: { press: "Ran 1 command", then: { value: "Expanded" } }
   - mac: { visible: "fd.reasoning.row", timeout_ms: 3000 }
-  - mac: { press: "thinking-row", then: { value: "Collapsed" } }
+  - mac: { press: "Ran 1 command", then: { value: "Collapsed" } }
   - mac: { gone: "fd.reasoning.row", timeout_ms: 3000 }
-  - mac: { press: "thinking-row", then: { value: "Expanded" } }
-  - ios: { min_size: "#b2-thinking-row", size: 44 }
-  - ios: { value: "#b2-thinking-row", equals: "Collapsed" }
-  - ios: { tap: "#b2-thinking-row" }
-  - ios: { value: "#b2-thinking-row", equals: "Expanded" }
+  - mac: { press: "Ran 1 command", then: { value: "Expanded" } }
+  - ios: { value: "Ran 1 command", equals: "Collapsed" }
+  - ios: { tap: "Ran 1 command" }
   - ios: { visible: "fd.reasoning.row", timeout_ms: 3000 }
-  - ios: { tap: "#b2-thinking-row" }
+  - ios: { tap: "Ran 1 command" }
   - ios: { gone: "fd.reasoning.row", timeout_ms: 3000 }
-  - ios: { tap: "#b2-thinking-row" }
+  - ios: { tap: "Ran 1 command" }
   - ios: { visible: "fd.reasoning.row", timeout_ms: 3000 }
   # Still away: all of the above was done without the daemon.
   - both: { visible: "Last seen working", timeout_ms: 500 }
@@ -43,13 +42,13 @@ steps:
   - ios: { screenshot: "WK4-away-open" }
   - both: { gone: "Last seen working", timeout_ms: 60000 }
   - check: { daemon: "run.state == 'running'" }
-  - mac: { value: "thinking-row", equals: "Expanded" }
-  - ios: { value: "#b2-thinking-row", equals: "Expanded" }
+  - both: { value: "Ran 1 command", equals: "Expanded" }
   - both: { visible: "fd.reasoning.row", timeout_ms: 3000 }
   - mac: { screenshot: "WK4-back" }
   - ios: { screenshot: "WK4-back" }
 teardown:
   - daemon: { dispatch: { type: cancel_run, thread_id: "${thread}", reason: "bench" } }
+  - daemon: { delete: "/api/providers/bench-commands", optional: true }
   - daemon: { settings: { theme: "dark" } }
   - simulator: { appearance: "dark", content_size: "large" }
   - mac: { launch: true }

@@ -266,7 +266,13 @@ final class CommandServer: XCTestCase {
                 tapCentre(s.frame)
                 return "coordinate"
             }
-            if let s = snap { tapCentre(s.frame) }
+            guard let s = snap else { return NSNull() }
+            // `edge`: 2 pt inside the top or the bottom of the element, the last points that belong to it (WK3).
+            switch cmd["edge"] as? String {
+            case "top": tapCentre(CGRect(x: s.frame.minX, y: s.frame.minY, width: s.frame.width, height: 4))
+            case "bottom": tapCentre(CGRect(x: s.frame.minX, y: s.frame.maxY - 4, width: s.frame.width, height: 4))
+            default: tapCentre(s.frame)
+            }
             return NSNull()
 
         case "doubleTap":

@@ -6,21 +6,13 @@ import SwiftUI
 // destination « Into » (nouveau profil ou profil existant, limite de profils), navigateur à quitter,
 // Full Disk Access pour Safari, puis « Imported <n> cookies ».
 
-enum CookieImportLimits {
-    /// Nombre maximal de profils de navigateur (un nouveau profil n'est plus proposé au-delà).
-    static let maxProfiles = 10
-}
-
 struct BrowserCookieImportSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
     let source: BrowserCookieReader.Source
-    let profiles: [String]
-    /// Ajoute un profil créé pour ces cookies à la liste des profils.
-    let onCreateProfile: (String) -> Void
     let onClose: () -> Void
 
-    enum Destination: Hashable { case new, existing(String) }
+    enum Destination: Hashable { case new, existing(UUID) }
     enum Phase: Equatable { case choose, quit, fullDiskAccess, importing, done(String), failed(String) }
 
     @State private var destination: Destination = .new
@@ -28,7 +20,8 @@ struct BrowserCookieImportSheet: View {
     @State private var settingsError = false
 
     private var envName: String { store.shell?.environment.name ?? "This Mac" }
-    private var atLimit: Bool { profiles.count >= CookieImportLimits.maxProfiles }
+    private var browser: BrowserProfiles { .shared }
+    private var atLimit: Bool { browser.profiles.count >= BrowserProfiles.maxProfiles }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -49,7 +42,7 @@ struct BrowserCookieImportSheet: View {
         }
         .padding(20)
         .frame(width: 460)
-        .onAppear { if atLimit, let first = profiles.first { destination = .existing(first) } }
+        .onAppear { if atLimit, let first = browser.profiles.first { destination = .existing(first.id) } }
     }
 
     // ── Destination ──
@@ -68,8 +61,8 @@ struct BrowserCookieImportSheet: View {
             }
             ScrollView {
                 VStack(spacing: 4) {
-                    ForEach(profiles, id: \.self) { p in
-                        option(title: p, subtitle: "Existing profile", selected: destination == .existing(p)) { destination = .existing(p) }
+                    ForEach(browser.profiles) { p in
+                        option(title: p.name, subtitle: "Existing profile", selected: destination == .existing(p.id)) { destination = .existing(p.id) }
                     }
                 }
             }
@@ -156,16 +149,7 @@ struct BrowserCookieImportSheet: View {
         if BrowserCookieReader.isRunning(source) { phase = .quit; return }
         phase = .importing
         let src = source
-        let target: String
-        switch destination {
-        case .existing(let p): target = p
-        case .new:
-            var name = "\(src.name) cookies"
-            var n = 2
-            while profiles.contains(name) { name = "\(src.name) cookies \(n)"; n += 1 }
-            target = name
-        }
-        let isNew = destination == .new
+        let into = destination
         Task {
             let result: Result<[ImportedCookie], CookieReadError> = await Task.detached(priority: .userInitiated) {
                 do { return .success(try BrowserCookieReader.read(src)) } catch let e as CookieReadError { return .failure(e) } catch { return .failure(.failed(error.localizedDescription)) }
@@ -180,11 +164,18 @@ struct BrowserCookieImportSheet: View {
             case .success(let cookies):
                 guard !cookies.isEmpty else { phase = .done("No cookies found"); return }
                 do {
-                    let count = try BrowserCookieReader.store(cookies, profile: target)
-                    if isNew { onCreateProfile(target) }
+                    let target: BrowserProfile
+                    switch into {
+                    case .new:
+                        target = try browser.add(BrowserProfileName.free("\(src.name) cookies", others: browser.profiles.map(\.name)))
+                    case .existing(let id):
+                        guard let p = browser.profiles.first(where: { $0.id == id }) else { phase = .choose; return }
+                        target = p
+                    }
+                    let count = await browser.importCookies(cookies, into: target.id)
                     let formatted = NumberFormatter.localizedString(from: NSNumber(value: count), number: .decimal)
                     phase = .done("Imported \(formatted) cookies")
-                    _ = ToastCenter.shared.show(.success, "Imported \(formatted) cookies", description: target)
+                    _ = ToastCenter.shared.show(.success, "Imported \(formatted) cookies", description: target.name)
                 } catch {
                     phase = .failed("No cookies were imported for \(envName). \(error.localizedDescription)")
                 }

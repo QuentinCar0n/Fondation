@@ -111,8 +111,6 @@ enum Pref {
 
     // Browser
     static let browserAgentAccess = "pref.browser.agentAccess"
-    static let browserProfiles = "pref.browser.profiles"          // JSON [String]
-    static let browserDefaultProfile = "pref.browser.defaultProfile"
     static let openLinksIn = "pref.browser.openLinksIn"           // "system" | "app"
     static let autoShowPreview = "pref.browser.autoShowPreview"
     static let searchEngine = "pref.browser.searchEngine"         // "duckduckgo" | "google" | "bing" | "kagi"

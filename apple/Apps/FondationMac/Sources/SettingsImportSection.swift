@@ -44,6 +44,7 @@ struct SettingsImportSection: View {
     private func undo() async {
         guard let n = await store.undoSettingsImport() else { result = "Undo failed."; return }
         let local = await ImportedClientPrefs.sync(store, platform: "mac")
+        BrowserProfiles.shared.addRequestedProfiles()
         result = "Undone: \(n) environment values, \(local) app preferences restored."
     }
 }
@@ -108,6 +109,7 @@ struct SettingsImportSheet: View {
         defer { applying = false }
         guard let p = await store.importSettings(dryRun: false) else { done("Import failed."); return }
         let local = await ImportedClientPrefs.sync(store, platform: "mac")
+        BrowserProfiles.shared.addRequestedProfiles()
         await store.refreshProviders()
         done("\(p.applied) environment values, \(local) app preferences imported.")
     }

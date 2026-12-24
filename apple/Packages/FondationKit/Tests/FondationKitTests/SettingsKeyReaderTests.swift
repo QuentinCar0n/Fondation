@@ -29,8 +29,6 @@ struct SettingsKeyReaderTests {
         "worktreeSubmodules": "sent to the daemon KV settings.worktreeSubmodules by the Worktrees page",
         "hideAccounts": "the Source control page's account visibility",
         "environmentsView": "the Environments page's map or list view",
-        "browserProfiles": "the Browser page's profiles (cookie import, clear data)",
-        "browserDefaultProfile": "the Browser page's profiles (cookie import, clear data)",
         "deleteBrowserArtifactsDays": "used by Maintenance > Delete now",
         "deleteLogsDays": "used by Maintenance > Delete now",
         "lastCleanup": "Maintenance > Delete now's last report",

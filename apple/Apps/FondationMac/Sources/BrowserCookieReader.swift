@@ -1,5 +1,6 @@
 import AppKit
 import CommonCrypto
+import FondationKit
 import Foundation
 import Security
 import SQLite3
@@ -7,17 +8,6 @@ import SQLite3
 // Wave 4A, import de cookies d'un navigateur installé.
 // Lecture seule des fichiers du navigateur : Safari (Cookies.binarycookies, Full Disk Access),
 // Firefox (cookies.sqlite), Chromium (Cookies, valeurs déchiffrées avec la clé « Safe Storage » du trousseau).
-
-struct ImportedCookie: Codable, Hashable {
-    var domain: String
-    var name: String
-    var value: String
-    var path: String
-    /// Secondes Unix, nil pour un cookie de session.
-    var expires: Double?
-    var secure: Bool
-    var httpOnly: Bool
-}
 
 enum CookieReadError: Error {
     /// macOS refuse la lecture : Full Disk Access manquant (Safari).
@@ -272,31 +262,5 @@ enum BrowserCookieReader {
         }
         guard rc == kCCSuccess else { return nil }
         return out.prefix(moved)
-    }
-
-    // ── Écriture dans le profil Fondation ──
-
-    static func profileDirectory(_ profile: String) -> URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("FondationUltra/BrowserProfiles/\(profile)")
-    }
-
-    /// Fusionne avec les cookies déjà importés (même domaine, nom et chemin : le nouveau gagne).
-    /// Fichier en 0600 : il contient des valeurs de session.
-    static func store(_ cookies: [ImportedCookie], profile: String) throws -> Int {
-        let dir = profileDirectory(profile)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let file = dir.appendingPathComponent("imported-cookies.json")
-        var merged: [String: ImportedCookie] = [:]
-        if let d = try? Data(contentsOf: file), let old = try? JSONDecoder().decode([ImportedCookie].self, from: d) {
-            for c in old { merged["\(c.domain)\t\(c.name)\t\(c.path)"] = c }
-        }
-        let now = Date().timeIntervalSince1970
-        let fresh = cookies.filter { $0.expires.map { $0 > now } ?? true }
-        for c in fresh { merged["\(c.domain)\t\(c.name)\t\(c.path)"] = c }
-        let data = try JSONEncoder().encode(Array(merged.values))
-        try data.write(to: file, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-        return fresh.count
     }
 }

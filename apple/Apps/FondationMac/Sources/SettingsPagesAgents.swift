@@ -411,13 +411,12 @@ struct BrowserSettingsPage: View {
     @Binding var scopeProject: String
     /// Réglage du démon (`settings.agentBrowserAccess`, défaut ON), lu par fondationd à chaque tour.
     @State private var agentAccess = AgentBrowserAccessSetting()
-    @AppStorage(Pref.browserProfiles) private var profilesJSON = ""
-    @AppStorage(Pref.browserDefaultProfile) private var defaultProfile = "Default"
+    @State private var browser = BrowserProfiles.shared
     @AppStorage(Pref.openLinksIn) private var openLinksIn = "system"
     @AppStorage(Pref.autoShowPreview) private var autoShowPreview = true
     @AppStorage(Pref.searchEngine) private var searchEngine = "duckduckgo"
     @AppStorage(BrowserSearch.customKey) private var searchURL = ""
-    @State private var removingProfile: String?
+    @State private var removingProfile: BrowserProfile?
     @AppStorage(Pref.browserViewport) private var viewport = "fill"
     @AppStorage(Pref.browserViewportW) private var viewportW = 1280
     @AppStorage(Pref.browserViewportH) private var viewportH = 800
@@ -428,19 +427,33 @@ struct BrowserSettingsPage: View {
     @AppStorage(Pref.recordMouse) private var recordMouse = true
     @State private var newProfile = ""
     @State private var addingProfile = false
-    @State private var renaming: String?
+    @State private var renaming: UUID?
     @State private var renameDraft = ""
+    @State private var nameRefusal: BrowserProfileName.Refusal?
     @State private var importingFrom: BrowserCookieReader.Source?
 
-    private func renameProfile(_ old: String) {
-        let n = renameDraft.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty, n == old || !profiles.contains(n) else { NSSound.beep(); return }
-        profilesJSON = PrefJSON.encode(profiles.map { $0 == old ? n : $0 })
-        if defaultProfile == old { defaultProfile = n }
-        renaming = nil
+    private func renameProfile(_ id: UUID) {
+        do throws(BrowserProfileName.Refusal) {
+            try browser.rename(id, to: renameDraft)
+            renaming = nil
+        } catch { nameRefusal = error }
     }
 
-    private var profiles: [String] { PrefJSON.decode(profilesJSON, as: [String].self) ?? ["Default"] }
+    @ViewBuilder private var nameProblem: some View {
+        if let nameRefusal {
+            Text(Self.words(nameRefusal)).settingsFont(12).foregroundStyle(FStyle.removed)
+                .accessibilityIdentifier("fd.browser.profileName.problem")
+        }
+    }
+
+    private static func words(_ refusal: BrowserProfileName.Refusal) -> String {
+        switch refusal {
+        case .empty: "Enter a name."
+        case .characters: "This name can't be used."
+        case .tooLong: "Use a shorter name."
+        case .taken: "This name is already used."
+        }
+    }
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
@@ -459,11 +472,10 @@ struct BrowserSettingsPage: View {
         SSection("Browsing") {
             SStackRow(title: "Browser profiles", info: "Profiles separate cookies and logins. Incognito data is cleared when the app closes.", accessory: {
                 Menu {
-                    Button("New profile") { newProfile = ""; addingProfile = true }
+                    Button("New profile") { newProfile = ""; nameRefusal = nil; addingProfile = true }
                     Button("Blank profile") {
                         var n = 1
-                        while profiles.contains("Blank profile \(n)") { n += 1 }
-                        profilesJSON = PrefJSON.encode(profiles + ["Blank profile \(n)"])
+                        while (try? browser.add("Blank profile \(n)")) == nil { n += 1 }
                     }
                     Section("Import from") {
                         // Import de cookies (BrowserCookieImport.swift) : lu sur ce Mac, rangé dans le profil choisi.
@@ -486,41 +498,47 @@ struct BrowserSettingsPage: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("Add profile")
                     .popover(isPresented: $addingProfile) {
-                        HStack {
-                            STextField(placeholder: "Profile name", text: $newProfile, width: 180) { addProfile() }
-                            SButton("Add", prominent: true) { addProfile() }
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                STextField(placeholder: "Profile name", text: $newProfile, width: 180) { addProfile() }
+                                SButton("Add", prominent: true) { addProfile() }
+                            }
+                            nameProblem
                         }
                         .padding(12)
                     }
             }) {
                 VStack(spacing: 0) {
-                    ForEach(Array(profiles.enumerated()), id: \.element) { i, p in
+                    ForEach(Array(browser.profiles.enumerated()), id: \.element.id) { i, p in
                         if i > 0 { Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1) }
                         HStack(spacing: 7) {
-                            Text(p).settingsFont(14).foregroundStyle(SettingsColors.strong(scheme))
-                            if p == defaultProfile {
+                            Text(p.name).settingsFont(14).foregroundStyle(SettingsColors.strong(scheme))
+                            if p.id == browser.defaultId {
                                 Text("Default").settingsFont(12, .medium).foregroundStyle(SettingsColors.switchThumbOn)
                                     .padding(.horizontal, 4).frame(height: 18)
                                     .background(RoundedRectangle(cornerRadius: 4).fill(SettingsColors.switchOn))
                             }
                             Spacer()
                             Menu {
-                                Button("Rename \(p)") { renameDraft = p; renaming = p }
-                                Button("Set as default") { defaultProfile = p }.disabled(p == defaultProfile)
+                                Button("Rename \(p.name)") { renameDraft = p.name; nameRefusal = nil; renaming = p.id }
+                                Button("Set as default") { browser.setDefault(p.id) }.disabled(p.id == browser.defaultId)
                                 Button("Clear cookies and cache") { clearData(p) }
                                 Divider()
                                 Button("Remove profile and data", role: .destructive) { removingProfile = p }
-                                .disabled(profiles.count <= 1)
+                                .disabled(browser.profiles.count <= 1)
                             } label: {
                                 LucideIcon(name: "ellipsis-vertical", size: 14).foregroundStyle(SettingsColors.muted(scheme))
                                     .frame(width: 24, height: 24).contentShape(Rectangle())
                             }
                             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                            .accessibilityLabel("\(p) options")
-                            .popover(isPresented: Binding(get: { renaming == p }, set: { if !$0 { renaming = nil } })) {
-                                HStack {
-                                    STextField(placeholder: "Profile name", text: $renameDraft, width: 180) { renameProfile(p) }
-                                    SButton("Rename", prominent: true) { renameProfile(p) }
+                            .accessibilityLabel("\(p.name) options")
+                            .popover(isPresented: Binding(get: { renaming == p.id }, set: { if !$0 { renaming = nil } })) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        STextField(placeholder: "Profile name", text: $renameDraft, width: 180) { renameProfile(p.id) }
+                                        SButton("Rename", prominent: true) { renameProfile(p.id) }
+                                    }
+                                    nameProblem
                                 }
                                 .padding(12)
                             }
@@ -533,6 +551,18 @@ struct BrowserSettingsPage: View {
                 .padding(1)
                 .sBorder(scheme == .dark ? Color.white.opacity(0.048) : Color.black.opacity(0.06), radius: 8)
                 .padding(.top, -4)
+                let lost = browser.profiles.filter(\.lostSignIns).map(\.name)
+                if !lost.isEmpty {
+                    HStack(spacing: 6) {
+                        SMuted("Some sign-ins of \(lost.formatted(.list(type: .and))) could not be kept.")
+                            .accessibilityIdentifier("fd.browser.lostSignIns")
+                        Button { browser.acknowledgeLostSignIns() } label: {
+                            Image(systemName: "xmark").glyphFont(10).foregroundStyle(SettingsColors.muted(scheme))
+                                .frame(width: 24, height: 24).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Dismiss")
+                    }
+                }
             }
             SRow("Open links in", info: "Where links in the chat and terminal open. Hold ⌘ while clicking a link to open it in your default browser either way.") {
                 SPicker(value: $openLinksIn, options: [("system", "Your default browser"), ("app", "Fondation browser")], width: 160, label: "Open links in")
@@ -591,20 +621,14 @@ struct BrowserSettingsPage: View {
             }
         }
         Color.clear.frame(height: 0)
-            .confirmationDialog("Remove \(removingProfile ?? "")?", isPresented: Binding(get: { removingProfile != nil }, set: { if !$0 { removingProfile = nil } }), titleVisibility: .visible) {
+            .confirmationDialog("Remove \(removingProfile?.name ?? "")?", isPresented: Binding(get: { removingProfile != nil }, set: { if !$0 { removingProfile = nil } }), titleVisibility: .visible) {
                 Button("Remove profile", role: .destructive) {
-                    if let p = removingProfile {
-                        clearData(p)
-                        profilesJSON = PrefJSON.encode(profiles.filter { $0 != p })
-                        if defaultProfile == p { defaultProfile = profiles.first { $0 != p } ?? "Default" }
-                    }
+                    if let p = removingProfile { change("Could not remove \(p.name)") { try await browser.remove(p.id) } }
                     removingProfile = nil
                 }
             } message: { Text("Its cookies and logins are deleted. Tabs already open in this profile stay open until you close them.") }
             .sheet(item: $importingFrom) { src in
-                BrowserCookieImportSheet(store: store, source: src, profiles: profiles, onCreateProfile: { name in
-                    if !profiles.contains(name) { profilesJSON = PrefJSON.encode(profiles + [name]) }
-                }, onClose: { importingFrom = nil })
+                BrowserCookieImportSheet(store: store, source: src, onClose: { importingFrom = nil })
             }
         SSection("Recordings") {
             SRow("Browser recording frame rate", info: "Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.") {
@@ -639,20 +663,21 @@ struct BrowserSettingsPage: View {
     }
 
     private func addProfile() {
-        let n = newProfile.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty, !profiles.contains(n) else { return }
-        profilesJSON = PrefJSON.encode(profiles + [n])
-        addingProfile = false
+        do throws(BrowserProfileName.Refusal) {
+            try browser.add(newProfile)
+            addingProfile = false
+        } catch { nameRefusal = error }
     }
 
-    /// Supprime le dossier de données du profil (WKWebsiteDataStore persistant par profil).
-    private func clearData(_ profile: String) {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("FondationUltra/BrowserProfiles/\(profile)")
-        guard FileManager.default.fileExists(atPath: base.path) else { return }
-        do { try FileManager.default.removeItem(at: base) } catch {
-            let name = profile
-            ToastCenter.shared.show(.error, "Could not clear \(name)'s data", description: error.localizedDescription)
+    private func clearData(_ profile: BrowserProfile) {
+        change("Could not clear \(profile.name)'s data") { try await browser.clear(profile.id) }
+    }
+
+    private func change(_ failure: String, _ work: @escaping () async throws -> Void) {
+        Task {
+            do { try await work() } catch {
+                ToastCenter.shared.show(.error, failure, description: error.localizedDescription)
+            }
         }
     }
 }

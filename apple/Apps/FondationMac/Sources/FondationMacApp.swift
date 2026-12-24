@@ -61,6 +61,7 @@ struct FondationMacApp: App {
                     VoiceController.onError = { msg in ToastCenter.shared.show(.error, "Could not read aloud", description: msg) }
                     MediaPlayback.onRefused = { ToastCenter.shared.show(.info, $0) }
                     ChatPerfProbe.startIfRequested(store: store) // perf bench, inert without FONDATION_PERF_PROBE
+                    Task { await BrowserProfiles.shared.start() } // each browser profile has its own store
                     SettingsPerfProbe.startIfRequested() // Settings scroll bench, inert without FONDATION_PERF_SETTINGS
                     // Daemon relaunched after a crash, possibly on a new port: point the store at it.
                     supervisor.onDaemonRelaunched = { [store] url in store.reconnect(to: url) }
@@ -102,6 +103,7 @@ struct FondationMacApp: App {
                     await store.pullTheme()
                     // Préférences de l'app importées (`fondationd import-settings` ou un autre appareil).
                     await ImportedClientPrefs.sync(store, platform: "mac")
+                    BrowserProfiles.shared.addRequestedProfiles()
                 }
                 .onChange(of: store.selectedThreadId) { _, id in LaunchSession.shared.remember(threadId: id, baseURL: store.baseURL) }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in

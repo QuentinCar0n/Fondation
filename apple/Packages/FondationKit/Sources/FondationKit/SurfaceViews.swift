@@ -2905,42 +2905,17 @@ final class BrowserController {
     var zoom: CGFloat = BrowserDefaults.zoom()
 }
 
-/// [browser] Web view with Safari's full user agent. WKWebView's default agent has no
-/// "Version/x Safari/605.1.15" part, so sites such as Google treat it as an unknown browser and
-/// send a fixed-width legacy page (horizontal scrollbar, cut-off content, small bitmaps).
-@MainActor
-enum BrowserWebViews {
-    static let safariSuffix: String = {
-        #if os(macOS)
-        let v = Bundle(path: "/Applications/Safari.app").flatMap { $0.infoDictionary?["CFBundleShortVersionString"] as? String }
-        #else
-        let v = UIDevice.current.systemVersion
-        #endif
-        let major = (v ?? "26.0").split(separator: ".").prefix(2).joined(separator: ".")
-        #if os(macOS)
-        return "Version/\(major) Safari/605.1.15"
-        #else
-        return "Version/\(major) Mobile/15E148 Safari/604.1"
-        #endif
-    }()
-
-    static func make() -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.applicationNameForUserAgent = safariSuffix
-        return WKWebView(frame: .zero, configuration: config)
-    }
-}
-
 #if os(macOS)
 struct ManagedWebView: NSViewRepresentable {
     let url: URL
     let reloadToken: UUID
     var onTitle: ((String) -> Void)? = nil
     var controller: BrowserController? = nil
+    var dataStore: WKWebsiteDataStore? = nil
     /// Erreur de chargement (page injoignable) ; nil quand une page se charge.
     var onError: ((String?) -> Void)? = nil
     func makeNSView(context: Context) -> WKWebView {
-        let wv = BrowserWebViews.make()
+        let wv = BrowserWebViews.make(dataStore)
         wv.appearance = NSAppearance(named: BrowserDefaults.dark(app: context.environment.colorScheme == .dark) ? .darkAqua : .aqua)
         wv.navigationDelegate = context.coordinator
         context.coordinator.url = url
@@ -3003,12 +2978,12 @@ enum BrowserPiPPanel {
 
     static var isVisible: Bool { panel?.isVisible ?? false }
 
-    static func toggle(url: URL) {
+    static func toggle(url: URL, dataStore: WKWebsiteDataStore?) {
         if let p = panel, p.isVisible { p.close(); return }
-        show(url: url)
+        show(url: url, dataStore: dataStore)
     }
 
-    static func show(url: URL) {
+    static func show(url: URL, dataStore: WKWebsiteDataStore?) {
         let p: NSPanel
         if let existing = panel {
             p = existing
@@ -3029,7 +3004,7 @@ enum BrowserPiPPanel {
             }
             panel = p
         }
-        p.contentView = NSHostingView(rootView: BrowserMiniPlayer(url: url))
+        p.contentView = NSHostingView(rootView: BrowserMiniPlayer(url: url, dataStore: dataStore))
         p.title = url.host ?? url.absoluteString
         p.setAccessibilityLabel("Floating browser preview")
         p.orderFrontRegardless()
@@ -3054,12 +3029,13 @@ enum BrowserPiPPanel {
 /// Open in right panel, Pop into separate window et Close floating preview.
 struct BrowserMiniPlayer: View {
     let url: URL
+    let dataStore: WKWebsiteDataStore?
     @State private var hovering = true
     @State private var popped = false
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            ManagedWebView(url: url, reloadToken: UUID())
+            ManagedWebView(url: url, reloadToken: UUID(), dataStore: dataStore)
             HStack(spacing: 2) {
                 pill("sidebar.right", label: "Open preview in right panel", tip: "Open in right panel") {
                     NotificationCenter.default.post(name: .fondationOpenInPreviewBrowser, object: url)
@@ -3098,10 +3074,11 @@ struct ManagedWebView: UIViewRepresentable {
     let reloadToken: UUID
     var onTitle: ((String) -> Void)? = nil
     var controller: BrowserController? = nil
+    var dataStore: WKWebsiteDataStore? = nil
     /// Page injoignable : non relayé sur iOS (paramètre gardé pour la même signature que macOS).
     var onError: ((String?) -> Void)? = nil
     func makeUIView(context: Context) -> WKWebView {
-        let wv = BrowserWebViews.make()
+        let wv = BrowserWebViews.make(dataStore)
         wv.navigationDelegate = context.coordinator
         context.coordinator.url = url
         context.coordinator.token = reloadToken
@@ -3166,6 +3143,8 @@ public struct BrowserPreviewView: View {
     @State private var viewportSize: CGSize = .zero
     @State private var lockAspect = false
     @State private var controller = BrowserController()
+    /// The store of the profile this tab opened in. The tab keeps it until it closes.
+    @State private var dataStore: WKWebsiteDataStore?
     /// "Take control" / "Release control" : le clavier va à la page ou revient à l'app (Shift+Escape pour sortir).
     @State private var pageHasKeyboard = false
     @State private var showFind = false
@@ -3215,13 +3194,13 @@ public struct BrowserPreviewView: View {
             Rectangle().fill(FStyle.border(scheme).opacity(0.6)).frame(height: 1)
             if showFind { findBar }
             if showDeviceToolbar { deviceToolbar }
-            if let url = current {
+            if let url = current, let dataStore {
                 GeometryReader { geo in
                     let size = viewport(in: geo.size)
                     ManagedWebView(url: url, reloadToken: reloadToken, onTitle: { t in
                         recents = BrowserRecent.record(url: url, title: t)
                         onTitle?(t)
-                    }, controller: controller, onError: { loadError = $0 })
+                    }, controller: controller, dataStore: dataStore, onError: { loadError = $0 })
                         .frame(width: size.width, height: size.height)
                         .overlay(alignment: .bottomLeading) { if showDeviceToolbar { resizeHandle } }
                         .overlay { if annotate { annotationLayer } }
@@ -3230,6 +3209,8 @@ public struct BrowserPreviewView: View {
                         .onAppear { viewportSize = geo.size; applyZoom() }
                         .onChange(of: geo.size) { _, v in viewportSize = v }
                 }
+            } else if current != nil {
+                Color.clear.task { dataStore = await BrowserWebViews.tabStore() }
             } else {
                 emptyState
             }
@@ -3365,7 +3346,7 @@ public struct BrowserPreviewView: View {
                     .opacity(0).allowsHitTesting(false)
             }
             barButton("pip", help: "Float preview over chat", enabled: current != nil) {
-                if let u = current { BrowserPiPPanel.toggle(url: u) }
+                if let u = current { BrowserPiPPanel.toggle(url: u, dataStore: dataStore) }
             }
             #endif
             Menu {
@@ -3718,7 +3699,8 @@ public struct BrowserPreviewView: View {
         let types: Set<String> = cookies
             ? [WKWebsiteDataTypeCookies]
             : [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache]
-        await WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast)
+        if dataStore == nil { dataStore = await BrowserWebViews.tabStore() }
+        await dataStore?.removeData(ofTypes: types, modifiedSince: .distantPast)
         reloadToken = UUID()
         showToast(cookies ? "Cookies cleared" : "Cache cleared")
     }

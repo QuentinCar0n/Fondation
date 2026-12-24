@@ -866,6 +866,7 @@ struct MaintenanceSettingsPage: View {
     @AppStorage("pref.storage.lastCleanupReport") private var reportJSON = ""
     @State private var cleaning = false
     @State private var diagnostics = ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SHEET"] == "diagnostics"
+    @State private var diagnosticsNotes = PageInfoNotes()
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
@@ -940,7 +941,13 @@ struct MaintenanceSettingsPage: View {
 
     private var diagnosticsSheet: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Diagnostics").textFont(16, weight: .semibold)
+            HStack {
+                Text("Diagnostics").textFont(16, weight: .semibold)
+                Spacer()
+                // The explanations of the sheet's tabs (issue #14).
+                PageInfoNotesButton(pageTitle: "Diagnostics", notes: diagnosticsNotes)
+            }
+            .frame(minHeight: PageInfoButton.diameter)
             if let d = store.diagnostics {
                 Group {
                     LabeledContent("Environment", value: d.environmentId)
@@ -964,6 +971,8 @@ struct MaintenanceSettingsPage: View {
                 SButton("Done") { diagnostics = false }
             }
         }
+        .environment(\.pageInfoHosted, true)
+        .onPreferenceChange(PageInfoNotesKey.self) { [diagnosticsNotes] notes in diagnosticsNotes.set(notes) }
         .padding(20)
         .frame(width: 720)
         .task { await store.refreshAdminData() }

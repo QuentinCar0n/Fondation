@@ -191,8 +191,6 @@ struct ResourceHistoryPanel: View {
                 SSmallButton("Refresh", icon: "refresh-cw") { Task { await load() } }
                     .accessibilityLabel("Refresh resource history")
             }
-            Text("In-memory process samples retained by the server. The server samples only while diagnostics is open, and this resets when the server restarts.")
-                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             if let h = history {
                 if h.samples.isEmpty {
                     Text("Collecting process resource samples...").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
@@ -211,6 +209,7 @@ struct ResourceHistoryPanel: View {
                 Text("Collecting process resource samples...").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             }
         }
+        .pageInfoNote("Resource History", "In-memory process samples retained by the server. The server samples only while diagnostics is open, and this resets when the server restarts.")
         .task(id: period) {
             // Rafraîchit tant que le panneau est ouvert (le serveur échantillonne toutes les 5 s).
             while !Task.isCancelled {

@@ -213,9 +213,7 @@ struct OpenTelemetryExportPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("OpenTelemetry export").settingsFont(14, .semibold).foregroundStyle(SettingsColors.strong(scheme))
-            Text("Send traces, metrics, and logs to an OTLP HTTP receiver. Restart the server to apply. Environment variables override these settings.")
-                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
-                .fixedSize(horizontal: false, vertical: true)
+            Text("Restart the server to apply.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             ForEach(signals, id: \.key) { s in row(s) }
             if let message {
                 Text(message).settingsFont(12).foregroundStyle(failed ? FStyle.hex(0xF87171) : SettingsColors.muted(scheme))
@@ -226,6 +224,7 @@ struct OpenTelemetryExportPanel: View {
                 SButton(saving ? "Saving…" : "Save", prominent: true) { Task { await save() } }.disabled(!dirty || saving)
             }
         }
+        .pageInfoNote("OpenTelemetry export", "Send traces, metrics, and logs to an OTLP HTTP receiver. Restart the server to apply. Environment variables override these settings.")
         .task { await load() }
     }
 

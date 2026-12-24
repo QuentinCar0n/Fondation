@@ -314,9 +314,6 @@ struct MobileWidgetGalleryScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                Text("Start from a template, then ask an agent to change anything: the data, the colors, the layout.")
-                    .textFont(15).foregroundStyle(MStyle.muted)
-                    .padding(.horizontal, 4)
                 if model.templates.isEmpty {
                     if model.loading || store.isConnected {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
@@ -331,11 +328,14 @@ struct MobileWidgetGalleryScreen: View {
                 }
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 40)
+            .pageInfoNote(PageInfoText.localized("Templates"),
+                          PageInfoText.localized("Start from a template, then ask an agent to change anything: the data, the colors, the layout."))
         }
         .scrollIndicators(.hidden)
         .mwScreenBackground()
         .navigationTitle("Templates")
         .navigationBarTitleDisplayMode(.inline)
+        .msPageInfo()
         .sheet(item: $selected) { t in
             MobileWidgetTemplateSheet(store: store, template: t) { w in selected = nil; onAdded(w) }
         }
@@ -460,15 +460,16 @@ struct MobileMyWidgetsScreen: View {
                     empty
                 } else {
                     ForEach(model.widgets) { w in row(w) }
-                    howTo
                 }
                 if let e = model.error, !model.widgets.isEmpty {
                     Text(e).textFont(13).foregroundStyle(MStyle.danger)
                 }
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 40)
+            .pageInfoNote(PageInfoText.localized("Add to your Home Screen"), model.widgets.isEmpty ? nil : PageInfoText.localized(Self.howTo))
         }
         .scrollIndicators(.hidden)
+        .msPageInfo()
         .mwScreenBackground()
         .navigationTitle("Widgets")
         .navigationBarTitleDisplayMode(.inline)
@@ -508,9 +509,8 @@ struct MobileMyWidgetsScreen: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var howTo: some View {
-        MSNote("To add one to your Home Screen: touch and hold the Home Screen, tap Edit, Add Widget, Fondation, then Custom widget. Touch and hold the widget to pick which one it shows.")
-    }
+    /// Behind the page's info button (issue #14).
+    private static let howTo = "To add one to your Home Screen: touch and hold the Home Screen, tap Edit, Add Widget, Fondation, then Custom widget. Touch and hold the widget to pick which one it shows."
 
     private func row(_ w: CustomWidget) -> some View {
         VStack(alignment: .leading, spacing: 10) {

@@ -20,7 +20,7 @@ struct DiagnosticsSharingControls: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Share crash reports").settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                     SMuted(uploadAvailable
-                           ? "Sends crash, hang and performance reports from this Mac to the Fondation team. Paths, names and anything that looks like a credential are removed. Never your messages or files."
+                           ? "Reports go to the Fondation team, never your messages or files."
                            : "Not available in this build: reports stay on this Mac. Use Export diagnostics to share them.")
                 }
                 Spacer()
@@ -31,9 +31,12 @@ struct DiagnosticsSharingControls: View {
                 .disabled(!uploadAvailable)
             }
             .padding(10).sField()
+            .pageInfoNote("Share crash reports", uploadAvailable
+                          ? "Sends crash, hang and performance reports from this Mac to the Fondation team. Paths, names and anything that looks like a credential are removed. Never your messages or files."
+                          : nil)
 
             HStack(spacing: 8) {
-                SMuted("Export diagnostics: a zip of recent reports, the server's log tail and versions, redacted. Read it before you share it.")
+                SMuted("Read the zip before you share it.")
                 Spacer()
                 if let exported {
                     ShareLink(item: exported) { Label("Share", systemImage: "square.and.arrow.up") }
@@ -47,6 +50,7 @@ struct DiagnosticsSharingControls: View {
                 }
                 .disabled(exporting)
             }
+            .pageInfoNote("Export diagnostics", "Makes a zip of recent reports, the server's log tail and versions, redacted. Read it before you share it.")
             if let exportError {
                 Text(exportError).settingsFont(12).foregroundStyle(.red)
             }

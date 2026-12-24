@@ -1,0 +1,123 @@
+id: TS3
+title: Titles of the sheets and the message field at the largest iPhone text size, and the Mac's segments at Text size 20
+persona: P1
+lane: [nightly]
+# Captures to look at: each title is read in full, on two lines when the buttons leave little room.
+# `sheet:<name>` (MobileSheetTitleProbe, debug builds only) opens the real sheet with sample data:
+# most of them need a pull request, a second machine or an account the bench does not have.
+steps:
+  - simulator: { appearance: "light", content_size: "accessibility-extra-extra-extra-large" }
+  - daemon: { settings: { theme: "light" } }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:handoff", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Continue on another machine", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-handoff-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:without-project", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Continue without project", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-without-project-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:move-chat", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Move chat to project", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-move-chat-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:link-several", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Link several environments", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-link-several-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:connect", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Set up Fondation Connect", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-connect-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:quote-source", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Choose quote source", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-quote-source-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:new-vm", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "New virtual machine", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-new-vm-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:review-comment", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Edit review comment", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-review-comment-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:claude-account", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Add Claude account", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-claude-account-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:bot-folder", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Choose a folder", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-bot-folder-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:issue-description", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Edit description", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-issue-description-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:branches", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Branches & worktrees", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-branches-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:mcp-sign-in", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Sign in to Google Calendar", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-mcp-sign-in-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:link-machine", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Link a machine", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-link-machine-AX5" }
+  # The bot steps after "Choose a starting point" (TS1). The bench engine is set first, so the last step can be reached.
+  - ios: { launch: ["-FONDATION_SCREEN", "bots-new", "-FONDATION_BOT_PAGE", "none", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Choose a starting point", timeout_ms: 15000 }
+  - ios: { tap: { label: "Next" } }
+  - ios: { visible: "Make it yours", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-bot-personalize-AX5" }
+  - ios: { tap: { label: "Create Assistant" } }
+  - ios: { visible: "Reach it from", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-bot-channels-AX5" }
+  # The message field while a request waits: its words are read in full.
+  - daemon: { create_thread: { title: "TS3 permission ${uid}", mode: supervised }, as: ask }
+  - set: { thread: "${ask}" }
+  - daemon: { send: "/approve push" }
+  - wait: { daemon: "thread.pending_request_kind != null", timeout_ms: 10000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${ask}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - sleep: 2000
+  - ios: { screenshot: "TS3-answer-above-AX5" }
+  - ios: { type: "fd.composer.field", text: "Not yet" }
+  - sleep: 1000
+  - ios: { screenshot: "TS3-answer-typed-AX5" }
+  # The normal size keeps one line.
+  - simulator: { content_size: "large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:handoff", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Continue on another machine", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-handoff-large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:link-several", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Link several environments", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-link-several-large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:new-vm", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "New virtual machine", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-new-vm-large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:mcp-sign-in", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Sign in to Google Calendar", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-mcp-sign-in-large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${ask}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - sleep: 2000
+  - ios: { screenshot: "TS3-answer-above-large" }
+  # The Mac's segments, at the default size then at Text size 20.
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_ADVANCED: "1", FONDATION_SETTINGS_PAGE: "maintenance", FONDATION_SETTINGS_SHEET: "diagnostics" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS3-mac-segments-16" }
+  - mac: { launch: true, env: { E2E_TEXT_SIZE: "20", FONDATION_SETTINGS: "1", FONDATION_SETTINGS_ADVANCED: "1", FONDATION_SETTINGS_PAGE: "maintenance", FONDATION_SETTINGS_SHEET: "diagnostics" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS3-mac-segments-20" }
+teardown:
+  # The bench creates its bots itself: leave none behind, a retry starts from the empty page again.
+  - daemon: { delete_bot: "all" }
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "dark" } }

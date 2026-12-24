@@ -400,7 +400,9 @@ struct MobileBotVMCreateSheet: View {
                 if vm == nil {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { onDone() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Create and install") { create() }
+                        // One word: with more, the button leaves no room for the title of the sheet.
+                        Button("Create") { create() }
+                            .accessibilityLabel("Create and install")
                             .disabled(busy || trimmedName.isEmpty || memory == 0 || disk == 0)
                     }
                 } else {

@@ -35,3 +35,27 @@ public extension View {
     func sheetTitle(_ title: String) -> some View { modifier(SheetTitle(title: Text(title))) }
 }
 #endif
+
+#if DEBUG && os(iOS)
+/// The sheets of the package for the bench route `sheet:<name>` of the app (scenario TS3).
+public enum SheetTitleSamples {
+    @MainActor @ViewBuilder
+    public static func view(_ name: String) -> some View {
+        switch name {
+        case "mcp-sign-in":
+            MobileMcpSignInSheet(server: "Google Calendar", onSignedIn: {}, onTurnedOff: {}, onMute: {})
+        case "link-machine":
+            if let item = linkRequest { MobileLinkRequestSheet(item: item, callbacks: TurnItemCallbacks(), onClose: {}) }
+        default:
+            Text("Unknown sheet \(name)")
+        }
+    }
+
+    private static var linkRequest: TurnItem? {
+        try? JSONDecoder().decode(TurnItem.self, from: Data("""
+        {"id": "sample", "thread_id": "sample", "run_id": "sample", "ordinal": 1, "created_at_ms": 1, "updated_at_ms": 1,
+         "kind": {"type": "link_request", "url": "https://build-machine.example.com"}}
+        """.utf8))
+    }
+}
+#endif

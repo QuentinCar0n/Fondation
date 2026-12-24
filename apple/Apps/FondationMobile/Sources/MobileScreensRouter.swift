@@ -148,8 +148,16 @@ struct MobileScreensDestination: View {
             MobileScreensBrowserScreen(store: store, initialTabId: tab)
         case .device(let id):
             MobileScreensDeviceScreen(store: store, deviceId: id)
-        case .notFound:
+        case .notFound(let raw):
+            #if DEBUG
+            if raw.hasPrefix(MobileSheetTitleProbe.prefix) {
+                MobileSheetTitleProbe(store: store, name: String(raw.dropFirst(MobileSheetTitleProbe.prefix.count)))
+            } else {
+                MobileScreensNotFound(onReturnHome: onReturnHome)
+            }
+            #else
             MobileScreensNotFound(onReturnHome: onReturnHome)
+            #endif
         case .threadPullRequests(let tid):
             MobileScreensThreadPullRequestsSheet(store: store, threadId: tid)
         case .environmentPicker:

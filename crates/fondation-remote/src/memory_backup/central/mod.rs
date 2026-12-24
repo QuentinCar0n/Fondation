@@ -13,6 +13,8 @@ pub mod api;
 pub mod backup;
 #[cfg(test)]
 mod correction_tests;
+#[cfg(test)]
+mod deleted_tests;
 pub mod extract;
 #[cfg(test)]
 mod extract_tests;

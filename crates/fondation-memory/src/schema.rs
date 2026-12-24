@@ -4,7 +4,7 @@ use rusqlite::Connection;
 
 use crate::EMBEDDING_DIMS;
 
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
 /// Registers `sqlite-vec` on this connection only (not process wide, so the daemon's other
 /// databases stay as they are).
@@ -101,5 +101,8 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             conn.execute_batch(sql)?;
         }
     }
+    // Version 3: what the person deleted (memory ids and import keys, never a text), so that
+    // neither the backup nor an import brings it back.
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS deleted (key TEXT PRIMARY KEY) WITHOUT ROWID;")?;
     conn.execute_batch(&format!("PRAGMA user_version = {VERSION};"))
 }

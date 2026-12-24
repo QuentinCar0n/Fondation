@@ -5,7 +5,8 @@
 //! Each sync first restores memories the file has and this machine lacks (another machine, a
 //! reinstall with the same Keychain), then writes the file again when the store changed. The
 //! file is rewritten only when the memories changed (a new nonce would otherwise make a commit
-//! at every sync).
+//! at every sync). It carries the ids of the deleted memories: a machine that still has one
+//! deletes it, and none brings it back.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -40,6 +41,9 @@ fn vault() -> &'static dyn crate::device_connectors::VaultBackend {
 
 /// The backup key, created on first use.
 fn key() -> Result<[u8; 32], String> {
+    // Two first uses at once would each make a key, and one file could not be opened again.
+    static MAKING: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let _one = MAKING.lock();
     let b64 = base64::engine::general_purpose::STANDARD;
     if let Some(v) = vault().get(KEY_NAME)? {
         let bytes = b64.decode(v.trim()).map_err(|e| e.to_string())?;
@@ -99,6 +103,12 @@ fn sync_inner(rt: &Arc<FondationRuntime>, repo: &Path) -> Result<(), String> {
         let v: Value = serde_json::from_slice(&plain).map_err(|e| e.to_string())?;
         let list: Vec<fondation_memory::Memory> =
             serde_json::from_value(v["memories"].clone()).map_err(|e| e.to_string())?;
+        // A file of an earlier version has no such list.
+        let deleted: Vec<String> = serde_json::from_value(v["deleted"].clone()).unwrap_or_default();
+        let gone = c.store.apply_deleted(&deleted).map_err(|e| e.to_string())?;
+        if gone > 0 {
+            tracing::info!(memories = gone, "memory_backup_deleted");
+        }
         let added = c.store.restore(&list).map_err(|e| e.to_string())?;
         if added > 0 {
             tracing::info!(memories = added, "memory_backup_restored");
@@ -106,8 +116,9 @@ fn sync_inner(rt: &Arc<FondationRuntime>, repo: &Path) -> Result<(), String> {
         }
     }
     let all = c.store.export_all().map_err(|e| e.to_string())?;
-    let plain =
-        serde_json::to_vec(&json!({ "version": 1, "memories": all })).map_err(|e| e.to_string())?;
+    let deleted = c.store.deleted_keys().map_err(|e| e.to_string())?;
+    let plain = serde_json::to_vec(&json!({ "version": 1, "memories": all, "deleted": deleted }))
+        .map_err(|e| e.to_string())?;
     let hash = format!("{:x}", Sha256::digest(&plain));
     let last = rt.store.get_kv(KV_LAST_HASH).ok().flatten();
     if last.as_ref().and_then(Value::as_str) == Some(hash.as_str()) && path.exists() {

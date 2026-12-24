@@ -134,6 +134,9 @@ impl MemoryStore {
             if let Some(id) = found {
                 return duplicate(&tx, &id);
             }
+            if was_deleted(&tx, key)? {
+                return Err(MemoryError::Invalid("This memory was deleted.".into()));
+            }
         }
         let target = match m.replaces.as_deref() {
             Some(id) => Some(get_in(&tx, id)?.ok_or(MemoryError::NotFound)?),
@@ -436,40 +439,54 @@ impl MemoryStore {
         get_in(&c, id)?.ok_or(MemoryError::NotFound)
     }
 
-    /// Hard delete: the row, its FTS entry (trigger) and its vector.
+    /// Hard delete: the row, its FTS entry (trigger) and its vector. Its id and its import key
+    /// are remembered, so that it does not come back.
     pub fn delete(&self, id: &str) -> Result<()> {
         let mut c = self.conn.lock();
         let tx = c.transaction()?;
-        let rowid: Option<i64> = tx
-            .query_row("SELECT rowid FROM memories WHERE id = ?1", [id], |r| {
-                r.get(0)
-            })
-            .optional()?;
-        let Some(rowid) = rowid else {
+        if !delete_in(&tx, id)? {
             return Err(MemoryError::NotFound);
-        };
-        tx.execute("DELETE FROM memories_vec WHERE rowid = ?1", [rowid])?;
-        tx.execute("DELETE FROM memories WHERE rowid = ?1", [rowid])?;
-        tx.execute(
-            "UPDATE memories SET superseded_by = NULL WHERE superseded_by = ?1",
-            [id],
-        )?;
+        }
         tx.commit()?;
         Ok(())
     }
 
     /// Deletes every memory of a scope ("Forget everything in this project"). Returns the count.
     pub fn delete_scope(&self, scope: &str) -> Result<usize> {
+        let mut c = self.conn.lock();
+        let tx = c.transaction()?;
         let ids: Vec<String> = {
-            let c = self.conn.lock();
-            let mut st = c.prepare("SELECT id FROM memories WHERE scope = ?1")?;
+            let mut st = tx.prepare("SELECT id FROM memories WHERE scope = ?1")?;
             st.query_map([scope], |r| r.get(0))?
                 .collect::<rusqlite::Result<_>>()?
         };
         for id in &ids {
-            self.delete(id)?;
+            delete_in(&tx, id)?;
         }
+        tx.commit()?;
         Ok(ids.len())
+    }
+
+    /// Ids and import keys of what was deleted, for the encrypted backup.
+    pub fn deleted_keys(&self) -> Result<Vec<String>> {
+        let c = self.conn.lock();
+        let mut st = c.prepare("SELECT key FROM deleted ORDER BY key")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// What was deleted on another machine that shares the backup is deleted here too. Returns
+    /// how many memories went away.
+    pub fn apply_deleted(&self, keys: &[String]) -> Result<usize> {
+        let mut c = self.conn.lock();
+        let tx = c.transaction()?;
+        let mut gone = 0;
+        for key in keys {
+            tx.execute("INSERT OR IGNORE INTO deleted (key) VALUES (?1)", [key])?;
+            gone += usize::from(delete_in(&tx, key)?);
+        }
+        tx.commit()?;
+        Ok(gone)
     }
 
     pub fn list(&self, f: &ListFilter) -> Result<Vec<Memory>> {
@@ -672,14 +689,14 @@ impl MemoryStore {
     }
 
     /// Restores memories from a backup: unknown ids are inserted, known ones left alone, those
-    /// that hold a secret left out.
+    /// that hold a secret and those deleted here left out.
     /// Returns how many were added.
     pub fn restore(&self, memories: &[Memory]) -> Result<usize> {
         let mut c = self.conn.lock();
         let tx = c.transaction()?;
         let mut added = 0;
         for m in memories {
-            if guard::secret_in(&m.subject, &m.text) {
+            if guard::secret_in(&m.subject, &m.text) || was_deleted(&tx, &m.id)? {
                 continue;
             }
             let n = tx.execute(
@@ -716,7 +733,7 @@ impl MemoryStore {
         Ok(added)
     }
 
-    /// An import already wrote this key (idempotent imports).
+    /// An import already wrote this key (idempotent imports), or the person deleted what it wrote.
     pub fn has_import_key(&self, key: &str) -> Result<bool> {
         let c = self.conn.lock();
         Ok(c.query_row(
@@ -725,7 +742,8 @@ impl MemoryStore {
             |_| Ok(()),
         )
         .optional()?
-        .is_some())
+        .is_some()
+            || was_deleted(&c, key)?)
     }
 
     /// Every scope that holds a memory (search across all of them on the Memory page).
@@ -749,6 +767,38 @@ impl MemoryStore {
         };
         Ok((q("active")?, q("pending")?))
     }
+}
+
+fn was_deleted(c: &Connection, key: &str) -> Result<bool> {
+    Ok(c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM deleted WHERE key = ?1)",
+        [key],
+        |r| r.get(0),
+    )?)
+}
+
+/// Deletes a memory and remembers its id and its import key. False when there is none.
+fn delete_in(c: &Connection, id: &str) -> Result<bool> {
+    let found: Option<(i64, Option<String>)> = c
+        .query_row(
+            "SELECT rowid, import_key FROM memories WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((rowid, import_key)) = found else {
+        return Ok(false);
+    };
+    for key in [Some(id), import_key.as_deref()].into_iter().flatten() {
+        c.execute("INSERT OR IGNORE INTO deleted (key) VALUES (?1)", [key])?;
+    }
+    c.execute("DELETE FROM memories_vec WHERE rowid = ?1", [rowid])?;
+    c.execute("DELETE FROM memories WHERE rowid = ?1", [rowid])?;
+    c.execute(
+        "UPDATE memories SET superseded_by = NULL WHERE superseded_by = ?1",
+        [id],
+    )?;
+    Ok(true)
 }
 
 fn no_secret(subject: &str, text: &str) -> Result<()> {

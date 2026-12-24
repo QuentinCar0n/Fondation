@@ -90,6 +90,17 @@ steps:
   - ios: { screenshot: "MD1-video-playing-light" }
   - ios: { visible: "fd.media.video.play", timeout_ms: 20000 }
   - ios: { count: "fd.media.retry", equals: 0 }
+  # Full screen with the system's button, which shows after a touch: at the bottom, as a touch in the
+  # middle pauses the film. The end of the film comes back to the chat.
+  - ios: { tap: "fd.media.video.play" }
+  - ios: { gone: "fd.media.video.play", timeout_ms: 8000 }
+  - ios: { tap: "Video", edge: bottom }
+  - ios: { tap: "enter full screen" }
+  - ios: { gone: "fd.thread.view", timeout_ms: 5000 }
+  - ios: { screenshot: "MD1-video-full-screen" }
+  - ios: { visible: "fd.media.video.play", timeout_ms: 25000 }
+  - ios: { value: "fd.thread.view", equals: "${thread}" }
+  - ios: { screenshot: "MD1-after-full-screen" }
   # The words, only when asked. The prepared answer comes first: without it the daemon would run the
   # Mac's own speech engine.
   - let: { spoken: "items.find((i) => i.kind.type === 'media' && i.kind.media[0].media_type === 'audio').kind.media[0].hash_blake3" }
@@ -120,8 +131,7 @@ steps:
   - ios: { visible: "1/2", timeout_ms: 3000 }
   - ios: { tap: "fd.media.viewer.close" }
   - ios: { gone: "fd.media.viewer", timeout_ms: 3000 }
-  # Dark, then a large text size. The audit is at the end of the chat: over the pictures, the composer
-  # covers the line of their card, and the contrast of words under a glass bar always fails.
+  # Dark, then a large text size.
   - simulator: { appearance: "dark" }
   - sleep: 1200
   - ios: { screenshot: "MD1-images-dark" }
@@ -129,12 +139,33 @@ steps:
   - ios: { gone: "Scroll to end", timeout_ms: 5000 }
   - sleep: 1200
   - ios: { screenshot: "MD1-feed-end-dark" }
-  - audit: { screen: "media-chat-dark", debt: [dynamicType, hitRegion] }
   - simulator: { content_size: "accessibility-extra-large" }
   - sleep: 1500
   - ios: { screenshot: "MD1-feed-end-dark-large" }
   - ios: { swipe: "down", on: "fd.thread.view" }
   - sleep: 1200
   - ios: { screenshot: "MD1-images-dark-large" }
+  # The audit reads the sound's card alone in its chat: over the film, it takes the colour bars and the
+  # dots of the test picture for words, and the contrast of words under a glass bar always fails.
+  - simulator: { content_size: "large" }
+  - daemon: { create_thread: { title: "MD1 sound" }, as: alone }
+  - daemon: { send: "/echo A voice note.", thread: "${alone}" }
+  - set: { thread: "${alone}" }
+  - daemon: { settle: true }
+  - daemon:
+      post: "/mcp"
+      as: note
+      body:
+        jsonrpc: "2.0"
+        id: 4
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${alone}", path: "${root}/media/note.m4a", caption: "Voice note" }
+  - wait: { daemon: "count(items where kind=='media') == 1", timeout_ms: 5000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${alone}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.media.audio.play", timeout_ms: 15000 }
+  - sleep: 1500
+  - audit: { screen: "media-chat-dark", debt: [dynamicType, hitRegion] }
 teardown:
   - simulator: { appearance: "dark", content_size: "large" }

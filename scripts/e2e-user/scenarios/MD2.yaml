@@ -77,6 +77,15 @@ steps:
   - mac: { visible: "Play Voice note", timeout_ms: 2000 }
   - mac: { screenshot: "MD2-video-playing-light" }
   - mac: { visible: "fd.media.video.play", timeout_ms: 20000 }
+  # The player's own button, "zoom", opens the film full screen. Escape comes back to the chat.
+  - mac: { press: "fd.media.video.play" }
+  - mac: { gone: "fd.media.video.play", timeout_ms: 8000 }
+  - mac: { press: "zoom" }
+  - sleep: 2000
+  - mac: { dump: "MD2-video-full-screen" }
+  - mac: { screenshot: "MD2-video-full-screen", optional: true }
+  - mac: { esc: true }
+  - mac: { visible: "fd.media.video.play", timeout_ms: 20000 }
   - mac: { count: "fd.media.retry", equals: 0 }
   - daemon: { settings: { theme: "dark" } }
   - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", E2E_TEXT_SIZE: "20" } }

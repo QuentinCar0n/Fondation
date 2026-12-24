@@ -141,6 +141,7 @@ struct MediaTranscriptView: View {
                     ToolbarItem(placement: .primaryAction) { copyButton }
                 }
         }
+        .presentationBackground(FStyle.canvas(scheme)) // opaque: its words lie over the film of the chat
     }
     #else
     private var framed: some View {
@@ -155,6 +156,7 @@ struct MediaTranscriptView: View {
             Divider()
             content
         }
+        .background(FStyle.canvas(scheme))
     }
     #endif
 

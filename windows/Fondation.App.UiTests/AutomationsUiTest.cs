@@ -173,6 +173,53 @@ public sealed class AutomationsUiTest(ITestOutputHelper output)
         db.Run("UPDATE automation_run_items SET reviewed = 1 WHERE number = 198");
     }
 
+    /// <summary>Text at 150 percent, then a contrast theme: a night, its settings, the form of a task, the browser and its settings.</summary>
+    [UiFact]
+    public async Task The_pages_hold_with_large_text_and_a_contrast_theme()
+    {
+        var id = "";
+        var first = await StartAsync();
+        Guard(first, () =>
+        {
+            first.SetAdvanced(true);
+            first.CloseSettings();
+            first.Click("fd.automations.new");
+            first.Click("fd.automations.template.nightly_issue_fixer");
+            first.Find("fd.automation.page");
+        });
+        id = (await AppDriver.Api(HttpMethod.Get, "/api/automations")).GetProperty("automations")[0].GetProperty("id").GetString()!;
+        EndDaemon(first);
+        SeedNights(id);
+        SightUiTest.Each((app, name) => Guard(app, () =>
+        {
+            app.Window.Patterns.Window.Pattern.SetWindowVisualState(FlaUI.Core.Definitions.WindowVisualState.Maximized);
+            AppDriver.Until("the row", () => app.Shows("fd.automation." + id), 60);
+            app.Click("fd.automation." + id);
+            app.Find("fd.automation.item.212");
+            AppDriver.Shot(name + "-overview", app.Window);
+            app.Click("fd.automation.tab.settings");
+            app.Find("fd.automation.field.name");
+            AppDriver.Shot(name + "-automation-settings", app.Window);
+            app.Click("thr_main");
+            app.Click("fd.panel.newTab");
+            app.Click("fd.panel.launcher.browser");
+            app.Find("fd.browser.address").AsTextBox().Text = "localhost:9";
+            app.Find("fd.browser.address").Focus();
+            Keyboard.Type(VirtualKeyShort.ENTER);
+            app.Find("fd.browser.failure.reload");
+            AppDriver.Shot(name + "-browser", app.Window);
+            app.OpenSettings("browser-and-devices");
+            AppDriver.Shot(name + "-browser-settings", app.Window);
+            app.OpenSettings("automations");
+            app.Click("fd.settings.schedules.new");
+            app.Find("fd.schedule.sheet");
+            AppDriver.Shot(name + "-schedule", app.Window);
+            Named(app, "Cancel").AsButton().Invoke();
+            Thread.Sleep(500);
+            app.CloseSettings();
+        }));
+    }
+
     [UiFact]
     public async Task Scheduled_tasks_and_their_form()
     {

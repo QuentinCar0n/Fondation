@@ -55,7 +55,7 @@ internal sealed class FloatingBrowser(AppServices services, WebProfiles profiles
             Child = Kit.Row(2, Pill(AppIcon.ToggleRightPanel, Texts.Browser_OpenPanelName, Texts.Browser_OpenPanel, () => { w.Close(); openInPanel(url); }, "panel"), pop, Pill(AppIcon.Close, Texts.Browser_CloseFloatName, Texts.Browser_CloseFloat, w.Close, "close")),
         };
         var bar = new Border { Height = 32, Padding = new Thickness(12, 0, 0, 0), Child = Kit.Text(w.Title, 12, "TextMuted"), Background = Tokens.Clear };
-        var room = new Grid { Children = { view, tools } };
+        var room = new PageRoom(view, tools);
         room.PointerEntered += (_, _) => tools.Opacity = 1;
         room.PointerExited += (_, _) => { if (!tools.Child.IsFocused()) tools.Opacity = 0; };
         tools.GotFocus += (_, _) => tools.Opacity = 1;
@@ -95,6 +95,24 @@ file static class FocusOf
         for (var at = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(element.XamlRoot) as DependencyObject; at is not null; at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at)) if (at == element) return true;
         return false;
     }
+}
+
+/// <summary>A page with its buttons over it. A screen reader finds nothing after a web page, so the buttons are said first.</summary>
+internal sealed partial class PageRoom : GroupView
+{
+    private readonly WebPage page;
+
+    public PageRoom(WebPage page, UIElement tools)
+    {
+        this.page = page;
+        IsTabStop = false;
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        VerticalContentAlignment = VerticalAlignment.Stretch;
+        Content = new Grid { Background = Tokens.Clear, Children = { page, tools } };
+    }
+
+    protected override IList<Microsoft.UI.Xaml.Automation.Peers.AutomationPeer> Arrange(IList<Microsoft.UI.Xaml.Automation.Peers.AutomationPeer> held) =>
+        page.WebPeer is { } web && held.Contains(web) ? [.. held.Where(p => p != web), web] : held;
 }
 
 /// <summary>"This website needs you", in the timeline: what the page asks, and who drives it (BrowserInterventionCard).</summary>

@@ -408,7 +408,7 @@ internal sealed partial class LocalBrowser : GroupView
         Kit.Line(6, ("Auto", Kit.Icon(AppIcon.CheckCircle, 14, "Added").With(i => i.IconVariant = FluentIcons.Common.IconVariant.Filled)), ("*", Kit.Text(title, 12.5, "TextStrong", FontWeights.SemiBold)), ("Auto", SoftButton.OfIcon(AppIcon.Close, Texts.Browser_Dismiss, dismiss, 20, 11, "TextMuted").Id("fd.browser.card.dismiss"))),
         Kit.Text(Path.GetFileName(file), 11.5, "TextMuted").Tip(file),
         Kit.Row(6, SoftButton.Action(Texts.Browser_Attach, () => model.Attach(file), prominent: true, height: 24).Id("fd.browser.card.attach"), SoftButton.Action(copied ? Texts.Browser_Copied : Texts.Browser_CopyPath, copy, height: 24).With(b => b.IsEnabled = !copied).Id("fd.browser.card.copy"),
-            SoftButton.Action(Texts.Browser_Reveal, () => WindowsFiles.Reveal(file), height: 24))), "ComposerBg", "Border", 10, new Thickness(12)).With(b => { b.Width = 330; Motion.Shadow(b, 16); }).Named(title, "fd.browser.card");
+            SoftButton.Action(Texts.Browser_Reveal, () => WindowsFiles.Reveal(file), height: 24))), "ComposerBg", "Border", 10, new Thickness(12)).With(b => { b.Width = 356; Motion.Shadow(b, 16); }).Named(title, "fd.browser.card");
 }
 
 /// <summary>The captures of the browser on the clipboard and in Downloads.</summary>

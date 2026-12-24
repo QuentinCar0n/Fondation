@@ -197,7 +197,7 @@ public sealed class BrowserUiTest(ITestOutputHelper output)
 
             // The page that does not answer, then what was used lately.
             Type(app, "localhost:9");
-            app.Find("fd.browser.failure");
+            app.Find("fd.browser.failure.reload");
             Both(app, "browser-failure");
         });
     }
@@ -272,6 +272,7 @@ public sealed class BrowserUiTest(ITestOutputHelper output)
             app.Find("fd.settings.browser.name").AsTextBox().Text = "Shop";
             app.Click("fd.settings.browser.name.ok");
             app.Find("fd.settings.browser.profile.Shop");
+            AppDriver.Until("the fold", () => app.Window.FindAllDescendants(c => c.ByName("Advanced")).FirstOrDefault(e => e.Properties.ItemStatus.ValueOrDefault == "Collapsed"), 10).AsButton().Invoke();
             app.Reach("fd.settings.browser.viewport");
             AppDriver.Shot("browser-settings-profiles", app.Window);
             app.CloseSettings();
@@ -316,7 +317,8 @@ public sealed class BrowserUiTest(ITestOutputHelper output)
             app.Find("fd.server.dialog");
             AppDriver.Shot("server-dialog", app.Window);
             app.Click("fd.server.dialog.accept");
-            AppDriver.Until("the dialog went", () => !app.Shows("fd.server.dialog"), 15);
+            // The daemon asks the page what was clicked before it reads the answer, and the page waits for the answer: it gives up after 30 s.
+            AppDriver.Until("the dialog went", () => !app.Shows("fd.server.dialog"), 45);
             app.Click("fd.server.release");
             app.Find("fd.server.take");
             app.Click("fd.browser.closeAgents");

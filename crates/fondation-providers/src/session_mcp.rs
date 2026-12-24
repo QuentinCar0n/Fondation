@@ -5,6 +5,8 @@
 //! provider's own format. Fondation servers so far: `fondation-browser` (agent browser access).
 //! Other daemon servers (for example `fondation-device`) push their entry into the same list.
 
+use std::path::Path;
+
 use serde_json::{Map, Value, json};
 
 /// Codex tool timeout of an HTTP MCP server.
@@ -81,13 +83,14 @@ pub struct SessionMcpStdio {
     pub args: Vec<String>,
 }
 
-/// Claude CLI flags: one `--mcp-config` JSON and the matching `--allowedTools`.
+/// Claude CLI flags: one `--mcp-config`, the file that holds [`claude_config`], and the matching
+/// `--allowedTools`.
 ///
 /// Both use the `--flag=value` form: the two options are variadic in the Claude CLI, and the
 /// `=` form keeps them from swallowing the prompt that follows. The servers' tools are allowed
 /// up front because `-p` has no prompt for permissions.
 /// `--strict-mcp-config` is not passed: the user's own MCP servers keep loading.
-pub fn claude_args(session: &SessionMcp) -> Vec<String> {
+pub fn claude_args(session: &SessionMcp, config_file: Option<&Path>) -> Vec<String> {
     let mut args = Vec::new();
     if !session.notes.is_empty() {
         args.push(format!(
@@ -98,6 +101,20 @@ pub fn claude_args(session: &SessionMcp) -> Vec<String> {
     let servers = &session.servers;
     if servers.is_empty() {
         return args;
+    }
+    if let Some(file) = config_file {
+        args.push(format!("--mcp-config={}", file.display()));
+    }
+    let allowed: Vec<String> = servers.iter().map(|s| format!("mcp__{}", s.name)).collect();
+    args.push(format!("--allowedTools={}", allowed.join(",")));
+    args
+}
+
+/// The servers as Claude reads them. None without a server.
+pub fn claude_config(session: &SessionMcp) -> Option<Value> {
+    let servers = &session.servers;
+    if servers.is_empty() {
+        return None;
     }
     let mut map = Map::new();
     for s in servers {
@@ -119,11 +136,7 @@ pub fn claude_args(session: &SessionMcp) -> Vec<String> {
         }
         map.insert(s.name.clone(), entry);
     }
-    let config = json!({ "mcpServers": Value::Object(map) });
-    let allowed: Vec<String> = servers.iter().map(|s| format!("mcp__{}", s.name)).collect();
-    args.push(format!("--mcp-config={config}"));
-    args.push(format!("--allowedTools={}", allowed.join(",")));
-    args
+    Some(json!({ "mcpServers": Value::Object(map) }))
 }
 
 /// Codex `thread/start.params.config` entries.
@@ -233,9 +246,8 @@ mod tests {
             servers: vec![browser(), onepass()],
             notes: vec![],
         };
-        let args = claude_args(&session);
-        let cfg: Value =
-            serde_json::from_str(args[0].strip_prefix("--mcp-config=").unwrap()).unwrap();
+        let args = claude_args(&session, Some(Path::new("/r/c.json")));
+        let cfg = claude_config(&session).unwrap();
         assert_eq!(cfg["mcpServers"]["onepass"]["type"], "stdio");
         assert_eq!(cfg["mcpServers"]["onepass"]["args"][0], "--socket");
         assert!(cfg["mcpServers"]["onepass"].get("url").is_none());
@@ -278,20 +290,22 @@ mod tests {
 
     #[test]
     fn empty_list_adds_nothing() {
-        assert!(claude_args(&SessionMcp::default()).is_empty());
+        assert!(claude_args(&SessionMcp::default(), None).is_empty());
+        assert!(claude_config(&SessionMcp::default()).is_none());
         assert!(codex_config(&SessionMcp::default()).is_none());
         assert_eq!(acp_servers(&[]), json!([]));
     }
 
     #[test]
     fn claude_gets_one_config_and_allowed_tools() {
-        let args = claude_args(&SessionMcp {
+        let session = SessionMcp {
             servers: vec![browser()],
             notes: vec![],
-        });
+        };
+        let args = claude_args(&session, Some(Path::new("/a b/c.json")));
         assert_eq!(args.len(), 2);
-        let cfg: Value =
-            serde_json::from_str(args[0].strip_prefix("--mcp-config=").unwrap()).unwrap();
+        assert_eq!(args[0], "--mcp-config=/a b/c.json");
+        let cfg = claude_config(&session).unwrap();
         assert_eq!(cfg["mcpServers"]["fondation-browser"]["type"], "http");
         assert_eq!(
             cfg["mcpServers"]["fondation-browser"]["url"],
@@ -306,10 +320,12 @@ mod tests {
 
     #[test]
     fn notes_alone_reach_claude_without_a_server() {
-        let args = claude_args(&SessionMcp {
+        let session = SessionMcp {
             servers: vec![],
             notes: vec!["off".into()],
-        });
+        };
+        let args = claude_args(&session, None);
+        assert!(claude_config(&session).is_none());
         assert_eq!(args, vec!["--append-system-prompt=off".to_string()]);
     }
 

@@ -1781,10 +1781,13 @@ pub(crate) mod tests {
             self.modes.lock().push(req.runtime_mode);
             self.cwds.lock().push(req.cwd.clone());
             self.endpoints.lock().push(req.mcp_endpoint_url.clone());
+            use fondation_providers::session_mcp::{claude_args, claude_config};
+            let mut args = claude_args(&req.session_mcp, None);
+            args.extend(claude_config(&req.session_mcp).map(|c| c.to_string()));
             self.turns.lock().push((
                 req.thread_id.clone(),
                 req.run_id.clone(),
-                fondation_providers::session_mcp::claude_args(&req.session_mcp),
+                args,
                 req.session_mcp.notes.clone(),
             ));
             if self.hold.load(std::sync::atomic::Ordering::SeqCst) {

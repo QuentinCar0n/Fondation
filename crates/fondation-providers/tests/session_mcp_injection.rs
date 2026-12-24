@@ -25,7 +25,15 @@ if "--input-format" in sys.argv:
     except Exception:
         pass
 log.write("ARGV " + json.dumps(sys.argv[1:]) + "\n"); log.flush()
+for a in sys.argv:
+    if a.startswith("--mcp-config="):
+        f = a[len("--mcp-config="):]
+        log.write("CONFIG " + json.dumps({"path": f, "json": json.load(open(f)), "file": os.stat(f).st_mode & 0o777,
+            "folder": os.stat(os.path.dirname(f)).st_mode & 0o777}) + "\n"); log.flush()
 if "-p" in sys.argv:
+    if sys.argv[-1] == "slow exit":
+        print(json.dumps({"type": "result", "subtype": "success", "result": "ok", "session_id": "s1"}), flush=True)
+        import time; time.sleep(5)
     sys.exit(0)
 def send(o):
     sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
@@ -134,6 +142,59 @@ fn argv(lines: &[String]) -> Vec<String> {
     serde_json::from_str(l.trim_start_matches("ARGV ")).unwrap()
 }
 
+/// What the CLI read from the file `--mcp-config` names.
+fn config(lines: &[String]) -> serde_json::Value {
+    let l = lines.iter().find_map(|l| l.strip_prefix("CONFIG "));
+    serde_json::from_str(l.expect("--mcp-config")).unwrap()
+}
+
+/// The configuration of Claude is a file: one per run, for this user only, gone with the process.
+#[tokio::test]
+async fn the_configuration_of_claude_is_a_file() {
+    let dir = TempDir::new();
+    let claude = ClaudeCliAdapter::new("claude-test", Some(fake_agent(&dir.0)));
+    let mut seen = Vec::new();
+    for resume in [None, Some("s1".to_string())] {
+        let mut req = request(&dir.0, browser_on());
+        req.provider_session_id = resume;
+        run(&claude, req).await;
+        let log = take_log(&dir.0);
+        let args = argv(&log).join(" ");
+        assert!(!args.contains("test-token"), "{args}");
+        assert!(!args.contains("Authorization"), "{args}");
+        let cfg = config(&log);
+        assert_eq!(
+            cfg["json"]["mcpServers"]["fondation-browser"]["headers"]["Authorization"],
+            "Bearer test-token"
+        );
+        if cfg!(unix) {
+            assert_eq!(
+                (&cfg["file"], &cfg["folder"]),
+                (&0o600.into(), &0o700.into())
+            );
+        }
+        let path = PathBuf::from(cfg["path"].as_str().unwrap());
+        assert!(path.is_absolute() && !path.exists(), "{}", path.display());
+        assert!(!seen.contains(&path), "one per run");
+        seen.push(path);
+    }
+
+    // A CLI that outlives its answer keeps its file until it exits.
+    let mut req = request(&dir.0, browser_on());
+    req.text = "slow exit".into();
+    run(&claude, req).await;
+    let path = PathBuf::from(config(&take_log(&dir.0))["path"].as_str().unwrap());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(path.exists(), "the process still runs");
+    for _ in 0..100 {
+        if !path.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("left behind: {}", path.display());
+}
+
 #[tokio::test]
 async fn claude_args_carry_the_browser_mcp_only_when_on() {
     let dir = TempDir::new();
@@ -142,12 +203,9 @@ async fn claude_args_carry_the_browser_mcp_only_when_on() {
 
     // On: one --mcp-config with fondation-browser, its tools allowed, the prompt still last.
     run(&claude, request(&dir.0, browser_on())).await;
-    let a = argv(&take_log(&dir.0));
-    let cfg = a
-        .iter()
-        .find_map(|x| x.strip_prefix("--mcp-config="))
-        .expect("--mcp-config");
-    let cfg: serde_json::Value = serde_json::from_str(cfg).unwrap();
+    let log = take_log(&dir.0);
+    let a = argv(&log);
+    let cfg = config(&log)["json"].clone();
     assert_eq!(cfg["mcpServers"]["fondation-browser"]["type"], "http");
     assert_eq!(
         cfg["mcpServers"]["fondation-browser"]["url"],

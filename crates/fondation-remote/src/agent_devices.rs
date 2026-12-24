@@ -1643,10 +1643,14 @@ mod tests {
     #[test]
     fn session_injection_follows_the_setting() {
         let on = session_for_setting(true, 50338, "thr_1");
-        let args = fondation_providers::session_mcp::claude_args(&on);
-        assert!(args.iter().any(|a| a.starts_with("--mcp-config=")
-            && a.contains("\"fondation-devices\"")
-            && a.contains("/mcp/agent-devices/thr_1")));
+        let args = fondation_providers::session_mcp::claude_args(&on, None);
+        let config = fondation_providers::session_mcp::claude_config(&on).unwrap();
+        assert!(
+            config["mcpServers"]["fondation-devices"]["url"]
+                .as_str()
+                .unwrap()
+                .ends_with("/mcp/agent-devices/thr_1")
+        );
         assert!(
             args.iter()
                 .any(|a| a == "--allowedTools=mcp__fondation-devices")

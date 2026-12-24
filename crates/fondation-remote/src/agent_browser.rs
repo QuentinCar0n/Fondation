@@ -455,21 +455,23 @@ mod tests {
 
     #[test]
     fn claude_args_follow_the_setting() {
-        let on = fondation_providers::session_mcp::claude_args(&session_for_setting(
-            true, 50338, "thr_1",
-        ));
-        assert!(on.iter().any(|a| a.starts_with("--mcp-config=")
-            && a.contains("\"fondation-browser\"")
-            && a.contains("/mcp/agent-browser/thr_1")));
+        let session = session_for_setting(true, 50338, "thr_1");
+        let on = fondation_providers::session_mcp::claude_args(&session, None);
+        let config = fondation_providers::session_mcp::claude_config(&session).unwrap();
+        assert!(
+            config["mcpServers"]["fondation-browser"]["url"]
+                .as_str()
+                .unwrap()
+                .ends_with("/mcp/agent-browser/thr_1")
+        );
         assert!(
             on.iter()
                 .any(|a| a == "--allowedTools=mcp__fondation-browser")
         );
 
-        let off = fondation_providers::session_mcp::claude_args(&session_for_setting(
-            false, 50338, "thr_1",
-        ));
-        assert!(!off.iter().any(|a| a.starts_with("--mcp-config")));
+        let session = session_for_setting(false, 50338, "thr_1");
+        let off = fondation_providers::session_mcp::claude_args(&session, None);
+        assert!(fondation_providers::session_mcp::claude_config(&session).is_none());
         assert!(!off.iter().any(|a| a.starts_with("--allowedTools")));
         assert!(off.iter().any(|a| a.starts_with("--append-system-prompt=")
             && a.contains("Agent browser access is off")));

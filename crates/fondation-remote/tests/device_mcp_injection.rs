@@ -33,6 +33,8 @@ if "--input-format" in sys.argv:
         pass
 log.write("ARGV " + json.dumps(sys.argv[1:]) + "\n"); log.flush()
 cfg = next((a[len("--mcp-config="):] for a in sys.argv if a.startswith("--mcp-config=")), None)
+cfg = cfg and open(cfg).read()
+log.write("CONFIG " + (cfg or "null") + "\n"); log.flush()
 if cfg:
     srv = json.loads(cfg)["mcpServers"].get("fondation-devices")
     if srv:
@@ -187,11 +189,7 @@ async fn agent_session_gets_the_device_tools_and_can_list_them() {
     send(&rt, "r1");
     let lines = wait_log(dir.path(), "CALL ").await;
     let argv: Vec<String> = serde_json::from_value(line(&lines, "ARGV ")).unwrap();
-    let cfg = argv
-        .iter()
-        .find_map(|a| a.strip_prefix("--mcp-config="))
-        .expect("--mcp-config");
-    let cfg: Value = serde_json::from_str(cfg).unwrap();
+    let cfg = line(&lines, "CONFIG ");
     let srv = &cfg["mcpServers"]["fondation-devices"];
     assert_eq!(srv["type"], "http");
     assert!(
@@ -278,13 +276,7 @@ async fn turning_agent_access_off_refuses_a_running_session_and_on_allows_it_aga
     let rt = spawn(dir.path()).await;
     send(&rt, "r1");
     let lines = wait_log(dir.path(), "CALL ").await;
-    let argv: Vec<String> = serde_json::from_value(line(&lines, "ARGV ")).unwrap();
-    let cfg: Value = serde_json::from_str(
-        argv.iter()
-            .find_map(|a| a.strip_prefix("--mcp-config="))
-            .unwrap(),
-    )
-    .unwrap();
+    let cfg = line(&lines, "CONFIG ");
     let srv = cfg["mcpServers"]["fondation-devices"].clone();
     wait_done(&rt, "r1").await;
 

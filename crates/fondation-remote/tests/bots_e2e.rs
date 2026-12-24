@@ -61,6 +61,7 @@ if cfg_dir:
     os.makedirs(os.path.join(cfg_dir, "projects", "fake"), exist_ok=True)
     open(os.path.join(cfg_dir, "projects", "fake", "s1.jsonl"), "a").close()
 cfg = next((a[len("--mcp-config="):] for a in sys.argv if a.startswith("--mcp-config=")), None)
+cfg = cfg and open(cfg).read()
 srv = json.loads(cfg)["mcpServers"].get("fondation-computer") if cfg else None
 if srv:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))

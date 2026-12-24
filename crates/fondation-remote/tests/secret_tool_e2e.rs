@@ -58,7 +58,7 @@ if "-p" in sys.argv:
     servers = {}
     for a in sys.argv:
         if a.startswith("--mcp-config="):
-            servers = json.loads(a[len("--mcp-config="):])["mcpServers"]
+            servers = json.load(open(a[len("--mcp-config="):]))["mcpServers"]
     ask(servers.get("fondation-secrets"))
     sys.exit(0)
 def send(o):

@@ -15,6 +15,7 @@ use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc;
 
+use super::claude_config_file::ClaudeConfigFile;
 use super::*;
 
 /// How long a turn waits for the CLI to exit once it sent a good `result`.
@@ -39,12 +40,15 @@ pub(crate) struct ClaudeLive {
 }
 
 /// Drains the output of a CLI that gave its `result` but did not exit, and kills it after
-/// [`CLAUDE_EXIT_GRACE`]: never a process left behind, never a full pipe that blocks it.
+/// [`CLAUDE_EXIT_GRACE`]: never a process left behind, never a full pipe that blocks it. Its
+/// configuration file goes with it.
 pub(crate) fn reap_after_result(
     mut child: tokio::process::Child,
     mut stdout: BufReader<tokio::process::ChildStdout>,
+    config: Option<ClaudeConfigFile>,
 ) {
     tokio::spawn(async move {
+        let _config = config;
         let wait = async {
             let _ = tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await;
             child.wait().await
@@ -218,7 +222,12 @@ impl ClaudeCliAdapter {
             model.as_deref(),
             req.model_options.as_ref(),
         ));
-        cmd.args(session_mcp::claude_args(&req.session_mcp));
+        // Kept until the process ended.
+        let config = session_mcp::claude_config(&req.session_mcp)
+            .map(|c| ClaudeConfigFile::write(&c))
+            .transpose()?;
+        let config_path = config.as_ref().map(ClaudeConfigFile::path);
+        cmd.args(session_mcp::claude_args(&req.session_mcp, config_path));
 
         // The prompt goes in on stdin and tool approvals come back through it: a print-mode CLI
         // without a prompt tool refuses every call that needs approval on its own.
@@ -753,7 +762,7 @@ impl ClaudeCliAdapter {
             Ok(status) => status.ok(),
             Err(_) if got_result => {
                 tracing::info!(thread_id = %req.thread_id, "claude_exit_after_result_detached");
-                reap_after_result(child, stdout);
+                reap_after_result(child, stdout, config);
                 detached = true;
                 None
             }

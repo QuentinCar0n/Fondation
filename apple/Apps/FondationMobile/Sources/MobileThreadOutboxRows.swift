@@ -91,8 +91,13 @@ private struct MobileOutboxBubble: View {
     // MARK: Bubble
 
     private func bubble(dashed: Bool, opacity: Double) -> some View {
-        Text(message.text)
-            .textFont(16).foregroundStyle(MStyle.fg)
+        VStack(alignment: .leading, spacing: 6) {
+            if let files = message.filesLine {
+                Label(files, systemImage: "paperclip")
+                    .textFont(13).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
+            }
+            if !message.text.isEmpty { Text(message.text).textFont(16).foregroundStyle(MStyle.fg) }
+        }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(MStyle.chipStrong, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay {
@@ -164,7 +169,7 @@ private struct MobileOutboxBubble: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Not sent: \(message.text)")
+        .accessibilityLabel("Not sent: \(message.text.isEmpty ? message.filesLine ?? "" : message.text)")
         .accessibilityHint("Shows Retry, Edit and Delete")
     }
 }

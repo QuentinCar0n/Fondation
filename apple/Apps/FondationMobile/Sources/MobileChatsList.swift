@@ -256,7 +256,7 @@ struct MobileChatsListModel {
                     : MobileListStatus.of(t, unread: visits.isUnread(t), connection: connection, goalActive: goals.contains(t.id)),
                 shelf: shelf,
                 // Un corps JSON de fournisseur se résume à son message (même règle que la bannière du fil).
-                error: failed ? (t.runState.message?.isEmpty == false ? t.runState.message.flatMap(HumanErrors.cause(from:)) : nil) : nil,
+                error: MessageOutbox.shared.holdsUnsent(t.id) ? "Not sent" : failed ? (t.runState.message?.isEmpty == false ? t.runState.message.flatMap(HumanErrors.cause(from:)) : nil) : nil,
                 pullRequest: pr?.number ?? linked, pullRequestState: pr?.state, timeLabel: time)
             MobileRowMetrics.apply(&data)
             data.issues = MobileThreadIssueLinks.shared.byThread[t.id] ?? []

@@ -7,7 +7,14 @@ import SwiftUI
 struct UnsentDraftIndicator: View {
     let threadId: String
     var body: some View {
-        if ComposerDraftStore.shared.hasDraft(threadId) {
+        if MessageOutbox.shared.holdsUnsent(threadId) { // before a draft: it was meant to leave (#16)
+            Image(systemName: "exclamationmark.circle")
+                .glyphFont(10, weight: .medium)
+                .foregroundStyle(FStyle.stop)
+                .help("Not sent")
+                .accessibilityLabel("Not sent")
+                .accessibilityAddTraits(.isImage)
+        } else if ComposerDraftStore.shared.hasDraft(threadId) {
             Image(systemName: "square.and.pencil")
                 .glyphFont(10, weight: .medium)
                 .foregroundStyle(FondationPalette.amber)

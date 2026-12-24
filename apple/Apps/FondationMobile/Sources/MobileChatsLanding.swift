@@ -244,6 +244,8 @@ struct MobileHomeRecentRow: View {
         thread.runState.isAwaitingInput || thread.pendingApprovals > 0 || (isMain && (MainChatCenter.shared.overview?.counts["waiting"] ?? 0) > 0)
     }
     private var working: Bool { thread.runState.isWorking }
+    /// Text of the person that did not leave (#16).
+    private var unsent: Bool { MessageOutbox.shared.holdsUnsent(thread.id) }
 
     /// The title's first line, trimmed: a title that still holds the prompt's later lines would
     /// otherwise draw a cut second line.
@@ -277,13 +279,15 @@ struct MobileHomeRecentRow: View {
         }
         .buttonStyle(MobileRowPressStyle())
         .accessibilityLabel(title)
-        .accessibilityValue(needsYou ? "Needs you" : (working ? "Working" : ""))
+        .accessibilityValue(unsent ? "Not sent" : needsYou ? "Needs you" : (working ? "Working" : ""))
         .accessibilityHint("Opens the chat")
         .accessibilityIdentifier("fd.home.recent.\(thread.id)")
     }
 
     @ViewBuilder private var glyph: some View {
-        if needsYou {
+        if unsent {
+            Image(systemName: "exclamationmark.circle").glyphFont(14, weight: .medium).foregroundStyle(MStyle.danger)
+        } else if needsYou {
             Circle().fill(MStyle.warning).frame(width: 8, height: 8)
         } else if working {
             Circle().fill(MStyle.primary).frame(width: 8, height: 8)

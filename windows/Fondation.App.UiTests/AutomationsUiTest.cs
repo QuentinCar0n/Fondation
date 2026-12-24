@@ -50,6 +50,12 @@ public sealed class AutomationsUiTest(ITestOutputHelper output)
         AppDriver.Patience = 20;
         AppDriver.StartFresh();
         Directory.CreateDirectory(Folder);
+        // A project without a remote has no issue: the daemon would empty the queue that the test writes. GitHub is never asked: gh has no account here.
+        foreach (var arguments in new[] { "init -q", "remote add origin https://github.com/example/web-shop.git" })
+        {
+            using var git = Process.Start(new ProcessStartInfo("git", arguments) { WorkingDirectory = Folder, UseShellExecute = false, RedirectStandardError = true, CreateNoWindow = true })!;
+            git.WaitForExit(10_000);
+        }
         var app = Open();
         AppDriver.Until("the daemon the app starts", () => File.Exists(Path.Combine(AppDriver.Home, "data", "daemon.json")), 90);
         app.Text("No projects yet");

@@ -44,7 +44,7 @@ internal static class Pieces
     public static Border ReviewBadge(long count, double scale = 1) => new Border
     {
         MinWidth = 17 * scale, MinHeight = 16 * scale, CornerRadius = new CornerRadius(8 * scale), Padding = new Thickness(5 * scale, 0, 5 * scale, 0), Background = Tokens.Brush("AutoPinkFill"), VerticalAlignment = VerticalAlignment.Center,
-        Child = Kit.Text(count.ToString(), 10.5 * scale, "OnAutoPink", FontWeights.SemiBold).Digits().With(t => t.HorizontalAlignment = HorizontalAlignment.Center).Decorative(),
+        Child = Kit.Text(count.ToString(), 10.5 * scale, "OnAutoPink", FontWeights.SemiBold).Digits().With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.HighContrastAdjustment = ElementHighContrastAdjustment.None; }).Decorative(),
     }.Named(Texts.Automation_Waiting.Fill(("n", count)));
 
     private static (string Label, string Ink) Words(AutomationItemStatus status) => status switch
@@ -70,7 +70,7 @@ internal static class Pieces
         var b = new SoftButton
         {
             MinHeight = 22, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6),
-            Content = Kit.Text(title, 11.5, prominent ? "OnAutoPink" : "Fg", prominent ? FontWeights.SemiBold : FontWeights.Medium),
+            Content = Kit.Text(title, 11.5, prominent ? "OnAutoPink" : "Fg", prominent ? FontWeights.SemiBold : FontWeights.Medium).With(t => { if (prominent) t.HighContrastAdjustment = ElementHighContrastAdjustment.None; }),
         };
         b.Colors(prominent ? "AutoPinkFill" : "Pill", "Fg06", prominent ? null : "Hairline");
         return b.Does(click).Named(title, id.Length == 0 ? null : id);

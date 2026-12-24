@@ -78,6 +78,7 @@ public sealed class BrowserUiTest(ITestOutputHelper output)
         AppDriver.Patience = 20;
         AppDriver.StartFresh();
         Directory.CreateDirectory(Folder);
+        if (Directory.Exists(Captures)) Directory.Delete(Captures, true);
         Directory.CreateDirectory(Captures);
         var app = Open();
         AppDriver.Until("the daemon the app starts", () => File.Exists(Path.Combine(AppDriver.Home, "data", "daemon.json")), 90);

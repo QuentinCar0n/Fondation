@@ -177,6 +177,21 @@ public sealed class BrowserTests : IDisposable
         Assert.False(m.Drawing.canClear);
     }
 
+    [Fact]
+    public async Task Cookies_and_the_cache_are_cleared_then_the_page_comes_again_and_a_tab_is_muted()
+    {
+        var m = Browser();
+        m.Navigate("https://example.com");
+        await m.ClearAsync(true);
+        Assert.Equal(["clear True", "reload False"], page.Did.TakeLast(2));
+        Assert.Equal("Cookies cleared", m.Toast);
+        await m.ClearAsync(false);
+        Assert.Contains("clear False", page.Did);
+        Assert.Equal("Cache cleared", m.Toast);
+        m.Muted = true;
+        Assert.Equal("muted True", page.Did[^1]);
+    }
+
     // The machine's browser
 
     private const string Tabs = """[{"tab_id":"a","url":"http://localhost:3000/","title":"Shop","headless":true,"thread_id":"t1"}]""";

@@ -27,6 +27,7 @@ public sealed class DevicesUiTest(ITestOutputHelper output)
         AppDriver.Patience = 20;
         AppDriver.StartFresh();
         Directory.CreateDirectory(Folder);
+        if (Directory.Exists(Captures)) Directory.Delete(Captures, true);
         Directory.CreateDirectory(Captures);
         var app = Open();
         AppDriver.Until("the daemon the app starts", () => File.Exists(Path.Combine(AppDriver.Home, "data", "daemon.json")), 90);
@@ -48,7 +49,7 @@ public sealed class DevicesUiTest(ITestOutputHelper output)
         {
             app.SetAdvanced(true);
             Settings(app);
-            app.Find("fd.settings.devices.unavailable");
+            app.Reach("fd.settings.devices.unavailable");
             AppDriver.Shot("devices-settings-off", app.Window);
             app.CloseSettings();
             app.Click("thr_main");

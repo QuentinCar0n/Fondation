@@ -71,12 +71,15 @@ public static class Fields
         MinHeight = height, Padding = new Thickness(9, 0, 9, 0), HorizontalContentAlignment = HorizontalAlignment.Left, Content = Kit.Row(6, face, chevron ? Kit.Icon(AppIcon.Expand, 12, "SettingsNavMuted") : null),
     }.Colors("SettingsFill", "SettingsFillHover").Named(label);
 
+    /// <summary>Text made larger in Windows: a field grows with it, or its letters are cut.</summary>
+    private static readonly Windows.UI.ViewManagement.UISettings Large = new();
+
     /// <summary>STextField. Return and the loss of the focus are told; see <see cref="Commit"/> to save.</summary>
     public static TextBox Text(string value, string placeholder, double width = 260, bool mono = false, double height = 28, string label = "")
     {
         var box = new TextBox
         {
-            Text = value, PlaceholderText = placeholder, MinHeight = height, Height = height, FontSize = mono ? 13 : 14, CornerRadius = new CornerRadius(8), Padding = new Thickness(11, height > 30 ? 6 : 3, 8, 0),
+            Text = value, PlaceholderText = placeholder, MinHeight = height, Height = height * Math.Max(1, Large.TextScaleFactor), FontSize = mono ? 13 : 14, CornerRadius = new CornerRadius(8), Padding = new Thickness(11, height > 30 ? 6 : 3, 8, 0),
             BorderThickness = new Thickness(1), VerticalContentAlignment = VerticalAlignment.Center,
         };
         if (mono) box.FontFamily = Families.Mono;

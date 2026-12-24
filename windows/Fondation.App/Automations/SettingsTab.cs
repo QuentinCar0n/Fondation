@@ -91,6 +91,8 @@ internal sealed partial class SettingsTab : UserControl
             {
                 var set = form.Days.Contains(day);
                 b.Colors(set ? "AutoPinkFill" : "Pill", "Fg06").State(set ? "selected" : "");
+                // A box behind the letter, as contrast themes draw, would hide the round button.
+                text.HighContrastAdjustment = set ? ElementHighContrastAdjustment.None : ElementHighContrastAdjustment.Application;
                 text.Foreground = Tokens.Brush(set ? "OnAutoPink" : "Text");
             }
             b.Does(() => { if (!form.Days.Remove(day)) form.Days.Add(day); Paint(); }).Named(names[i], "fd.automation.day." + i);

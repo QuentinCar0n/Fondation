@@ -260,6 +260,12 @@ struct ArtifactViewer: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
         .contentShape(Rectangle())
+        // The page fades out under the buttons. Two versions side by side start below the bar: nothing to hide.
+        .background {
+            if !model.comparing || model.older == nil {
+                HeaderFade(ground: ground(look)).ignoresSafeArea(edges: [.top, .horizontal]).padding(.bottom, -HeaderFade.tail)
+            }
+        }
         .accessibilityElement(children: .contain)
         // With Reduce Motion there is no zoom to drag back: any swipe down on the bar closes.
         .simultaneousGesture(DragGesture(minimumDistance: 24, coordinateSpace: .global).onEnded { g in

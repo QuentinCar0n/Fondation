@@ -111,7 +111,7 @@ impl Grants {
 
     /// The approval that covers this exact item, requester, destination and every field.
     pub fn covering(&self, ask: &Ask, item: ItemRef<'_>) -> Option<Scope> {
-        if !ask.destination.bound() {
+        if !ask.remembered() {
             return None;
         }
         let destination = ask.destination.key();
@@ -143,7 +143,7 @@ impl Grants {
     }
 
     pub fn allow(&self, ask: &Ask, item: ItemRef<'_>, scope: Scope) {
-        if !ask.destination.bound() {
+        if !ask.remembered() {
             return;
         }
         let destination = ask.destination.key();

@@ -609,7 +609,7 @@ impl SecretBroker {
         card.item = Some(shown(&found.item.title));
         card.vault = found.item.vault.as_deref().map(shown);
         card.site = card.site.or(site);
-        card.choices = if ask.destination.bound() {
+        card.choices = if ask.remembered() {
             vec!["once", "session", "always", "deny"]
         } else {
             vec!["once", "deny"]

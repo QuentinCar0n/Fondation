@@ -46,7 +46,8 @@ fn turn_messages(
     out
 }
 
-fn current_messages(
+/// The messages of the thread's current turn with who sent them, newest first.
+pub(crate) fn current_messages(
     rt: &Arc<FondationRuntime>,
     thread_id: &str,
 ) -> Vec<(Option<QueuedSender>, String)> {

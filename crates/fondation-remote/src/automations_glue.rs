@@ -301,7 +301,7 @@ impl AgentRunner for RuntimeAgent {
             .model
             .clone()
             .or_else(|| project.default_model_id.clone());
-        let tid = format!("thr_{}", uuid::Uuid::now_v7().simple());
+        let tid = req.thread_id.clone();
         rt.dispatch(CommandEnvelope {
             idempotency_key: format!("aut_ct_{tid}"),
             command: OrchestrationCommand::CreateThread {
@@ -758,6 +758,56 @@ impl Hooks for DaemonHooks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The chat has the id that the item already names, so its first turn has an owner.
+    #[tokio::test]
+    async fn the_agent_works_in_the_chat_the_item_names() {
+        use fondation_auth::{AssetStore, HostIdentity};
+        use fondation_protocol::{CommandEnvelope, OrchestrationCommand};
+        let dir = tempfile::tempdir().unwrap();
+        let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store =
+            Arc::new(fondation_store::FondationStore::open(&dir.path().join("db")).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
+        let rt = FondationRuntime::new(id, store, assets, Arc::default(), 0);
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: "p".into(),
+            command: OrchestrationCommand::CreateProject {
+                project_id: "p1".into(),
+                name: "Soma".into(),
+                root_path: dir.path().display().to_string(),
+            },
+        })
+        .unwrap();
+        let agent = RuntimeAgent {
+            rt: Arc::downgrade(&rt),
+        };
+        let handle = agent
+            .start(&FixRequest {
+                automation_id: "aut_1".into(),
+                thread_id: "thr_named".into(),
+                project: ProjectInfo {
+                    id: "p1".into(),
+                    name: "Soma".into(),
+                    root: dir.path().into(),
+                    repo: None,
+                    default_branch: None,
+                    kind: ProjectKind::Other,
+                },
+                number: 1,
+                title: "An issue".into(),
+                url: String::new(),
+                thread_title: "An issue".into(),
+                prompt: "Fix it".into(),
+                provider: None,
+                model: None,
+            })
+            .unwrap();
+        assert_eq!(handle.thread_id, "thr_named");
+        let state = rt.store.load_orchestrator_state().unwrap();
+        let origin = state.threads["thr_named"].link_origin.as_deref();
+        assert_eq!(origin, Some("automation"));
+    }
 
     #[test]
     fn repo_slugs_from_remote_urls() {

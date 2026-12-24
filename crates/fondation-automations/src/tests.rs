@@ -69,9 +69,17 @@ pub struct FakeAgent {
     pub cost: Option<f64>,
     /// Advances the clock by this much on every poll.
     pub clock: Option<(Arc<FakeClock>, chrono::Duration)>,
+    /// Who the store says each turn works for, read as the turn starts.
+    pub store: AutomationStore,
+    pub owners: Mutex<Vec<Option<String>>>,
 }
 
 impl FakeAgent {
+    fn note_owner(&self, thread_id: &str) {
+        let owner = self.store.automation_of_thread(thread_id).unwrap();
+        self.owners.lock().push(owner);
+    }
+
     fn current(&self, h: &AgentHandle) -> Try {
         let (n, i) = self.threads.lock()[&h.run_id];
         self.scripts
@@ -85,7 +93,8 @@ impl FakeAgent {
 impl AgentRunner for FakeAgent {
     fn start(&self, req: &FixRequest) -> Result<AgentHandle, String> {
         self.starts.lock().push(req.clone());
-        let tid = format!("thr_{}", req.number);
+        let tid = req.thread_id.clone();
+        self.note_owner(&tid);
         let run = format!("{tid}_0");
         self.threads.lock().insert(run.clone(), (req.number, 0));
         Ok(AgentHandle {
@@ -95,6 +104,7 @@ impl AgentRunner for FakeAgent {
     }
     fn follow_up(&self, h: &AgentHandle, prompt: &str) -> Result<AgentHandle, String> {
         self.follow_ups.lock().push(prompt.to_string());
+        self.note_owner(&h.thread_id);
         let (n, i) = self.threads.lock()[&h.run_id];
         let run = format!("{}_{}", h.thread_id, i + 1);
         self.threads.lock().insert(run.clone(), (n, i + 1));
@@ -262,6 +272,7 @@ fn issue(p: &str, n: u64) -> FoundIssue {
 
 pub struct Harness {
     pub _dir: tempfile::TempDir,
+    pub db: Arc<FondationStore>,
     pub rt: Arc<AutomationsRuntime>,
     pub issues: Arc<FakeIssues>,
     pub agent: Arc<FakeAgent>,
@@ -292,6 +303,8 @@ pub fn harness(
         worktree: dir.path().join("wt"),
         cost,
         clock: step.map(|s| (Arc::clone(&clock), s)),
+        store: AutomationStore::new(Arc::clone(&store)),
+        owners: Mutex::new(vec![]),
     });
     let github = Arc::new(FakeGithub::default());
     let hooks = Arc::new(FakeHooks::default());
@@ -307,9 +320,10 @@ pub fn harness(
         poll_interval: Duration::from_millis(1),
         watch_interval: Duration::from_secs(600),
     };
-    let rt = AutomationsRuntime::new(AutomationStore::new(store), deps);
+    let rt = AutomationsRuntime::new(AutomationStore::new(Arc::clone(&store)), deps);
     Harness {
         _dir: dir,
+        db: store,
         rt,
         issues,
         agent,
@@ -520,6 +534,58 @@ async fn budget_stops_starting_new_issues() {
     assert!(h.rt.store.run_items(&run2.id).unwrap().is_empty());
 }
 
+/// The chat of an item is known before its first turn, for a second try in the same chat, and for
+/// an issue that is queued again.
+#[tokio::test]
+async fn every_turn_finds_its_automation_when_it_starts() {
+    let fixed = Try::Says(super::tests::FIXED);
+    let h = harness(vec![(1, vec![Try::Fails, fixed])], Some(0.1), None);
+    h.label("alpha", &[1]);
+    let a = h.nightly();
+    let first = h.rt.run_to_end(&a.id, RunOptions::default()).await.unwrap();
+    assert!(h.rt.store.requeue(&a.id, "alpha", 1).unwrap());
+    let second = h.rt.run_to_end(&a.id, RunOptions::default()).await.unwrap();
+    let owner = Some(a.id.clone());
+    assert_eq!(h.agent.follow_ups.lock().len(), 2);
+    assert_eq!(*h.agent.owners.lock(), vec![owner; 4]);
+    let chat = |run: &Run| h.rt.store.run_items(&run.id).unwrap()[0].thread_id.clone();
+    let started: Vec<_> = h
+        .agent
+        .starts
+        .lock()
+        .iter()
+        .map(|r| Some(r.thread_id.clone()))
+        .collect();
+    assert_eq!(started, [chat(&first), chat(&second)]);
+    assert_ne!(started[0], started[1]);
+}
+
+/// A chat that cannot be tied to its automation gets no turn, and the item says why.
+#[tokio::test]
+async fn no_turn_starts_in_a_chat_that_could_not_be_saved() {
+    use crate::store_tables::AutomationTables;
+    let fixed = Try::Says(super::tests::FIXED);
+    let h = harness(vec![(1, vec![fixed])], None, None);
+    h.label("alpha", &[1]);
+    let a = h.nightly();
+    h.db.with_automation_tables(|tx| {
+        tx.execute_batch(
+            "CREATE TRIGGER no_chat BEFORE UPDATE ON automation_run_items \
+             WHEN NEW.thread_id IS NOT NULL BEGIN SELECT RAISE(ABORT, 'the disk is full'); END",
+        )
+    })
+    .unwrap();
+    let run = h.rt.run_to_end(&a.id, RunOptions::default()).await.unwrap();
+    assert!(h.agent.starts.lock().is_empty(), "no agent");
+    let items = h.rt.store.run_items(&run.id).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].status, ItemStatus::Failed);
+    assert_eq!(items[0].thread_id, None);
+    let why = "could not start the agent: its chat could not be saved";
+    assert!(items[0].log.contains(why), "{}", items[0].log);
+    assert!(h.queue_keys(&a.id).is_empty(), "not tried in a loop");
+}
+
 #[tokio::test]
 async fn window_end_finishes_the_current_issue_and_starts_no_new_one() {
     // Every poll moves the clock 50 minutes: the first issue ends after 06:00.
@@ -677,7 +743,8 @@ async fn global_stop_cancels_the_running_turn_and_keeps_the_issue_queued() {
     h.rt.stop_all().unwrap();
     let run = task.await.unwrap().unwrap();
     assert_eq!(run.stop_reason, Some(StopReason::Stopped));
-    assert_eq!(h.agent.cancels.lock().as_slice(), ["thr_1"]);
+    let chat = h.agent.starts.lock()[0].thread_id.clone();
+    assert_eq!(h.agent.cancels.lock().as_slice(), [chat]);
     assert_eq!(h.queue_keys(&a.id), ["alpha:1"]);
     assert!(h.github.prs.lock().is_empty());
     // A stopped daemon refuses a new night until resumed.
@@ -1000,6 +1067,8 @@ async fn sample_report_for_the_docs() {
         worktree: dir.path().join("wt"),
         cost: Some(1.42),
         clock: Some((Arc::clone(&clock), chrono::Duration::minutes(6))),
+        store: AutomationStore::new(Arc::clone(&store)),
+        owners: Mutex::new(vec![]),
     });
     let github = Arc::new(FakeGithub::default());
     let deps = Deps {

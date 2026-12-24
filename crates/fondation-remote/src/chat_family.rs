@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use fondation_orchestrator::OrchestratorState;
 use fondation_protocol::ThreadSummary;
-use fondation_store::STARTED_BY_KEY;
+use fondation_store::{STARTED_BY_KEY, StoreError};
 use serde_json::json;
 
 use crate::{FondationRuntime, agent_tokens, now_ms};
@@ -46,6 +46,15 @@ pub fn note_started(rt: &FondationRuntime, id: &str) {
     if let Err(e) = rt.store.put_kv(&key, &json!(by), now_ms()) {
         tracing::warn!(thread_id = %id, error = %e, "chat_starter_not_noted");
     }
+}
+
+/// The chat whose agent delegated `t` or started it.
+pub fn parent_of(rt: &FondationRuntime, t: &ThreadSummary) -> Result<Option<String>, StoreError> {
+    if let Some(by) = delegated_by(t) {
+        return Ok(Some(by.to_string()));
+    }
+    let row = rt.store.get_kv(&format!("{STARTED_BY_KEY}{}", t.id))?;
+    Ok(row.and_then(|v| v.as_str().map(str::to_string)))
 }
 
 fn started_by(rt: &FondationRuntime, id: &str) -> Option<String> {

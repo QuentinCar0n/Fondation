@@ -572,6 +572,15 @@ impl AutomationsRuntime {
         );
     }
 
+    /// Writes which chat works on the item, before the agent starts in it: what the first turn
+    /// asks for is asked in the name of the automation.
+    fn name_chat(&self, item: &mut RunItem, thread_id: &str) -> AutomationsResult<()> {
+        item.thread_id = Some(thread_id.to_string());
+        self.store.update_item(item).inspect_err(|e| {
+            tracing::error!(error = %e, item = %item.id, "automation_item_chat_not_saved");
+        })
+    }
+
     async fn process_issue(
         &self,
         a: &Automation,
@@ -651,6 +660,7 @@ impl AutomationsRuntime {
         });
         let req = FixRequest {
             automation_id: a.id.clone(),
+            thread_id: new_id("thr"),
             project: project.clone(),
             number: q.number,
             title: q.title.clone(),
@@ -672,10 +682,13 @@ impl AutomationsRuntime {
             let _ = std::fs::remove_file(&summary_path);
             let agent = Arc::clone(&self.deps.agent);
             let started = match handle.clone() {
-                None => {
-                    let req = req.clone();
-                    blocking(move || agent.start(&req)).await
-                }
+                None => match self.name_chat(&mut item, &req.thread_id) {
+                    Ok(()) => {
+                        let req = req.clone();
+                        blocking(move || agent.start(&req)).await
+                    }
+                    Err(e) => Err(format!("its chat could not be saved: {e}")),
+                },
                 Some(h) => {
                     let p = crate::prompt::retry(&last_reason, &summary_path);
                     blocking(move || agent.follow_up(&h, &p)).await
@@ -684,12 +697,14 @@ impl AutomationsRuntime {
             let h = match started {
                 Ok(h) => h,
                 Err(e) => {
+                    if handle.is_none() {
+                        item.thread_id = None;
+                    }
                     last_reason = format!("could not start the agent: {e}");
                     self.log(&mut item, &last_reason);
                     break;
                 }
             };
-            item.thread_id = Some(h.thread_id.clone());
             handle = Some(h.clone());
             let deadline = self.now_ms() + a.settings.issue_timeout_minutes.max(1) as i64 * 60_000;
             let end = self.wait_turn(&h, deadline, control).await;

@@ -44,6 +44,7 @@ use crate::{FondationRuntime, now_ms};
 
 pub mod password_sources;
 mod secret_delivery;
+mod secret_requester;
 mod secret_sources;
 #[cfg(test)]
 mod stored_tests;

@@ -388,6 +388,31 @@ async fn always_is_bound_to_item_requester_and_destination() {
     assert_eq!(user.shown(), 1, "revoked for good");
 }
 
+/// A chat whose bot, automation or task cannot be named: one use at a time, and what the project
+/// was allowed is not for it.
+#[tokio::test]
+async fn an_unknown_requester_is_approved_one_use_at_a_time() {
+    let src = FakeSource::with("fake", vec![supabase()]);
+    let b = broker(&[&src]);
+    let ask = login_ask("https://supabase.com");
+    let user = Script::says([ApprovalDecision::ApproveAlways]);
+    assert!(approved(&b.resolve(&ask, &user).await));
+    assert_eq!(b.always().len(), 1);
+    let mut unknown = ask.clone();
+    unknown.requester = Requester::unknown(THREAD);
+    for answer in [
+        ApprovalDecision::ApproveAlways,
+        ApprovalDecision::ApproveSession,
+        ApprovalDecision::ApproveOnce,
+    ] {
+        let user = Script::says([answer.clone()]);
+        assert!(approved(&b.resolve(&unknown, &user).await));
+        assert_eq!(user.shown(), 1, "{answer:?}: asked again");
+        assert_eq!(user.cards.lock()[0].choices, ["once", "deny"]);
+    }
+    assert_eq!(b.always().len(), 1, "nothing was kept");
+}
+
 #[tokio::test]
 async fn a_session_approval_stays_in_its_session() {
     let src = FakeSource::with("fake", vec![supabase()]);

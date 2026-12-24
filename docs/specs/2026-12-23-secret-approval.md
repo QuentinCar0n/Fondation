@@ -68,6 +68,15 @@ reason is in section 10.
 The requester is `bot:<id>`, `automation:<id>`, `schedule:<id>`, `extension:<id>`, `project:<id>`,
 or `thread:<id>` for a chat without a project. Turning a source off removes its approvals.
 
+- A task that an agent delegated, and a chat that an agent started, ask for whoever that agent works
+  for. A fork or a side chat that the user opened is a chat of its own.
+- A scheduled task or a webhook that writes in a chat of the user asks in its own name for that turn.
+- An automation names its chat before the first turn starts there. When it cannot save that name, no
+  turn starts and the item ends with the reason.
+- `unknown:<chat>`: the chat works for one of them, but it cannot be named now (its record or the
+  chat that started it is gone). The card offers `["once", "deny"]`, nothing is remembered, and an
+  approval of the project does not cover it.
+
 ## 2. Approval card in a chat
 
 It is the existing `approval_request` timeline item. What tells it apart is the prefix of its

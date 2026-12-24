@@ -21,8 +21,8 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use fondation_runtime::secrets::{
-    Ask, ItemKind, Release, Requester, SavedItem, SecretSource, SecretValue, SourceFailure,
-    WantedField, single_value_field,
+    Ask, ItemKind, Release, SavedItem, SecretSource, SecretValue, SourceFailure, WantedField,
+    single_value_field,
 };
 use serde_json::{Value, json};
 
@@ -44,64 +44,9 @@ pub(super) fn wire(rt: &Arc<FondationRuntime>, hub: &Arc<Hub>) {
         }),
     ]);
     let weak = Arc::downgrade(rt);
-    rt.secrets
-        .set_identity(move |thread_id| requester(&*weak.upgrade()?, thread_id));
-}
-
-/// The bot, automation or scheduled task a chat works for. `None`: the chat stands for its
-/// project.
-fn requester(rt: &FondationRuntime, thread_id: &str) -> Option<Requester> {
-    let bots = rt.bots();
-    let of_bot = |id: &str, name: String| Requester {
-        key: format!("bot:{id}"),
-        title: format!("the bot {name}"),
-    };
-    if let Some(b) = bots
-        .as_ref()
-        .and_then(|b| b.store.bot_by_home_thread(thread_id).ok().flatten())
-    {
-        return Some(of_bot(&b.id, b.name));
-    }
-    let origin = rt
-        .store
-        .get_thread_page(thread_id, None, 1)
-        .ok()?
-        .thread
-        .link_origin?;
-    if let Some(id) = crate::bots_glue::bot_of_origin(&origin) {
-        let name = bots
-            .and_then(|b| b.store.get_bot(id).ok().flatten())
-            .map(|b| b.name)
-            .unwrap_or_default();
-        return Some(of_bot(id, name));
-    }
-    if let Some(task) = origin.strip_prefix("schedule:") {
-        let title = rt
-            .store
-            .list_scheduled_tasks()
-            .ok()
-            .and_then(|l| l.into_iter().find(|t| t.id == task).map(|t| t.title))
-            .unwrap_or_default();
-        return Some(Requester {
-            key: format!("schedule:{task}"),
-            title: format!("the scheduled task {title}"),
-        });
-    }
-    if origin == "automation" {
-        let store = &crate::automations_glue::runtime(rt)?.store;
-        let id = store.automation_of_thread(thread_id).ok().flatten()?;
-        let name = store
-            .get(&id)
-            .ok()
-            .flatten()
-            .map(|a| a.name)
-            .unwrap_or_default();
-        return Some(Requester {
-            key: format!("automation:{id}"),
-            title: format!("the automation {name}"),
-        });
-    }
-    None
+    rt.secrets.set_identity(move |thread_id| {
+        super::secret_requester::requester(&weak.upgrade()?, thread_id)
+    });
 }
 
 fn note_use(hub: &Hub, source: &str, ask: &Ask, count: usize) {
@@ -477,7 +422,7 @@ mod tests {
 
     use fondation_protocol::ApprovalDecision;
     use fondation_runtime::secrets::{
-        Approver, Destination, Outcome, Reply, SecretBroker, SecretCard, Site,
+        Approver, Destination, Outcome, Reply, Requester, SecretBroker, SecretCard, Site,
     };
     use fondation_store::FondationStore;
 

@@ -166,10 +166,23 @@ impl WantedField {
 /// Who asks. `key` is what an "always" approval is bound to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Requester {
-    /// `project:<id>`, `bot:<id>`, `automation:<id>`, `schedule:<id>`, `thread:<id>` or
-    /// `extension:<id>`.
+    /// `project:<id>`, `bot:<id>`, `automation:<id>`, `schedule:<id>`, `thread:<id>`,
+    /// `extension:<id>` or `unknown:<chat>`.
     pub key: String,
     pub title: String,
+}
+
+const UNKNOWN: &str = "unknown:";
+
+impl Requester {
+    /// A chat that works for a bot, an automation or a task that cannot be named now. It never
+    /// passes for its project, and its answers are not remembered.
+    pub fn unknown(thread_id: &str) -> Self {
+        Self {
+            key: format!("{UNKNOWN}{thread_id}"),
+            title: "an agent in this chat".into(),
+        }
+    }
 }
 
 /// Where the value goes. The daemon enforces a page. It only writes a file for a process: which
@@ -200,9 +213,8 @@ impl Destination {
         }
     }
 
-    /// An answer is remembered only for a destination the daemon enforces. Anything else is
-    /// allowed one use at a time.
-    pub(super) fn bound(&self) -> bool {
+    /// Whether the daemon enforces this destination.
+    fn bound(&self) -> bool {
         matches!(self, Self::Page(_))
     }
 }
@@ -225,6 +237,14 @@ pub struct Ask {
     pub fields: Vec<WantedField>,
     pub destination: Destination,
     pub timeout: Duration,
+}
+
+impl Ask {
+    /// An answer is remembered only for a destination the daemon enforces and a requester it
+    /// knows. Anything else is allowed one use at a time.
+    pub(super) fn remembered(&self) -> bool {
+        self.destination.bound() && !self.requester.key.starts_with(UNKNOWN)
+    }
 }
 
 /// What an item can hold, from its metadata.

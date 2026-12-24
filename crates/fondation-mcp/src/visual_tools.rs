@@ -1,9 +1,9 @@
-//! The tools that show something in a conversation (`html_render`, `html_preview`, `html_read`):
-//! their design rules, their guide and their schemas.
+//! The tools that show something in a conversation (`html_render`, `html_preview`, `html_read`,
+//! `media_send`): their design rules, their guide and their schemas.
 //!
 //! One text for every agent (#32). Claude, Codex and ACP agents get [`DESIGN_RULES`] as a session
 //! note (`session_hooks.rs` of fondation-remote); the native bots engine puts the same text in its
-//! system prompt and declares the same tool from [`native_specs`].
+//! system prompt and declares the same two tools from [`native_specs`].
 
 use serde_json::{Value, json};
 
@@ -12,6 +12,7 @@ pub const DESIGN_RULES: &str = "\
 ## Showing things in this chat
 - `html_render` shows a chart, table, report, diagram, form or small app as one card. Give `title`, `kind` and `html` (body markup is enough).
 - Keep the `artifact_id` it returns. To change that artifact, call `html_render` again with the same `artifact_id`: never make a second card. `html_read` gives back its source. When the page will take you a while, first call with only `title` and `kind`.
+- `media_send` shows images, a video or an audio file from the project or the temporary folder. Say what it shows in `alt`.
 - Design for a phone first: 320 px wide, one column, no sideways scroll, no fixed width, sizes in rem, nothing under 0.75rem.
 - Use the built-in blocks (`fd-chart`, `fd-table`, `fd-metrics`, `fd-flow`, `fd-timeline`, `fd-form`, `fd-card`) and the `var(--fd-...)` colors. They follow the app's theme, dark mode and text size. Call `html_preview` without `html` for their markup.
 - Pages have no network and no library: put the data in the page. Real data only, one idea per card, no decoration.
@@ -66,6 +67,8 @@ pub const KINDS: &[&str] = &[
 
 const RENDER_DESC: &str = "Show an HTML chart, table, report, diagram, form or small app as one card in the chat, or update that card. Returns artifact_id: pass it again to change the same artifact (a new version), never create a second one.";
 const READ_DESC: &str = "Read the HTML source and the version list of an artifact of this chat (artifact_id, optional version).";
+const MEDIA_DESC: &str = "Show images, a video or an audio file in the chat. Files come from the project folder or the temporary folder. Several images make one group.";
+
 /// Input schema of a tool of this module, `None` for any other tool.
 pub fn input_schema(tool: &str) -> Option<Value> {
     let text = |d: &str| json!({ "type": "string", "description": d });
@@ -99,6 +102,27 @@ pub fn input_schema(tool: &str) -> Option<Value> {
             },
             "required": ["artifact_id"]
         }),
+        "media_send" => json!({
+            "type": "object",
+            "properties": {
+                "files": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "path": text("Absolute path, or a path in the project folder."),
+                            "alt": text("What the file shows."),
+                            "caption": text("One line shown under it.")
+                        },
+                        "required": ["path"]
+                    }
+                },
+                "caption": text("One line for the whole group.")
+            },
+            "required": ["files"]
+        }),
         _ => return None,
     };
     Some(v)
@@ -107,7 +131,7 @@ pub fn input_schema(tool: &str) -> Option<Value> {
 /// `(name, description, input schema)` of the tools the native bots engine declares itself: it has
 /// no MCP session.
 pub fn native_specs() -> Vec<(&'static str, &'static str, Value)> {
-    [("html_render", RENDER_DESC)]
+    [("html_render", RENDER_DESC), ("media_send", MEDIA_DESC)]
         .into_iter()
         .map(|(n, d)| (n, d, input_schema(n).unwrap_or_default()))
         .collect()
@@ -117,12 +141,14 @@ pub(crate) const fn description(tool: Tool) -> &'static str {
     match tool {
         Tool::Render => RENDER_DESC,
         Tool::Read => READ_DESC,
+        Tool::Media => MEDIA_DESC,
     }
 }
 
 pub(crate) enum Tool {
     Render,
     Read,
+    Media,
 }
 
 #[cfg(test)]
@@ -151,11 +177,11 @@ mod tests {
 
     #[test]
     fn the_shown_tools_have_a_schema() {
-        for t in ["html_render", "html_preview", "html_read"] {
+        for t in ["html_render", "html_preview", "html_read", "media_send"] {
             assert!(input_schema(t).is_some(), "{t}");
             assert!(crate::TOOL_CATALOG.iter().any(|c| c.name == t), "{t}");
         }
         assert!(input_schema("delegate_task").is_none());
-        assert_eq!(native_specs().len(), 1);
+        assert_eq!(native_specs().len(), 2);
     }
 }

@@ -116,7 +116,7 @@ Indépendants des permissions :
 | `html` | Visuels & graphiques inline (`html_preview`, `html_render`, `html_read`) |
 | `workflow` | Lancement, suivi et contrôle de workflows déclaratifs |
 | `message` | Communication et notifications structurées / `request_secret` / `schedule_task` |
-| `attachment` | Accès sécurisé aux pièces jointes hors workspace |
+| `attachment` | Accès sécurisé aux pièces jointes hors workspace, envoi d'images, de vidéos et de sons (`media_send`) |
 | `feedback` | Collecte de feedback structuré agent ↔ utilisateur |
 | `theme` | Consultation/prévisualisation de thèmes (usage contrôlé) |
 | `toolSearch` | Découverte paresseuse (`tool_search` / `tool_call`) pour ne pas saturer le contexte des modèles avec des centaines de schémas |

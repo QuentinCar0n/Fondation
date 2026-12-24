@@ -417,6 +417,13 @@ fn extract_searchable_text(kind: &TurnItemKind) -> String {
             message.clone()
         }
         TurnItemKind::HtmlVisual { title, .. } => title.clone(),
+        TurnItemKind::Media { media, caption } => caption
+            .iter()
+            .chain(media.iter().filter_map(|m| m.caption.as_ref()))
+            .chain(media.iter().map(|m| &m.filename))
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("\n"),
         _ => String::new(),
     }
 }

@@ -61,7 +61,7 @@ pub struct ToolSpec {
     pub eager: bool,
 }
 
-/// The 102 MCP tools across 16 toolkits. Each one has a handler in
+/// The 103 MCP tools across 16 toolkits. Each one has a handler in
 /// `fondation-remote/src/mcp_bridge.rs` (checked by `catalog_tools_have_a_handler` there).
 pub const TOOL_CATALOG: &[ToolSpec] = &[
     // 1. orchestrator (22)
@@ -613,7 +613,7 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
         description: "Add, update, or remove an external MCP server.",
         eager: false,
     },
-    // 11. attachment (3)
+    // 11. attachment (4)
     ToolSpec {
         toolkit: "attachment",
         name: "fondation_attachment_prepare_upload",
@@ -631,6 +631,12 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
         name: "fondation_thread_send_attachments",
         description: "Attach persisted assets to a thread message.",
         eager: false,
+    },
+    ToolSpec {
+        toolkit: "attachment",
+        name: "media_send",
+        description: visual_tools::description(visual_tools::Tool::Media),
+        eager: true,
     },
     // 12. html (3)
     ToolSpec {
@@ -833,8 +839,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_covers_all_102_tools_across_16_toolkits() {
-        assert_eq!(TOOL_CATALOG.len(), 102);
+    fn catalog_covers_all_103_tools_across_16_toolkits() {
+        assert_eq!(TOOL_CATALOG.len(), 103);
         let mut toolkits: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for t in TOOL_CATALOG {
             toolkits.insert(t.toolkit);

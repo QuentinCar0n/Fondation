@@ -12,7 +12,7 @@ mod settings_patch;
 mod wire;
 pub use accounts::*;
 pub use approvals::*;
-pub use artifacts::{ArtifactCard, artifact_state};
+pub use artifacts::{ArtifactCard, MediaFile, artifact_state};
 pub use coordinator::{ThreadMode, subagent_status};
 pub use device_approval::DeviceApproval;
 pub use follow_up::FollowUpSetting;
@@ -1418,6 +1418,13 @@ pub enum TurnItemKind {
         /// Set since artifacts have an identity (#30): id, kind, state and versions.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         artifact: Option<ArtifactCard>,
+    },
+    /// Images, or one video or audio file, sent by the agent (#29).
+    Media {
+        media: Vec<MediaFile>,
+        /// One line for the whole group.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
     },
     /// `thread_created`: a tool (`fondation_thread_launch`, side chat) created another thread.
     /// The row reads "Created thread · <title>" with an "Open chat" button.

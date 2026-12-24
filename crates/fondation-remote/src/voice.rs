@@ -474,16 +474,16 @@ pub fn short_language(l: &str) -> Option<&'static str> {
 
 // ── Routes ──
 
-#[derive(Deserialize)]
-struct TranscribeQuery {
+#[derive(Clone, Default, Deserialize)]
+pub(crate) struct TranscribeQuery {
     #[serde(default)]
-    engine: String,
+    pub(crate) engine: String,
     #[serde(default)]
-    language: String,
+    pub(crate) language: String,
     #[serde(default)]
-    provider: String,
+    pub(crate) provider: String,
     #[serde(default)]
-    model: String,
+    pub(crate) model: String,
 }
 
 fn percent_decode(s: &str) -> String {
@@ -543,7 +543,8 @@ async fn api_status() -> Json<Value> {
     }))
 }
 
-async fn api_transcribe(
+/// Also run by the transcript of a sent file (media_send/transcript.rs), piece by piece.
+pub(crate) async fn api_transcribe(
     Query(q): Query<TranscribeQuery>,
     headers: HeaderMap,
     body: Bytes,

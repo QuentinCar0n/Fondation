@@ -116,8 +116,8 @@ pub trait ToolGate: Send + Sync {
     ) -> Result<String, String> {
         Err(format!("{tool}: not available"))
     }
-    /// `html_render`: a card in the bot's own chat, `Err` for an error. No policy, card or
-    /// action: a page has no network.
+    /// `html_render` or `media_send`: a card in the bot's own chat, `Err` for an error. No
+    /// policy, card or action: a page has no network, and a file comes from the bot's folders.
     async fn visual(&self, _turn: &NativeTurnRef, tool: &str, _: Value) -> Result<String, String> {
         Err(format!("{tool}: not available"))
     }

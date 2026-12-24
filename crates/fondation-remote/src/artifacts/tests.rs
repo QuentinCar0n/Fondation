@@ -331,7 +331,7 @@ fn an_agent_shows_pages_in_its_own_chat_only() {
             .block_on(crate::agent_tokens::as_calling_thread(
                 "mine".into(),
                 async {
-                    ["html_render", "html_read"]
+                    ["html_render", "html_read", "media_send"]
                         .map(|t| crate::agent_tokens::bind_caller(t, args.clone()))
                 },
             ));

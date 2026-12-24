@@ -292,6 +292,10 @@ fn tool_line(kind: &TurnItemKind, opts: &RenderOptions) -> Option<String> {
             format!("Todo list: {done}/{} done", items.len())
         }
         TurnItemKind::HtmlVisual { title, .. } => format!("Visual: {}", one_line(title, 120)),
+        TurnItemKind::Media { media, .. } => {
+            let names: Vec<&str> = media.iter().map(|m| m.filename.as_str()).collect();
+            format!("Media: {}", one_line(&names.join(", "), 120))
+        }
         TurnItemKind::Error { message, .. } => format!(
             "Error: {}",
             one_line(&redact(message, known), TOOL_LINE_MAX)

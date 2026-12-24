@@ -650,6 +650,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 crate::mcp_tools_attachments::call_tool(rt, t, &args).await
             }
             t if html_visual::handles(t) => html_visual::call_tool(rt, t, &args).await,
+            t if crate::media_send::handles(t) => crate::media_send::call_tool(rt, &args).await,
 
             // ── Environment, Settings, Theme, MCP, Peers, Schedules, Secrets ──
             "fondation_environment_read" => {
@@ -1185,6 +1186,7 @@ mod catalog_coverage_tests {
             .filter(|name| !crate::mcp_tools_threads::handles(name))
             .filter(|name| !crate::mcp_tools_attachments::handles(name))
             .filter(|name| !super::html_visual::handles(name))
+            .filter(|name| !crate::media_send::handles(name))
             .filter(|name| {
                 let quoted = format!("\"{name}\"");
                 ![

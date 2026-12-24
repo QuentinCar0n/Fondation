@@ -57,6 +57,7 @@ mod mcp_tools_issues;
 mod mcp_tools_prs;
 mod mcp_tools_threads;
 pub(crate) mod media;
+mod media_send;
 pub(crate) mod memory_backup;
 pub use memory_backup::central::{
     disable_background_work as disable_memory_background_work, model_dir as memory_model_dir,
@@ -1390,8 +1391,9 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let widgets_routes = widgets::widgets_router(Arc::clone(&rt));
     let health_routes = health::health_router(Arc::clone(&rt));
     let apple_mail_routes = apple_mail::apple_mail_router(Arc::clone(&rt));
-    let media_routes =
-        media::media_router(Arc::clone(&rt)).merge(artifacts::artifacts_router(Arc::clone(&rt)));
+    let media_routes = media::media_router(Arc::clone(&rt))
+        .merge(media_send::media_send_router(Arc::clone(&rt)))
+        .merge(artifacts::artifacts_router(Arc::clone(&rt)));
     // `/api/extensions` and each extension's routes (`/ext/{id}`, legacy routes).
     let extension_routes = rt.extensions.routes();
     ext_host_glue::spawn_policy_watch(&rt);
@@ -3278,25 +3280,18 @@ async fn api_upload_asset(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
+/// By ranges, like the media files: a large attachment starts before its end and a cut download
+/// resumes.
 async fn api_get_asset(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(hash): AxumPath<String>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let bytes = rt
-        .assets
-        .get_bytes(&hash)
-        .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
-    // Content addressed: the bytes behind a hash never change.
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/octet-stream"),
-            (
-                header::CACHE_CONTROL,
-                "private, max-age=31536000, immutable",
-            ),
-        ],
-        bytes,
-    ))
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    if !fondation_auth::is_blake3_hex(&hash) {
+        return (StatusCode::NOT_FOUND, "not an asset hash").into_response();
+    }
+    let path = rt.assets.blob_path(&hash);
+    media_send::blob(&path, &hash, "application/octet-stream", &headers).await
 }
 
 async fn api_list_devices() -> Json<Vec<DeviceInfo>> {

@@ -190,7 +190,7 @@ pub(crate) fn render(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, 
     }))
 }
 
-/// `html_render` of a native bot, in its home thread.
+/// `html_render` or `media_send` of a native bot, in its home thread.
 pub(crate) fn show_for_bot(
     rt: Result<Arc<FondationRuntime>, String>,
     thread_id: &str,
@@ -205,6 +205,7 @@ pub(crate) fn show_for_bot(
         let rt = rt?;
         let out = match tool.as_str() {
             "html_render" => render(&rt, &args),
+            "media_send" => crate::media_send::call_tool(&rt, &args).await,
             _ => Err(format!("{tool}: not available")),
         };
         out.map(|v| v.to_string())
@@ -346,6 +347,7 @@ fn sweep(rt: &FondationRuntime) {
             }
         }
     }
+    crate::media_send::sweep(rt);
     let _writer = WRITER.lock();
     store.trim_total(store::MAX_TOTAL_BYTES);
 }

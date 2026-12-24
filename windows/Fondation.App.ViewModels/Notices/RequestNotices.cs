@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Fondation.App.Core;
+using Fondation.App.Git;
 using uniffi.fondation_client_core;
 
 namespace Fondation.App.Notices;
@@ -73,7 +74,7 @@ public sealed class RequestNotices
             case AnswerStep.Closed closed: Do(closed.effects); return;
             case AnswerStep.Run run:
                 tell();
-                if (run.confirm is { } reason && !await system.ConfirmOwnerAsync(reason.Replace("this Mac", "this PC")))
+                if (run.confirm is { } reason && !await system.ConfirmOwnerAsync(reason.OnPc()))
                 {
                     center.AnswerNotConfirmed(id);
                     tell();

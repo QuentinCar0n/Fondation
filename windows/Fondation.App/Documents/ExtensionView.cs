@@ -1,5 +1,6 @@
 using Fondation.App.Controls;
 using Fondation.App.Core;
+using Fondation.App.Git;
 using Fondation.App.Markdown;
 using Fondation.App.Theme;
 using Microsoft.UI.Text;
@@ -60,8 +61,7 @@ internal sealed partial class ExtensionView : UserControl
     private void Show(ExtensionPanel panel) => body.Content = panel switch
     {
         ExtensionPanel.Ready r => Node(r.node),
-        // "The Mac is not reachable." of the Mac app is this PC here.
-        ExtensionPanel.Failed f => Kit.Column(10, Kit.Text(f.text.Replace("The Mac is", "The PC is"), 13, "TextMuted", wrap: true).With(t => t.TextAlignment = TextAlignment.Center),
+        ExtensionPanel.Failed f => Kit.Column(10, Kit.Text(f.text.OnPc(), 13, "TextMuted", wrap: true).With(t => t.TextAlignment = TextAlignment.Center),
             SoftButton.Action(Texts.Mcp_TryAgain, () => _ = LoadAsync()).With(b => b.HorizontalAlignment = HorizontalAlignment.Center)).With(c => c.MinHeight = 120),
         _ => null,
     };

@@ -14,8 +14,13 @@ public sealed record HookRequest(string ProjectId, string Digest, IReadOnlyList<
 
 internal static class PcWords
 {
-    /// <summary>The words of a failure name the Mac: here the daemon runs on this PC.</summary>
-    public static string OnPc(this string words) => words.Replace("Your Mac", "Your PC", StringComparison.Ordinal);
+    /// <summary>The words of a failure name the machine ("Your computer", or "Your Mac" from an older daemon): here it is this PC.</summary>
+    public static string OnPc(this string words)
+    {
+        foreach (var start in (string[])["Your ", "your ", "The ", "the ", "This ", "this "])
+            words = words.Replace(start + "Mac", start + "PC", StringComparison.Ordinal).Replace(start + "computer", start + "PC", StringComparison.Ordinal);
+        return words;
+    }
 }
 
 /// <summary>A file git reports as changed.</summary>

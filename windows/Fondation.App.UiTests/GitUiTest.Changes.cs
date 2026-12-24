@@ -104,6 +104,7 @@ public sealed partial class GitUiTest
         // The two surfaces of the panel.
         app.MouseClick("fd.panel.show");
         app.Click("fd.panel.newTab");
+        AppDriver.Until("the surface can open", () => app.Find("fd.panel.launcher.linked").IsEnabled);
         app.Click("fd.panel.launcher.linked");
         app.Find("fd.linked.pr.103");
         AppDriver.Shot("linked-01-dark", app.Window);
@@ -114,6 +115,7 @@ public sealed partial class GitUiTest
         AppDriver.Shot("linked-02-dialog-dark", app.Window);
         Answer(app, "Link pull request", "Cancel");
         app.Click("fd.panel.newTab");
+        AppDriver.Until("the surface can open", () => app.Find("fd.panel.launcher.pr").IsEnabled);
         app.Click("fd.panel.launcher.pr");
         AppDriver.Until("the pull request of the branch", () => app.Find("fd.branchPull.title").Name.StartsWith("Checkout keeps", StringComparison.Ordinal));
         AppDriver.Shot("linked-03-branch-dark", app.Window);

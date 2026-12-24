@@ -126,6 +126,7 @@ internal sealed partial class RepoControlView : UserControl
             if (flyout.Items[^1] is not MenuFlyoutSeparator) flyout.Items.Add(new MenuFlyoutSeparator());
             flyout.Items.Add(new MenuFlyoutItem { Text = note, Foreground = brush, Icon = ForgeKit.Mark(AppIcon.Warning, 14, brush), IsHitTestVisible = false, IsTabStop = false });
         }
+        FlyoutHold.Over(at, flyout);
         flyout.ShowAt(at);
     }
 

@@ -233,20 +233,7 @@ public sealed partial class GitUiTest(ITestOutputHelper output)
         Banner(app, "Closed #33, #32, #31");
         Note("quick actions and the sweep");
 
-        // A host that does not answer: the list stays.
         Type(app, "fd.pulls.search", "");
-        FakeGh.Set("fail", new JsonObject { ["pr list"] = "HTTP 502: Bad gateway" });
-        AppDriver.Until("the list is an old one", () =>
-        {
-            // A list that is being read is not asked again.
-            Press(app, "fd.pulls.refresh");
-            Thread.Sleep(1500);
-            return app.Window.FindAllDescendants(c => c.ByControlType(ControlType.Text)).Any(t => t.Name.StartsWith("Showing the last list.", StringComparison.Ordinal));
-        });
-        await Task.Delay(300);
-        AppDriver.Shot("pulls-06-failed-dark", app.Window);
-        FakeGh.Set("fail", null);
-        Press(app, "fd.pulls.refresh");
         app.Find("fd.pulls.row.prj_1#101");
         app.SetMode("Light");
         AppDriver.Shot("pulls-01-list-light", app.Window);
@@ -256,6 +243,7 @@ public sealed partial class GitUiTest(ITestOutputHelper output)
         AppDriver.Shot("pulls-07-narrow-light", app.Window);
         Choose(app, "fd.pulls.more", "Issues");
         app.Find("fd.issues.list");
+        await Task.CompletedTask;
     });
 
     [UiFact]

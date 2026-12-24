@@ -39,7 +39,11 @@ internal sealed partial class SurfaceLauncher : GroupView
         void Pref(string key) => services.Post(Draw);
         this.While(() =>
         {
-            if (services.Offer is { } offer) offer.Changed += Draw;
+            if (services.Offer is { } offer)
+            {
+                offer.Changed += Draw;
+                _ = offer.ReadAsync();
+            }
             services.Prefs.Changed += Pref;
             services.Keys.Changed += Later;
             Draw();

@@ -155,7 +155,7 @@ internal sealed partial class LinkMapView : UserControl
         var face = Kit.Line(8, ("Auto", Kit.Icon(n.kind == LinkNodeKind.This ? AppIcon.Laptop : AppIcon.Server, 16, "SettingsMuted")), ("*", words), ("Auto", tick), ("18", linkable ? new Border() : null));
         var b = new SoftButton
         {
-            Width = CardWidth, Height = 48, CornerRadius = new CornerRadius(9), Padding = new Thickness(10, 0, 8, 0), HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = face, IsTabStop = false,
+            Width = CardWidth, Height = Math.Min(60, 48 * ForgeKit.TextScale), CornerRadius = new CornerRadius(9), Padding = new Thickness(10, 0, 8, 0), HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = face, IsTabStop = false,
             Background = Tokens.Brush("AuCard"), BorderBrush = chosen ? Tokens.Brush("Accent") : Tokens.Brush("SettingsStrong", 0.18), BorderThickness = new Thickness(chosen ? 1.5 : 1),
         }.Does(() => { model.Select(n.id); Focus(FocusState.Programmatic); }).Tip($"{n.name}\n{n.subtitle}").Named(Texts.LinkMap_Node.Fill(("name", n.name), ("subtitle", n.subtitle)), "fd.linkMap.node." + n.id).State(chosen ? "selected" : "");
         var both = new Grid { Children = { b }, Opacity = model.Matches(n) ? 1 : 0.35, AllowDrop = true };

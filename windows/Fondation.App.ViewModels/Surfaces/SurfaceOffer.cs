@@ -38,6 +38,9 @@ public sealed class SurfaceOffer
         return Rust.OfferedSurfaces([.. surfaces.OrderBy(s => Place(s.Id)).Select(s => new PanelSurface(s.Id, s.Advanced, s.Id == DeviceId))], Rust.IsAdvancedMode(app.Prefs.State), app.Prefs.Bool(DevicesKey));
     }
 
+    /// <summary>The pull requests and issues that two of the surfaces wait for: the card of the details may never have been open.</summary>
+    public Task ReadAsync() => facts.ReadListsAsync();
+
     /// <summary>Null: it can be opened.</summary>
     public string? Reason(string id)
     {

@@ -218,7 +218,7 @@ Rules:
 - scope: "project" for this project, "user" for the person anywhere.
 - subject: two to four words naming what the memory is about; memories that replace each other share it.
 
-Reply with a JSON array only, no prose: [{{"op": "add" or "supersede", "id": "kept id when supersede", "scope": "project" or "user", "kind": "semantic" or "procedural" or "episodic", "subject": "...", "text": "..."}}]. Reply [] when nothing is worth keeping.
+Reply with a JSON array only, no prose: [{{"op": "add" or "supersede", "id": "kept id when supersede", "scope": "project" or "user", "kind": "semantic" or "procedural" or "episodic", "subject": "...", "text": "...", "health": true when it says something about somebody's body, illness, treatment, sleep or sport}}]. Reply [] when nothing is worth keeping.
 
 Memories already kept:
 {known}
@@ -358,6 +358,11 @@ pub fn apply(c: &Central, thread_id: &str, project: Option<&str>, ops: &[Value])
     for op in ops {
         let s = |k: &str| op.get(k).and_then(Value::as_str).unwrap_or("").trim();
         if !matches!(s("op"), "add" | "supersede" | "update") || s("text").is_empty() {
+            continue;
+        }
+        // The word list of the guard cannot know every illness: the model says it too.
+        if op.get("health").and_then(Value::as_bool) == Some(true) {
+            tracing::debug!(reason = "health", "memory_proposal_dropped");
             continue;
         }
         let replaced = (!s("id").is_empty())

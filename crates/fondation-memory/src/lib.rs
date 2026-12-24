@@ -22,6 +22,7 @@
 mod credentials;
 pub mod embed;
 pub mod guard;
+mod health;
 pub mod inject;
 pub mod maintain;
 pub mod recall;
@@ -33,6 +34,8 @@ pub mod text;
 mod correction_tests;
 #[cfg(test)]
 mod guard_tests;
+#[cfg(test)]
+mod health_tests;
 #[cfg(test)]
 mod tests;
 

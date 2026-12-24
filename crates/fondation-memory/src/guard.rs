@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use crate::credentials;
+use crate::{credentials, health};
 
 fn secret_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -32,22 +32,6 @@ fn secret_re() -> &'static Regex {
     })
 }
 
-fn health_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(concat!(
-            r"(?i)\b(health ?kit|apple health|sant[ée]|health data|heart ?rate|fr[ée]quence cardiaque",
-            r"|hrv|vo2 ?max|blood|sang|glyc[ée]mie|glucose|cholest[ée]rol|tension art[ée]rielle",
-            r"|blood pressure|sleep (score|data|stage)|sommeil|body weight|(my|his|her) weight|(mon|son|ton) poids|bmi|imc|calories",
-            r"|m[ée]dica(ment|tion)|medication|prescription|ordonnance",
-            r"|maladie|disease|illness|allerg\w*|pregnan\w*|enceinte|th[ée]rap\w*|psychiatr\w*",
-            r"|depress\w*|anxi[ée]t\w*|mental health|sant[ée] mentale|menstrua\w*",
-            r"|cycle menstruel|workout|entra[îi]nement sportif|steps count|nombre de pas)\b",
-        ))
-        .expect("health regex")
-    })
-}
-
 /// Why a text with a secret is not stored, whoever wrote it.
 pub const SECRET_REFUSED: &str = "This looks like a password or a key, so it was not saved.";
 
@@ -63,7 +47,7 @@ pub fn secret_in(subject: &str, text: &str) -> bool {
 
 /// The text is about the user's health (owner decision 6: no health memories for now).
 pub fn looks_health(text: &str) -> bool {
-    health_re().is_match(text)
+    health::in_text(text)
 }
 
 /// Why an automatic or agent write is refused, or `None` when it may be stored.
@@ -71,7 +55,7 @@ pub fn refusal(subject: &str, text: &str) -> Option<&'static str> {
     if secret_in(subject, text) {
         return Some(SECRET_REFUSED);
     }
-    if looks_health(text) {
+    if looks_health(&format!("{subject}: {text}")) {
         return Some("Health information is not kept in memory.");
     }
     None

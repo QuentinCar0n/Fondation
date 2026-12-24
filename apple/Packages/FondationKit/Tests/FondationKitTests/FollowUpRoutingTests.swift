@@ -60,6 +60,28 @@ struct FollowUpRoutingTests {
         #expect(!FollowUpSettingValue.queuesOnOldDaemon("steer", oldLocal: "queue"))
     }
 
+    /// The settings changed on another device while this one is open: they show at once, and a value changed
+    /// here and not saved yet stays.
+    @Test func aChangeMadeElsewhereShowsAndKeepsWhatIsNotSavedHere() throws {
+        let event: [String: Any] = ["type": "settings_updated", "keep_awake_while_working": true, "stream_reasoning": true,
+                                    "auto_capture_checkpoints": true, "require_device_approval": false, "worktree_cleanup_after_days": 14,
+                                    "preferred_editor": "cursor", "theme": "system", "translucent_sidebar": true,
+                                    "default_provider_instance_id": "claude-default", "default_runtime_mode": "auto"]
+        let store = FondationStoreViewModel(baseURL: URL(string: "http://127.0.0.1:9")!)
+        store.applySettingsEvent(event)
+        #expect(store.followUpSetting == "auto" && store.settings?.theme == "system")
+        store.settings?.theme = "dark"
+        store.applySettingsEvent(event.merging(["follow_up_mode": "ask"]) { $1 })
+        #expect(store.followUpSetting == "ask")
+        #expect(store.settings?.theme == "dark")
+        let settings = try #require(store.settings)
+        let body = try #require(store.settingsBody(settings))
+        #expect(try JSONSerialization.jsonObject(with: body) as? [String: String] == ["theme": "dark"])
+        // An event that does not decode changes nothing.
+        store.applySettingsEvent(["type": "settings_updated", "theme": 3])
+        #expect(store.followUpSetting == "ask")
+    }
+
     /// Another device changed `follow_up_mode` since this copy was read: a save of the theme leaves it alone.
     @Test func aSaveSendsOnlyWhatThisDeviceChanged() throws {
         let json = #"{"keep_awake_while_working":true,"stream_reasoning":true,"auto_capture_checkpoints":true,"require_device_approval":false,"worktree_cleanup_after_days":14,"preferred_editor":"cursor","theme":"system","translucent_sidebar":true,"default_provider_instance_id":"claude-default","default_runtime_mode":"auto","follow_up_mode":"queue"}"#

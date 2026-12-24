@@ -800,6 +800,8 @@ public final class FondationStoreViewModel {
                 }
             case "bot.updated", "bot.journal", "bot.deleted", "bots.stopped", "bots.screen":
                 applyBotEvent(evType, ev)
+            case "settings_updated":
+                applySettingsEvent(ev)
             default:
                 applyExtensionEvent(evType, ev)
             }

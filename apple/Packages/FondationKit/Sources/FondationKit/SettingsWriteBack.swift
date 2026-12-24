@@ -29,6 +29,17 @@ public extension FondationStoreViewModel {
         settings = s
     }
 
+    /// `settings_updated`: another device, an agent or this app saved the settings (#11). What this device
+    /// changed and has not saved yet stays.
+    internal func applySettingsEvent(_ event: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: event),
+              let new = try? JSONDecoder().decode(ServerSettings.self, from: data) else { return }
+        let mine = settings.flatMap { s in hostSettings[baseURL].flatMap { s.changes(since: $0) } }
+        hostSettings[baseURL] = new
+        let shown = mine.flatMap { new.applying($0) } ?? new
+        if settings != shown { settings = shown }
+    }
+
     /// What this device changed since the host last sent its settings. The rest of this copy may be older than
     /// what another device saved meanwhile (#11).
     internal func settingsBody(_ updated: ServerSettings) -> Data? {
@@ -37,6 +48,15 @@ public extension FondationStoreViewModel {
 }
 
 extension ServerSettings {
+    /// These settings with the values of `changes(since:)` over them.
+    func applying(_ changes: Data) -> ServerSettings? {
+        guard let own = try? JSONEncoder().encode(self),
+              let base = try? JSONSerialization.jsonObject(with: own) as? [String: Any],
+              let over = try? JSONSerialization.jsonObject(with: changes) as? [String: Any],
+              let data = try? JSONSerialization.data(withJSONObject: base.merging(over) { $1 }) else { return nil }
+        return try? JSONDecoder().decode(ServerSettings.self, from: data)
+    }
+
     /// The keys whose value is not the one of `base`, as JSON; every key without a base.
     func changes(since base: ServerSettings?) -> Data? {
         func object(_ s: ServerSettings) -> [String: Any]? {

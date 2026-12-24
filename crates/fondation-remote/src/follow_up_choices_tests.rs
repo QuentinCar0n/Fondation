@@ -148,3 +148,27 @@ fn a_mode_for_a_bot_needs_the_local_token() {
     assert!(needs_token(&state, &queued(Some(RuntimeMode::FullAccess))));
     assert!(!needs_token(&state, &queued(None)));
 }
+
+/// A setting changed on one device reaches the apps open on the others, once and only when it
+/// changed.
+#[tokio::test]
+async fn a_changed_setting_is_told_to_the_open_apps() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    let mut events = rt.events_tx.subscribe();
+    let save = |v| crate::api_put_settings(State(Arc::clone(&rt)), Json(v));
+    let _ = save(serde_json::json!({ "follow_up_mode": "ask" }))
+        .await
+        .unwrap();
+    let (seq, event) = events.try_recv().unwrap();
+    let event = serde_json::to_value(event).unwrap();
+    assert_eq!(seq, 0, "live only");
+    assert_eq!(event["type"], "settings_updated");
+    assert_eq!(event["follow_up_mode"], "ask");
+    assert_eq!(event["theme"], "system", "with all the settings");
+    let _ = save(serde_json::json!({ "follow_up_mode": "ask" }))
+        .await
+        .unwrap();
+    let told = std::iter::from_fn(|| events.try_recv().ok());
+    assert_eq!(told.count(), 0, "nothing changed");
+}

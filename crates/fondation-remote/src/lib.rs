@@ -3191,6 +3191,21 @@ async fn api_get_settings(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
+/// Saves the settings and, when one changed, tells the apps that are open (#11): a live
+/// `settings_updated` with all of them, sequence 0. An app that connects later reads them then.
+pub(crate) fn save_settings(
+    rt: &FondationRuntime,
+    before: &ServerSettings,
+    s: &ServerSettings,
+) -> Result<(), fondation_store::StoreError> {
+    rt.store.save_settings(s, now_ms())?;
+    if s != before {
+        let event = fondation_protocol::DomainEvent::SettingsUpdated(s.clone());
+        let _ = rt.events_tx.send((0, event));
+    }
+    Ok(())
+}
+
 async fn api_put_settings(
     State(rt): State<Arc<FondationRuntime>>,
     Json(patch): Json<Value>,
@@ -3203,8 +3218,7 @@ async fn api_put_settings(
     let s = stored
         .with_patch(patch)
         .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
-    rt.store
-        .save_settings(&s, now_ms())
+    save_settings(&rt, &stored, &s)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     coordinator::apply_limits(&s);
     coordinator::release_waiting(&rt);

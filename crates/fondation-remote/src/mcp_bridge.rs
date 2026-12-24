@@ -670,15 +670,14 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .store
                     .get_settings()
                     .map_err(|e| format!("settings_read_failed: {e}"))?;
+                let before = s.clone();
                 if let Some(theme) = args.get("theme").and_then(Value::as_str) {
                     s.theme = theme.to_string();
                 }
                 if let Some(tr) = args.get("translucent_sidebar").and_then(Value::as_bool) {
                     s.translucent_sidebar = tr;
                 }
-                rt.store
-                    .save_settings(&s, now_ms())
-                    .map_err(|e| e.to_string())?;
+                crate::save_settings(rt, &before, &s).map_err(|e| e.to_string())?;
                 Ok(serde_json::to_value(s).unwrap_or_default())
             }
             "fondation_theme_read" => {

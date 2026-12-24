@@ -338,6 +338,10 @@ half second. `/build <n> write <m>` then makes it write an answer that counts to
 when a line is missing, doubled or out of order. A hole that closes within `timeout_ms` passes, with its time in the journal.
 `${proxy}` is the address of the cut proxy: a Mac app launched with `FONDATION_DAEMON_URL: "${proxy}"` is cut by `net` too.
 
+**Rows of the chat** (iPhone). Every scenario that ends with the app in front reads its tree and fails when a row of the
+chat is drawn over the next one by more than 2 pt (`lib/rows.mjs`). Rows that open or close have 3 s to come to rest.
+`ios: { rows: "apart" }` runs the same check in the middle of a scenario (WK3).
+
 **A press and its result.** `press: <target>` with `then: { value: "Expanded" }`, `{ visible: <target> }` or
 `{ gone: <target> }` presses once and waits for that result (`timeout_ms`, default 3 s). It fails when the result does not come,
 when it was there before the press, and for every AXPress error but -25200: that one also comes when the press worked and

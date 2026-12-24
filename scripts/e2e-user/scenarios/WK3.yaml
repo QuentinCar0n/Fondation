@@ -42,6 +42,7 @@ steps:
   - ios: { tap: "Ran 1 command" }
   - ios: { visible: "fd.reasoning.row", timeout_ms: 3000 }
   # Opened steps bring no second control under the answer.
+  - ios: { rows: "apart" }
   - mac: { count: "thinking-row", equals: 0 }
   - ios: { count: "#b2-thinking-row", equals: 0 }
   - mac: { screenshot: "WK3-open-light" }
@@ -56,9 +57,12 @@ steps:
   - daemon: { dispatch: { type: cancel_run, thread_id: "${thread}", reason: "bench" } }
   - wait: { daemon: "run.state != 'running'", timeout_ms: 8000 }
   - daemon: { send: "Build the site /build 1 write 4" }
+  # The stop and the message that follows it at once put no row over another one.
+  - ios: { rows: "apart" }
   - wait: { daemon: "count(items where kind=='assistant_message') == 2", timeout_ms: 15000 }
   - mac: { visible: "thinking-row", timeout_ms: 9000 }
   - ios: { visible: "#b2-thinking-row", timeout_ms: 9000 }
+  - ios: { rows: "apart" }
   - ios: { screenshot: "WK3-still-dark" }
   - mac: { screenshot: "WK3-still-light" }
 teardown:

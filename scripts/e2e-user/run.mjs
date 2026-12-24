@@ -39,6 +39,7 @@ import { MacDriver, appExecutable, findApp } from "./lib/mac.mjs";
 import { IOSDriver, SIMULATOR, SIMULATORS, simulatorState } from "./lib/ios.mjs";
 import { CutProxy } from "./lib/proxy.mjs";
 import { linesOnScreen } from "./lib/lines.mjs";
+import { appInFront, rowsApart } from "./lib/rows.mjs";
 import { place, samePlace } from "./lib/place.mjs";
 import { pressThen } from "./lib/press.mjs";
 import { SEED_THREADS, seed } from "./fixtures/seed.mjs";
@@ -395,6 +396,8 @@ async function uiAction(name, drv, a, vars, mark) {
   else if (a.same_place !== undefined) r = await samePlace(name, drv, vars[a.same_place], a.within);
   // `lines: "line 001", at_least | at_most | exactly: <n>`: the numbered lines of an output, none missing or doubled (lib/lines.mjs).
   else if (a.lines !== undefined) r = await linesOnScreen(name, drv, a, { timeoutMs: timeout, sleep });
+  // `rows: "apart"`: no row of the chat is drawn over the next one (lib/rows.mjs).
+  else if (a.rows !== undefined) r = name === "ios" ? await rowsApart(() => drv.tree(), { timeoutMs: timeout, sleep }) : { ok: false, error: "rows: iOS only" };
   else if (a.background) r = await drv.background?.() ?? { ok: false, error: "background: iOS only" };
   else if (a.foreground) r = await drv.foreground?.() ?? { ok: false, error: "foreground: iOS only" };
   else if (a.terminate) r = name === "ios" ? await drv.terminate() : (await drv.quit(), { ok: true });
@@ -888,6 +891,12 @@ async function runScenario(s, attempt) {
       const row = { scenario: s.id, attempt, i, step, ok: true, ms: Date.now() - t, value: short(r?.value) };
       journal(row);
       if (r?.ms !== undefined && (step.both || step.mac || step.ios)) evidence.push(`${Object.keys(step)[0]} ${JSON.stringify(Object.values(step)[0]).slice(0, 60)}: ${JSON.stringify(r.value ?? r.ms)}`);
+    }
+    // Every scenario that leaves a chat open on the iPhone: no row over the next one (issue #7).
+    if (needs.includes("ios") && !O.device && appInFront([...(s.setup ?? []), ...(s.steps ?? []), ...(s.checks ?? [])])) {
+      const t = Date.now(), rows = await rowsApart(() => ctx.ios.tree(), { sleep });
+      journal({ scenario: s.id, attempt, rows: rows.ok ? rows.value : rows.error, ms: Date.now() - t });
+      if (rows.tree) throw new StepError(`ios: ${rows.error}`);
     }
     const inv = await invariants(vars);
     journal({ scenario: s.id, attempt, invariants: inv });

@@ -14,7 +14,7 @@ steps:
   - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DAEMON_URL: "http://127.0.0.1:${proxy}" } }
   - mac: { visible: "fd.message.assistant", timeout_ms: 20000 }
   - sleep: 1500
-  - mac: { scroll_probe: { steps: 4, dy: 160, max_jump: 24 } }
+  - mac: { scroll_probe: { steps: 2, dy: 160, max_jump: 24 } }
   - sleep: 1000
   - mac: { place: ["turn 12", "turn 11", "turn 9", "turn 8", "turn 7", "turn 6", "turn 5", "turn 4", "turn 3"], as: read }
   - mac: { screenshot: "RC2-before" }

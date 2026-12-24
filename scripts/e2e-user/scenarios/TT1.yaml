@@ -16,7 +16,8 @@ steps:
   - mac: { visible: "fd.composer.field", timeout_ms: 15000 }
   - mac: { type: "fd.composer.field", text: "/echo TT1 mac ${uid}" }
   - mac: { key: "return" }
-  - daemon: { find_thread: { title: "TT1 mac" }, as: mac_chat }
+  # "TT1" alone: the Mac may correct the word after it while it is typed ("Mac").
+  - daemon: { find_thread: { title: "TT1" }, as: mac_chat }
   - mac: { visible: "fd.thread.view", timeout_ms: 5000 }
   - mac: { screenshot: "TT1-before" }
   - set: { thread: "${mac_chat}" }
@@ -29,7 +30,7 @@ steps:
   - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
   - ios: { type: "fd.composer.field", text: "/echo TT1 phone ${uid}" }
   - ios: { tap: "fd.composer.send" }
-  - daemon: { find_thread: { title: "TT1 phone" }, as: ios_chat }
+  - daemon: { find_thread: { title: "TT1" }, as: ios_chat }
   - ios: { visible: "fd.thread.view", timeout_ms: 5000 }
   - ios: { screenshot: "TT1-before" }
   - set: { thread: "${ios_chat}" }
@@ -37,8 +38,9 @@ steps:
   - ios: { visible: "Weekend hiking plan", timeout_ms: 2000 }
   - sleep: 800
   - ios: { screenshot: "TT1-after" }
-  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
-  - ios: { visible: "fd.sidebar.thread.${ios_chat}", timeout_ms: 15000 }
+  # The recent chats of the home page: the full list shows the projects first, this chat is far below.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.recent.${ios_chat}", timeout_ms: 15000 }
   - sleep: 800
   - ios: { screenshot: "TT1-list" }
   # A second message leaves the title alone.

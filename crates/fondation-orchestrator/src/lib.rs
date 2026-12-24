@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
 use fondation_protocol::{
-    ApprovalDecision, DomainEvent, InteractionMode, OrchestrationCommand, OutboxEffect, Project,
-    QueuedTurn, RunState, RuntimeMode, SteerEntry, ThreadSummary, TurnChoices, TurnItem,
-    TurnItemKind,
+    ApprovalDecision, DomainEvent, InteractionMode, MAIL_APPROVAL_PREFIX, OrchestrationCommand,
+    OutboxEffect, Project, QueuedTurn, RunState, RuntimeMode, SECRET_APPROVAL_PREFIX, SteerEntry,
+    ThreadSummary, TurnChoices, TurnItem, TurnItemKind,
 };
 
 mod account_switch;
@@ -1148,9 +1148,12 @@ fn decide_inner(
                     let rid = run_id.clone();
                     let req = request_id.clone();
                     if decline_pending_request {
-                        // The card of a saved secret is answered by the daemon, which hands no
-                        // words on: the agent reads them as a message.
-                        if req.starts_with(fondation_protocol::SECRET_APPROVAL_PREFIX) {
+                        // The card of a saved secret or of an email is answered by the daemon,
+                        // which hands no words on: the agent reads them as a message.
+                        if [SECRET_APPROVAL_PREFIX, MAIL_APPROVAL_PREFIX]
+                            .iter()
+                            .any(|card| req.starts_with(card))
+                        {
                             queued_steers.push(entry);
                         }
                         // Steers queued earlier go out now; another open request of the run
@@ -4862,13 +4865,14 @@ mod tests {
         assert!(s.open_requests.is_empty());
     }
 
-    /// Words typed under the card of a saved secret decline it, and the agent reads them: the
-    /// side that waits for the card only learns that it was declined.
+    /// Words typed under the card of a saved secret or of an email decline it, and the agent
+    /// reads them: the side that waits for the card only learns that it was declined.
     #[test]
-    fn words_typed_under_a_secret_card_reach_the_agent() {
+    fn words_typed_under_a_card_of_the_daemon_reach_the_agent() {
         for (kind, delivered) in [
             (approval_kind("secapr_a"), true),
             (question_kind("secapr_b"), true),
+            (approval_kind("mailreq_a"), true),
             // The agent program hands on the words of its own requests.
             (approval_kind("a1"), false),
         ] {

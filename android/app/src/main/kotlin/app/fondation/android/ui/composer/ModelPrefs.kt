@@ -50,7 +50,7 @@ data class ModelPlan(val shown: String?, val option: PhoneModel?, val models: Li
 fun modelPlan(choices: MachineChoices, prefs: ModelPrefs, thread: ThreadView?, threadId: String?, picked: Boolean, projectProvider: String?): ModelPlan {
     val pick = ComposerPick(threadId, thread?.providerInstanceId, thread?.modelId, prefs.model, if (picked) threadId ?: "draft" else null, projectProvider)
     val shown = mobileShownModel(pick, choices.providers)
-    val models = phoneModelsWith(choices.models, shown, choices.providers.firstOrNull { it.instanceId == thread?.providerInstanceId }?.label)
+    val models = phoneModelsWith(choices.models, shown, choices.providers.firstOrNull { it.instanceId == thread?.providerInstanceId }?.let { if (it.label == "Claude Code") "Claude" else it.label })
     val option = models.firstOrNull { it.key == shown }
     val options = mobileTurnOptions(ComposerSwitches(prefs.effort, prefs.thinking, prefs.fast, prefs.agent, shown, option?.provider, option?.supportsFast == true, option?.agents.orEmpty()))
     val selects = option?.selects.orEmpty().let { if (it.isEmpty()) null else phoneSelectValues(it, prefs.selects) }

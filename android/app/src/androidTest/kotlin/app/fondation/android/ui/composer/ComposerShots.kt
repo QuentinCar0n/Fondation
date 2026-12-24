@@ -112,6 +112,8 @@ class ComposerShots {
         for ((sign, name) in listOf("/" to "commands", "$" to "skills", "#" to "pulls", "@que" to "files", "```ru" to "languages")) {
             compose.onNode(field).performTextInput(sign)
             wait(hasTestTag("fd.composer.menu"))
+            // The files are asked for a moment after the last letter.
+            if (sign == "@que") wait(hasContentDescription("queue.rs"))
             settle(700)
             Shots.screen("menu-$name-dark")
             if (sign != "@que") compose.onNode(field).performTextClearance()
@@ -139,6 +141,7 @@ class ComposerShots {
         wait(hasContentDescription("Retry uploading desk.png"))
         settle()
         Shots.screen("attachments-${tone(dark)}")
+        compose.onNode(hasTestTag("fd.attachments")).performScrollToNode(hasContentDescription("build 12–40"))
         compose.onNode(hasContentDescription("build 12–40")).performClick()
         settle(800); Shots.screen("context-sheet-${tone(dark)}")
         compose.onNode(hasText("Remove from draft")).performClick()

@@ -136,12 +136,13 @@ fun ComposerBox(
             if (contexts.checking > 0) Text(stringResource(R.string.copying_context), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = Type.scaled(12), color = c.muted)
             if (tablet && permission != null) RiskNote(permission, line = true)
             Row(Modifier.fillMaxWidth().padding(if (tablet) 8.dp else 4.dp), Arrangement.spacedBy(if (tablet) 8.dp else 0.dp), Alignment.CenterVertically) {
-                PlusButton(plus, tablet, permission, compaction)
-                if (!tablet) {
-                    if (showsModel) Box(Modifier.weight(1f, fill = false)) { ModelChip(plan, prefs, choices.marks, false, host.onModel) }
-                    if (permission != null) AnimatedVisibility(uniffi.fondation_client_core.permissionMode(permission.mode).isWarning) { RiskNote(permission, line = false) }
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    PlusButton(plus, tablet, permission, compaction)
+                    if (!tablet) {
+                        if (showsModel) Box(Modifier.weight(1f, fill = false)) { ModelChip(plan, prefs, choices.marks, false, host.onModel) }
+                        if (permission != null) AnimatedVisibility(uniffi.fondation_client_core.permissionMode(permission.mode).isWarning) { RiskNote(permission, line = false) }
+                    }
                 }
-                Box(Modifier.weight(if (tablet) 1f else 0.01f))
                 if (tablet && showsModel) ModelChip(plan, prefs, choices.marks, true, host.onModel)
                 trailing()
                 SendSlot(facts, host.onSend, host.onStop, host.onResume)

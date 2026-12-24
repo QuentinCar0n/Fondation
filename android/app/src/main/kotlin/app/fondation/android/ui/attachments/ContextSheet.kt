@@ -64,7 +64,7 @@ fun ContextSheet(ref: ComposerContextReference, does: ContextActions, onClose: (
     val uri = LocalUriHandler.current
     var offline by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
-        SheetHeader(r?.let { if (it.kind == "terminal") it.terminalLabel else null } ?: info?.label ?: stringResource(R.string.title_context), trailing = { SymbolButton(Sym.Close, stringResource(R.string.close), onClose, size = 16, box = 40, tint = c.fg) })
+        SheetHeader(r?.let { if (it.kind == "terminal") it.terminalLabel else null } ?: info?.label ?: stringResource(R.string.title_context), leading = { Box(Modifier) }, trailing = { SymbolButton(Sym.Close, stringResource(R.string.close), onClose, size = 16, box = 40, tint = c.fg) })
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp).navigationBarsPadding(), Arrangement.spacedBy(16.dp)) {
             when {
                 r == null -> Text(stringResource(R.string.context_no_payload), style = Type.dynamic(17), color = c.fg)

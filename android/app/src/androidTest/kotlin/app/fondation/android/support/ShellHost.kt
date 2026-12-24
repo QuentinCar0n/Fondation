@@ -57,6 +57,9 @@ class ShellHost(
 
     fun show(rule: Rule, dark: Boolean? = null) {
         rule.runOnUiThread { rule.activity.enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0)) }
+        // As the activity of the app does.
+        @Suppress("DEPRECATION")
+        rule.runOnUiThread { rule.activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE) }
         rule.setContent {
             FondationTheme(settings, dark) {
                 val areas = remember { AreaRegistry(allAreas + extra) }

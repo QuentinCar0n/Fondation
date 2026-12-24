@@ -146,6 +146,7 @@ class ApprovalShots {
 
     @Test fun thePlanSavesInTheProject() {
         val h = open(SampleRequests.others, true, servers)
+        at("header")
         compose.onNode(hasText("Save to workspace")).performClick()
         settle()
         Shots.screen("plan-save-dark")

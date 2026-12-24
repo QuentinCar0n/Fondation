@@ -3,7 +3,7 @@ package app.fondation.android.data
 /** What a machine offers to a composer. All of it is made up. */
 object SampleComposer {
     const val PROVIDERS = """[
-{"instance_id":"claude-default","label":"Claude Code","driver_kind":"claude","available":true,"models":[{"id":"claude-opus-5-6","label":"Claude Opus 5.6","efforts":["low","medium","high","xhigh","max"],"default_effort":"medium"},{"id":"claude-opus-5-5","label":"Claude Opus 5.5"},{"id":"claude-sonnet-5-5","label":"Claude Sonnet 5.5","default_effort":"high"}]},
+{"instance_id":"claude-default","label":"Claude Code","driver_kind":"claude","available":true,"models":[{"id":"claude-opus-5-6","label":"Claude Opus 5.6","efforts":["low","medium","high","xhigh","max"],"default_effort":"medium"},{"id":"claude-opus-5-5","label":"Claude Opus 5.5"},{"id":"claude-sonnet-5-5","label":"Claude Sonnet 5.5","default_effort":"high"},{"id":"claude-sonnet","label":"Claude Sonnet"}]},
 {"instance_id":"claude-work","label":"Work","driver_kind":"claude","available":true,"accent_color":"#0d9488","badge_label":"WK","models":[{"id":"claude-sonnet-5-5","label":"Claude Sonnet 5.5"}]},
 {"instance_id":"codex-default","label":"Codex","driver_kind":"codex","available":true,"subscription_sharing":true,"models":[{"id":"gpt-6","label":"GPT-6","supports_fast_mode":true,"options":[{"id":"mode","label":"Mode","choices":[{"id":"std","label":"Standard"},{"id":"deep","label":"Deep"}]}]}]},
 {"instance_id":"opencode","label":"OpenCode","driver_kind":"acp","brand":"opencode","available":true,"models":[{"id":"big","label":"Big Model","upstream":"Someone","agents":["build","plan"]}]},

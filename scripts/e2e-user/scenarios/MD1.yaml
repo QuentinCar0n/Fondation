@@ -152,6 +152,11 @@ steps:
   - daemon: { send: "/echo A voice note.", thread: "${alone}" }
   - set: { thread: "${alone}" }
   - daemon: { settle: true }
+  - ios: { launch: ["-FONDATION_THREAD", "${alone}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "A voice note.", timeout_ms: 15000 }
+  - sleep: 1500
+  # The same chat before the sound: any text here without an element fails the scenario.
+  - audit: { screen: "media-chat-before-dark", debt: [dynamicType, hitRegion] }
   - daemon:
       post: "/mcp"
       as: note
@@ -163,9 +168,12 @@ steps:
           name: media_send
           arguments: { thread_id: "${alone}", path: "${root}/media/note.m4a", caption: "Voice note" }
   - wait: { daemon: "count(items where kind=='media') == 1", timeout_ms: 5000 }
-  - ios: { launch: ["-FONDATION_THREAD", "${alone}", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.media.audio.play", timeout_ms: 15000 }
+  - ios: { visible: "fd.media.audio.position" }
   - sleep: 1500
-  - audit: { screen: "media-chat-dark", debt: [dynamicType, hitRegion] }
+  # The audit takes the row of upright bars for letters. The bars are one element with a name and a value
+  # (fd.media.audio.position, checked above), so this one finding is kept as debt; the audit just before
+  # the sound shows that nothing else in the chat raises it.
+  - audit: { screen: "media-chat-dark", debt: [dynamicType, hitRegion], debt_items: [{ type: elementDetection, element: "^no element$" }] }
 teardown:
   - simulator: { appearance: "dark", content_size: "large" }

@@ -20,6 +20,8 @@
 //   mac-ax <pid> count <text>                 prints the number of matching elements
 //   mac-ax <pid> windowid [onscreen]          prints the CGWindowID of the app's largest window (screencapture -l)
 //   mac-ax <pid> windowid menu                prints the CGWindowID of the menu that is open
+//   mac-ax <pid> fullscreen <timeout_ms>      waits for a window of the app that covers a whole display; prints its
+//                                             CGWindowID; exit 2 on timeout
 //   mac-ax <pid> serve                        one JSON command per stdin line ({"cmd":"press","args":["=fd.x"]}),
 //                                             one JSON answer per line: {"ok":true,"ms":12,"value":"..."} or
 //                                             {"ok":false,"ms":3,"code":2,"error":"not found"}; never exits on an error
@@ -446,6 +448,22 @@ func run(_ a: [String]) throws -> String {
         guard let w = (onScreen.isEmpty ? mine : onScreen).max(by: { area($0) < area($1) }),
               let id = w[kCGWindowNumber as String] as? Int else { throw Failure(code: 2, message: "no window") }
         return String(id)
+    case "fullscreen":
+        guard a.count > 1, let ms = Int(a[1]) else { throw Failure(code: 64, message: "usage: fullscreen <timeout_ms>") }
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16), count: UInt32 = 0
+        CGGetActiveDisplayList(16, &ids, &count)
+        let displays = ids.prefix(Int(count)).map(CGDisplayBounds)
+        var found: Int?
+        // Whatever its level: the player of the system has a window of its own for the full screen.
+        _ = try poll(ms) {
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+            found = windows.first {
+                guard ($0[kCGWindowOwnerPID as String] as? pid_t) == pid, let b = $0[kCGWindowBounds as String] as? [String: Double] else { return false }
+                return displays.contains(CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0))
+            }?[kCGWindowNumber as String] as? Int
+            return found != nil
+        }
+        return String(found ?? 0)
     default:
         throw Failure(code: 64, message: "unknown command \(cmd)")
     }

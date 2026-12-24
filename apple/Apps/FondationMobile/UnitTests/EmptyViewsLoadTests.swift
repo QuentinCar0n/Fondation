@@ -33,16 +33,21 @@ final class EmptyViewsLoadTests: XCTestCase {
         while !done(), Date() < end { try await Task.sleep(for: .milliseconds(50)) }
     }
 
+    /// Between two lines of a page, as in the app: alone in its window, even an empty Group runs its .task.
     /// Hidden, it takes no room; once the host answered, it is there.
     private func assertAppears(_ view: some View, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let page = UIHostingController(rootView: view.frame(width: 360))
-        page.safeAreaRegions = [] // the height of the view alone, without the bar of the clock
-        func height() -> CGFloat { page.view.sizeThatFits(CGSize(width: 360, height: 800)).height }
-        window.rootViewController = page
+        func page(_ middle: some View) -> UIHostingController<some View> {
+            let page = UIHostingController(rootView: VStack(spacing: 0) { Text("Above"); middle; Text("Below") }.frame(width: 360))
+            page.safeAreaRegions = [] // the height of the page alone, without the bar of the clock
+            return page
+        }
+        func height(_ page: UIViewController) -> CGFloat { page.view.sizeThatFits(CGSize(width: 360, height: 800)).height }
+        let without = height(page(EmptyView())), with = page(view)
+        window.rootViewController = with
         window.isHidden = false
-        XCTAssertLessThan(height(), 1, "room taken before there is anything to show", file: file, line: line)
-        try await wait { height() > 20 }
-        XCTAssertGreaterThan(height(), 20, "nothing on screen after the answer of the host", file: file, line: line)
+        XCTAssertLessThan(height(with), without + 1, "room taken before there is anything to show", file: file, line: line)
+        try await wait { height(with) > without + 20 }
+        XCTAssertGreaterThan(height(with), without + 20, "nothing on screen after the answer of the host", file: file, line: line)
     }
 
     func testAMergeInProgressShowsItsBanner() async throws {

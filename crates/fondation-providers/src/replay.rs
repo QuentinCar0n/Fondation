@@ -82,6 +82,34 @@ pub fn replay_question_form(request_id: String) -> TurnItemKind {
     }
 }
 
+/// One simple choice, sent the way Claude Code and Codex do: in `questions`, with no `options`.
+fn replay_question_one(request_id: String) -> TurnItemKind {
+    use fondation_protocol::{UserInputOption, UserInputQuestion};
+    let question = "Quel transport privilégier sur réseau mobile ?";
+    TurnItemKind::UserInputRequest {
+        request_id,
+        prompt: question.into(),
+        options: vec![],
+        answer: None,
+        answer_attachments: vec![],
+        multi_select: false,
+        questions: vec![UserInputQuestion {
+            id: "transport".into(),
+            header: "Transport".into(),
+            question: question.into(),
+            options: ["QUIC 0-RTT", "WebSocket"]
+                .map(|label| UserInputOption {
+                    label: label.into(),
+                    ..Default::default()
+                })
+                .to_vec(),
+            ..Default::default()
+        }],
+        answers: Default::default(),
+        dismissible: true,
+    }
+}
+
 /// Visible text of the turn Fondation sends to resume a turn a daemon restart interrupted
 /// (fondation-remote restart_resume.rs). The replay agent recognizes it.
 pub const RESUME_AFTER_RESTART_TEXT: &str =
@@ -744,6 +772,8 @@ impl ProviderAdapter for ReplayAdapter {
                         kind: if lower.contains("/question form") {
                             // Plusieurs questions d'un coup.
                             replay_question_form(req_id)
+                        } else if lower.contains("/question one") {
+                            replay_question_one(req_id)
                         } else if lower.contains("/question multi") {
                             // Question à choix multiples.
                             TurnItemKind::UserInputRequest {

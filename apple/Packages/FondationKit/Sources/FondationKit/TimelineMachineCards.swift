@@ -744,6 +744,9 @@ public enum TimelineWorkLabels {
         if FStyle.theme == .codex { return running ? "Working (\(duration))" : "Worked for \(duration)" }
         return running ? "Working for \(duration)" : "Worked for \(duration)"
     }
+    /// The fold of a turn that still runs, in Simple mode: what it did so far ("Ran 2 commands"). Never
+    /// "Working": the live line under the chat says that.
+    public static func soFar(_ stats: TimelineWorkStats) -> String { stats.sentence.isEmpty ? "Steps" : stats.sentence }
     /// Police des libellés de statut : monospaced pour Codex.
     public static func statusFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> TextFont {
         .scaled(size, weight: weight, design: FStyle.theme == .codex ? .monospaced : .default)

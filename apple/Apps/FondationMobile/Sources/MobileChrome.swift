@@ -120,17 +120,17 @@ enum TimelineBlock: Identifiable {
                 i += 1
             }
             let finalIdx = run.lastIndex(where: { $0.kind.type == "assistant_message" })
-            let isRunning = workingRunId == rid
+            let isRunning = TimelinePlanRows.stillRuns(rid, workingRunId: workingRunId, next: i, count: items.count, runningWork: runningWork)
             var work = run
             var final: TurnItem?
             if let f = finalIdx, !isRunning {
                 final = run[f]
                 work.remove(at: f)
             }
-            // The plan stays visible after the fold (its latest state); simple mode hides the running fold.
+            // The plan stays visible after the fold (its latest state); simple mode hides the running fold until the answer.
             let parts = TimelinePlanRows.split(work, running: isRunning, runningWork: runningWork)
             work = parts.work
-            if !work.isEmpty {
+            if !work.isEmpty || parts.keepsPlace && i >= items.count {
                 let itemsStart = run.map(\.createdAtMs).min() ?? 0
                 // Only the run's first fold counts from the user message; later folds keep their own span.
                 let start = min(runStart.removeValue(forKey: rid) ?? itemsStart, itemsStart)
@@ -235,16 +235,18 @@ struct WorkedForRow: View {
     /// Open or closed, kept outside the row so a rebuild while the turn streams keeps it (issue #7).
     @State private var folds = WorkFoldExpansion.shared
     private var expanded: Bool {
-        folds.isExpanded(items, running: running)
+        withLiveLine ? folds.isActivityOpen(runId: items.first?.runId) : folds.isExpanded(items, running: running)
     }
     private func toggle() {
+        if withLiveLine { return folds.setActivityOpen(!expanded, runId: items.first?.runId) }
         let waiting = store?.currentPage?.thread.runState.waitingRunId
         folds.set(!expanded, items, waiting: waiting != nil && waiting == items.first?.runId && FActivity.usesActivityRow(mode))
     }
     @UIModeSetting private var mode
 
-    /// Simple mode, finished fold: "Ran 3 commands, edited 2 files" (FondationKit); nil otherwise.
+    /// Simple mode: "Ran 3 commands, edited 2 files" (FondationKit); nil otherwise.
     private var simpleSentence: String? {
+        if withLiveLine { return TimelineWorkLabels.soFar(TimelineWorkStats(items)) }
         guard mode == .simple, !running else { return nil }
         let s = TimelineWorkStats(items).sentence
         return s.isEmpty ? nil : s
@@ -266,14 +268,13 @@ struct WorkedForRow: View {
         }
     }
 
-    /// Simple mode: the working row under the thread opened these steps and closes them (issue #7),
-    /// so they have no header of their own.
-    private var stepsOnly: Bool { running && FActivity.usesActivityRow(mode) }
+    /// Simple mode, the turn runs: the working row under the thread opens and closes the same steps (issue #7).
+    /// The header is there from the first word of the answer, so nothing moves at the end (issue #23).
+    private var withLiveLine: Bool { running && FActivity.usesActivityRow(mode) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !stepsOnly {
-                HStack(spacing: 0) {
+            HStack(spacing: 0) {
                 Button {
                     withAnimation(MobileMotion.snappy) { toggle() }
                 } label: {
@@ -306,12 +307,15 @@ struct WorkedForRow: View {
                 .accessibilityHint(Self.hint(expanded: expanded, count: items.count))
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 if let trailing { trailing.frame(maxWidth: 220, alignment: .trailing) }
-                }
             }
+            // No step yet: only the place of the header.
+            .opacity(items.isEmpty ? 0 : 1)
+            .allowsHitTesting(!items.isEmpty)
+            .accessibilityHidden(items.isEmpty)
 
             // Collapsed while running, the fold shows nothing more: the inline Working row under the
             // thread already names the current step (issue #9), and the steps show once it is opened.
-            if expanded || stepsOnly {
+            if expanded {
                 // [chat-ui] Contenu déplié sous un filet vertical discret (plus de trait plein sous chaque pli).
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(items) { render($0) }

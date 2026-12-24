@@ -40,13 +40,33 @@ final class TimelineMediaRowTests: XCTestCase {
         XCTAssertEqual(blocks.map(\.id), ["ask", "work_r1_c1", "a", "b", "end"])
     }
 
-    /// The simple mode hides the work of a turn that runs, not what the agent sends in it.
+    /// The simple mode hides the work that runs, not what the agent sends. The work before a picture is over:
+    /// its closed fold comes with the picture, so none joins above it when the turn ends (#23).
     func testAMediaShowsAtOnceWhenTheRunningWorkIsHidden() throws {
         let blocks = TimelineBlock.build([
             try item("ask", 1, ["type": "user_message", "text": "Show me"]),
             try command("c1", 2), try media("pic", 3), try command("c2", 4),
         ], workingRunId: "r1", runningWork: .hidden)
-        XCTAssertEqual(blocks.map(\.id), ["ask", "pic"])
+        XCTAssertEqual(blocks.map(\.id), ["ask", "work_r1_c1", "pic"])
+    }
+
+    /// The end of a turn moves nothing (#23): the answer keeps the same rows above it.
+    func testTheRowsAboveTheAnswerStayWhenTheTurnEnds() throws {
+        let ask = try item("ask", 1, ["type": "user_message", "text": "Go"])
+        let end = try item("cp", 9, ["type": "checkpoint", "checkpoint_id": "cp", "git_ref": "none", "added": 0, "removed": 0])
+        func answer(_ streaming: Bool) throws -> TurnItem {
+            try item("a", 3, ["type": "assistant_message", "text": "Done", "streaming": streaming])
+        }
+        let c1 = try command("c1", 2)
+        for mode in [TimelineRunningWork.hidden, .steps, .fold] {
+            let worked = TimelineBlock.build([ask, c1, try answer(true)], workingRunId: "r1", runningWork: mode)
+            XCTAssertEqual(worked.map(\.id), ["ask", "work_r1_c1", "a"])
+            XCTAssertEqual(TimelineBlock.build([ask, c1, try answer(false), end], workingRunId: nil).map(\.id), worked.map(\.id))
+            // No step: the empty fold becomes "Worked for", at the same place.
+            let plain = TimelineBlock.build([ask, try answer(true)], workingRunId: "r1", runningWork: mode)
+            XCTAssertEqual(plain.map(\.id), ["ask", "work_r1_", "a"])
+            XCTAssertEqual(TimelineBlock.build([ask, try answer(false), end], workingRunId: nil).map(\.id), ["ask", "work_r1_cp", "a"])
+        }
     }
 
     /// A row shows views only (`UIHostingConfiguration`) and the system player is a view controller: a

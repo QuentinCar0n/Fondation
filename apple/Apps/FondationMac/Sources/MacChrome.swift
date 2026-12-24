@@ -271,7 +271,7 @@ enum TimelineBlock: Identifiable {
                 i += 1
             }
             let finalIdx = run.lastIndex(where: { $0.kind.type == "assistant_message" })
-            let isRunning = workingRunId == rid
+            let isRunning = TimelinePlanRows.stillRuns(rid, workingRunId: workingRunId, next: i, count: items.count, runningWork: runningWork)
             var work = run
             var final: TurnItem?
             if let f = finalIdx, !isRunning {
@@ -279,7 +279,7 @@ enum TimelineBlock: Identifiable {
                 work.remove(at: f)
             }
             let parts = TimelinePlanRows.split(work, running: isRunning, runningWork: runningWork); work = parts.work // plan kept visible
-            if !work.isEmpty {
+            if !work.isEmpty || parts.keepsPlace && i >= items.count {
                 let itemsStart = run.map(\.createdAtMs).min() ?? 0
                 // Only the run's first fold counts from the user message; later folds keep their own span.
                 let start = min(runStart.removeValue(forKey: rid) ?? itemsStart, itemsStart)
@@ -1486,7 +1486,7 @@ struct TimelineMinimapOverlay: View {
                         driverKind: (String) -> String = { $0 }) -> [TimelineMinimapEntry] {
         // Compte de chaque réponse : celui d'avant le premier relais, puis celui de chaque relais.
         var provider = items.first { $0.kind.type == "handoff" }?.kind.fromProvider ?? threadProvider
-        return TimelineBlockCache.blocks(items, workingRunId: workingRunId).map { block in
+        return TimelineBlockCache.blocks(items, workingRunId: workingRunId).compactMap { block in
             switch block {
             case .item(let it):
                 if it.kind.type == "handoff", let to = it.kind.toProvider { provider = to }
@@ -1505,6 +1505,7 @@ struct TimelineMinimapOverlay: View {
                 if preview.isEmpty { preview = t.replacingOccurrences(of: "_", with: " ").capitalized }
                 return TimelineMinimapEntry(id: block.id, kind: kind, preview: preview,
                                             driverKind: kind == .assistant ? provider.map(driverKind) : nil)
+            case .work(_, let its, _, _) where its.isEmpty: return nil
             case .work(_, let its, _, let running):
                 let label = its.compactMap { $0.kind.command ?? $0.kind.path }.first.map { " · \($0)" } ?? ""
                 let n = its.count

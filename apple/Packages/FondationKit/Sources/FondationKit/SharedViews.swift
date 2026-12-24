@@ -1079,9 +1079,13 @@ struct TimelineAssistantMessageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: mobile ? ReadingMetrics.replyActionsGap.mobile : ReadingMetrics.replyActionsGap.mac) {
             MarkdownView(shownText, fontSize: fontSize, onOpenFile: callbacks.onOpenFile)
-            if !streaming && !text.isEmpty && showsActions {
-                AssistantMessageActions(item: item, text: text, callbacks: callbacks,
+            if !text.isEmpty && showsActions {
+                // While the answer is written the bar keeps its place, unseen: the end of the turn moves nothing (#23).
+                AssistantMessageActions(item: item, text: streaming ? "" : text, callbacks: callbacks,
                                         pinned: !mobile && latestId == item.id)
+                    .opacity(streaming ? 0 : 1)
+                    .allowsHitTesting(!streaming)
+                    .accessibilityHidden(streaming)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

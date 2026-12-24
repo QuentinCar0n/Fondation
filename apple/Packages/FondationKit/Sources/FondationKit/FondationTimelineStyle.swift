@@ -410,13 +410,14 @@ public struct FPageActivityRow: View {
 /// How a turn's plan and live work sit in the timeline (Mac `TimelineBlock.build`, iOS copy).
 /// The checklist stays visible outside the "Worked for" fold, once per turn (its latest state).
 /// Simple mode with the Auto indicator hides the running fold: the activity row tells what runs,
-/// and a tap on it shows the steps (issue #7).
+/// and a tap on it shows the steps (issue #7). Once the answer is written, the fold stands above it,
+/// closed, as it will when the turn ends: the end of a turn then moves nothing (issue #23).
 public enum TimelineRunningWork: Equatable, Sendable {
     /// A fold with its own "Working for 29s" header.
     case fold
-    /// Simple mode, closed: only the activity row under the thread.
+    /// Simple mode, closed: only the activity row under the thread, then the closed fold above the answer.
     case hidden
-    /// Simple mode, opened from the activity row: the steps, without a second header.
+    /// Simple mode, opened from the activity row or from the fold: the steps under their header.
     case steps
 
     public static func of(usesActivityRow: Bool, activityOpen: Bool) -> TimelineRunningWork {
@@ -455,23 +456,31 @@ public enum TimelinePlanRows {
         return items.filter { $0.kind.type != "todo_list" || last[$0.runId] == $0.id }
     }
 
+    /// Whether the rows of a turn that end before `next` still change. In Simple mode, rows that something
+    /// else follows (a picture, a card, your message) are over: they look at once as they will at the end.
+    public static func stillRuns(_ runId: String, workingRunId: String?, next: Int, count: Int, runningWork: TimelineRunningWork) -> Bool {
+        workingRunId == runId && (next >= count || runningWork == .fold)
+    }
+
     /// Splits the work of one fold: the rows left in the fold, the plan shown after it, and the
-    /// answer being written when it stands apart. Hidden steps keep the latest answer in view;
-    /// opened steps, and the "Working" section of Advanced mode, keep it apart only at the end, so the
-    /// steps stay in the order they happened.
+    /// answer being written when it stands apart. Hidden steps keep the latest answer in view, under the
+    /// steps that came before it; opened steps, and the "Working" section of Advanced mode, keep it apart
+    /// only at the end, so the steps stay in the order they happened. `keepsPlace`: no step came before
+    /// the answer, so an empty fold keeps the place of the "Worked for" that joins at the end.
     public static func split(_ work: [TurnItem], running: Bool, runningWork: TimelineRunningWork)
-        -> (work: [TurnItem], plan: TurnItem?, live: TurnItem?) {
+        -> (work: [TurnItem], plan: TurnItem?, live: TurnItem?, keepsPlace: Bool) {
         let plan = work.last { $0.kind.type == "todo_list" }
         var rest = plan == nil ? work : work.filter { $0.kind.type != "todo_list" }
         var live: TurnItem?
-        guard running else { return (rest, plan, nil) }
+        guard running else { return (rest, plan, nil, false) }
         switch runningWork {
         case .hidden:
-            live = rest.last { $0.kind.type == "assistant_message" }
-            rest = []
+            let answer = rest.lastIndex { $0.kind.type == "assistant_message" }
+            live = answer.map { rest[$0] }
+            rest = Array(rest[..<(answer ?? 0)])
         case .steps, .fold:
             if rest.last?.kind.type == "assistant_message" { live = rest.removeLast() }
         }
-        return (rest, plan, live)
+        return (rest, plan, live, live != nil && rest.isEmpty)
     }
 }

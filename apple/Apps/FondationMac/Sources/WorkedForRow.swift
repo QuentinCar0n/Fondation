@@ -14,46 +14,49 @@ struct WorkedForRow: View {
     /// Open or closed, kept outside the row so a rebuild while the turn streams keeps it (issue #7).
     @State private var folds = WorkFoldExpansion.shared
     private var expanded: Bool {
-        folds.isExpanded(items, running: running)
+        withLiveLine ? folds.isActivityOpen(runId: items.first?.runId) : folds.isExpanded(items, running: running)
     }
     private func toggle() {
+        if withLiveLine { return folds.setActivityOpen(!expanded, runId: items.first?.runId) }
         let waiting = store?.currentPage?.thread.runState.waitingRunId
         folds.set(!expanded, items, waiting: waiting != nil && waiting == items.first?.runId && FActivity.usesActivityRow(mode))
     }
 
-    /// Simple mode: the working row under the thread opened these steps and closes them (issue #7),
-    /// so they have no header of their own.
-    private var stepsOnly: Bool { running && FActivity.usesActivityRow(mode) }
+    /// Simple mode, the turn runs: the working row under the thread opens and closes the same steps (issue #7).
+    /// The header is there from the first word of the answer, so nothing moves at the end (issue #23).
+    private var withLiveLine: Bool { running && FActivity.usesActivityRow(mode) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !stepsOnly {
-                Button {
-                    withAnimation(.snappy(duration: 0.28)) { toggle() }
-                } label: {
-                    HStack(spacing: 6) {
-                        let stats = TimelineWorkStats(items); let simple = mode == .simple && !running && !stats.sentence.isEmpty
-                        Text(simple ? stats.sentence : running ? "Working" : context.isBotThread ? "Worked"
-                             : TimelineWorkLabels.worked(running: false, duration: FStyle.duration(durationMs)))
-                            .textFont(simple ? .scaled(13) : FStyle.theme == .codex ? TimelineWorkLabels.statusFont(13) : FStyle.body)
-                            .foregroundStyle(FStyle.textMuted(scheme)).layoutPriority(1) // No time on a bot's thread, nor while the live line has the timer (#23).
-                        if !simple { TimelineWorkSummary(stats: stats) } // icon summary (Claude Code, Codex), as on iPhone
-                        Image(systemName: "chevron.right")
-                            .glyphFont(10, weight: .semibold)
-                            .foregroundStyle(FStyle.textDim(scheme))
-                            .rotationEffect(.degrees(expanded ? 90 : 0))
-                    }
-                    .lineLimit(1)
-                    .padding(.vertical, 6)
-                    .contentShape(Rectangle())
+            Button {
+                withAnimation(.snappy(duration: 0.28)) { toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    let stats = TimelineWorkStats(items); let simple = mode == .simple && (withLiveLine || !running) && !stats.sentence.isEmpty
+                    Text(withLiveLine ? TimelineWorkLabels.soFar(stats) : simple ? stats.sentence : running ? "Working" : context.isBotThread ? "Worked"
+                         : TimelineWorkLabels.worked(running: false, duration: FStyle.duration(durationMs)))
+                        .textFont(simple ? .scaled(13) : FStyle.theme == .codex ? TimelineWorkLabels.statusFont(13) : FStyle.body)
+                        .foregroundStyle(FStyle.textMuted(scheme)).layoutPriority(1) // No time on a bot's thread, nor while the live line has the timer (#23).
+                    if !simple { TimelineWorkSummary(stats: stats) } // icon summary (Claude Code, Codex), as on iPhone
+                    Image(systemName: "chevron.right")
+                        .glyphFont(10, weight: .semibold)
+                        .foregroundStyle(FStyle.textDim(scheme))
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
                 }
-                .buttonStyle(.plain)
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .lineLimit(1)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            // No step yet: only the place of the header.
+            .opacity(items.isEmpty ? 0 : 1)
+            .allowsHitTesting(!items.isEmpty)
+            .accessibilityHidden(items.isEmpty)
 
             // Collapsed while running, the fold shows nothing more: the inline Working row under the
             // thread already names the current step (issue #9), and the steps show once it is opened.
-            if expanded || stepsOnly {
+            if expanded {
                 // La liste dépliée du groupe porte l'aria-label "Tool calls".
                 // Contenu sous un filet vertical discret plutôt qu'un trait plein sous chaque pli (même idiome qu'iOS).
                 VStack(alignment: .leading, spacing: 10) {

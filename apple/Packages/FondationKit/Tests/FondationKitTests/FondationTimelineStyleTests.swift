@@ -83,11 +83,46 @@ struct FondationTimelineStyleTests {
         #expect(done.plan?.id == "p")
         #expect(done.live == nil)
         let live = TimelinePlanRows.split(work, running: true, runningWork: .hidden)
-        #expect(live.work.isEmpty)
+        #expect(live.work.map(\.id) == ["c"])
         #expect(live.plan?.id == "p")
         #expect(live.live?.id == "a")
         let advanced = TimelinePlanRows.split(work, running: true, runningWork: .fold)
         #expect(advanced.work.map(\.id) == ["c"] && advanced.live?.id == "a")
+    }
+
+    /// The end of a turn moves nothing (#23): what stands above the answer at the end is there from its first word.
+    @Test func theFoldKeepsItsPlaceAboveTheAnswerWhileItIsWritten() {
+        let command = Self.item(["type": "command_execution", "command": "ls"], id: "c")
+        let answer = Self.item(["type": "assistant_message", "text": "hi", "streaming": true], id: "a")
+        let later = Self.item(["type": "command_execution", "command": "pwd"], id: "d")
+        for mode in [TimelineRunningWork.hidden, .steps, .fold] {
+            // No step before the answer: an empty fold keeps the place of the "Worked for" to come.
+            let plain = TimelinePlanRows.split([answer], running: true, runningWork: mode)
+            #expect(plain.keepsPlace && plain.work.isEmpty && plain.live?.id == "a")
+            let worked = TimelinePlanRows.split([command, answer], running: true, runningWork: mode)
+            #expect(!worked.keepsPlace && worked.work.map(\.id) == ["c"] && worked.live?.id == "a")
+            // Nothing written yet, or a finished turn: no empty fold.
+            #expect(!TimelinePlanRows.split([command], running: true, runningWork: mode).keepsPlace)
+            #expect(!TimelinePlanRows.split([], running: false, runningWork: mode).keepsPlace)
+        }
+        // Closed steps show nothing before there is an answer, and a step after it adds nothing above it.
+        #expect(TimelinePlanRows.split([command], running: true, runningWork: .hidden).work.isEmpty)
+        #expect(TimelinePlanRows.split([command, answer, later], running: true, runningWork: .hidden).work.map(\.id) == ["c"])
+        #expect(TimelinePlanRows.split([answer, later], running: true, runningWork: .hidden).keepsPlace)
+    }
+
+    @Test func rowsThatSomethingFollowsAreOverInSimpleMode() {
+        func runs(_ mode: TimelineRunningWork, next: Int, run: String = "r1") -> Bool {
+            TimelinePlanRows.stillRuns(run, workingRunId: "r1", next: next, count: 4, runningWork: mode)
+        }
+        #expect(runs(.hidden, next: 4) && runs(.steps, next: 4) && runs(.fold, next: 4))
+        #expect(!runs(.hidden, next: 2) && !runs(.steps, next: 2) && runs(.fold, next: 2))
+        #expect(!runs(.hidden, next: 4, run: "r0"))
+    }
+
+    @Test func aRunningFoldSaysWhatItDidAndNeverWorking() {
+        #expect(TimelineWorkLabels.soFar(TimelineWorkStats([Self.item(["type": "command_execution", "command": "a"])])) == "Ran 1 command")
+        #expect(TimelineWorkLabels.soFar(TimelineWorkStats([Self.item(["type": "reasoning"])])) == "Steps")
     }
 
     @Test func openedStepsKeepTheirOrder() {

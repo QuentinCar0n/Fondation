@@ -25,6 +25,7 @@ public enum AutomationColors {
         case .blocked: ("Blocked", warn)
         case .skipped: ("Skipped", .gray)
         case .running: ("Running", Color(red: 0.376, green: 0.647, blue: 0.980))
+        case .waiting: ("Needs you", warn)
         case .queued: ("Queued", .gray)
         case .unknown: ("Unknown", .gray)
         }

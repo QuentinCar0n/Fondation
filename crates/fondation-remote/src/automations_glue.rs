@@ -366,10 +366,7 @@ impl AgentRunner for RuntimeAgent {
             RunState::Cancelled { run_id } if *run_id == h.run_id => {
                 AgentPoll::Failed("the turn was stopped".into())
             }
-            // Waiting on a person at night: nobody will answer.
-            RunState::AwaitingInput { run_id, .. } if *run_id == h.run_id => AgentPoll::Failed(
-                "the agent asked a question or an approval; nobody answers at night".into(),
-            ),
+            RunState::AwaitingInput { run_id, .. } if *run_id == h.run_id => AgentPoll::Waiting,
             _ => AgentPoll::Running,
         }
     }
@@ -758,6 +755,126 @@ impl Hooks for DaemonHooks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every card of the turn makes the item wait, and a refusal lets the agent go on.
+    #[test]
+    fn an_open_card_of_the_turn_is_a_wait() {
+        use fondation_auth::{AssetStore, HostIdentity};
+        use fondation_protocol::{
+            ApprovalDecision, InteractionMode, OrchestrationCommand, RuntimeMode, TurnItem,
+            TurnItemKind, USER_INPUT_DISMISSED,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store =
+            Arc::new(fondation_store::FondationStore::open(&dir.path().join("db")).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
+        let rt = FondationRuntime::new(id, store, assets, Arc::default(), 0);
+        // The decisions only: no provider runs.
+        let commit = |command: OrchestrationCommand| {
+            let state = rt.store.load_orchestrator_state().unwrap();
+            let decision = fondation_orchestrator::decide(&state, command, 100).unwrap();
+            let key = uuid::Uuid::new_v4().to_string();
+            rt.store.commit_decision(&key, &decision, 100).unwrap();
+        };
+        commit(OrchestrationCommand::CreateProject {
+            project_id: "p1".into(),
+            name: "Soma".into(),
+            root_path: "/tmp/f".into(),
+        });
+        commit(OrchestrationCommand::CreateThread {
+            thread_id: "t1".into(),
+            project_id: "p1".into(),
+            title: "An issue".into(),
+            provider_instance_id: "replay".into(),
+            model_id: None,
+            runtime_mode: RuntimeMode::Auto,
+            interaction_mode: InteractionMode::Default,
+            use_worktree: false,
+            base_branch: None,
+            parent_thread_id: None,
+            link_origin: Some("automation".into()),
+            is_side_chat: false,
+        });
+        commit(OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: "t1".into(),
+            run_id: "r1".into(),
+            text: "Fix it".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        });
+        let agent = RuntimeAgent {
+            rt: Arc::downgrade(&rt),
+        };
+        let poll = || {
+            agent.poll(&AgentHandle {
+                thread_id: "t1".into(),
+                run_id: "r1".into(),
+            })
+        };
+        let open = |request: &str, ordinal: u64, kind: TurnItemKind| {
+            commit(OrchestrationCommand::ProviderRequestOpened {
+                thread_id: "t1".into(),
+                run_id: "r1".into(),
+                item: TurnItem {
+                    id: format!("itm_{request}"),
+                    thread_id: "t1".into(),
+                    run_id: "r1".into(),
+                    ordinal,
+                    created_at_ms: 100,
+                    updated_at_ms: 100,
+                    kind,
+                },
+            });
+        };
+        assert_eq!(poll(), AgentPoll::Running);
+        for (n, request) in ["secapr_1", "command"].into_iter().enumerate() {
+            let kind = TurnItemKind::ApprovalRequest {
+                request_id: request.into(),
+                title: "May I?".into(),
+                command: None,
+                hook_digest: None,
+                subagent_name: None,
+                decision: None,
+                preview_path: None,
+                preview_target: None,
+            };
+            open(request, 10 + n as u64, kind);
+            assert_eq!(poll(), AgentPoll::Waiting, "{request}");
+            commit(OrchestrationCommand::RespondApproval {
+                thread_id: "t1".into(),
+                request_id: request.into(),
+                decision: ApprovalDecision::Deny { feedback: None },
+            });
+            assert_eq!(poll(), AgentPoll::Running, "{request}");
+        }
+        let question = TurnItemKind::UserInputRequest {
+            request_id: "question".into(),
+            prompt: "Which one?".into(),
+            options: vec![],
+            answer: None,
+            answer_attachments: vec![],
+            multi_select: false,
+            questions: vec![],
+            answers: Default::default(),
+            dismissible: true,
+        };
+        open("question", 20, question);
+        assert_eq!(poll(), AgentPoll::Waiting);
+        commit(OrchestrationCommand::RespondUserInput {
+            thread_id: "t1".into(),
+            request_id: "question".into(),
+            answer: USER_INPUT_DISMISSED.into(),
+            attachments: vec![],
+            answers: Default::default(),
+        });
+        assert_eq!(poll(), AgentPoll::Running);
+    }
 
     /// The chat has the id that the item already names, so its first turn has an owner.
     #[tokio::test]

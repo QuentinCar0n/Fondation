@@ -70,6 +70,12 @@ struct AutomationsTests {
         #expect(AutomationFormat.moved(keys, from: [0, 1], to: 3) == ["c", "a", "b", "d"])
     }
 
+    @Test func anItemThatWaitsForTheUserSaysSo() {
+        let item = AutomationRunItem(id: "i", runId: "r", automationId: "a", projectId: "p", projectName: "p", number: 1,
+                                     title: "t", url: "", status: "waiting", threadId: "thr_1")
+        #expect(AutomationColors.status(item.itemStatus).label == "Needs you")
+    }
+
     @Test func formats() {
         #expect(AutomationFormat.cost(3.4) == "$3.40")
         #expect(AutomationFormat.percent(0.754) == "75%")

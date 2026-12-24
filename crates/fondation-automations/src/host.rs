@@ -80,6 +80,8 @@ pub struct AgentHandle {
 #[derive(Debug, Clone, PartialEq)]
 pub enum AgentPoll {
     Running,
+    /// A card of the turn (an approval, a question, a secret) is open: only the user can answer.
+    Waiting,
     /// The turn ended; the agent's last message.
     Done(String),
     Failed(String),

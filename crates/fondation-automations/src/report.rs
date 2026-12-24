@@ -118,6 +118,7 @@ fn status_label(s: ItemStatus) -> &'static str {
         ItemStatus::Blocked => "Blocked",
         ItemStatus::Skipped => "Skipped",
         ItemStatus::Running => "Running",
+        ItemStatus::Waiting => "Needs you",
         ItemStatus::Queued => "Queued",
     }
 }

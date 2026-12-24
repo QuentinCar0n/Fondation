@@ -1,17 +1,19 @@
 //! Watcher, tick, night runner and restart recovery (SPEC section 4).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use parking_lot::Mutex;
+use tokio::task::JoinSet;
 
 use crate::error::{AutomationsError, AutomationsResult};
 use crate::host::{
     AgentHandle, AgentPoll, Deps, FixRequest, ListedIssue, PrRequest, ProjectInfo, ProjectKind,
 };
 use crate::model::*;
+use crate::places::{MAX_WAITING, Place, Places};
 use crate::report::{self, ReportInput};
 use crate::store::{AutomationStore, FoundIssue};
 use crate::summary::{self, FixSummary, SummaryStatus};
@@ -51,6 +53,8 @@ enum TurnEnd {
     Done(String),
     Failed(String),
     TimedOut,
+    /// Nobody answered a card of the turn within the time limit of the issue.
+    NoAnswer,
     Stopped,
 }
 
@@ -58,8 +62,7 @@ pub struct AutomationsRuntime {
     pub store: AutomationStore,
     pub deps: Deps,
     active: Mutex<HashMap<String, Arc<RunControl>>>,
-    /// One issue at a time for the whole daemon.
-    issue_lock: tokio::sync::Mutex<()>,
+    places: Arc<Places>,
     last_watch_ms: Mutex<Option<i64>>,
 }
 
@@ -96,7 +99,7 @@ impl AutomationsRuntime {
             store,
             deps,
             active: Mutex::new(HashMap::new()),
-            issue_lock: tokio::sync::Mutex::new(()),
+            places: Places::new(),
             last_watch_ms: Mutex::new(None),
         })
     }
@@ -176,7 +179,7 @@ impl AutomationsRuntime {
                 .map(|a| a.settings.max_tries)
                 .unwrap_or(DEFAULT_MAX_TRIES);
             for mut item in self.store.run_items(&run.id)? {
-                if item.status != ItemStatus::Running {
+                if !item.status.is_open() {
                     continue;
                 }
                 item.status = ItemStatus::Failed;
@@ -459,40 +462,42 @@ impl AutomationsRuntime {
             .map(|a| self.spent_tonight(&a, &run.id))
             .unwrap_or(0.0);
         let mut processed = 0usize;
+        // The issues of this night that are not ended: one at work, and those that wait for the
+        // user.
+        let mut open: JoinSet<RunItem> = JoinSet::new();
+        let mut taken: HashSet<String> = HashSet::new();
         let reason = loop {
-            let Some(a) = self.store.get(&aid).ok().flatten() else {
-                break StopReason::Disabled;
+            while let Some(ended) = open.try_join_next() {
+                self.count(&mut run, &mut taken, ended);
+            }
+            let next = self.next_issue(&run, &control, opts, baseline, processed, &taken);
+            let (a, q) = match next {
+                Ok(next) => next,
+                Err(reason) => match open.join_next().await {
+                    Some(ended) => {
+                        self.count(&mut run, &mut taken, ended);
+                        continue;
+                    }
+                    None => break reason,
+                },
             };
-            if control.stopped() || self.store.stopped() {
-                break StopReason::Stopped;
+            if open.len() > MAX_WAITING {
+                if let Some(ended) = open.join_next().await {
+                    self.count(&mut run, &mut taken, ended);
+                }
+                continue;
             }
-            if !a.enabled && !opts.manual {
-                break StopReason::Disabled;
-            }
-            if !opts.ignore_window && !window::in_window(&a.trigger, self.deps.clock.now_local()) {
-                break StopReason::WindowEnd;
-            }
-            if !window::budget_allows(baseline + run.spent_usd, a.settings.budget_usd) {
-                break StopReason::Budget;
-            }
-            if opts.limit.is_some_and(|l| processed >= l) {
-                break StopReason::Limit;
-            }
-            let Some(next) = self
-                .store
-                .queue(&aid, true)
-                .ok()
-                .and_then(|q| q.into_iter().next())
-            else {
-                break StopReason::QueueEmpty;
+            let Some(place) = self.places.try_start() else {
+                tokio::select! {
+                    _ = self.places.free() => {}
+                    Some(ended) = open.join_next() => self.count(&mut run, &mut taken, ended),
+                }
+                continue;
             };
-            let item = {
-                let _one = self.issue_lock.lock().await;
-                self.process_issue(&a, &run, &next, &control).await
-            };
-            run.spent_usd += item.cost_usd;
-            let _ = self.store.update_run(&run);
             processed += 1;
+            taken.insert(q.key());
+            let (me, night, control) = (Arc::clone(self), run.clone(), Arc::clone(&control));
+            open.spawn(async move { me.process_issue(&a, &night, &q, &control, place).await });
         };
         run.status = RunStatus::Done;
         run.stop_reason = Some(reason);
@@ -504,6 +509,58 @@ impl AutomationsRuntime {
             self.deps.hooks.notify(&digest);
         }
         tracing::info!(automation = %aid, run = %run.id, reason = reason.as_str(), "automation_night_done");
+    }
+
+    /// The next issue to work on, or why the night starts no other one.
+    fn next_issue(
+        &self,
+        run: &Run,
+        control: &RunControl,
+        opts: RunOptions,
+        spent_before: f64,
+        processed: usize,
+        taken: &HashSet<String>,
+    ) -> Result<(Automation, QueueItem), StopReason> {
+        let a = self.store.get(&run.automation_id).ok().flatten();
+        let a = a.ok_or(StopReason::Disabled)?;
+        if control.stopped() || self.store.stopped() {
+            return Err(StopReason::Stopped);
+        }
+        if !a.enabled && !opts.manual {
+            return Err(StopReason::Disabled);
+        }
+        if !opts.ignore_window && !window::in_window(&a.trigger, self.deps.clock.now_local()) {
+            return Err(StopReason::WindowEnd);
+        }
+        if !window::budget_allows(spent_before + run.spent_usd, a.settings.budget_usd) {
+            return Err(StopReason::Budget);
+        }
+        if opts.limit.is_some_and(|l| processed >= l) {
+            return Err(StopReason::Limit);
+        }
+        let queue = self.store.queue(&a.id, true).unwrap_or_default();
+        match queue.into_iter().find(|q| !taken.contains(&q.key())) {
+            Some(q) => Ok((a, q)),
+            None => Err(StopReason::QueueEmpty),
+        }
+    }
+
+    /// Adds an ended issue to its night.
+    fn count(
+        &self,
+        run: &mut Run,
+        taken: &mut HashSet<String>,
+        ended: Result<RunItem, tokio::task::JoinError>,
+    ) {
+        match ended {
+            Ok(item) => {
+                run.spent_usd += item.cost_usd;
+                taken.remove(&item.key());
+                let _ = self.store.update_run(run);
+            }
+            // Still taken: the night does not start it again.
+            Err(e) => tracing::error!(error = %e, "automation_item_ended_badly"),
+        }
     }
 
     pub fn digest(&self, run: &Run) -> Digest {
@@ -528,7 +585,14 @@ impl AutomationsRuntime {
         }
     }
 
-    async fn wait_turn(&self, h: &AgentHandle, deadline_ms: i64, control: &RunControl) -> TurnEnd {
+    async fn wait_turn(
+        &self,
+        item: &mut RunItem,
+        place: &mut Place,
+        h: &AgentHandle,
+        deadline_ms: i64,
+        control: &RunControl,
+    ) -> TurnEnd {
         loop {
             if control.stopped() || self.store.stopped() {
                 let agent = Arc::clone(&self.deps.agent);
@@ -540,15 +604,38 @@ impl AutomationsRuntime {
                 let agent = Arc::clone(&self.deps.agent);
                 let h = h.clone();
                 blocking(move || agent.cancel(&h)).await;
-                return TurnEnd::TimedOut;
+                return if item.status == ItemStatus::Waiting {
+                    TurnEnd::NoAnswer
+                } else {
+                    TurnEnd::TimedOut
+                };
             }
             let agent = Arc::clone(&self.deps.agent);
             let hh = h.clone();
-            match blocking(move || agent.poll(&hh)).await {
-                AgentPoll::Running => tokio::time::sleep(self.deps.poll_interval).await,
+            let poll = blocking(move || agent.poll(&hh)).await;
+            self.show_waiting(item, place, poll == AgentPoll::Waiting);
+            match poll {
+                AgentPoll::Running | AgentPoll::Waiting => {
+                    tokio::time::sleep(self.deps.poll_interval).await
+                }
                 AgentPoll::Done(m) => return TurnEnd::Done(m),
                 AgentPoll::Failed(e) => return TurnEnd::Failed(e),
             }
+        }
+    }
+
+    /// The item says that its agent waits for the user, and gives its place to the next issue.
+    fn show_waiting(&self, item: &mut RunItem, place: &mut Place, waits: bool) {
+        if waits == (item.status == ItemStatus::Waiting) {
+            return;
+        }
+        place.set_working(!waits);
+        if waits {
+            item.status = ItemStatus::Waiting;
+            self.log(item, "The agent waits for your answer in its chat.");
+        } else {
+            item.status = ItemStatus::Running;
+            self.log(item, "The agent goes on.");
         }
     }
 
@@ -587,6 +674,7 @@ impl AutomationsRuntime {
         run: &Run,
         q: &QueueItem,
         control: &RunControl,
+        mut place: Place,
     ) -> RunItem {
         let now = self.now_ms();
         let mut item = RunItem {
@@ -707,9 +795,23 @@ impl AutomationsRuntime {
             };
             handle = Some(h.clone());
             let deadline = self.now_ms() + a.settings.issue_timeout_minutes.max(1) as i64 * 60_000;
-            let end = self.wait_turn(&h, deadline, control).await;
-            let _ = self.store.add_attempts(&a.id, &project.id, q.number, 1);
+            let end = self
+                .wait_turn(&mut item, &mut place, &h, deadline, control)
+                .await;
+            // A wait that nobody ended is no try of the agent.
+            if !matches!(end, TurnEnd::NoAnswer) {
+                let _ = self.store.add_attempts(&a.id, &project.id, q.number, 1);
+            }
             match end {
+                TurnEnd::NoAnswer => {
+                    last_reason = format!(
+                        "The agent needed your answer, and none came within {} minutes.",
+                        a.settings.issue_timeout_minutes
+                    );
+                    self.log(&mut item, &last_reason);
+                    outcome = Some(ItemStatus::Blocked);
+                    break;
+                }
                 TurnEnd::Stopped => {
                     self.log(&mut item, "Stopped by the user.");
                     last_reason = "stopped by the user".into();

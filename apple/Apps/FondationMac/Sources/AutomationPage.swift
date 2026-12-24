@@ -559,7 +559,9 @@ struct AutomationRunsTab: View {
                         ForEach(itemsFor(row.id)) { it in
                             HStack(spacing: 8) {
                                 AutomationNumber(number: it.number)
-                                Text(it.title).textFont(12.5).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
+                                Button(it.title) { NotificationCenter.default.post(name: ScheduledSettingsPage.openThreadNotification, object: it.threadId) }
+                                    .buttonStyle(.plain).disabled(it.threadId == nil).accessibilityHint("Opens its chat")
+                                    .textFont(12.5).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
                                 Spacer()
                                 Text(AutomationFormat.duration(ms: it.durationMs)).textFont(11).foregroundStyle(FStyle.textMuted(scheme))
                                 AutomationStatusTag(it.itemStatus)
@@ -585,9 +587,9 @@ struct AutomationRunsTab: View {
         }
     }
 
-    /// Loaded items, else the last night's items the detail already carries.
+    /// The last night's items come with the detail, which stays up to date while the night runs.
     private func itemsFor(_ run: String) -> [AutomationRunItem] {
-        items[run] ?? (detail.lastRun?.id == run ? detail.lastRunItems : [])
+        detail.lastRun?.id == run ? detail.lastRunItems : items[run] ?? []
     }
 
     private func date(_ ms: Int64) -> String {

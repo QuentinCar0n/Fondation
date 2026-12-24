@@ -49,6 +49,8 @@ pub enum Try {
     Fails,
     /// Never finishes (stop / timeout tests).
     Hangs,
+    /// Opens a card and waits; says this once the user answered (`FakeAgent::answered`).
+    Asks(&'static str),
 }
 
 pub const FIXED: &str = r#"{"status":"fixed","cause":"The ring read cached limits before the tunnel reconnected.","changes":[{"file":"Sources/UsageStore.swift","what":"wait for connected"}],"tests":{"command":"swift test","passed":312,"failed":0,"total":312},"risk":"low","risk_notes":"reconnect path only","flow":[{"label":"Relay tunnel"},{"label":"UsageStore","changed":true,"note":"waits for connected"},{"label":"/api/usage/limits"},{"label":"Usage ring"}],"pr_title":"Keep the last usage value while reconnecting"}"#;
@@ -72,6 +74,7 @@ pub struct FakeAgent {
     /// Who the store says each turn works for, read as the turn starts.
     pub store: AutomationStore,
     pub owners: Mutex<Vec<Option<String>>>,
+    pub answered: std::sync::atomic::AtomicBool,
 }
 
 impl FakeAgent {
@@ -127,6 +130,13 @@ impl AgentRunner for FakeAgent {
             Try::Says(json) => AgentPoll::Done(format!("Done.\n```json\n{json}\n```")),
             Try::Fails => AgentPoll::Failed("provider_error".into()),
             Try::Hangs => AgentPoll::Running,
+            Try::Asks(json) => {
+                if self.answered.load(std::sync::atomic::Ordering::SeqCst) {
+                    AgentPoll::Done(format!("Done.\n```json\n{json}\n```"))
+                } else {
+                    AgentPoll::Waiting
+                }
+            }
         }
     }
     fn cancel(&self, h: &AgentHandle) {
@@ -305,6 +315,7 @@ pub fn harness(
         clock: step.map(|s| (Arc::clone(&clock), s)),
         store: AutomationStore::new(Arc::clone(&store)),
         owners: Mutex::new(vec![]),
+        answered: Default::default(),
     });
     let github = Arc::new(FakeGithub::default());
     let hooks = Arc::new(FakeHooks::default());
@@ -650,6 +661,15 @@ async fn tick_starts_a_night_inside_the_window_once() {
 
 #[tokio::test]
 async fn restart_marks_the_night_interrupted_and_requeues_the_issue_first() {
+    restart_during(ItemStatus::Running).await;
+}
+
+#[tokio::test]
+async fn an_item_that_waited_when_the_daemon_stopped_is_tried_again() {
+    restart_during(ItemStatus::Waiting).await;
+}
+
+async fn restart_during(status: ItemStatus) {
     let h = harness(vec![], None, None);
     h.label("alpha", &[1, 2]);
     let a = h.nightly();
@@ -678,7 +698,7 @@ async fn restart_marks_the_night_interrupted_and_requeues_the_issue_first() {
             number: 2,
             title: "t".into(),
             url: "u".into(),
-            status: ItemStatus::Running,
+            status,
             tries: 1,
             started_at: Some(run.started_at),
             ended_at: None,
@@ -749,6 +769,101 @@ async fn global_stop_cancels_the_running_turn_and_keeps_the_issue_queued() {
     assert!(h.github.prs.lock().is_empty());
     // A stopped daemon refuses a new night until resumed.
     assert!(h.rt.run_to_end(&a.id, RunOptions::default()).await.is_err());
+}
+
+/// An open card is no failed try: the item says that it waits, the next issue goes on, and the
+/// same turn ends once the user answered.
+#[tokio::test]
+async fn an_item_waits_for_the_user_and_the_queue_goes_on() {
+    let asks = Try::Asks(super::tests::FIXED);
+    let fixed = Try::Says(super::tests::FIXED);
+    let scripts = vec![(1, vec![asks]), (2, vec![fixed.clone()]), (3, vec![fixed])];
+    let h = harness(scripts, Some(0.5), None);
+    h.label("alpha", &[1, 2, 3]);
+    let a = h.nightly();
+    let (rt, id) = (Arc::clone(&h.rt), a.id.clone());
+    let night = tokio::spawn(async move { rt.run_to_end(&id, RunOptions::default()).await });
+    let status = || {
+        let items = h.rt.store.items(&a.id, 10).unwrap();
+        let mut all: Vec<_> = items.iter().map(|i| (i.number, i.status)).collect();
+        all.sort_by_key(|(n, _)| *n);
+        all
+    };
+    let expected = [
+        (1, ItemStatus::Waiting),
+        (2, ItemStatus::Fixed),
+        (3, ItemStatus::Fixed),
+    ];
+    for _ in 0..400 {
+        if status() == expected {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(status(), expected);
+    assert!(!night.is_finished(), "the night waits for its item");
+    let attempts = |n| {
+        let q = h.rt.store.queue_item(&a.id, "alpha", n).unwrap();
+        q.unwrap().attempts
+    };
+    assert_eq!(attempts(1), 0);
+    h.agent
+        .answered
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let run = night.await.unwrap().unwrap();
+    assert_eq!(run.stop_reason, Some(StopReason::QueueEmpty));
+    assert!((run.spent_usd - 1.5).abs() < 1e-9);
+    assert_eq!(status()[0], (1, ItemStatus::Fixed));
+    assert_eq!(attempts(1), 1);
+    assert!(h.agent.follow_ups.lock().is_empty(), "no second try");
+    assert_eq!(h.agent.starts.lock().len(), 3, "each issue once");
+}
+
+/// Nobody answers: the item ends at the time limit of the issue, without a try used up.
+#[tokio::test]
+async fn an_item_that_nobody_answers_ends_with_the_reason() {
+    let h = harness(
+        vec![(1, vec![Try::Asks(super::tests::FIXED)])],
+        None,
+        Some(chrono::Duration::minutes(30)),
+    );
+    h.label("alpha", &[1]);
+    let a = h.nightly();
+    let options = RunOptions {
+        ignore_window: true,
+        ..RunOptions::default()
+    };
+    let run = h.rt.run_to_end(&a.id, options).await.unwrap();
+    let it = &h.rt.store.run_items(&run.id).unwrap()[0];
+    assert_eq!(it.status, ItemStatus::Blocked);
+    let why = "needed your answer, and none came within 90 minutes";
+    assert!(it.log.contains(why), "{}", it.log);
+    assert_eq!(h.agent.cancels.lock().len(), 1, "the card closes");
+    let q = h.rt.store.queue_item(&a.id, "alpha", 1).unwrap().unwrap();
+    assert_eq!(q.attempts, 0);
+}
+
+/// Each waiting issue keeps its agent: a night does not pile them up.
+#[tokio::test]
+async fn only_some_items_wait_at_the_same_time() {
+    let scripts = (1..=8).map(|n| (n, vec![Try::Asks(super::tests::FIXED)]));
+    let h = harness(scripts.collect(), None, None);
+    h.label("alpha", &[1, 2, 3, 4, 5, 6, 7, 8]);
+    let a = h.nightly();
+    let (rt, id) = (Arc::clone(&h.rt), a.id.clone());
+    let night = tokio::spawn(async move { rt.run_to_end(&id, RunOptions::default()).await });
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(h.agent.starts.lock().len(), crate::places::MAX_WAITING + 1);
+    h.rt.stop(&a.id);
+    let run = night.await.unwrap().unwrap();
+    assert_eq!(run.stop_reason, Some(StopReason::Stopped));
+    assert!(
+        h.rt.store
+            .run_items(&run.id)
+            .unwrap()
+            .iter()
+            .all(|i| !i.status.is_open())
+    );
 }
 
 #[tokio::test]
@@ -1069,6 +1184,7 @@ async fn sample_report_for_the_docs() {
         clock: Some((Arc::clone(&clock), chrono::Duration::minutes(6))),
         store: AutomationStore::new(Arc::clone(&store)),
         owners: Mutex::new(vec![]),
+        answered: Default::default(),
     });
     let github = Arc::new(FakeGithub::default());
     let deps = Deps {

@@ -193,16 +193,24 @@ internal sealed class FakeCore : ICoreClient, ITimelineSource
     public string? TurnFailure { get; set; }
     public string? MakeFailure { get; set; }
 
-    Task<uniffi.fondation_client_core.TurnSendResult> ICoreClient.SendTurnAsync(uniffi.fondation_client_core.OutgoingTurn turn, uniffi.fondation_client_core.TargetThread? target)
+    /// <summary>The status of a failure: 0 when the daemon did not answer.</summary>
+    public ushort FailureStatus { get; set; } = 409;
+
+    /// <summary>A turn waits for this before its answer.</summary>
+    public Task Gate { get; set; } = Task.CompletedTask;
+
+    async Task<uniffi.fondation_client_core.TurnSendResult> ICoreClient.SendTurnAsync(uniffi.fondation_client_core.OutgoingTurn turn, uniffi.fondation_client_core.TargetThread? target)
     {
         Turns.Add(turn);
-        return Task.FromResult(new uniffi.fondation_client_core.TurnSendResult(TurnFailure is null ? (ushort)200 : (ushort)409, TurnFailure, null));
+        var n = Turns.Count;
+        await Gate;
+        return new uniffi.fondation_client_core.TurnSendResult(TurnFailure is null ? (ushort)200 : FailureStatus, TurnFailure, null, turn.runId ?? $"run_{n}", turn.idempotencyKey ?? $"key_{n}");
     }
 
     Task<uniffi.fondation_client_core.NewThreadResult?> ICoreClient.CreateThreadAsync(uniffi.fondation_client_core.NewThread thread)
     {
         Made.Add(thread);
-        return Task.FromResult<uniffi.fondation_client_core.NewThreadResult?>(new("thr_new" + Made.Count, "k", MakeFailure is null ? (ushort)200 : (ushort)409, MakeFailure));
+        return Task.FromResult<uniffi.fondation_client_core.NewThreadResult?>(new(thread.threadId ?? "thr_new" + Made.Count, thread.idempotencyKey ?? "k" + Made.Count, MakeFailure is null ? (ushort)200 : FailureStatus, MakeFailure));
     }
 
     /// <summary>Where the app said the user is, and the threads it said were read.</summary>

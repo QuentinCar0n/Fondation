@@ -321,6 +321,7 @@ public sealed class ComposerTests : IDisposable
         Open("a");
         await Task.Yield();
         Assert.True(composer.Queue.Held);
+        app.Core.Routes["PATCH /api/threads/a/queue/r1"] = _ => new(200, "{}");
         composer.EditQueued(composer.Queue.Messages[0]);
         Assert.Equal(("one", "Update queued message"), (composer.Text, composer.Button.label));
         composer.Text = "one, changed";

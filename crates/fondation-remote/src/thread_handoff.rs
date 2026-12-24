@@ -768,9 +768,14 @@ async fn api_receive(
 /// A message sent while the move waits keeps the thread here ("Sending a message keeps it here
 /// instead."); a moved thread refuses new messages.
 pub fn send_refusal(rt: &FondationRuntime, cmd: &OrchestrationCommand) -> Option<ApiErr> {
-    let OrchestrationCommand::SendTurn { thread_id, .. } = cmd else {
-        return None;
-    };
+    match cmd {
+        OrchestrationCommand::SendTurn { thread_id, .. } => message_refusal(rt, thread_id),
+        _ => None,
+    }
+}
+
+/// The same for a message sent during a turn.
+pub(crate) fn message_refusal(rt: &FondationRuntime, thread_id: &str) -> Option<ApiErr> {
     let h = load(rt, thread_id)?;
     match h.state.as_str() {
         "pending" => {
@@ -786,8 +791,28 @@ pub fn send_refusal(rt: &FondationRuntime, cmd: &OrchestrationCommand) -> Option
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Makes `thread_id` wait to move; the answer tells whether it still does.
+    pub(crate) fn pending_move_survives<'a>(
+        rt: &'a FondationRuntime,
+        thread_id: &'a str,
+    ) -> impl Fn() -> bool + 'a {
+        let waiting = Handoff {
+            handoff_id: "ho_1".into(),
+            state: "pending".into(),
+            environment_id: "env_b".into(),
+            label: "Build box".into(),
+            thread_id: None,
+            project_id: None,
+            add_project: false,
+            last_error: None,
+            after_ordinal: 0,
+        };
+        save(rt, thread_id, Some(&waiting));
+        move || load(rt, thread_id).is_some()
+    }
 
     #[test]
     fn option_asks_for_a_project_only_without_one_of_the_same_name() {

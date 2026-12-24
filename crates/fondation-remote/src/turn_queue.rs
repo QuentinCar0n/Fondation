@@ -135,9 +135,47 @@ pub fn send_now_command(
     }
 }
 
+/// Why "Send now" can't steer the running turn with this message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SendNowBlocked {
+    /// The agent takes no message during a turn.
+    AgentCannotSteer,
+    /// It goes to another provider.
+    OtherProvider,
+    /// It has files.
+    Files,
+    /// The turn starts, waits for an answer or compacts.
+    NotReady,
+}
+
+fn send_now_blocked(q: &QueuedTurn, state: &RunState, can_steer: bool) -> Option<SendNowBlocked> {
+    if send_now_command("", q, state, can_steer).is_some() {
+        return None;
+    }
+    Some(if !can_steer {
+        SendNowBlocked::AgentCannotSteer
+    } else if q.choices.provider_instance_id.is_some() {
+        SendNowBlocked::OtherProvider
+    } else if !q.attachments.is_empty() {
+        SendNowBlocked::Files
+    } else {
+        SendNowBlocked::NotReady
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct QueuedView {
+    #[serde(flatten)]
+    pub message: QueuedTurn,
+    /// Absent: "Send now" works for this message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub send_now_blocked: Option<SendNowBlocked>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct QueueView {
-    pub queued: Vec<QueuedTurn>,
+    pub queued: Vec<QueuedView>,
     pub send_now: SendNowMode,
     /// `canSendNow`: the thread is idle.
     pub can_send_now: bool,
@@ -187,12 +225,27 @@ async fn api_list(
 ) -> Result<Json<QueueView>, ApiError> {
     let state = run_state(&rt, &thread_id)?;
     let mut mode = send_now_mode(&state);
-    if mode == SendNowMode::Steer && !thread_can_steer(&rt, &thread_id) {
+    let can_steer = thread_can_steer(&rt, &thread_id);
+    if mode == SendNowMode::Steer && !can_steer {
         mode = SendNowMode::Blocked;
     }
     let queued = rt.store.list_queued_turns(&thread_id).map_err(internal)?;
+    let is_held = queue_held(&state, queued.len());
+    let mut queued: Vec<QueuedView> = queued
+        .into_iter()
+        .map(|q| QueuedView {
+            send_now_blocked: send_now_blocked(&q, &state, can_steer),
+            message: q,
+        })
+        .collect();
+    // A bot takes its messages itself, one after the other.
+    let for_bot = crate::bot_queue::waiting(&rt, &thread_id);
+    queued.extend(for_bot.into_iter().map(|q| QueuedView {
+        send_now_blocked: Some(SendNowBlocked::AgentCannotSteer),
+        message: q,
+    }));
     Ok(Json(QueueView {
-        is_held: queue_held(&state, queued.len()),
+        is_held,
         queued,
         send_now: mode,
         can_send_now: mode == SendNowMode::Turn,
@@ -213,6 +266,7 @@ async fn api_remove(
             rt.publish_queue_change(&thread_id);
             Ok(StatusCode::NO_CONTENT)
         }
+        None if crate::bot_queue::remove(&rt, &thread_id, &run_id) => Ok(StatusCode::NO_CONTENT),
         None => Err((StatusCode::NOT_FOUND, "queued message not found".into())),
     }
 }
@@ -235,7 +289,8 @@ async fn api_edit(
             .store
             .list_queued_turns(&thread_id)
             .map_err(internal)?
-            .iter()
+            .into_iter()
+            .chain(crate::bot_queue::waiting(&rt, &thread_id))
             .any(|q| q.run_id == run_id && !q.attachments.is_empty()),
     };
     if body.text.trim().is_empty() && !keeps_files {
@@ -245,6 +300,13 @@ async fn api_edit(
         .store
         .update_queued_turn(&thread_id, &run_id, &body.text, body.attachments.as_deref())
         .map_err(internal)?
+        || crate::bot_queue::edit(
+            &rt,
+            &thread_id,
+            &run_id,
+            &body.text,
+            body.attachments.as_deref(),
+        )
     {
         Ok(StatusCode::NO_CONTENT)
     } else {

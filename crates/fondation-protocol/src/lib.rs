@@ -1043,6 +1043,9 @@ pub struct SteerEntry {
     /// Kept for the turn that takes over a steer the agent did not get.
     #[serde(default, skip_serializing_if = "TurnChoices::is_empty")]
     pub choices: TurnChoices,
+    /// The agent wrote a row after it got this message.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read: bool,
 }
 
 // ── All 28 Timeline TurnItem Kinds ──

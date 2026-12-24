@@ -17,6 +17,7 @@ pub use subagents::{
 };
 mod thread_runs;
 mod turn_choices;
+mod unread_steers;
 pub use thread_runs::{
     RECENT_RUNS_PER_THREAD, current_run_id, is_stale_terminal_report, is_superseded_run,
     note_thread_run, superseded_new_row,
@@ -1099,6 +1100,7 @@ fn decide_inner(
                 created_at_ms: now_ms,
                 delivered_at_ms: None,
                 choices,
+                read: false,
             };
 
             match &mut thread.run_state {
@@ -1207,6 +1209,7 @@ fn decide_inner(
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
             let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
             let mut d = Decision::new(Some(thread_id.clone()));
+            unread_steers::requeue_unread(state, &mut thread, now_ms, &mut d);
 
             let run_id = match &mut thread.run_state {
                 // The provider has not confirmed the turn yet: it may never do so (a CLI stuck
@@ -1369,38 +1372,16 @@ fn decide_inner(
                 steer_text = steer.text;
                 choices = steer.choices;
             }
-            if steer_text.trim().is_empty() {
+            let steer = (steer_id, steer_text, choices);
+            if !unread_steers::requeue(state, &mut thread, steer, now_ms, &mut d) {
                 return Ok(d);
             }
-            let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
-            choices.provider_instance_id = None; // it is first: the chat is still on its provider
-            thread.queued_turns += 1;
             thread.updated_at_ms = now_ms;
+            // After a stop or a failure the queue waits for the person.
             let idle = matches!(
                 thread.run_state,
-                RunState::Idle
-                    | RunState::Completed { .. }
-                    | RunState::Cancelled { .. }
-                    | RunState::Failed { .. }
+                RunState::Idle | RunState::Completed { .. }
             );
-            d.events.push(DomainEvent::TurnQueued {
-                thread_id: thread_id.clone(),
-                queued: QueuedTurn {
-                    run_id,
-                    text: steer_text,
-                    attachments: vec![],
-                    queued_at_ms: now_ms,
-                    // The steer already shows in the timeline: the turn adds no second copy.
-                    sender: Some(fondation_protocol::QueuedSender {
-                        attribution: RETRY_ATTRIBUTION.into(),
-                        label: None,
-                        thread_id: None,
-                        task_id: None,
-                    }),
-                    choices,
-                },
-                front: true,
-            });
             d.events.push(DomainEvent::ThreadUpserted(thread));
             // Nothing runs: the queue drains now instead of waiting for a turn end.
             if idle {
@@ -1425,6 +1406,9 @@ fn decide_inner(
                     && shows_live_work(&item.kind)
             });
             if !stale {
+                if let Some(thread) = unread_steers::after_agent_row(state, &item) {
+                    d.events.push(DomainEvent::ThreadUpserted(thread));
+                }
                 d.events.push(DomainEvent::TurnItemUpserted(item));
             }
             Ok(d)
@@ -1841,6 +1825,7 @@ fn decide_inner(
             thread.run_state = resume;
             thread.updated_at_ms = now_ms;
             let mut d = Decision::new(Some(thread_id.clone()));
+            d.effects.extend(drain_after_compaction(state, &thread));
             d.events.push(DomainEvent::ThreadUpserted(thread));
             d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
                 id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
@@ -1871,6 +1856,7 @@ fn decide_inner(
             thread.run_state = resume;
             thread.updated_at_ms = now_ms;
             let mut d = Decision::new(Some(thread_id.clone()));
+            d.effects.extend(drain_after_compaction(state, &thread));
             d.events.push(DomainEvent::ThreadUpserted(thread));
             d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
                 id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
@@ -2143,6 +2129,8 @@ fn decide_inner(
             let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
             let pre_turn_cp = state.last_checkpoint_id.get(&thread_id).cloned();
             thread.pending_approvals = 0;
+            let mut d = Decision::new(Some(thread_id.clone()));
+            unread_steers::requeue_unread(state, &mut thread, now_ms, &mut d);
             let provider_instance_id = Some(thread.provider_instance_id.clone());
             thread.run_state = RunState::Failed {
                 run_id: run_id.clone(),
@@ -2152,7 +2140,6 @@ fn decide_inner(
             };
             thread.updated_at_ms = now_ms;
 
-            let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::ThreadUpserted(thread));
             close_run_requests(state, &thread_id, &run_id, REQUEST_STOPPED, now_ms, &mut d);
             d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
@@ -2599,6 +2586,24 @@ fn end_compaction(state: &RunState) -> Option<RunState> {
         }
         _ => None,
     }
+}
+
+/// Messages sent during a compaction start once it is over: no turn end comes to drain them.
+fn drain_after_compaction(
+    state: &OrchestratorState,
+    thread: &ThreadSummary,
+) -> Option<OutboxEffect> {
+    let waiting = state
+        .queued_turns
+        .get(&thread.id)
+        .is_some_and(|q| !q.is_empty());
+    let at_rest = matches!(
+        thread.run_state,
+        RunState::Idle | RunState::Completed { .. }
+    );
+    (waiting && at_rest).then(|| OutboxEffect::DrainTurnQueue {
+        thread_id: thread.id.clone(),
+    })
 }
 
 /// Why a checkpoint revert must wait, or `None` when the thread is at rest.
@@ -5098,7 +5103,8 @@ mod tests {
         assert!(d.effects.is_empty(), "the queue drains when the run ends");
 
         // The run already ended and forgot the steer: the daemon's text is queued and drained.
-        run(&mut s, cancel(), 1030);
+        run(&mut s, completed("r1"), 1030);
+        run(&mut s, captured("r1"), 1031);
         let d = run(&mut s, undelivered("s3", "late steer"), 1040);
         assert!(
             matches!(&d.events[0], DomainEvent::TurnQueued { queued, front: true, .. }

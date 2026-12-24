@@ -16,7 +16,8 @@ use tracing::error;
 
 use crate::{
     FondationRuntime, artifacts, auto_settle, boot_recovery, bots_glue, bots_native,
-    bots_team_host, extension_status, now_ms, restart_resume, thread_titles, timeline,
+    bots_team_host, extension_status, follow_up_api, now_ms, restart_resume, thread_titles,
+    timeline,
 };
 
 /// Registers the executor and the interceptors of `rt`, once, from `FondationRuntime::new`.
@@ -95,6 +96,7 @@ impl TitleHook {
                     .get(thread_id)
                     // The main chat (#28) keeps its name.
                     .filter(|t| t.id != fondation_protocol::main_chat::MAIN_CHAT_ID)
+                    .filter(|t| !fondation_bots::guard::is_bot_home_thread(t))
                     .map(|t| &t.title)
                     .filter(|t| is_first_message(state, thread_id, t, text))
                 else {
@@ -161,6 +163,8 @@ struct Notes {
     /// The thread whose turn ended, whatever the way: an artifact it announced and never
     /// finished says so (artifacts/).
     ended_thread: Option<String>,
+    /// Thread and run of a turn that starts to run: it reads what was sent for it meanwhile (#11).
+    running: Option<(String, String)>,
 }
 
 struct RemoteDispatch {
@@ -192,6 +196,12 @@ impl DispatchExecutor for RemoteDispatch {
                 | OrchestrationCommand::CancelRun { thread_id, .. }
                 | OrchestrationCommand::ProviderTurnFailed { thread_id, .. } => {
                     Some(thread_id.clone())
+                }
+                _ => None,
+            },
+            running: match &envelope.command {
+                OrchestrationCommand::ProviderTurnStarted { thread_id, run_id } => {
+                    Some((thread_id.clone(), run_id.clone()))
                 }
                 _ => None,
             },
@@ -234,6 +244,7 @@ impl DispatchExecutor for RemoteDispatch {
             if let fondation_protocol::DomainEvent::ThreadDeleted { thread_id } = ev {
                 extension_status::forget(thread_id);
             }
+            follow_up_api::on_event(&rt, ev);
         }
     }
 
@@ -282,6 +293,9 @@ impl DispatchExecutor for RemoteDispatch {
             });
         }
 
+        if let Some((thread_id, run_id)) = &notes.running {
+            follow_up_api::deliver_held(&rt, thread_id, run_id);
+        }
         if notes.turn_ended {
             auto_settle::settle_merged_due(&rt, now_ms());
         }

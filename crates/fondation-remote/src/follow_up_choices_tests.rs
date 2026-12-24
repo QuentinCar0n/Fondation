@@ -107,8 +107,18 @@ async fn the_switch_keeps_the_mode_and_never_goes_above_a_later_pick() {
             let body = send_with("m2", &format!(r#","mode":"steer","runtime_mode":"{mode}""#));
             call(&rt, "POST", POST, Some(&body)).await;
         }
+        // No agent runs here: the steers come back to the queue, with the same limit. The copy
+        // below is the one of a message the agent did read.
+        let mut rec = loop {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            let rec = load_records(&rt, "t1").remove(0);
+            if rec.undelivered {
+                break rec;
+            }
+        };
+        rec.undelivered = false;
+        save_record(&rt, "t1", rec).unwrap();
         assert_eq!(call(&rt, "POST", switch, None).await.0, StatusCode::OK);
-        // No agent runs here: the steers come back to the queue too, with the same limit.
         let queue = rt.store.list_queued_turns("t1").unwrap();
         assert!(queue.iter().any(|q| q.run_id == "m1_again"));
         for q in queue {

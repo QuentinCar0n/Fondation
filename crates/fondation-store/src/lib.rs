@@ -215,6 +215,8 @@ CREATE TABLE IF NOT EXISTS thread_external_links (
 /// background thread, woken only by a pending write, flushes what is left, and `search()`
 /// flushes before querying.
 const SEARCH_COMMIT_INTERVAL: Duration = Duration::from_secs(1);
+/// KV row of the messages a person sent during the turns of a chat, before its id (#11).
+pub const FOLLOW_UPS_KEY: &str = "follow_up_routes/";
 
 pub struct FondationStore {
     db_path: PathBuf,
@@ -228,6 +230,8 @@ pub struct FondationStore {
     state_cache: Mutex<Option<Arc<OrchestratorState>>>,
     /// Called after each committed decision, in registration order ([`CommitListener`]).
     commit_listeners: parking_lot::RwLock<Vec<Arc<dyn CommitListener>>>,
+    /// Messages that wait outside the turn queue, by thread ([`Self::set_waiting_elsewhere`]).
+    waiting_elsewhere: Mutex<std::collections::HashMap<String, u32>>,
 }
 
 /// Sees the events of each committed decision, after the commit and outside the store's
@@ -570,6 +574,7 @@ impl FondationStore {
             search,
             state_cache: Mutex::new(None),
             commit_listeners: parking_lot::RwLock::new(Vec::new()),
+            waiting_elsewhere: Mutex::default(),
         };
         if rebuilt && reindex_now {
             store.reindex_all_search()?;
@@ -917,6 +922,8 @@ impl FondationStore {
                         "DELETE FROM turn_queue WHERE thread_id = ?1",
                         params![thread_id],
                     )?;
+                    let sent = format!("kv:{FOLLOW_UPS_KEY}{thread_id}");
+                    tx.execute("DELETE FROM kv_settings WHERE key = ?1", params![sent])?;
                 }
                 DomainEvent::TurnItemUpserted(item) => {
                     delta.item_threads.insert(item.thread_id.clone());
@@ -1124,6 +1131,7 @@ impl FondationStore {
                 params![t.id],
                 |r| r.get(0),
             )?;
+            let n = n + self.waiting_elsewhere(&t.id);
             if t.queued_turns != n as u32 {
                 t.queued_turns = n as u32;
                 tx.execute(

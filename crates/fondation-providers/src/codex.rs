@@ -33,6 +33,33 @@ pub struct CodexAppServerAdapter {
 }
 
 impl CodexAppServerAdapter {
+    /// The turn a message can join, with its Codex thread and turn ids. The daemon announces a
+    /// turn before its process runs and Codex names it later still: a message sent in these first
+    /// seconds waits for the name (#11).
+    async fn steerable_turn(
+        &self,
+        thread_id: &str,
+    ) -> Result<(CodexLive, String, String), ProviderError> {
+        let started = std::time::Instant::now();
+        loop {
+            let live = self.live.lock().get(thread_id).cloned();
+            let (refusal, wait) = match live {
+                None => ("no running Codex turn", CODEX_SPAWN_WAIT),
+                Some(l) if l.cancelled.load(std::sync::atomic::Ordering::SeqCst) => {
+                    ("the Codex turn is stopping", std::time::Duration::ZERO)
+                }
+                Some(l) => match (l.codex_thread.clone(), l.turn_id.clone()) {
+                    (Some(codex_thread), Some(turn_id)) => return Ok((l, codex_thread, turn_id)),
+                    _ => ("the Codex turn has not started yet", CODEX_STEER_WAIT),
+                },
+            };
+            if started.elapsed() >= wait {
+                return Err(ProviderError::Unavailable(refusal.into()));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+
     pub fn new(id: impl Into<String>, binary: Option<PathBuf>) -> Self {
         Self {
             id: id.into(),
@@ -565,19 +592,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
         steer_id: &str,
         text: &str,
     ) -> Result<(), ProviderError> {
-        let Some(live) = self.live.lock().get(thread_id).cloned() else {
-            return Err(ProviderError::Unavailable("no running Codex turn".into()));
-        };
-        if live.cancelled.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(ProviderError::Unavailable(
-                "the Codex turn is stopping".into(),
-            ));
-        }
-        let (Some(codex_thread), Some(turn_id)) = (live.codex_thread, live.turn_id) else {
-            return Err(ProviderError::Unavailable(
-                "the Codex turn has not started yet".into(),
-            ));
-        };
+        let (live, codex_thread, turn_id) = self.steerable_turn(thread_id).await?;
         let rpc_id = format!("steer-{steer_id}");
         let (answer_tx, answer_rx) = oneshot::channel();
         live.waiters.lock().insert(rpc_id.clone(), answer_tx);
@@ -874,6 +889,9 @@ pub fn codex_steer_request(
         }
     })
 }
+
+/// How long `steer_turn` waits for the process of a turn that was just announced.
+const CODEX_SPAWN_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// How long `steer_turn` waits for Codex to accept a steered message.
 pub(crate) const CODEX_STEER_WAIT: std::time::Duration = std::time::Duration::from_secs(15);

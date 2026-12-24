@@ -10,6 +10,8 @@ use tower::ServiceExt;
 
 #[path = "follow_up_choices_tests.rs"]
 mod choices;
+#[path = "follow_up_held_tests.rs"]
+mod held;
 
 fn runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
     let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();

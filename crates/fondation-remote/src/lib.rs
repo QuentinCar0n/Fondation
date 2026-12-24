@@ -10,6 +10,7 @@ pub(crate) mod auto_settle;
 pub(crate) mod automations_glue;
 pub mod boot_recovery;
 pub(crate) mod bot_channels;
+mod bot_queue;
 pub mod bots_glue;
 mod bots_journal_sweep;
 pub mod bots_native;
@@ -1140,7 +1141,11 @@ impl FondationRuntime {
                     .thread_provider(&thread_id)
                     .and_then(|pid| self.providers.get(&pid));
                 let delivered = match adapter {
-                    Some(a) => a.steer_turn(&thread_id, &steer_id, &text).await,
+                    Some(a) => {
+                        // As the text of a turn: the agent reads the quotes, not their links (#11).
+                        let read = screens_extras::expand_citations_for_provider(&text);
+                        a.steer_turn(&thread_id, &steer_id, &read).await
+                    }
                     None => Err(fondation_providers::ProviderError::Unavailable(
                         "no provider for this thread".into(),
                     )),

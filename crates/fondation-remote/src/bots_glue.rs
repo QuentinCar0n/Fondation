@@ -350,6 +350,7 @@ impl BotHost for RuntimeBotHost {
         } else {
             self.webhook_turns.lock().remove(&thread_id);
         }
+        let attachments = crate::bot_queue::take_files(&rt, &thread_id, &turn.run_id);
         // The bots runtime path: `intercept` never sends the engine's own turn to the inbox.
         let sent = rt.dispatch_bot_runtime(CommandEnvelope {
             idempotency_key: format!("{BOT_TURN_KEY_PREFIX}{}", turn.run_id),
@@ -357,7 +358,7 @@ impl BotHost for RuntimeBotHost {
                 thread_id: thread_id.clone(),
                 run_id: turn.run_id,
                 text: turn.text,
-                attachments: vec![],
+                attachments,
                 model_id: None,
                 provider_instance_id: None,
                 // On every turn: a webhook turn runs Supervised, and the thread keeps the last
@@ -1145,6 +1146,7 @@ pub fn install_full(
     // Home threads settled before the orchestrator refused it come back to the list.
     crate::thread_bulk::unsettle_bot_home_threads(rt);
     cleanup_orphans(rt, &bots.store);
+    crate::bot_queue::count_all(rt);
     if tokio::runtime::Handle::try_current().is_ok() {
         bots.supervisor.start();
         crate::bots_journal_sweep::spawn(bots.clone(), rt.shutdown.clone());
@@ -1532,19 +1534,21 @@ pub fn intercept(
         tracing::warn!("bot_command_without_token_refused");
         return Some(Err(refused));
     }
-    let (thread_id, run_id, text) = match &env.command {
+    let (thread_id, run_id, text, attachments) = match &env.command {
         OrchestrationCommand::SendTurn {
             thread_id,
             run_id,
             text,
+            attachments,
             ..
         }
         | OrchestrationCommand::QueueTurn {
             thread_id,
             run_id,
             text,
+            attachments,
             ..
-        } => (thread_id, run_id, text),
+        } => (thread_id, run_id, text, attachments),
         _ => return None,
     };
     let bots = rt.bots()?;
@@ -1557,25 +1561,13 @@ pub fn intercept(
             return None;
         }
     };
-    let pushed = bots.store.push_inbox(
-        NewInboxEntry {
-            bot_id: bot.id.clone(),
-            source: InboxSource::App,
-            source_ref: Some(run_id.clone()),
-            coalesce_key: None,
-            body: text.clone(),
-            origin: InboxOrigin::Local,
-        },
-        now_ms(),
-    );
-    match pushed {
-        Ok(PushOutcome::Duplicate(_)) => {}
-        Ok(PushOutcome::Created(_) | PushOutcome::Coalesced(_)) => {
-            if tokio::runtime::Handle::try_current().is_ok() {
+    match crate::bot_queue::push(rt, &bot, run_id, text, attachments) {
+        Ok(new) => {
+            if new && tokio::runtime::Handle::try_current().is_ok() {
                 bots.supervisor.notify(&bot.id);
             }
         }
-        Err(e) => return Some(Err(e.to_string())),
+        Err(e) => return Some(Err(e)),
     }
     Some(Ok(CommandReceipt {
         idempotency_key: env.idempotency_key.clone(),
@@ -1658,7 +1650,7 @@ pub fn resolve_card(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::time::Duration;
 
@@ -1826,11 +1818,11 @@ mod tests {
         }
     }
 
-    struct Rig {
+    pub(crate) struct Rig {
         _dir: tempfile::TempDir,
-        rt: Arc<FondationRuntime>,
+        pub(crate) rt: Arc<FondationRuntime>,
         adapter: Arc<Recorder>,
-        home: String,
+        pub(crate) home: String,
     }
 
     fn bot(home: &str) -> Bot {
@@ -1868,7 +1860,7 @@ mod tests {
 
     /// Runtime with the recording provider, bots over `OkHelper`, one bot whose home thread is made
     /// by `RuntimeBotHost`. `stopped` keeps the supervisor from taking inbox entries.
-    async fn rig(stopped: bool) -> Rig {
+    pub(crate) async fn rig(stopped: bool) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
         let store = Arc::new(FondationStore::open(&dir.path().join("db")).unwrap());

@@ -111,13 +111,18 @@ fn parse_citation_query(href: &str) -> Option<(String, Option<String>)> {
     Some((text?, comment.filter(|c| !c.trim().is_empty())))
 }
 
+/// The comment the person wrote on a quote, from its link.
+pub(crate) fn citation_comment(link: &str) -> Option<String> {
+    parse_citation_query(link)?.1
+}
+
 /// Each quote link becomes `[assistant-quote-N]` and the quotes
 /// follow in an `<assistant_citations>` block marked as reference material, not instructions.
 pub fn expand_citations_for_provider(prompt: &str) -> String {
     expand_context_for_provider(&expand_assistant_citations(prompt))
 }
 
-const CONTEXT_HREF: &str = "](fondation-context://v1/";
+pub(crate) const CONTEXT_HREF: &str = "](fondation-context://v1/";
 
 /// [ios-screens] liens `[Context: <label>](fondation-context://v1/<id>?d=<json base64url>)` du composer
 /// (ScreensComposerContext.swift) : remplacés par `[context-N]` et un bloc `<composer_context>` qui

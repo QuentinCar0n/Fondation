@@ -71,6 +71,7 @@ pub const REASON_NOT_READY: &str = "the turn is not ready to read messages yet";
 pub const REASON_PROVIDER_SWITCH: &str = "it goes to another provider";
 pub const REASON_AGENT: &str = "sent by an agent";
 pub const REASON_YOU_CHOSE: &str = "you chose";
+pub const REASON_CORRECTS_WAITING: &str = "it corrects a message that still waits";
 
 /// What the rules look at. No message text leaves this struct in logs.
 #[derive(Debug, Clone)]
@@ -83,6 +84,8 @@ pub struct FollowUpInput<'a> {
     /// Sent by an agent (MCP) or an automation: always queued.
     pub from_agent: bool,
     pub can_steer: bool,
+    /// The last message of the person still waits in the queue.
+    pub last_message_waits: bool,
     pub state: &'a RunState,
 }
 
@@ -99,23 +102,118 @@ pub fn state_takes_steer(state: &RunState) -> bool {
     )
 }
 
-/// Words at the start of a message that correct or extend the running task, English and French.
-const STEER_CUES: &[&str] = &[
-    "no", "nope", "stop", "wait", "not that", "instead", "actually", "also", "and", "rather",
-    "non", "attends", "pas ça", "pas ca", "aussi", "plutôt", "plutot", "en fait", "au lieu",
+/// Words that stop the running task: about it even when another message waits.
+const STOP_CUES: &[&str] = &[
+    "stop", "wait", "hold on", "arrête", "arrete", "arrêtez", "arretez", "attends", "attendez",
+    "attend",
 ];
 
-/// The message opens with a correction or extension cue ("no, ...", "also ...", "attends").
-pub fn starts_with_steer_cue(text: &str) -> bool {
-    let lower = text.trim_start().to_lowercase();
-    STEER_CUES.iter().any(|cue| {
-        lower.strip_prefix(cue).is_some_and(|rest| {
-            // The cue is a whole word: "no," or "no " or "no" alone, not "notes".
-            rest.chars()
-                .next()
-                .is_none_or(|c| !c.is_alphanumeric() && c != '\'' && c != '’')
-        })
+/// Words at the start of a message that correct or extend the running task, English and French.
+const STEER_CUES: &[&str] = &[
+    "no", "nope", "not that", "instead", "actually", "also", "and", "rather", "but", "don't",
+    "dont", "do not", "non", "pas ça", "pas ca", "aussi", "plutôt", "plutot", "en fait", "au lieu",
+    "et", "mais", "ne",
+];
+
+/// A word said before the cue ("euh, non").
+const FILLERS: &[&str] = &[
+    "euh", "heu", "uh", "um", "hm", "hmm", "oh", "ah", "ok", "okay", "hey", "bon", "oops", "oups",
+    "sorry", "pardon",
+];
+
+/// Openings that say "not now", whatever cue word they start with.
+const LATER_PHRASES: &[&str] = &[
+    "no rush",
+    "no hurry",
+    "non urgent",
+    "non-urgent",
+    "not urgent",
+    "pas urgent",
+];
+
+/// Words that, right after a cue, put the message off ("and tomorrow remind me").
+const LATER_WORDS: &[&str] = &["later", "tomorrow", "plus tard", "demain"];
+
+/// What follows the first of `words` that opens `text` as a whole word: "no," or "no " or "no"
+/// alone, not "notes".
+fn after_word<'a>(text: &'a str, words: &[&str]) -> Option<&'a str> {
+    words.iter().find_map(|w| {
+        let rest = text.strip_prefix(w)?;
+        rest.chars()
+            .next()
+            .is_none_or(|c| !c.is_alphanumeric() && c != '\'')
+            .then(|| rest.trim_start_matches(|c: char| !c.is_alphanumeric()))
     })
+}
+
+/// What a message says to the running task, from its first words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cue {
+    /// "stop", "attends".
+    Stop,
+    /// "no, ...", "also ...", "mais ...".
+    Correction,
+}
+
+fn cue(text: &str) -> Option<Cue> {
+    let lower = own_words(text).to_lowercase().replace('’', "'");
+    let start = after_word(&lower, FILLERS).unwrap_or(&lower);
+    if after_word(start, LATER_PHRASES).is_some() {
+        return None;
+    }
+    if after_word(start, STOP_CUES).is_some() {
+        return Some(Cue::Stop);
+    }
+    // "N'utilise pas ce fichier": the elided "ne" has no space after it.
+    if start.starts_with("n'") {
+        return Some(Cue::Correction);
+    }
+    let rest = after_word(start, STEER_CUES)?;
+    after_word(rest, LATER_WORDS)
+        .is_none()
+        .then_some(Cue::Correction)
+}
+
+/// The words of the person: `text` without the quotes and context links the apps put first (the
+/// quoted lines of the Mac, the links of the iPhone). A quote sent with a comment and no text:
+/// the comment.
+fn own_words(text: &str) -> String {
+    let mut rest = text.trim_start();
+    let mut comment = None;
+    loop {
+        if rest.starts_with('>') {
+            rest = rest.split_once('\n').map_or("", |(_, r)| r).trim_start();
+        } else if rest.starts_with(crate::screens_extras::CITATION_LINK_PREFIX)
+            || (rest.starts_with("[Context: ") && is_context_link(rest))
+        {
+            // The name of a chip may hold a bracket: the link ends after its address.
+            let address = rest.find("](").unwrap_or(0);
+            let Some(end) = rest[address..].find(')').map(|at| address + at) else {
+                break;
+            };
+            let (link, after) = (&rest[..end], &rest[end + 1..]);
+            comment = crate::screens_extras::citation_comment(link).or(comment);
+            rest = after.trim_start();
+        } else {
+            break;
+        }
+    }
+    match comment {
+        Some(c) if rest.is_empty() => c.trim_start().to_string(),
+        _ => rest.to_string(),
+    }
+}
+
+/// The link that opens `text` is a context chip, not a link the person wrote.
+fn is_context_link(text: &str) -> bool {
+    text.find(crate::screens_extras::CONTEXT_HREF)
+        .is_some_and(|at| !text[..at].contains('\n'))
+}
+
+/// The message answers a passage of the agent.
+fn has_quote(text: &str) -> bool {
+    let t = text.trim_start();
+    t.starts_with('>') || t.contains(crate::screens_extras::CITATION_LINK_PREFIX)
 }
 
 /// Decides Queue or Steer. Hard limits first (what cannot be steered is queued whatever was
@@ -134,11 +232,16 @@ pub fn route(
             },
             classifier,
         );
-        return match (usual.mode, usual.decided_by) {
-            (Steer, _) => FollowUpRouting::new(Queue, User, REASON_YOU_CHOSE),
-            // A hard limit (agent, provider, files, run state) still holds.
-            (Queue, Rule) => usual,
-            (Queue, _) => FollowUpRouting::new(Steer, User, REASON_YOU_CHOSE),
+        return match usual.mode {
+            Steer => FollowUpRouting::new(Queue, User, REASON_YOU_CHOSE),
+            // The hard limits (agent, provider, files, run state) still hold.
+            Queue => route(
+                &FollowUpInput {
+                    requested: RequestedMode::Steer,
+                    ..input.clone()
+                },
+                classifier,
+            ),
         };
     }
     if input.from_agent {
@@ -175,13 +278,43 @@ pub fn route(
     if choice == Some(Steer) {
         return FollowUpRouting::new(Steer, User, REASON_YOU_CHOSE);
     }
-    if starts_with_steer_cue(input.text) {
-        return FollowUpRouting::new(Steer, Rule, REASON_ABOUT_TASK);
+    match cue(input.text) {
+        Some(Cue::Correction) if input.last_message_waits && !has_quote(input.text) => {
+            return FollowUpRouting::new(Queue, Rule, REASON_CORRECTS_WAITING);
+        }
+        Some(_) => return FollowUpRouting::new(Steer, Rule, REASON_ABOUT_TASK),
+        None => {}
     }
     if let Some(decided) = classifier.and_then(|c| c.classify(input)) {
         return decided;
     }
     FollowUpRouting::new(Queue, Fallback, REASON_NEW_TOPIC)
+}
+
+/// The turn starts and cannot read a message yet: where the message goes once it can, when that
+/// is not the queue.
+pub fn route_once_running(input: &FollowUpInput<'_>) -> Option<FollowUpRouting> {
+    let RunState::Starting {
+        run_id,
+        started_at_ms,
+        ..
+    } = input.state
+    else {
+        return None;
+    };
+    let running = RunState::Running {
+        run_id: run_id.clone(),
+        started_at_ms: *started_at_ms,
+        pending_steers: vec![],
+    };
+    let then = route(
+        &FollowUpInput {
+            state: &running,
+            ..input.clone()
+        },
+        None,
+    );
+    (then.mode == RoutedMode::Steer).then_some(then)
 }
 
 #[cfg(test)]

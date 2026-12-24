@@ -303,6 +303,28 @@ impl BotStore {
         rows.into_iter().map(Raw::into_entry).collect()
     }
 
+    /// Removes app message `source_ref` while it waits. `false`: taken meanwhile, or unknown.
+    pub fn remove_waiting(&self, bot_id: &str, source_ref: &str) -> BotsResult<bool> {
+        Ok(self.fondation().with_bot_tables(|tx| {
+            tx.execute(
+                "DELETE FROM bot_inbox WHERE bot_id = ?1 AND source = 'app' \
+                 AND source_ref = ?2 AND state = 'pending'",
+                params![bot_id, source_ref],
+            )
+        })? > 0)
+    }
+
+    /// Changes the text of app message `source_ref` while it waits.
+    pub fn edit_waiting(&self, bot_id: &str, source_ref: &str, body: &str) -> BotsResult<bool> {
+        Ok(self.fondation().with_bot_tables(|tx| {
+            tx.execute(
+                "UPDATE bot_inbox SET body = ?3 WHERE bot_id = ?1 AND source = 'app' \
+                 AND source_ref = ?2 AND state = 'pending'",
+                params![bot_id, source_ref, body],
+            )
+        })? > 0)
+    }
+
     pub fn next_pending(&self, bot_id: &str) -> BotsResult<Option<InboxEntry>> {
         Ok(self.pending(bot_id)?.into_iter().next())
     }

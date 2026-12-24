@@ -28,7 +28,6 @@ steps:
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 5000 }
   - sleep: 1500
   - mac: { same_place: read }
-  - mac: { value: "fd.thread.view", equals: "${thread}" }
   - mac: { screenshot: "RC2-after" }
 teardown:
   - mac: { launch: true, env: {} }

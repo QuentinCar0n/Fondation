@@ -252,7 +252,8 @@ internal partial class ForgeRow : ChatViews.RowSurface
     protected override void Hovered(bool on)
     {
         Paint();
-        HoverChanged?.Invoke(on);
+        // The pointer can enter while the list is laid out: nothing is added or removed at that moment.
+        DispatcherQueue.TryEnqueue(() => HoverChanged?.Invoke(IsHovered));
     }
 
     private void Paint()

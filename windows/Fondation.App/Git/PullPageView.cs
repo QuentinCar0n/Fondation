@@ -46,19 +46,17 @@ internal sealed partial class PullPageView : UserControl
         this.Named(page.Title, "fd.pull");
         KeyDown += (_, e) =>
         {
-            var alt = ChatViews.RowSurface.Down(VirtualKey.Menu);
-            if (alt && e.Key == VirtualKey.Left) close();
-            else if (e.Key == VirtualKey.Escape)
-            {
-                // The first ends the edit and keeps what was written; the next one goes back.
-                if (e.OriginalSource is TextBox) Focus(FocusState.Programmatic); else close();
-            }
-            else return;
+            if (e.Key != VirtualKey.Escape) return;
+            // The first ends the edit and keeps what was written; the next one goes back.
+            if (e.OriginalSource is TextBox) Focus(FocusState.Programmatic); else close();
             e.Handled = true;
         };
         void Ask(ForgeAsk ask) => _ = ForgeKit.AskAsync(services, ask);
+        IDisposable? back = null;
         this.While(() =>
         {
+            // Back goes to the list first, not out of the page.
+            back = services.Commands.Handle("navigation.back", close);
             page.Changed += Draw;
             page.Guide.Changed += Draw;
             page.Forge.LinksChanged += Draw;
@@ -72,6 +70,7 @@ internal sealed partial class PullPageView : UserControl
             page.Guide.Changed -= Draw;
             page.Forge.LinksChanged -= Draw;
             page.Asked -= Ask;
+            back?.Dispose();
             watch?.Cancel();
             page.Guide.Close();
         });

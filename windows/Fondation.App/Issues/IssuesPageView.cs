@@ -195,25 +195,23 @@ internal sealed partial class IssuePageView : UserControl
         this.Named(page.Title, "fd.issue");
         KeyDown += (_, e) =>
         {
-            if (e.Key == VirtualKey.Left && ChatViews.RowSurface.Down(VirtualKey.Menu)) close();
-            else if (e.Key == VirtualKey.Escape)
-            {
-                if (editingTitle) { editingTitle = false; Draw(); Focus(FocusState.Programmatic); }
-                else if (e.OriginalSource is TextBox) Focus(FocusState.Programmatic);
-                else close();
-            }
-            else return;
+            if (e.Key != VirtualKey.Escape) return;
+            if (editingTitle) { editingTitle = false; Draw(); Focus(FocusState.Programmatic); }
+            else if (e.OriginalSource is TextBox) Focus(FocusState.Programmatic);
+            else close();
             e.Handled = true;
         };
         void Ask(ForgeAsk ask) => _ = ForgeKit.AskAsync(services, ask);
+        IDisposable? back = null;
         this.While(() =>
         {
+            back = services.Commands.Handle("navigation.back", close);
             page.Changed += Draw;
             page.Asked += Ask;
             page.Forge.LinksChanged += Draw;
             if (page.Detail is null) _ = page.LoadAsync();
             Draw();
-        }, () => { page.Changed -= Draw; page.Asked -= Ask; page.Forge.LinksChanged -= Draw; });
+        }, () => { back?.Dispose(); page.Changed -= Draw; page.Asked -= Ask; page.Forge.LinksChanged -= Draw; });
     }
 
     public IssuePage Page { get; }

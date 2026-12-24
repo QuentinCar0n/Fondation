@@ -21,5 +21,10 @@ internal static class IssuesArea
             list.Ask(number);
         };
         app.Overlay(new(LinkSheetView.Id, OverlayFrame.Dialog, (_, a) => new LinkSheetView((LinkSheetModel)a!, () => s.Shell.Overlays.Close(LinkSheetView.Id))));
+#if DEBUG
+        // Until the page Environments of the settings holds the map: Ctrl+Shift+F7.
+        app.Overlay(new("debug.linkMap", OverlayFrame.Sheet, (x, _) => new Microsoft.UI.Xaml.Controls.ScrollViewer { Content = new LinkMapView(x, new LinkMapModel(x)), Padding = new(24) }));
+        s.Commands.Handle("debug.linkMap", () => s.Shell.Overlays.Toggle("debug.linkMap"));
+#endif
     }
 }

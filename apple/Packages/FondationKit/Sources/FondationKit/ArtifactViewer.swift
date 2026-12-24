@@ -546,9 +546,9 @@ private struct ArtifactVersionThumb: View {
         .task(id: "\(version.version == model.card.version)-\(model.html(version.version) == nil)-\(look.script.hashValue)") {
             await model.loadPage(version.version) // a page that loads later, after Retry, brings its picture
             guard let html = model.html(version.version) else { return }
-            picture = await ArtifactPictures.shared.picture(ArtifactPictureRequest(
+            await ArtifactPictures.shared.show(ArtifactPictureRequest(
                 artifact: model.card.id, version: version.version, html: html,
-                size: CGSize(width: 360, height: 280), scale: 1, look: look))
+                size: CGSize(width: 360, height: 280), scale: 1, look: look)) { picture = $0 }
         }
     }
 }

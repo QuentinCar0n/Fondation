@@ -67,6 +67,14 @@ final class ArtifactPictures {
         return drawn
     }
 
+    /// The picture for a view that asks again when its page arrives. A request that was replaced says
+    /// nothing: its empty answer can come after the picture of the one that replaced it.
+    func show(_ request: ArtifactPictureRequest, _ keep: (CGImage?) -> Void) async {
+        let made = await picture(request)
+        guard !Task.isCancelled else { return }
+        keep(made)
+    }
+
     #if DEBUG
     private var refused: Set<String> = []
 

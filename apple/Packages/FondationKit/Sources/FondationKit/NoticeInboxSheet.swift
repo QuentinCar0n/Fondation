@@ -245,10 +245,15 @@ struct NoticeRequestRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(notice.title).textFont(.style(.body, weight: .semibold)).foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !notice.body.isEmpty {
-                        Text(notice.body).textFont(.style(.subheadline)).foregroundStyle(FStyle.fgMuted(scheme))
+                    if !notice.sentence.isEmpty {
+                        Text(notice.sentence).textFont(.style(.subheadline)).foregroundStyle(FStyle.fgMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityLabel(ApprovalCode.spoken(in: notice.body))
+                    }
+                    if let code = notice.code {
+                        ApprovalCodeText(code)
+                            .textFont(.style(.title3, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.primary)
+                            .padding(.top, 4)
                     }
                     if let error = center.answerErrors[notice.id] {
                         Text(error).textFont(.style(.subheadline)).foregroundStyle(.red)

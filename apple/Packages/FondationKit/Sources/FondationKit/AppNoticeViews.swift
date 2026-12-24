@@ -128,12 +128,17 @@ public struct AppNoticeCard: View {
                         .textFont(13.5, weight: .semibold)
                         .foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !notice.body.isEmpty {
-                        Text(notice.body)
+                    if !notice.sentence.isEmpty {
+                        Text(notice.sentence)
                             .textFont(12.5)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityLabel(ApprovalCode.spoken(in: notice.body))
+                    }
+                    if let code = notice.code {
+                        ApprovalCodeText(code)
+                            .textFont(17, weight: .semibold, design: .monospaced)
+                            .foregroundStyle(.primary)
+                            .padding(.top, 4)
                     }
                     if let error = center.answerErrors[notice.id] {
                         Text(error).textFont(12).foregroundStyle(.red)

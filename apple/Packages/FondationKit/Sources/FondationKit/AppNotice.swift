@@ -139,10 +139,14 @@ public struct AppNotice: Codable, Equatable, Identifiable, Sendable {
     public var alert: Bool
     /// A thread to open from the inbox.
     public var threadId: String?
+    /// The code to compare with the one on the other device. A card shows it on its own line
+    /// under `sentence`; `body` keeps it inside the text, for the system notification.
+    public var code: String?
 
     public init(id: String, kind: AppNoticeKind, title: String, body: String = "", source: String? = nil,
                 actions: [AppNoticeAction]? = nil, createdAt: Date = Date(), expiresAt: Date? = nil,
-                state: AppNoticeState = .pending, alert: Bool = true, threadId: String? = nil) {
+                state: AppNoticeState = .pending, alert: Bool = true, threadId: String? = nil,
+                code: String? = nil) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -154,7 +158,13 @@ public struct AppNotice: Codable, Equatable, Identifiable, Sendable {
         self.state = state
         self.alert = alert
         self.threadId = threadId
+        self.code = code
     }
+
+    static func compareBody(_ code: String) -> String { "Approve only if it shows code \(code)." }
+
+    /// The text of a card: without the code, which is on the next line.
+    var sentence: String { code == nil ? body : "Approve only if it shows this code." }
 
     /// Waits for the user: pending with at least one button.
     public var needsAnswer: Bool { state == .pending && !actions.isEmpty }

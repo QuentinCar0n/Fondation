@@ -99,8 +99,9 @@ public enum AppNoticeSources {
     public static func accountDeviceNotice(_ d: AccountDeviceRecord) -> AppNotice {
         AppNotice(id: d.approvalNoticeID, kind: .deviceApproval,
                   title: "\(d.name) wants to join your Fondation account",
-                  body: d.approvalCode.map { "Approve only if it shows code \($0)." } ?? d.approvalProblem ?? "",
-                  source: d.name, actions: d.approvalCode == nil ? [.deny] : nil, createdAt: d.createdAt)
+                  body: d.approvalCode.map(AppNotice.compareBody) ?? d.approvalProblem ?? "",
+                  source: d.name, actions: d.approvalCode == nil ? [.deny] : nil, createdAt: d.createdAt,
+                  code: d.approvalCode)
     }
 
     /// Answers for `d` as the notice shows it: `approve` signs those keys or asks again.
@@ -172,10 +173,10 @@ public enum AppNoticeSources {
     static func pairNotice(_ r: PairRequest, machine: String, now: Date = Date()) -> AppNotice {
         AppNotice(id: AppNoticeID.pairRequest(r.id), kind: .pairingRequest,
                   title: "\(r.device) wants to connect to \(machine)",
-                  body: r.codeToCompare.map { "Approve only if it shows code \($0)." }
+                  body: r.codeToCompare.map(AppNotice.compareBody)
                       ?? "Update Fondation on \(machine), then try approving again.",
                   source: r.device, actions: r.codeToCompare == nil ? [.deny] : nil, createdAt: now,
-                  expiresAt: now.addingTimeInterval(max(1, Double(r.remainingMs) / 1000)))
+                  expiresAt: now.addingTimeInterval(max(1, Double(r.remainingMs) / 1000)), code: r.codeToCompare)
     }
 
     /// The daemon requires its API token on these routes: the local daemon's token goes with the
@@ -193,11 +194,11 @@ public enum AppNoticeSources {
     public static func postSamples() {
         let c = NoticeCenter.shared
         c.post(AppNotice(id: AppNoticeID.pairRequest("sample"), kind: .pairingRequest,
-                         title: "Pixel 9 wants to connect to Studio", body: "Approve only if it shows code 120-554."))
+                         title: "Pixel 9 wants to connect to Studio", body: AppNotice.compareBody("120-554"), code: "120-554"))
         c.resolve(notice: AppNoticeID.pairRequest("sample"), outcome: AppNoticeAction.deny.id)
         c.post(AppNotice(id: AppNoticeID.accountDevice("sample", code: ""), kind: .deviceApproval,
                          title: "iPad wants to join your Fondation account",
-                         body: "Approve only if it shows code 783A-MRRV-TGP8-1.", source: "iPad")) { _ in true }
+                         body: AppNotice.compareBody("783A-MRRV-TGP8-1"), source: "iPad", code: "783A-MRRV-TGP8-1")) { _ in true }
         c.post(AppNotice(id: AppNoticeID.remoteDesktop("sample"), kind: .remoteDesktopConsent,
                          title: "Alex's iPhone wants to control this Mac",
                          body: "Through Fondation Connect. Screen, pointer and keyboard.")) { _ in true }

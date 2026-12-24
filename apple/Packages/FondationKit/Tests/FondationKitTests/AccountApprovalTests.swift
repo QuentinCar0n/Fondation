@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import FondationKit
 
@@ -307,6 +308,40 @@ import Testing
         await center.perform(AppNoticeAction.approve.id, on: second.approvalNoticeID)
         #expect(service.posts.count == 1)
     }
+
+    /// The code of a card is on its own line, whole: the sentence does not hold it. The system
+    /// notification has one text, so its body does.
+    @Test func aCardHasItsCodeApartFromTheSentence() throws {
+        let ipad = Self.keys()
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let record = try decoder.decode(AccountDeviceRecord.self, from: JSONSerialization.data(withJSONObject: Self.device(ipad)))
+        let r = AppNoticeSources.PairRequest(id: "r1", device: "iPhone", verificationCode: "120554", approvalCode: nil, remainingMs: 60000)
+        for (n, code) in [(AppNoticeSources.accountDeviceNotice(record), ipad.approvalCode),
+                          (AppNoticeSources.pairNotice(r, machine: "Studio"), "120554")] {
+            #expect(n.code == code)
+            #expect(n.sentence == "Approve only if it shows this code.")
+            #expect(n.body == "Approve only if it shows code \(code).")
+        }
+        // No code to compare: the sentence is the body.
+        let old = AppNoticeSources.PairRequest(id: "r2", device: "iPhone", verificationCode: "QYBE-BVNM", approvalCode: nil, remainingMs: 60000)
+        let update = AppNoticeSources.pairNotice(old, machine: "Studio")
+        #expect(update.code == nil)
+        #expect(update.sentence == update.body)
+    }
+
+    #if os(macOS)
+    /// One line at the usual sizes on an iPhone's width.
+    @Test func theCodeOfACardIsOnOneLine() {
+        func height(_ code: String?) -> CGFloat {
+            let n = AppNotice(id: "n", kind: .deviceApproval, title: "iPad wants to join your Fondation account",
+                              body: AppNotice.compareBody("783A-MRRV-TGP8-1"), code: code)
+            let card = AppNoticeCard(notice: n, center: NoticeCenter(defaults: UserDefaults(suiteName: "card.\(UUID().uuidString)")!), banner: true)
+            return NSHostingView(rootView: card.frame(width: 361).environment(\.noticeStaticRender, true)).fittingSize.height
+        }
+        #expect(height("783A-MRRV-TGP8-1") == height("1"))
+    }
+    #endif
 
     @Test func aMachinesRequestShowsThirteenCharactersOrAsksForAnUpdate() throws {
         func notice(_ fields: String) throws -> AppNotice {

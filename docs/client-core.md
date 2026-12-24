@@ -224,6 +224,57 @@ row.ShowDot = thread.markedUnread;
 `unread`: activity after the last visit (the iPhone's "Done"). `markedUnread`: set by hand, gone at the next
 visit (the Mac's dot). For a list read with `request`: `isThreadUnread(id, lastSeq)`.
 
+## Messages the user wrote: `MessageOutbox`, `sendTurn`
+
+A message has two ids, `runId` and `idempotencyKey`. The daemon runs it once as long as both stay the same.
+
+| Call | What the app keeps |
+| --- | --- |
+| `sendTurn` | A `failure` comes with the ids of the try (`runId`, `idempotencyKey` of `TurnSendResult`). Put them back in the `OutgoingTurn` as long as the text, the files and the options do not change; a changed message has none. |
+| `createThread` | The message goes to the thread of the receipt, which can be another than the `threadId` you gave. `PartialCreate` means the thread exists and the message did not go: keep the text and call `sendMessage` with the three ids of the error. |
+| `createThreadWith` | Open `threadId` of `NewThreadResult`. To try again after no answer, give the same `threadId` and `idempotencyKey`. |
+
+`MessageOutbox` does this for you, and keeps the message on the disk until the daemon has it:
+
+- `send` and `enqueue` refuse a message with no text and no file (`StateException.InvalidValue`, key `message`).
+- `take` ("Edit", "Delete") gives null when the message is gone **or on its way**: leave the composer as it is.
+- `takeRejected` gives the messages the daemon refused. `turn` is the whole message, with its files, its model
+  and its options. It is null for one kept by an older version, which has `text` only.
+- `outcome` of a send: `QUEUE` means no answer, the message goes by itself later; `FAIL` waits for "Retry" (with files, or after an error
+  of the daemon); `REFUSE` has left the outbox, and the app puts the text back.
+
+## Answers to approvals
+
+`ApprovalAnswers.answer` gives null when there is nothing to post: a `flush` that ran meanwhile has the result.
+
+A decision can be `ApprovalDecisionValue.Unknown`, a word of a newer daemon. It shows as "Answered", never as
+allowed. An app never sends it, and never turns a word it does not know (of a notification, for example)
+into an approval: it opens the request instead and says so.
+
+## Settings of the machine
+
+`MachineSettings.set`, `MachineValues.write` and `remove` keep the change on the device, then send it. `false` has two meanings:
+
+- the daemon did not answer: the change waits, still shows, and goes with the next `load` or `read`;
+- the daemon refused it: the change is dropped, and `current` or `cached` has the daemon's own value.
+
+`MachineValues.isPending` tells them apart. In both cases draw what `current` or `cached` says, not what was typed.
+Only the fields that changed are sent, so two devices can change two fields. Values under `provider-env.` wait
+in the `SecureStore`, never in the database: the store of the app must keep them until they are removed.
+
+## The word for the machine
+
+The texts of the core say "Mac" when the machine on screen runs macOS, and "computer" for any other system or
+before one is known. The core follows the machine by itself. For a text of the app, `machineWord(os)` gives the
+word and `machineText(text, os)` changes a sentence written with "Mac". A fixed text that shows without a
+machine says "computer" ("No computer connected").
+
+## Reconnection
+
+The delays are those of `ReconnectBackoff.swift`: a first try at once, then up to 2 s apart (8 s for the tunnel
+of the account). During the 15 s after a working link was lost, tries are at most 0.5 s apart, because that is
+most often a daemon that restarts. `Offline` can therefore last under a second: wait a little before a banner.
+
 ## Tests
 
 `cargo test -p fondation-client-core` runs against a real daemon in the test process, directly and through

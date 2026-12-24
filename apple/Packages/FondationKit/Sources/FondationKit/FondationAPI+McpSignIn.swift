@@ -32,6 +32,33 @@ public struct McpSignInState: Codable, Sendable, Equatable {
     }
 }
 
+extension McpServerConfig {
+    /// Whether the daemon keeps the secrets of this server when it is saved as `new`. They belong
+    /// to the address they were made for: the same scheme, host and port. Environment variables go
+    /// to a program on the machine, so they stay when its command changes.
+    public func keepsSecrets(in new: McpServerConfig) -> Bool {
+        guard transport == new.transport else { return false }
+        return transport != "http" || Self.origin(commandOrUrl) == Self.origin(new.commandOrUrl)
+    }
+
+    /// The same for the client secret, which belongs to its issuer. Without an issuer, the address
+    /// of the server names it.
+    public func keepsClientSecret(in new: McpServerConfig) -> Bool {
+        guard let old = oauth, let now = new.oauth, old.clientSecretSaved else { return false }
+        return old.clientId == now.clientId && old.issuer ?? "" == now.issuer ?? ""
+            && old.tokenEndpoint ?? "" == now.tokenEndpoint ?? ""
+            && (keepsSecrets(in: new) || !(now.issuer ?? "").isEmpty)
+    }
+
+    private static func origin(_ address: String) -> String {
+        let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let u = URLComponents(string: address), let scheme = u.scheme?.lowercased(), let host = u.host?.lowercased() else {
+            return address
+        }
+        return "\(scheme)://\(host):\(u.port ?? (scheme == "https" ? 443 : 80))"
+    }
+}
+
 extension FondationStoreViewModel {
     private func rawMcpServers() async throws -> [[String: Any]] {
         let (d, _) = try await session.data(from: baseURL.appendingPathComponent("api/mcp-servers"))
@@ -67,6 +94,26 @@ extension FondationStoreViewModel {
         cfg["enabled"] = false
         try? await saveRawMcpServer(cfg)
         await refreshAdminData()
+    }
+
+    /// Renames the server `from`: `cfg`, under its new name, takes its place in one step, and the
+    /// daemon keeps the secrets and the sign-in. nil when it is done, else what to tell the person.
+    public func renameMcpServer(_ from: String, to cfg: McpServerConfig) async -> String? {
+        var req = URLRequest(url: baseURL.appendingPathComponent("api/mcp-servers").appendingPathComponent(from))
+        req.httpMethod = "PUT"
+        req.timeoutInterval = 30
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONEncoder().encode(cfg)
+        guard let (d, resp) = try? await daemonData(for: req), let http = resp as? HTTPURLResponse else {
+            return "Couldn't reach this environment."
+        }
+        await refreshAdminData()
+        if http.statusCode == 200 { return nil }
+        // A daemon of an older version has no such route. Saving the new name there would leave
+        // two servers, and the new one without its secrets.
+        if http.statusCode == 405 { return "Update Fondation on this environment to rename a server." }
+        let said = (try? JSONSerialization.jsonObject(with: d) as? [String: Any])?["detail"] as? String
+        return said ?? "Something went wrong. Try again."
     }
 
     /// Étape 1 : adresse de la page d'autorisation à ouvrir dans le navigateur.

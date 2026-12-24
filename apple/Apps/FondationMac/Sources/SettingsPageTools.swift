@@ -81,7 +81,14 @@ struct ToolsSettingsPage: View {
                 loaded = true
             }
             .sheet(item: $editor) { d in McpServerEditor(draft: d, existing: store.mcpServers.map(\.name)) { cfg in
-                Task { await store.addMcpServer(cfg); await store.refreshMcpSignIns() }
+                var refused: String?
+                if let old = d.editingName, old != cfg.name {
+                    refused = await store.renameMcpServer(old, to: cfg)
+                } else {
+                    await store.addMcpServer(cfg)
+                }
+                if refused == nil { Task { await store.refreshMcpSignIns() } }
+                return refused
             } }
             .sheet(isPresented: Binding(get: { signingIn != nil }, set: { if !$0 { signingIn = nil } })) {
                 McpSignInSheet(server: signingIn ?? "") { Task { await store.refreshMcpSignIns() } }
@@ -375,6 +382,8 @@ struct McpEditorDraft: Identifiable {
     var args = ""
     var url = ""
     var editingName: String?
+    /// The server as the daemon keeps it, to know which saved secrets stay.
+    var stored: McpServerConfig?
     /// A server that is off stays off when it is edited.
     var enabled = true
     /// Réglages de l'agent que la copie ne garde pas (import depuis « Found in your agents »).
@@ -410,6 +419,7 @@ struct McpEditorDraft: Identifiable {
         args = m.args.joined(separator: "\n")
         url = m.transport == "http" ? m.commandOrUrl : ""
         editingName = m.name
+        stored = m
         enabled = m.enabled
         let source = m.transport == "http" ? m.headers : m.env
         variables = source.keys.sorted().map { k in
@@ -433,6 +443,15 @@ struct McpEditorDraft: Identifiable {
                               issuer: t(issuer), tokenEndpoint: t(tokenEndpoint),
                               clientSecretSaved: clientSecret.isEmpty && clientSecretSaved)
     }
+
+    /// Transport, address and client as they are now in the window.
+    private var target: McpServerConfig {
+        McpServerConfig(name: name, transport: kind == "http" ? "http" : "stdio", commandOrUrl: kind == "http" ? url : command,
+                        args: [], enabled: enabled, oauth: oauth)
+    }
+    /// A saved secret stays only at the address it was made for, under its own name.
+    func keepsSaved(_ v: McpVariable) -> Bool { v.keepsSaved && stored?.keepsSecrets(in: target) == true }
+    var keepsClientSecret: Bool { stored?.keepsClientSecret(in: target) == true }
 }
 
 /// Ligne « Header name / Value / Secret / Remove » du dialogue serveur.
@@ -460,8 +479,11 @@ struct McpServerEditor: View {
     @State var draft: McpEditorDraft
     /// Les erreurs des lignes n'apparaissent qu'après un Save refusé.
     @State private var showProblems = false
+    @State private var saving = false
+    /// Why the daemon refused. The sheet stays, with what the person typed.
+    @State private var refused: String?
     let existing: [String]
-    let onSave: (McpServerConfig) -> Void
+    let onSave: (McpServerConfig) async -> String?
 
     private var nameError: String? {
         let n = draft.name
@@ -477,7 +499,7 @@ struct McpServerEditor: View {
         let n = v.name.trimmingCharacters(in: .whitespaces)
         if n.isEmpty || n.contains(" ") { return "Give it a name without spaces." }
         if draft.variables.filter({ $0.name.trimmingCharacters(in: .whitespaces) == n }).count > 1 { return "This name is already used above." }
-        if v.value.isEmpty && !v.keepsSaved { return "Enter a value, or remove it." }
+        if v.value.isEmpty && !draft.keepsSaved(v) { return "Enter a value, or remove it." }
         return nil
     }
 
@@ -519,6 +541,7 @@ struct McpServerEditor: View {
             }
             variablesSection
             if draft.kind == "http" { registrationSection }
+            if let refused { Text(refused).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)) }
             HStack {
                 Spacer()
                 SButton("Cancel") { dismiss() }
@@ -531,10 +554,10 @@ struct McpServerEditor: View {
                     var secrets: [String] = []
                     for v in draft.variables {
                         let n = v.name.trimmingCharacters(in: .whitespaces)
-                        pairs[n] = v.keepsSaved && v.value.isEmpty ? "" : v.value
+                        pairs[n] = v.value
                         if v.sensitive { secrets.append(n) }
                     }
-                    onSave(McpServerConfig(
+                    let server = McpServerConfig(
                         name: draft.name,
                         transport: isHTTP ? "http" : "stdio",
                         commandOrUrl: isHTTP ? draft.url : draft.command.trimmingCharacters(in: .whitespaces),
@@ -544,10 +567,15 @@ struct McpServerEditor: View {
                         headers: isHTTP ? pairs : [:],
                         secretKeys: secrets,
                         oauth: draft.oauth
-                    ))
-                    dismiss()
+                    )
+                    saving = true
+                    Task {
+                        refused = await onSave(server)
+                        saving = false
+                        if refused == nil { dismiss() }
+                    }
                 }
-                .disabled(draft.name.isEmpty || nameError != nil)
+                .disabled(saving || draft.name.isEmpty || nameError != nil)
             }
         }
         .padding(20)
@@ -572,9 +600,9 @@ struct McpServerEditor: View {
                             .accessibilityLabel(http ? "Header name" : "Variable name")
                         Group {
                             if v.sensitive {
-                                SecureField(v.keepsSaved ? "Saved. Type to replace it." : "Value", text: $v.value)
+                                SecureField(draft.keepsSaved(v) ? "Saved. Type to replace it." : "Value", text: $v.value)
                             } else {
-                                TextField(v.keepsSaved ? "Saved. Type to replace it." : "Value", text: $v.value)
+                                TextField(draft.keepsSaved(v) ? "Saved. Type to replace it." : "Value", text: $v.value)
                             }
                         }
                         .textFieldStyle(.plain).textFont(12, design: .monospaced)
@@ -623,7 +651,7 @@ struct McpServerEditor: View {
                         .accessibilityLabel("Client ID")
                 }
                 field("Client secret") {
-                    SecureField(draft.clientSecretSaved ? "Saved. Type to replace it." : "Only if the client has one", text: $draft.clientSecret)
+                    SecureField(draft.keepsClientSecret ? "Saved. Type to replace it." : "Only if the client has one", text: $draft.clientSecret)
                         .textFieldStyle(.plain).textFont(12, design: .monospaced)
                         .padding(.horizontal, 8).frame(height: 28).sField()
                         .accessibilityLabel("Client secret")

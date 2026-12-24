@@ -1,4 +1,4 @@
-import FondationKit
+@testable import FondationKit
 import SwiftUI
 import XCTest
 @testable import FondationMobile
@@ -99,6 +99,85 @@ final class TimelineRowRecyclingTests: XCTestCase {
         XCTAssertEqual(row(at: shown[2].frame.minY + 1), 2)
     }
 
+    /// A turn is stopped, or ends, and the next message can leave at once (#7). The text of the answer comes from the
+    /// stream until the page has it: between the two, a layout pass gave the row the height of its first words, and that
+    /// height stayed. Played many times, with the page that comes at once, after a layout pass or a few frames later.
+    func testNoRowIsDrawnOverTheNextOneWhenATurnEnds() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let scroll = MobileTimelineScrollView(frame: window.bounds)
+        let coordinator = MobileTimelineCollection.Coordinator()
+        scroll.delegate = coordinator
+        coordinator.attach(scroll)
+        window.addSubview(scroll)
+        window.isHidden = false
+        let live = TimelineLiveStream.shared
+        defer { coordinator.teardown(); live.retain(threads: []); window.isHidden = true }
+
+        func item(_ id: String, _ ordinal: Int, updated: Int = 1, _ kind: [String: Any]) throws -> TurnItem {
+            try JSONDecoder().decode(TurnItem.self, from: JSONSerialization.data(withJSONObject: [
+                "id": id, "thread_id": "ends", "run_id": "r1", "ordinal": ordinal, "created_at_ms": 1, "updated_at_ms": updated, "kind": kind]))
+        }
+        let thread = try JSONDecoder().decode(ThreadSummary.self, from: JSONSerialization.data(withJSONObject: [
+            "id": "ends", "project_id": "p", "title": "Ends", "provider_instance_id": "claude", "runtime_mode": "auto",
+            "interaction_mode": "default", "run_state": ["kind": "running"], "is_side_chat": false, "last_seq": 1,
+            "pending_approvals": 0, "diff_added": 0, "diff_removed": 0, "updated_at_ms": 1] as [String: Any]))
+        let whole = (1...12).map { "Step \($0) done." }.joined(separator: " ")
+
+        coordinator.apply(rows([("top", 1)]))
+        settle(scroll)
+        var wrong: [String] = []
+        for round in 0..<24 {
+            let ask = try item("ask\(round)", 1, ["type": "user_message", "text": "Write"])
+            let step = try item("step\(round)", 2, ["type": "command_execution", "command": "ls", "exit_code": 0])
+            func answer(_ text: String, _ updated: Int, streaming: Bool) throws -> TurnItem {
+                try item("answer\(round)", 3, updated: updated, ["type": "assistant_message", "text": text, "streaming": streaming])
+            }
+            let next = try item("next\(round)", 4, ["type": "user_message", "text": "Stop, do this first"])
+            func show(_ answer: TurnItem, running: Bool, next: TurnItem? = nil) {
+                let items = [ask, step, answer] + (next.map { [$0] } ?? [])
+                coordinator.apply(MobileTimelineRows(rows: items.enumerated().map {
+                    .block($1.id, index: $0, lead: $0 == 1 ? WorkedForRow.touchLead : 0)
+                }, content: { i in
+                    let row = i == 1
+                        ? AnyView(WorkedForRow(items: [step], durationMs: 900, running: running, render: { _ in AnyView(EmptyView()) }))
+                        : AnyView(TurnItemRow(item: items[i], callbacks: TurnItemCallbacks()))
+                    return AnyView(row.frame(width: 376, alignment: .leading).frame(maxWidth: .infinity)
+                        .environment(\.timelineMobileActions, true).environment(\.timelineLatestAssistantId, answer.id))
+                }, token: { MobileTimelineToken(items: [items[$0]], running: running) }))
+            }
+            // The page holds the first words, the stream the rest.
+            let first = try answer("Step 1 done.", 1, streaming: true)
+            let page = TimelinePage(thread: thread, items: [ask, step, first], hasEarlier: false, gapBeforeOrdinal: nil, totalItems: 3)
+            show(first, running: true)
+            frames(3)
+            XCTAssertTrue(live.absorb(try answer(whole, 2, streaming: true), current: page))
+            live.flush()
+            frames(3)
+
+            let last = try answer(whole, 3, streaming: false)
+            XCTAssertFalse(live.absorb(last, current: page))
+            switch round % 4 {
+            case 0: break
+            case 1: scroll.layoutIfNeeded()
+            case 2: views(scroll).forEach { $0.setNeedsLayout() }; scroll.layoutIfNeeded(); CATransaction.flush()
+            default: RunLoop.main.run(until: Date().addingTimeInterval(Double(round) / 1000))
+            }
+            show(last, running: false)
+            if round % 8 >= 4 { show(last, running: false, next: next) }
+            frames(5)
+
+            let shown = views(scroll)
+            for (i, row) in shown.enumerated() {
+                let real = row.systemLayoutSizeFitting(CGSize(width: 400, height: UIView.layoutFittingCompressedSize.height),
+                                                       withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+                if abs(row.frame.height - real) > 1.5 { wrong.append("round \(round), row \(i): \(row.frame.height) pt for \(real) pt") }
+            }
+            if shown.count != (round % 8 >= 4 ? 4 : 3) { wrong.append("round \(round): \(shown.count) rows") }
+            coordinator.apply(MobileTimelineRows(rows: []))
+        }
+        XCTAssertEqual(wrong, [])
+    }
+
     private func rows(_ list: [(id: String, height: CGFloat)]) -> MobileTimelineRows {
         MobileTimelineRows(rows: list.enumerated().map { .block($1.id, index: $0) },
                            content: { i in AnyView(Color.gray.frame(height: list[i].height)) })
@@ -111,6 +190,11 @@ final class TimelineRowRecyclingTests: XCTestCase {
             scroll.layoutIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
+    }
+
+    /// A few frames, as the app draws them: no layout pass of the test's own.
+    private func frames(_ count: Int) {
+        for _ in 0..<count { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
     }
 
     /// Heights of the rows on screen, from top to bottom (the scroll indicators are not rows).

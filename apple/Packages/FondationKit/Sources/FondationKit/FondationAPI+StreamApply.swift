@@ -261,6 +261,9 @@ public final class TimelineLiveStream {
     private(set) var entries: [String: Entry] = [:] {
         didSet { liveTexts = entries.values.map(\.text) }
     }
+    /// Last text of the replies that ended here. The page takes it in the same update, but a row can be laid out
+    /// between the two: without it, the row went back to the first words of its reply, one line high (#7).
+    private var ended: [String: Entry] = [:]
     /// Newest snapshot per item not shown yet.
     @ObservationIgnored private(set) var pending: [String: Entry] = [:]
     @ObservationIgnored private var flushTask: Task<Void, Never>?
@@ -271,14 +274,14 @@ public final class TimelineLiveStream {
 
     /// The text to show for `item`: the newest of the streamed snapshot and the item itself.
     public func text(for item: TurnItem) -> String {
-        if let e = entries[item.id], e.updatedAtMs >= item.updatedAtMs { return e.text }
+        if let e = entries[item.id] ?? ended[item.id], e.updatedAtMs >= item.updatedAtMs { return e.text }
         return item.kind.text ?? ""
     }
 
     /// The newest text held for streaming reply `id` shown as `shown`: pending, then shown, then the page's.
     func latestText(id: String, shown: TurnItem) -> String {
         if let p = pending[id], p.updatedAtMs >= shown.updatedAtMs { return p.text }
-        if let e = entries[id], e.updatedAtMs >= shown.updatedAtMs { return e.text }
+        if let e = entries[id] ?? ended[id], e.updatedAtMs >= shown.updatedAtMs { return e.text }
         return shown.kind.text ?? ""
     }
 
@@ -303,7 +306,13 @@ public final class TimelineLiveStream {
               shown.kind.type == "assistant_message", shown.kind.streaming == true else {
             // The page changes now: what is pending lands first, so nothing shows out of order.
             flush()
-            if entries[id] != nil { entries[id] = nil }
+            if entries[id] != nil {
+                if type == "assistant_message", streaming != true, let text {
+                    if ended.count >= Self.maxEntries { ended.removeAll() }
+                    ended[id] = Entry(text: text, updatedAtMs: updatedAtMs, threadId: threadId)
+                }
+                entries[id] = nil
+            }
             return false
         }
         let previous = pending[id]?.updatedAtMs ?? entries[id]?.updatedAtMs ?? shown.updatedAtMs
@@ -336,6 +345,9 @@ public final class TimelineLiveStream {
         if pending.isEmpty, flushTask != nil { flushTask?.cancel(); flushTask = nil }
         if entries.contains(where: { !threads.contains($0.value.threadId) }) {
             entries = entries.filter { threads.contains($0.value.threadId) }
+        }
+        if ended.contains(where: { !threads.contains($0.value.threadId) }) {
+            ended = ended.filter { threads.contains($0.value.threadId) }
         }
     }
 

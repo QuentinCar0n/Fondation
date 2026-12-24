@@ -55,6 +55,23 @@ struct LiveStreamCoalescingTests {
         #expect(!live.isStreamingText("Hello wor"))
     }
 
+    /// The row reads its text here until the page changes. It went back to the first words of the page's copy for one
+    /// layout, one line high, and the next row was drawn over the answer (#7).
+    @Test func aReplyThatEndsNeverGoesBackToItsFirstWords() {
+        let live = TimelineLiveStream()
+        let shown = Self.item("c6", ordinal: 1, updated: 1, text: "Step 1", streaming: true)
+        let p = Self.page([shown])
+        #expect(live.absorb(Self.item("c6", ordinal: 1, updated: 2, text: "Step 1. Step 2", streaming: true), current: p))
+        live.flush()
+        #expect(!live.absorb(Self.item("c6", ordinal: 1, updated: 3, text: "Step 1. Step 2. End.", streaming: false), current: p))
+        #expect(live.text(for: shown) == "Step 1. Step 2. End.")
+        #expect(live.latestText(id: "c6", shown: shown) == "Step 1. Step 2. End.")
+        #expect(!live.isStreamingText("Step 1. Step 2. End."), "its parse is finished and kept")
+        // Another chat is open: nothing of this one is held.
+        live.retain(threads: ["other"])
+        #expect(live.text(for: shown) == "Step 1")
+    }
+
     @Test func aNonTextEventLandsThePendingTextFirst() {
         let live = TimelineLiveStream()
         let a = Self.item("c3", ordinal: 1, updated: 1, text: "", streaming: true)

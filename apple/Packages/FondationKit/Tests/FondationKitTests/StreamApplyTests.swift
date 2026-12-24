@@ -51,7 +51,7 @@ struct StreamApplyTests {
         #expect(live.text(for: shown) == "Hello")
         #expect(!live.absorb(Self.item("s", ordinal: 1, updated: 3, text: "Hello!", streaming: false), current: p),
                 "the final text goes to the page")
-        #expect(live.text(for: shown) == "He", "the snapshot is forgotten once the page takes over")
+        #expect(live.text(for: shown) == "Hello!", "the snapshot is forgotten, and the row never goes back to its first words (#7)")
         #expect(!live.absorb(Self.item("n", ordinal: 2, updated: 1, streaming: true), current: p), "a new reply is appended to the page")
     }
 }

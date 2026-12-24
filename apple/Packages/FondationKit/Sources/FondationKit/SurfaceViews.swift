@@ -1018,6 +1018,7 @@ public struct FilesExplorerView: View {
     }
 
     private var pid: String? { store.activeProject?.id }
+    private var shown: FileContent? { store.shownFile(in: pid) }
 
     private func load(_ path: String) async {
         guard let pid else { return }
@@ -1029,7 +1030,7 @@ public struct FilesExplorerView: View {
         children = [:]
         await load("")
         for d in dirs.sorted() { await load(d) }
-        if let f = store.selectedFileContent, let pid {
+        if let f = shown, let pid {
             await store.readFile(projectId: pid, path: f.path)
             if Self.isImage(f.path) || Self.isPDF(f.path) || DocumentPreviewKind.of(f.path) != nil { await loadImage(f.path) }
         }
@@ -1072,13 +1073,14 @@ public struct FilesExplorerView: View {
         reading = path
         Task {
             await store.readFile(projectId: pid, path: path)
-            if reading == path { reading = nil }
-            guard store.selectedFileContent?.path == path else {
+            guard reading == path, pid == self.pid else { return } // another file or project was opened meanwhile
+            reading = nil
+            guard shown?.path == path else {
                 showFileToast("Could not read file")
                 return
             }
             // Binaires sans aperçu dédié : octets bruts pour la vue hexadécimale.
-            if Self.isImage(path) || Self.isPDF(path) || DocumentPreviewKind.of(path) != nil || store.selectedFileContent?.isBinary == true {
+            if Self.isImage(path) || Self.isPDF(path) || DocumentPreviewKind.of(path) != nil || shown?.isBinary == true {
                 await loadImage(path)
             } else { imageData = nil }
         }
@@ -1100,14 +1102,14 @@ public struct FilesExplorerView: View {
     private func loadImage(_ path: String) async {
         guard let pid else { return }
         imageLoading = true
-        imageData = await store.readFileData(projectId: pid, path: path)
+        let data = await store.readFileData(projectId: pid, path: path)
         imageLoading = false
+        if pid == self.pid, shown?.path == path { imageData = data }
     }
 
     /// Ouvre le dossier dans l'arbre : ferme l'aperçu et déplie chaque parent.
     private func browse(to dir: String) {
-        store.selectedFileContent = nil
-        store.closeUntouchedFileEdits()
+        store.closeFile()
         query = ""
         let parts = dir.split(separator: "/").map(String.init)
         Task {
@@ -1126,7 +1128,7 @@ public struct FilesExplorerView: View {
         VStack(spacing: 0) {
             searchBar
             Rectangle().fill(FStyle.divider(scheme)).frame(height: 1)
-            if let file = store.selectedFileContent {
+            if let file = shown {
                 if explorerBeside {
                     HStack(spacing: 0) {
                         ScrollView {
@@ -1169,7 +1171,7 @@ public struct FilesExplorerView: View {
                     .overlay(Capsule().stroke(FStyle.border(scheme), lineWidth: 1))
                     .padding(.bottom, 14)
                     .transition(.opacity)
-            } else if reading != nil && store.selectedFileContent?.path != reading {
+            } else if reading != nil && shown?.path != reading {
                 HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Checking file access...") }
                     .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.horizontal, 12).padding(.vertical, 6)
@@ -1179,11 +1181,11 @@ public struct FilesExplorerView: View {
         }
         .task(id: pid) {
             children = [:]
-            expandedDirs = []
-            nameHits = []
+            (expandedDirs, nameHits, reading) = ([], [], nil)
+            store.showFiles(of: pid)
             await load("")
         }
-        .onChange(of: store.selectedFileContent?.path) { _, _ in renderRich = true }
+        .onChange(of: shown?.path) { _, _ in renderRich = true }
         .task(id: query) {
             contentSearched = false
             store.fileSearchHits = []
@@ -1219,7 +1221,7 @@ public struct FilesExplorerView: View {
             }
             .help(expandedDirs.isEmpty ? "Expand all folders" : "Collapse all folders")
             .accessibilityLabel(expandedDirs.isEmpty ? "Expand all folders" : "Collapse all folders")
-            .disabled(store.selectedFileContent != nil || !query.isEmpty)
+            .disabled(shown != nil || !query.isEmpty)
         }
         .padding(.leading, 14).padding(.trailing, 8)
         .frame(minHeight: 40)
@@ -1419,7 +1421,7 @@ public struct FilesExplorerView: View {
         let e = row.entry
         let open = expandedDirs.contains(e.path)
         let hidden = e.name.hasPrefix(".")
-        let selected = store.selectedFileContent?.path == e.path
+        let selected = shown?.path == e.path
         return Button {
             if e.isDir {
                 if open { expandedDirs.remove(e.path) } else {
@@ -1459,7 +1461,7 @@ public struct FilesExplorerView: View {
     // MARK: Aperçu
 
     private var findMatches: [Int] {
-        guard showFind, !findText.isEmpty, let f = store.selectedFileContent else { return [] }
+        guard showFind, !findText.isEmpty, let f = shown else { return [] }
         return f.content.components(separatedBy: "\n").enumerated()
             .filter { $0.element.localizedCaseInsensitiveContains(findText) }
             .map(\.offset)

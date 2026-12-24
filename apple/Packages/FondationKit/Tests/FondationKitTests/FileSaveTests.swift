@@ -10,6 +10,9 @@ extension ChatReliabilityClientTests {
             let s = ChatReliabilityClientTests().store()
             let file = FileContent(path: "a.txt", content: "old", sizeBytes: 3, isBinary: false)
             s.selectedFileContent = file
+            s.selectedFileProjectId = "p1"
+            s.fileTarget = FileTarget(projectId: "p1", path: "a.txt")
+            s.filesProjectId = "p1"
             s.startFileEdit(projectId: "p1", file: file)
             let edit = s.fileEdit(projectId: "p1", path: "a.txt")!
             edit.text = "typed"
@@ -120,6 +123,61 @@ extension ChatReliabilityClientTests {
             #expect(puts() == 0)
             #expect(disk.text == "old", "the file on the machine is whole")
         }
+
+        // MARK: Another project comes on screen
+
+        @Test func anotherProjectClosesThePreviewAndKeepsTheTypedWords() async {
+            let (s, edit) = editor(FileSaveDisk())
+            #expect(s.shownFile(in: "p1") != nil)
+            #expect(s.shownFile(in: "p2") == nil, "never the file of the project before, not even for one frame")
+            s.showFiles(of: "p2")
+            #expect(s.selectedFileContent == nil)
+            await s.readFile(projectId: "p2", path: "a.txt")
+            #expect(s.shownFile(in: "p2")?.content == "other")
+            #expect(s.fileEdit(projectId: "p2", path: "a.txt") == nil, "the same path, another file")
+            s.showFiles(of: "p1")
+            #expect(s.shownFile(in: "p1")?.path == "a.txt", "the words are on screen again")
+            #expect(s.fileEdit(projectId: "p1", path: "a.txt") === edit)
+            #expect(edit.text == "typed")
+        }
+
+        @Test func anotherProjectClosesAnEditorWhereNothingWasTyped() {
+            let (s, edit) = editor(FileSaveDisk())
+            edit.text = "old"
+            s.showFiles(of: "p2")
+            s.showFiles(of: "p1")
+            #expect(s.fileEdits.isEmpty)
+            #expect(s.selectedFileContent == nil)
+        }
+
+        @Test func aSaveGoesToTheProjectTheFileWasOpenedFrom() async {
+            let disk = FileSaveDisk()
+            let (s, edit) = editor(disk)
+            s.showFiles(of: "p2")
+            await s.readFile(projectId: "p2", path: "a.txt")
+            await s.saveFileEdit(edit)
+            #expect(disk.text == "typed")
+            #expect(ChatReliabilityStub.sent().filter { $0.method == "PUT" }.map(\.path) == ["/api/projects/p1/file"])
+            #expect(s.fileEdits.isEmpty)
+            #expect(s.shownFile(in: "p2")?.content == "other", "the save does not change the file on screen")
+        }
+
+        @Test func aLateReadOfTheProjectBeforeIsDropped() async {
+            let (s, _) = editor(FileSaveDisk())
+            s.fileTarget = nil
+            let late = Task { await s.readFile(projectId: "p1", path: "a.txt") }
+            while s.fileTarget == nil { await Task.yield() }
+            s.showFiles(of: "p2")
+            await late.value
+            #expect(s.selectedFileContent == nil)
+        }
+
+        @Test func theSameProjectAgainOrNoneChangesNothing() {
+            let (s, edit) = editor(FileSaveDisk())
+            for id in ["p1", nil, "p1"] { s.showFiles(of: id) }
+            #expect(s.shownFile(in: "p1")?.content == "old")
+            #expect(s.fileEdits.first === edit)
+        }
     }
 }
 
@@ -130,6 +188,8 @@ final class FileSaveDisk: @unchecked Sendable {
     var status = 200
 
     func answer(_ sent: ChatReliabilityStub.Sent) -> (Int, Data) {
+        // The other project has a file at the same path.
+        if sent.path == "/api/projects/p2/file", sent.method == "GET" { return (200, Self.file("other")) }
         guard sent.path == "/api/projects/p1/file" else { return (404, Data()) }
         if sent.method == "PUT" {
             guard status == 200 else { return (status, Data("Permission denied".utf8)) }

@@ -35,6 +35,12 @@ extension FileContent {
     }
 }
 
+/// A file of a project: the same path in another project is another file.
+struct FileTarget: Equatable {
+    let projectId: String
+    let path: String
+}
+
 extension FondationStoreViewModel {
     /// The editor open on this file, if any.
     public func fileEdit(projectId: String?, path: String) -> FileEdit? {
@@ -44,6 +50,34 @@ extension FondationStoreViewModel {
     public func startFileEdit(projectId: String, file: FileContent) {
         guard file.editRefusal == nil, fileEdit(projectId: projectId, path: file.path) == nil else { return }
         fileEdits.append(FileEdit(projectId: projectId, file: file))
+    }
+
+    /// The file on screen in the files of this project. The active project follows the chat, so an
+    /// opened file can belong to the project before.
+    public func shownFile(in projectId: String?) -> FileContent? {
+        projectId != nil && selectedFileProjectId == projectId ? selectedFileContent : nil
+    }
+
+    /// Closes the preview. Typed words stay in `fileEdits`.
+    public func closeFile() {
+        selectedFileContent = nil
+        selectedFileProjectId = nil
+        fileTarget = nil
+        closeUntouchedFileEdits()
+    }
+
+    /// The files of another project come on screen: the file of the project before closes. A file of
+    /// this project with words not saved yet opens again on them.
+    public func showFiles(of projectId: String?) {
+        guard let projectId, projectId != filesProjectId else { return }
+        filesProjectId = projectId
+        guard selectedFileProjectId != projectId else { return }
+        closeFile()
+        guard let edit = fileEdits.last(where: { $0.projectId == projectId }) else { return }
+        selectedFileContent = FileContent(path: edit.path, content: edit.savedText,
+                                          sizeBytes: UInt64(edit.savedText.utf8.count), isBinary: false)
+        selectedFileProjectId = projectId
+        fileTarget = FileTarget(projectId: projectId, path: edit.path)
     }
 
     public func cancelFileEdit(_ edit: FileEdit) {
@@ -72,8 +106,8 @@ extension FondationStoreViewModel {
             return
         }
         edit.savedText = sent
-        // Read again only the file on screen: another one may have been opened meanwhile.
-        if selectedFileContent?.path == edit.path { await readFile(projectId: edit.projectId, path: edit.path) }
+        // Read again only the file on screen: another file or project may have been opened meanwhile.
+        if fileTarget == FileTarget(projectId: edit.projectId, path: edit.path) { await readFile(projectId: edit.projectId, path: edit.path) }
         if edit.text == sent { cancelFileEdit(edit) }
     }
 

@@ -113,6 +113,11 @@ public final class FondationStoreViewModel {
     public var currentDirPath: String = ""
     public var fileEntries: [FileEntry] = []
     public var selectedFileContent: FileContent?
+    /// The project `selectedFileContent` was read from, the file asked for last, and the project
+    /// whose files were on screen last (FondationAPI+FileSave.swift).
+    var selectedFileProjectId: String?
+    @ObservationIgnored var fileTarget: FileTarget?
+    @ObservationIgnored var filesProjectId: String?
     /// Files being edited and not saved yet (FondationAPI+FileSave.swift).
     public var fileEdits: [FileEdit] = []
     public var fileSearchHits: [ContentSearchMatch] = []
@@ -1458,12 +1463,19 @@ public final class FondationStoreViewModel {
     }
 
     public func readFile(projectId: String, path: String) async {
+        let target = FileTarget(projectId: projectId, path: path)
+        fileTarget = target
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/projects/\(projectId)/file"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "path", value: path)]
         if let url = comps?.url,
            let (data, _) = try? await daemonData(from: url),
            let content = try? JSONDecoder().decode(FileContent.self, from: data) {
+            // Another file or project was opened meanwhile.
+            guard fileTarget == target else { return }
             selectedFileContent = content
+            selectedFileProjectId = projectId
+        } else if fileTarget == target {
+            fileTarget = selectedFileContent.flatMap { f in selectedFileProjectId.map { FileTarget(projectId: $0, path: f.path) } }
         }
     }
 

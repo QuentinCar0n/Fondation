@@ -126,7 +126,7 @@ private struct MacOutboxLine: View {
     private var split: (reference: ArtifactReference?, rest: String) { ArtifactReference.extract(message.text) }
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) { // not a Group: with nothing in it yet, its task never ran and the line never came (#16)
             if state != .sending || late {
                 HStack(spacing: 8) {
                     Image(systemName: state == .failed ? "exclamationmark.circle.fill" : "clock")

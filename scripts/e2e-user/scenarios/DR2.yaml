@@ -31,6 +31,7 @@ steps:
   - mac: { type: "fd.composer.field", text: "/echo away ${uid}" }
   - mac: { key: "return" }
   - sleep: 1500
+  - mac: { visible: "fd.message.outbox", timeout_ms: 2000 }
   - mac: { screenshot: "DR2-sent-while-away" }
   - mac: { value: "fd.composer.field", equals: "", timeout_ms: 2000 }
   - mac: { tap: "fd.sidebar.thread.${other}" }

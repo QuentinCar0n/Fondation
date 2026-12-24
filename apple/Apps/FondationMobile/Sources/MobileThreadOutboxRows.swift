@@ -76,9 +76,12 @@ private struct MobileOutboxBubble: View {
     private var split: (reference: ArtifactReference?, rest: String) { ArtifactReference.extract(message.text) }
 
     var body: some View {
-        Group {
+        VStack(alignment: .trailing, spacing: 0) { // not a Group: with nothing in it yet, its task never ran and the row never came (#16)
             if shown {
-                if state == .failed { failedRow } else { row }
+                Group { if state == .failed { failedRow } else { row } }
+                    .accessibilityIdentifier("fd.message.outbox")
+                    .accessibilityValue(state.rawValue)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
         .task(id: message.sendState) {
@@ -88,8 +91,6 @@ private struct MobileOutboxBubble: View {
             if !Task.isCancelled { withAnimation(.easeOut(duration: 0.18)) { shown = true } }
         }
         .transition(.opacity.combined(with: .move(edge: .bottom)))
-        .accessibilityIdentifier("fd.message.outbox")
-        .accessibilityValue(state.rawValue)
     }
 
     // MARK: Bubble

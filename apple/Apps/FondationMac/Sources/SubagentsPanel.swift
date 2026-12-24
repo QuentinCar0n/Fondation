@@ -24,8 +24,7 @@ struct SubagentsPanelView: View {
     @State private var openId: String?
     @State private var collapsed: Set<String> = []
     @State private var hovered: String?
-    @State private var stopped: Set<String> = []
-    @State private var page: TimelinePage?
+    @State private var followed = FollowedThread()
 
     /// Données de démonstration pour les preuves (FONDATION_SUBAGENTS_TEST=1), sans agent réel.
     static var testSubagents: [ThreadSummary] {
@@ -46,8 +45,8 @@ struct SubagentsPanelView: View {
         return rows.compactMap { try? JSONDecoder().decode(ThreadSummary.self, from: Data($0.utf8)) }
     }
 
-    private func isStopped(_ t: ThreadSummary) -> Bool { stopped.contains(t.id) }
-    private func isRunning(_ t: ThreadSummary) -> Bool { t.runState.isWorking && !isStopped(t) }
+    /// It has not ended: working, waiting for you, for its turn or for a slot, or paused. It can be stopped.
+    private func canStop(_ t: ThreadSummary) -> Bool { runState(t).canStop }
     private func isFailed(_ t: ThreadSummary) -> Bool { t.runState.kind == "failed" || t.runState.kind == "error" }
     /// The agent's card in the open chat: it knows "Waiting for a slot" and "Paused" (#12).
     private func card(_ t: ThreadSummary) -> SubagentCard? {
@@ -55,12 +54,16 @@ struct SubagentsPanelView: View {
     }
     private func canRetry(_ t: ThreadSummary) -> Bool { card(t)?.canRetry ?? isFailed(t) }
 
+    /// The workflow an agent belongs to. The agents of a chat share a group name, but no workflow.
+    private func workflow(_ t: ThreadSummary) -> String? { t.linkOrigin == "delegate" ? nil : t.groupName }
+
     private var groups: [(name: String?, members: [ThreadSummary])] {
         var order: [String?] = []
         var map: [String: [ThreadSummary]] = [:]
         for s in subagents {
-            let k = s.groupName ?? ""
-            if map[k] == nil { order.append(s.groupName); map[k] = [] }
+            let group = workflow(s)
+            let k = group ?? ""
+            if map[k] == nil { order.append(group); map[k] = [] }
             map[k]?.append(s)
         }
         return order.map { ($0, map[$0 ?? ""] ?? []) }
@@ -81,7 +84,6 @@ struct SubagentsPanelView: View {
         .onChange(of: SubagentPanelRoute.shared.pendingId, initial: true) { _, id in
             guard let id else { return }
             SubagentPanelRoute.shared.pendingId = nil
-            page = nil
             openId = id
         }
     }
@@ -112,7 +114,7 @@ struct SubagentsPanelView: View {
 
     private func groupHeader(_ name: String, members: [ThreadSummary]) -> some View {
         let open = !collapsed.contains(name)
-        let running = members.filter(isRunning).count
+        let running = members.filter(\.runState.isWorking).count
         return HStack(spacing: 6) {
             Button { if open { collapsed.insert(name) } else { collapsed.remove(name) } } label: {
                 HStack(spacing: 6) {
@@ -126,7 +128,7 @@ struct SubagentsPanelView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(open ? "Collapse \(name)" : "Expand \(name)")
-            if running > 0 {
+            if members.contains(where: canStop) {
                 iconButton("stop.fill", help: "Stop entire workflow", label: "Stop workflow \(name)", destructive: true, visible: hovered == "g:" + name) {
                     stopWorkflow(members)
                 }
@@ -151,7 +153,7 @@ struct SubagentsPanelView: View {
             .accessibilityValue(statusText(t))
             let show = hovered == t.id
             iconButton("arrow.up.left.and.arrow.down.right", help: "Open in main view", label: "Open in main view", visible: show) { onOpenInMainView(t) }
-            if isRunning(t) {
+            if canStop(t) {
                 iconButton("stop.fill", help: "Stop subagent", label: "Stop subagent \(t.title)", destructive: true, visible: show) { stop(t) }
             }
             if canRetry(t) {
@@ -174,17 +176,17 @@ struct SubagentsPanelView: View {
     private func detail(_ t: ThreadSummary) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                iconButton("chevron.left", help: "Back to subagents", label: "Back to subagents") { openId = nil; page = nil }
+                iconButton("chevron.left", help: "Back to subagents", label: "Back to subagents") { openId = nil }
                 statusGlyph(t)
-                Text(t.title).textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                Text(AgentRunText.cleanTitle(t.title, role: nil)).textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                 Spacer(minLength: 4)
                 iconButton("arrow.up.left.and.arrow.down.right", help: "Open in main view", label: "Open in main view") { onOpenInMainView(t) }
-                if isRunning(t) {
+                if canStop(t) {
                     iconButton("stop.fill", help: "Stop subagent", label: "Stop subagent", destructive: true) { stop(t) }
                 }
-                if let w = t.groupName {
-                    let members = subagents.filter { $0.groupName == w }
-                    if members.contains(where: isRunning) {
+                if let w = workflow(t) {
+                    let members = subagents.filter { workflow($0) == w }
+                    if members.contains(where: canStop) {
                         iconButton("stop.circle", help: "Stop entire workflow", label: "Stop entire workflow", destructive: true) { stopWorkflow(members) }
                     }
                 }
@@ -194,41 +196,36 @@ struct SubagentsPanelView: View {
             Rectangle().fill(FStyle.border(scheme)).frame(height: 1)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(page?.items ?? []) { item in
-                        TurnItemRow(item: item, liveCommandOutput: nil, callbacks: TurnItemCallbacks())
+                    if let page = followed.page, page.thread.id == t.id {
+                        ForEach(page.items) { FollowedThreadItem(item: $0, store: store) }
+                        FollowedLiveRow(page: page, store: store)
+                    } else if followed.failed {
+                        Text("Couldn't load this chat.").textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                     }
                 }
                 .padding(16)
             }
+            .flatTimeline(followed.page, store: store)
             Text("Read only. These subagents cannot take messages.")
                 .textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(maxWidth: .infinity).padding(10)
         }
-        .task(id: t.id) { await load(t.id) }
+        .task(id: FollowedThread.Key(threadId: t.id, summary: t)) { await followed.follow(t.id, store: store) }
     }
 
     // MARK: Actions
 
     private func open(_ t: ThreadSummary) { openId = t.id }
 
-    private func load(_ id: String) async {
-        let url = store.baseURL.appendingPathComponent("api/threads/\(id)")
-        if let (data, _) = try? await DaemonClient.shared.data(from: url) {
-            page = try? JSONDecoder().decode(TimelinePage.self, from: data)
-        }
-    }
-
     private func stop(_ t: ThreadSummary) {
-        stopped.insert(t.id)
         Task { await store.cancelRun(threadId: t.id) }
     }
 
     private func stopWorkflow(_ members: [ThreadSummary]) {
-        for m in members where isRunning(m) { stop(m) }
+        for m in members where canStop(m) { stop(m) }
     }
 
     private func retry(_ t: ThreadSummary) {
-        stopped.remove(t.id)
         Task {
             if t.linkOrigin == "delegate" {
                 // Its task again, in a new agent.
@@ -243,7 +240,6 @@ struct SubagentsPanelView: View {
     // MARK: Rendu
 
     private func statusText(_ t: ThreadSummary) -> String {
-        if isStopped(t) { return "Stopped" }
         if let card = card(t) {
             return AgentRunText.status(card.state, startedAt: nil, endedAt: nil, now: Date(), note: card.note)
         }
@@ -257,8 +253,7 @@ struct SubagentsPanelView: View {
     }
 
     private func runState(_ t: ThreadSummary) -> AgentRunState {
-        if isStopped(t) { return .stopped }
-        return card(t)?.state ?? AgentRunState(t)
+        card(t)?.state ?? AgentRunState(t)
     }
 
     private func endedAt(_ t: ThreadSummary) -> Date? {
@@ -267,15 +262,7 @@ struct SubagentsPanelView: View {
     }
 
     @ViewBuilder private func statusGlyph(_ t: ThreadSummary) -> some View {
-        if isRunning(t) {
-            FondationProcessingMark(size: 15, color: FStyle.textMuted(scheme)).frame(width: 14, height: 14)
-        } else if isFailed(t) && !isStopped(t) {
-            Image(systemName: "exclamationmark.circle").glyphFont(12).foregroundStyle(FStyle.stop).frame(width: 14)
-        } else if isStopped(t) {
-            Image(systemName: "stop.circle").glyphFont(12).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 14)
-        } else {
-            Image(systemName: "checkmark.circle").glyphFont(12).foregroundStyle(FStyle.done).frame(width: 14)
-        }
+        AgentRunGlyph(state: runState(t)).frame(width: 16)
     }
 
     private func iconButton(_ symbol: String, help: String, label: String, destructive: Bool = false, visible: Bool = true,

@@ -4135,12 +4135,13 @@ public struct SideChatView: View {
                         TurnItemRow(
                             item: item,
                             liveCommandOutput: item.kind.commandId.flatMap { store.commandOutputs[$0] },
-                            callbacks: sideCallbacks
+                            callbacks: store.rowCallbacks(threadId: store.sideChatThreadId)
                         ).environment(\.mediaHost, store.baseURL)
                     }
                 }
                 .modifier(SideChatLiveRow(store: store)).padding(16)
             }
+            .flatTimeline(store.sideChatPage, store: store)
 
             composer
                 .padding(.horizontal, 12)
@@ -4237,19 +4238,6 @@ public struct SideChatView: View {
         .padding(12)
         .background(FStyle.composerBg(scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
-    }
-
-    /// Callbacks des items du side chat, adressés au thread du side chat (pas au thread principal).
-    private var sideCallbacks: TurnItemCallbacks {
-        let tid = store.sideChatThreadId
-        return TurnItemCallbacks(
-            onApprove: { reqId, mode, fb in Haptics.play(.approval(mode: mode)); Task { await store.respondApproval(threadId: tid, requestId: reqId, mode: mode, feedback: fb) } },
-            onAnswerQuestion: { reqId, ans in Task { await store.respondUserInput(threadId: tid, requestId: reqId, answer: ans) } },
-            onSubmitSecret: { reqId, secret, keychain in Task { await store.respondSecret(threadId: tid, requestId: reqId, secretValue: secret, saveToKeychain: keychain) } },
-            onApprovePlan: { itemId, approved, fb in Task { await store.approvePlan(threadId: tid, itemId: itemId, approved: approved, feedback: fb) } },
-            onFetchCommandOutput: { cid in Task { await store.fetchCommandOutput(commandId: cid) } },
-            onRequestAction: { act in Task { await store.respond(to: act, threadId: tid) } }
-        )
     }
 
     private func upload(_ urls: [URL]) async {

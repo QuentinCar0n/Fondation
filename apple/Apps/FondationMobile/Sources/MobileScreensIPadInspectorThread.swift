@@ -82,8 +82,8 @@ struct MobileScreensInspectorThreadView: View {
     let threadId: String
     let presentation: MobileScreensThreadInspectorHeader.Presentation
     @Environment(\.timelineReplyScale) private var replyScale
-    @State private var page: TimelinePage?
-    @State private var failed = false
+    @State private var followed = FollowedThread()
+    @State private var attempt = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -92,30 +92,52 @@ struct MobileScreensInspectorThreadView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if let page {
-                        let rows = page.items.filter(MobileLinkedThreadView.isReadingRow)
+                        let rows = page.items.filter(Self.isShown)
                         if rows.isEmpty {
                             Text("Nothing in this chat yet.").textFont(14).foregroundStyle(MStyle.muted)
                         }
                         ForEach(rows) { row($0) }
-                    } else if failed {
+                        FollowedLiveRow(page: page, store: store)
+                    } else if followed.failed {
                         Text("Couldn't load this chat.").textFont(14).foregroundStyle(MStyle.muted)
-                        Button("Try again") { Task { await load() } }.textFont(14, weight: .semibold)
+                        Button("Try again") { attempt += 1 }.textFont(14, weight: .semibold)
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 24)
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
             }
+            .flatTimeline(page, store: store)
         }
         .background(MStyle.screen.ignoresSafeArea())
-        .task(id: threadId) { await load() }
+        .task(id: Follow(key: FollowedThread.Key(threadId: threadId, summary: listed), attempt: attempt)) {
+            await followed.follow(threadId, store: store)
+        }
+    }
+
+    private struct Follow: Equatable {
+        let key: FollowedThread.Key
+        let attempt: Int
+    }
+
+    /// This chat's page. The one of the chat shown before is not drawn under another title.
+    private var page: TimelinePage? { followed.page.flatMap { $0.thread.id == threadId ? $0 : nil } }
+    private var listed: ThreadSummary? { store.shell?.activeThreads.first { $0.id == threadId } }
+
+    /// The messages with words, and every step, request and card of the chat.
+    static func isShown(_ item: TurnItem) -> Bool {
+        MobileLinkedThreadView.isReadingRow(item)
+            || !["user_message", "assistant_message", "checkpoint", "thread_created", "unknown"].contains(item.kind.type)
     }
 
     private var summary: ThreadSummary? {
-        page?.thread ?? store.shell?.activeThreads.first { $0.id == threadId }
+        listed ?? page?.thread
     }
 
-    private var title: String { summary?.title ?? "" }
+    private var title: String {
+        guard let t = summary else { return "" }
+        return t.linkOrigin == "delegate" ? AgentRunText.cleanTitle(t.title, role: nil) : t.title
+    }
 
     /// The size of the messages of the chat next to it.
     private var messageSize: CGFloat { ReadingMetrics.mobileMessage * replyScale }
@@ -140,21 +162,9 @@ struct MobileScreensInspectorThreadView: View {
         case "assistant_message":
             MarkdownView(item.kind.text ?? "", textSize: messageSize)
         default:
-            Text(MobileLinkedThreadView.summary(item))
-                .textFont(12, design: .monospaced).foregroundStyle(MStyle.muted).lineLimit(1)
+            // The rows of the chat itself: they open, and a request is answered here.
+            FollowedThreadItem(item: item, store: store)
         }
-    }
-
-    private func load() async {
-        failed = false
-        let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)")
-        guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let p = try? JSONDecoder().decode(TimelinePage.self, from: data) else {
-            if page == nil { failed = true }
-            return
-        }
-        page = p
     }
 }
 

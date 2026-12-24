@@ -1007,7 +1007,8 @@ public final class FondationStoreViewModel {
            let page = try? JSONDecoder().decode(TimelinePage.self, from: data),
            // Another side chat was opened (or the panel closed) while this one was on its way.
            sideChatThreadId == threadId {
-            sideChatPage = page
+            // A step the stream brought while the page was on its way stays.
+            sideChatPage = Self.keepingNewerItems(page, over: sideChatPage)
         }
     }
 

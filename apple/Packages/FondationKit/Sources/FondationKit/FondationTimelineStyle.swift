@@ -325,6 +325,7 @@ public struct FPageActivityRow: View {
     let shownItems: [TurnItem]
     let fontSize: CGFloat
     @State private var folds = WorkFoldExpansion.shared
+    @Environment(\.timelineStepsAreFlat) private var flat
 
     /// `shownItems`: the items the timeline shows, after the "Tool calls in chat" setting.
     public init(page: TimelinePage, shownItems: [TurnItem]? = nil, fontSize: CGFloat = 13) {
@@ -337,9 +338,9 @@ public struct FPageActivityRow: View {
         let starting = page.thread.runState.kind == "starting"
         let runId = page.thread.runState.runId
         let open = folds.isActivityOpen(runId: runId)
-        FActivityRow(label: starting ? "Setting up" : FActivity.label(in: page.items, runId: runId, naming: !open),
+        FActivityRow(label: starting ? "Setting up" : FActivity.label(in: page.items, runId: runId, naming: !open && !flat),
                      startedAtMs: page.thread.runState.startedAtMs, fontSize: fontSize, isOpen: open,
-                     onToggle: open || TimelinePlanRows.hasSteps(shownItems, runId: runId)
+                     onToggle: !flat && (open || TimelinePlanRows.hasSteps(shownItems, runId: runId))
                          ? { folds.setActivityOpen(!open, runId: runId) } : nil)
     }
 }

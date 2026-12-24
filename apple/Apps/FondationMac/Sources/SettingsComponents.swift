@@ -499,7 +499,7 @@ struct SSection<Content: View, Accessory: View>: View {
                         sub
                         if i < subs.count - 1 {
                             // Filet fin entre deux lignes, aligné sur la colonne de texte ; bord à bord à plat.
-                            Rectangle().fill(SettingsColors.rowDivider(scheme)).frame(height: flush ? 1 : 0.5)
+                            Rectangle().fill(SettingsColors.rowDivider(scheme)).hairlineHeight(flush ? 1 : 0.5)
                                 .padding(.horizontal, flush ? 0 : FMetrics.hPadding)
                         }
                     }

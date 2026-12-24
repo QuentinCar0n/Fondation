@@ -71,7 +71,7 @@ struct KeybindingsSettingsPage: View {
                         ForEach(Array(groupRows.enumerated()), id: \.element.id) { i, kb in
                             row(kb, ctx)
                             if i < groupRows.count - 1 {
-                                Rectangle().fill(SettingsColors.rowDivider(scheme)).frame(height: 0.5)
+                                Rectangle().fill(SettingsColors.rowDivider(scheme)).hairlineHeight()
                                     .padding(.horizontal, FMetrics.hPadding)
                             }
                         }

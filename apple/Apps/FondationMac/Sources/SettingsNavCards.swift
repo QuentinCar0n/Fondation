@@ -29,7 +29,7 @@ struct SettingsNavCard<Content: View>: View {
 /// Trait inséré après l'icône (12 + 18 + 10).
 struct SettingsNavSeparator: View {
     @Environment(\.colorScheme) private var scheme
-    var body: some View { Rectangle().fill(FStyle.fg(scheme).opacity(0.07)).frame(height: 0.5).padding(.leading, 40) }
+    var body: some View { Rectangle().fill(FStyle.fg(scheme).opacity(0.07)).hairlineHeight().padding(.leading, 40) }
 }
 
 /// Page Account pendant la lecture du Trousseau.

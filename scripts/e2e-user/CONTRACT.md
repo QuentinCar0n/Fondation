@@ -324,6 +324,13 @@ element's frame is at least that wide and tall (BT1).
 element ends before the second one starts. The timeline places its rows itself, so a row with a wrong
 height draws over its neighbours while every label is still found (PL1).
 
+**Distance to the bottom** (iOS step). `bottom_gap: <target>` with `max: <pt>` fails when the element
+ends further than that from the bottom of the screen (HB1: the new chat's composer).
+
+**Same place** (iOS and Mac step). `place: <target or list>` with `as: <name>` keeps where the first of these
+targets on screen is in the open chat; `same_place: <name>` with `within: <pt>` (default 2) fails when it moved
+or is gone (ET1 at the end of a turn, RC1 and RC2 after a 10 s cut).
+
 **PUT** (daemon step). `put: <path>` with `body` sends a PUT (EXT1 turns an extension off and on: `put: /api/extensions/<id>`).
 
 **Cleanup** (daemon steps). A scenario that creates state leaves none behind: its `teardown`

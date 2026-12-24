@@ -1,0 +1,46 @@
+id: ET1
+title: The end of a turn moves nothing (Mac and iPhone, then iPhone with Reduce Motion)
+persona: P2
+lane: [nightly]
+devices: [mac, ios]
+# Issue #23. A turn writes for 6 s, then ends: the live line folds away and the words already on
+# screen stay where they are. The film of the run shows the fold; with Reduce Motion the line goes at
+# once. The Mac has no Reduce Motion part: that setting is the one of the whole Mac.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { create_thread: { title: "ET1 end of a turn" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - both: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - daemon: { send: "/longturn 6" }
+  - mac: { visible: "thinking-row", timeout_ms: 5000 }
+  - ios: { visible: "#b2-thinking-row", timeout_ms: 5000 }
+  - wait: { daemon: "count(items where kind=='assistant_message' && text.includes('Step 7 done')) == 1", timeout_ms: 8000 }
+  - mac: { place: "/longturn 6", as: mac_before }
+  - ios: { place: "/longturn 6", as: ios_before }
+  - both: { screenshot: "ET1-running" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - mac: { gone: "thinking-row", timeout_ms: 3000 }
+  - ios: { gone: "#b2-thinking-row", timeout_ms: 3000 }
+  - sleep: 600
+  - mac: { same_place: mac_before }
+  - ios: { same_place: ios_before }
+  - both: { screenshot: "ET1-ended" }
+  # iPhone with Reduce Motion (a setting of the simulator, put back after).
+  - script: ["scripts/e2e-user/c2-a11y.sh", "on"]
+  - daemon: { create_thread: { title: "ET1 Reduce Motion" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - daemon: { send: "/longturn 6" }
+  - ios: { visible: "#b2-thinking-row", timeout_ms: 5000 }
+  - wait: { daemon: "count(items where kind=='assistant_message' && text.includes('Step 7 done')) == 1", timeout_ms: 8000 }
+  - ios: { place: "/longturn 6", as: calm_before }
+  - ios: { screenshot: "ET1-reduce-motion-running" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - ios: { gone: "#b2-thinking-row", timeout_ms: 3000 }
+  - sleep: 600
+  - ios: { same_place: calm_before }
+  - ios: { screenshot: "ET1-reduce-motion-ended" }
+teardown:
+  - script: ["scripts/e2e-user/c2-a11y.sh", "off"]
+  - simulator: { appearance: "dark", content_size: "large" }

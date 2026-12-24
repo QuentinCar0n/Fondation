@@ -1,0 +1,34 @@
+id: RC2
+title: A 10 s cut on the Mac keeps the page and the place of the reader
+persona: P3
+lane: [nightly]
+devices: [mac, ios]
+# Issue #8, as RC1 on the Mac. The Mac app talks to the daemon through the proxy of the iPhone
+# (bench port + 3), the only link the bench can cut: that is why the iPhone driver must be on.
+steps:
+  - daemon: { create_thread: { title: "RC2 short cut" } }
+  - daemon: { send: "/echo turn 1" }
+  - daemon: { settle: true }
+  - daemon: { seed_turns: 14 }
+  - let: { proxy: "vars.port + 3" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DAEMON_URL: "http://127.0.0.1:${proxy}" } }
+  - mac: { visible: "fd.message.assistant", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { scroll_probe: { steps: 4, dy: 160, max_jump: 24 } }
+  - sleep: 1000
+  - mac: { place: ["turn 12", "turn 11", "turn 9", "turn 8", "turn 7", "turn 6", "turn 5", "turn 4", "turn 3"], as: read }
+  - mac: { screenshot: "RC2-before" }
+  - net: { cut_ms: 10000 }
+  - daemon: { send: "/echo written during the cut" }
+  - sleep: 4000
+  - mac: { same_place: read }
+  - mac: { screenshot: "RC2-cut" }
+  - sleep: 8000
+  - mac: { gone: "fd.connection.banner", timeout_ms: 15000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 5000 }
+  - sleep: 1500
+  - mac: { same_place: read }
+  - mac: { value: "fd.thread.view", equals: "${thread}" }
+  - mac: { screenshot: "RC2-after" }
+teardown:
+  - mac: { launch: true, env: {} }

@@ -326,6 +326,8 @@ public sealed class PanelUiTest(ITestOutputHelper output)
             app.Find("fd.panel.launcher.agents");
             Both(app, "launcher-advanced");
             app.MouseClick("fd.panel.hide");
+            // The card was put away above.
+            app.Click("fd.details.toggle");
             app.Find("fd.envcard");
             Thread.Sleep(600);
             AppDriver.Shot("details-advanced", app.Window);

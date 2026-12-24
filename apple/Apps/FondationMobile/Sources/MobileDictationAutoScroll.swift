@@ -28,23 +28,35 @@ struct MobileDictationAutoScroll: UIViewRepresentable {
     }
 
     func updateUIView(_ v: ProbeView, context: Context) {
-        v.active = active
         v.animated = !reduceMotion
-        if !active { v.paused = false; return }
+        guard v.follows(active: active) else { return }
         // Après la mise en page du nouveau texte (taille du contenu à jour).
         DispatchQueue.main.async { v.followEnd() }
     }
 
     final class ProbeView: UIView {
-        var active = false
+        private(set) var active = false
+        /// The final text replaces the last partial just after the take ends, often one line longer: the
+        /// field still follows it for a moment (#20).
+        private var finalTextUntil = Date.distantPast
         var animated = true
         /// L'utilisateur a remonté le texte : plus de suivi jusqu'au retour en bas.
         var paused = false
         private weak var textView: UITextView?
         private var observation: NSKeyValueObservation?
 
+        /// A new text or a new state of the take: whether the end of the field is to be followed.
+        func follows(active now: Bool) -> Bool {
+            if now, !active { paused = false }
+            if !now, active { finalTextUntil = Date().addingTimeInterval(0.6) }
+            active = now
+            return now || inFinalText
+        }
+
+        private var inFinalText: Bool { Date() < finalTextUntil }
+
         func followEnd() {
-            guard active, let tv = resolveTextView() else { return }
+            guard active || inFinalText, let tv = resolveTextView() else { return }
             guard !paused, !tv.isDragging, !tv.isDecelerating else { return }
             tv.layoutIfNeeded()
             let bottom = Self.bottomOffset(tv)

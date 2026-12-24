@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 
 // Dictée (#20) sur le Mac : le texte dicté remplace le contenu du composer, qui ne grandit que jusqu'à
@@ -7,7 +8,7 @@ import AppKit
 // animation sous Réduire les animations). L'utilisateur qui remonte pour relire n'est plus suivi, et le
 // suivi reprend dès qu'il revient en bas.
 @MainActor
-enum DictationAutoScroll {
+public enum DictationAutoScroll {
     /// Field the dictation writes into. The editor (NSTextView) is shared by all the fields of a window, so
     /// the field is the one to keep: `currentEditor()` is nil when another field has taken the editor.
     private static weak var field: NSTextField?
@@ -21,20 +22,22 @@ enum DictationAutoScroll {
     private static let duration = 0.22
 
     /// A dictation starts in the composer of the front window: remember its field, and give it the focus when
-    /// no other text has it (only a field being edited can scroll). The caret goes to the end.
-    static func begin(in window: NSWindow? = NSApp.keyWindow ?? NSApp.mainWindow) {
+    /// no other field has it (only a field being edited can scroll). A click in an answer selects a text that
+    /// nobody writes in: it does not keep the focus. The caret goes to the end.
+    public static func begin(in window: NSWindow? = NSApp.keyWindow ?? NSApp.mainWindow) {
         guard let window else { return }
-        followedEnd = .infinity
+        followedEnd = 0 // the first words bring the end into view, wherever the draft was scrolled
         stopAnimation()
         if let f = composerField(in: window) { field = f; return }
-        guard !(window.firstResponder is NSText), let root = window.contentView, let f = composer(under: root) else { return }
+        guard (window.firstResponder as? NSText)?.isEditable != true, let root = window.contentView,
+              let f = find(under: root, isMessageField) ?? find(under: root, isComposer) else { return }
         field = f
         window.makeFirstResponder(f)
         f.currentEditor()?.selectedRange = NSRange(location: (f.stringValue as NSString).length, length: 0)
     }
 
     /// Applique `update` (nouveau texte dicté) puis ramène l'éditeur à la fin s'il y était.
-    static func follow(_ update: () -> Void) {
+    public static func follow(_ update: () -> Void) {
         let candidate = target()
         let before = candidate?.stringValue
         let atEnd = candidate.map(follows) ?? false
@@ -80,14 +83,20 @@ enum DictationAutoScroll {
     /// Label « Message … », or a field on several lines that is not a search: SwiftUI does not always give
     /// its label to the AppKit field (same rule as ComposerAutocomplete).
     private static func isComposer(_ f: NSTextField) -> Bool {
-        if f.accessibilityLabel()?.hasPrefix("Message") == true { return true }
+        if isMessageField(f) { return true }
         guard f.isEditable, !(f is NSSearchField), let cell = f.cell else { return false }
         return cell.wraps && !cell.usesSingleLineMode
     }
 
-    private static func composer(under view: NSView) -> NSTextField? {
-        if let f = view as? NSTextField, isComposer(f), !f.isHiddenOrHasHiddenAncestor { return f }
-        for sub in view.subviews { if let f = composer(under: sub) { return f } }
+    /// The composer by its name. Looked for first: a question card above the composer has its own field on
+    /// several lines.
+    private static func isMessageField(_ f: NSTextField) -> Bool {
+        f.accessibilityLabel()?.hasPrefix("Message") == true || f.accessibilityIdentifier() == "fd.composer.field"
+    }
+
+    private static func find(under view: NSView, _ matches: (NSTextField) -> Bool) -> NSTextField? {
+        if let f = view as? NSTextField, matches(f), !f.isHiddenOrHasHiddenAncestor { return f }
+        for sub in view.subviews { if let f = find(under: sub, matches) { return f } }
         return nil
     }
 
@@ -143,3 +152,4 @@ enum DictationAutoScroll {
         }
     }
 }
+#endif

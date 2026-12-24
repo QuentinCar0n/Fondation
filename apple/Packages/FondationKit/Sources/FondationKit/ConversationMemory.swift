@@ -63,6 +63,8 @@ public struct MemoryBackupStatus: Codable, Equatable, Sendable {
     public var github: MemoryGitHub
     public var accessLog: [MemoryAccessEntry]
     public var syncError: String?
+    /// Why the encrypted copy of the memories cannot be read or written.
+    public var memoriesProblem: String?
 }
 
 public struct MemoryRepo: Codable, Equatable, Sendable, Identifiable {
@@ -285,6 +287,8 @@ public struct ConversationMemorySettingsView: View {
                     logCard(s)
                 } else {
                     connectCard(s)
+                    // Agents read memories with or without a backup.
+                    if !s.accessLog.isEmpty { logCard(s) }
                 }
             } else {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, alignment: .center).padding(30)
@@ -391,6 +395,11 @@ public struct ConversationMemorySettingsView: View {
                 if let e = model.error ?? s.state.lastError, !s.state.offline {
                     divider
                     row { Text(e).textFont(12).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                }
+                if let e = s.memoriesProblem {
+                    divider
+                    row { Text(e).textFont(12).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                        .accessibilityIdentifier("memories-backup-problem")
                 }
                 divider
                 buttonsRow(s)

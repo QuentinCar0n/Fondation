@@ -13,7 +13,9 @@ struct MobileMemorySettings: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                CentralMemorySection(model: central, baseURL: store.baseURL, projects: store.shell?.projects ?? [], compact: true)
+                CentralMemorySection(model: central, baseURL: store.baseURL, projects: store.shell?.projects ?? [], compact: true) {
+                    NotificationCenter.default.post(name: .mobileB2PushThread, object: $0)
+                }
                 Text("Conversation backup").textFont(17, weight: .semibold).padding(.top, 12).padding(.horizontal, 4)
                 ConversationMemorySettingsView(model: model, baseURL: store.baseURL, projects: store.shell?.projects ?? [], compact: true)
             }

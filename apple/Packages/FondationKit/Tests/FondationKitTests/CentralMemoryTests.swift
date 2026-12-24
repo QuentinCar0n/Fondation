@@ -46,10 +46,10 @@ final class CentralMemoryTests: XCTestCase {
         XCTAssertEqual(m.grouped.map(\.scope), ["user", "project:p1", "agent:b1"])
         XCTAssertEqual(m.scopeLabel("user"), "You")
         XCTAssertEqual(m.scopeLabel("project:p1"), "Project · Fondation")
-        XCTAssertEqual(m.scopeLabel("project:zz"), "Project")
+        XCTAssertEqual(m.scopeLabel("project:zz"), "Removed project")
         XCTAssertEqual(m.scopeLabel("thread:t1"), "One chat")
-        XCTAssertEqual(CentralMemoryModel.sourceLabel("extraction"), "Learned from a chat")
-        XCTAssertEqual(CentralMemoryModel.sourceLabel("mcp"), "Saved by an agent")
+        XCTAssertEqual(m.sourceLabel("user"), "Added by you")
+        XCTAssertEqual(m.sourceLabel("mcp"), "Saved by an agent")
     }
 
     func testModelPhases() {

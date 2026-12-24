@@ -10,18 +10,23 @@ public struct CentralMemorySection: View {
     let baseURL: URL
     let projects: [Project]
     let compact: Bool
+    /// Opens the chat a memory comes from.
+    let openChat: ((String) -> Void)?
     @Environment(\.colorScheme) private var scheme
     @State private var editing: CentralMemoryEditTarget?
     @State private var historyOf: CentralMemory?
     @State private var showsHidden = false
     @State private var confirmDelete: CentralMemory?
+    @State private var confirmForget: String?
     @State private var searchTask: Task<Void, Never>?
 
-    public init(model: CentralMemoryModel, baseURL: URL, projects: [Project], compact: Bool = false) {
+    public init(model: CentralMemoryModel, baseURL: URL, projects: [Project], compact: Bool = false,
+                openChat: ((String) -> Void)? = nil) {
         self.model = model
         self.baseURL = baseURL
         self.projects = projects
         self.compact = compact
+        self.openChat = openChat
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: compact ? 22 : 16, style: .continuous) }
@@ -29,13 +34,8 @@ public struct CentralMemorySection: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: compact ? 18 : 16) {
             header
-            if model.unavailable {
-                CentralMemoryCard(title: nil, compact: compact) {
-                    CentralMemoryRow(compact: compact) {
-                        Text("The memory store is not available on this Mac yet. Update Fondation to use it.")
-                            .textFont(13).foregroundStyle(FStyle.textMuted(scheme))
-                    }
-                }
+            if let problem = model.problem {
+                problemCard(problem)
             } else if !model.loaded {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(24)
             } else {
@@ -46,7 +46,7 @@ public struct CentralMemorySection: View {
                 CentralMemorySettingsCards(model: model, compact: compact)
             }
         }
-        .task { await model.load(baseURL) }
+        .task(id: baseURL) { await model.load(baseURL) }
         .sheet(item: $editing) { target in
             CentralMemoryEditor(model: model, target: target, projects: projects)
         }
@@ -61,8 +61,30 @@ public struct CentralMemorySection: View {
         } message: { _ in
             Text("Agents stop reading it on their next turn. This cannot be undone.")
         }
+        .confirmationDialog("Forget everything here?", isPresented: Binding(get: { confirmForget != nil }, set: { if !$0 { confirmForget = nil } }),
+                            titleVisibility: .visible, presenting: confirmForget) { scope in
+            Button("Forget everything", role: .destructive) { Task { await model.forget(scope: scope) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { scope in
+            Text("\(model.scopeLabel(scope)): every memory is deleted, the ones to review too. This cannot be undone.")
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("central-memory")
+    }
+
+    private func problemCard(_ problem: CentralMemoryModel.Problem) -> some View {
+        CentralMemoryCard(title: nil, compact: compact) {
+            CentralMemoryRow(compact: compact) {
+                Text(CentralMemoryModel.line(problem))
+                    .textFont(13).foregroundStyle(FStyle.textMuted(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if problem != .outdated, problem != .limited {
+                    CentralMemoryPill(title: "Try again") { Task { await model.refresh() } }
+                        .accessibilityIdentifier("central-memory-retry")
+                }
+            }
+        }
     }
 
     // MARK: En-tête
@@ -75,6 +97,7 @@ public struct CentralMemorySection: View {
                     .accessibilityIdentifier("central-memory-tabs")
                 Spacer(minLength: 0)
                 CentralMemoryIconButton(icon: "plus", label: "Add a memory") { editing = .new }
+                    .disabled(!model.loaded)
                     .accessibilityIdentifier("central-memory-add")
             }
             if model.tab == .memories {
@@ -129,13 +152,19 @@ public struct CentralMemorySection: View {
             }
         } else {
             ForEach(groups, id: \.scope) { g in
-                CentralMemoryCard(title: model.scopeLabel(g.scope), compact: compact) {
+                CentralMemoryCard(title: model.scopeLabel(g.scope),
+                                  forget: g.scope == "user" ? nil : { confirmForget = g.scope }, compact: compact) {
                     ForEach(Array(g.items.enumerated()), id: \.element.id) { i, m in
                         if i > 0 { CentralMemoryDivider() }
                         memoryRow(m)
                     }
                 }
             }
+        }
+        if model.hasMore {
+            CentralMemoryPill(title: "Show more") { Task { await model.showMore() } }
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("central-memory-more")
         }
         if !model.hidden.isEmpty, model.query.isEmpty {
             CentralMemoryCard(title: nil, info: "Not used for 90 days, so agents no longer get them.", compact: compact) {
@@ -171,6 +200,7 @@ public struct CentralMemorySection: View {
                     Label(m.pinned ? "Unpin" : "Pin", systemImage: m.pinned ? "pin.slash" : "pin")
                 }
                 Button { historyOf = m } label: { Label("History", systemImage: "clock.arrow.circlepath") }
+                openChatButton(m)
                 Divider()
                 Button(role: .destructive) { confirmDelete = m } label: { Label("Delete", systemImage: "trash") }
             }
@@ -180,13 +210,19 @@ public struct CentralMemorySection: View {
         .accessibilityIdentifier("central-memory-row")
     }
 
+    @ViewBuilder private func openChatButton(_ m: CentralMemory) -> some View {
+        if let openChat, let id = model.chat(of: m) {
+            Button { openChat(id) } label: { Label("Open chat", systemImage: "bubble.left") }
+        }
+    }
+
     private func metaLine(_ m: CentralMemory) -> some View {
         HStack(spacing: 6) {
             if m.pinned {
                 Image(systemName: "pin.fill").glyphFont(10).foregroundStyle(FStyle.textMuted(scheme))
                     .accessibilityLabel("Pinned")
             }
-            let parts = [CentralMemoryModel.sourceLabel(m.source), m.subject].filter { !$0.isEmpty }
+            let parts = [model.sourceLabel(m.source), m.subject].filter { !$0.isEmpty }
             Text(parts.joined(separator: " · ")).textFont(12).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
         }
     }
@@ -204,27 +240,54 @@ public struct CentralMemorySection: View {
             CentralMemoryCard(title: nil, compact: compact) {
                 ForEach(Array(model.pending.enumerated()), id: \.element.id) { i, m in
                     if i > 0 { CentralMemoryDivider() }
-                    CentralMemoryRow(compact: compact) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(m.text).textFont(14).foregroundStyle(FStyle.text(scheme))
-                                .fixedSize(horizontal: false, vertical: true)
-                            if let old = model.replacedText(m) {
-                                Text("Replaces: \(old)").textFont(13).foregroundStyle(FStyle.textMuted(scheme))
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .accessibilityIdentifier("central-memory-replaces")
-                            }
-                            Text([model.scopeLabel(m.scope), CentralMemoryModel.sourceLabel(m.source)].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
-                        }
-                        Spacer(minLength: 6)
-                        CentralMemoryIconButton(icon: "xmark", label: "Decline") { Task { await model.reject(m) } }
-                            .accessibilityIdentifier("central-memory-reject")
-                        CentralMemoryIconButton(icon: "checkmark", label: "Approve", prominent: true) { Task { await model.approve(m) } }
-                            .accessibilityIdentifier("central-memory-approve")
-                    }
+                    CentralMemoryRow(compact: compact) { pendingRow(m) }
                 }
             }
         }
+    }
+
+    /// On a phone the buttons go under the text, so that the text keeps the width.
+    @ViewBuilder private func pendingRow(_ m: CentralMemory) -> some View {
+        if compact {
+            VStack(alignment: .leading, spacing: 8) {
+                pendingText(m)
+                HStack(spacing: 10) {
+                    Spacer(minLength: 0)
+                    pendingButtons(m)
+                }
+            }
+        } else {
+            pendingText(m)
+            Spacer(minLength: 6)
+            pendingButtons(m)
+        }
+    }
+
+    private func pendingText(_ m: CentralMemory) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(m.text).textFont(14).foregroundStyle(FStyle.text(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+            if let old = model.replacedText(m) {
+                Text("Replaces: \(old)").textFont(13).foregroundStyle(FStyle.textMuted(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("central-memory-replaces")
+            }
+            Text([model.scopeLabel(m.scope), model.sourceLabel(m.source)].filter { !$0.isEmpty }.joined(separator: " · "))
+                .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
+        }
+    }
+
+    @ViewBuilder private func pendingButtons(_ m: CentralMemory) -> some View {
+        CentralMemoryMenu {
+            Button { editing = .edit(m) } label: { Label("Edit", systemImage: "pencil") }
+            openChatButton(m)
+        }
+        .frame(width: compact ? 44 : 28, height: 44)
+        .accessibilityLabel("Memory actions")
+        CentralMemoryIconButton(icon: "xmark", label: "Decline") { Task { await model.reject(m) } }
+            .accessibilityIdentifier("central-memory-reject")
+        CentralMemoryIconButton(icon: "checkmark", label: "Approve", prominent: true) { Task { await model.approve(m) } }
+            .accessibilityIdentifier("central-memory-approve")
     }
 }
 

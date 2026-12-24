@@ -24,7 +24,7 @@ struct MobileCustomizeScreen: View {
                     MSSeparator(inset: MSMetrics.hig.appIconTextInset)
                     // Fondation : sauvegarde des conversations et mémoire des agents (MobileSettingsMemory.swift).
                     link("Memory", symbol: "brain.head.profile.fill", color: FStyle.hex(0x8E6CF0),
-                         value: ConversationMemoryModel.shared.status.map { $0.config.enabled ? "On" : "Off" }, enabled: store.isConnected) {
+                         value: CentralMemoryModel.shared.rowValue, enabled: store.isConnected) {
                         MobileMemorySettings(store: store)
                     }
                     if uiMode == .advanced {
@@ -72,6 +72,7 @@ struct MobileCustomizeScreen: View {
         .background(MStyle.screen.ignoresSafeArea())
         .modifier(MobileGlassNavBar())
         .modifier(MSSoftTopEdge())
+        .task(id: store.baseURL) { await CentralMemoryModel.shared.loadSummary(store.baseURL) }
         .task {
             await store.refreshProviders()
             await store.refreshAdminData()

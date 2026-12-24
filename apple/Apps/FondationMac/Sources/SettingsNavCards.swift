@@ -68,7 +68,7 @@ struct CustomizeSettingsPage: View {
                 }
                 // Fondation : sauvegarde des conversations et mémoire des agents (SettingsMemory.swift).
                 SRow("Memory", info: "Conversation backup and the notes agents keep between chats.") {
-                    trailing(ConversationMemoryModel.shared.status.map { $0.config.enabled ? "On" : "Off" }) { open(.memory) }
+                    trailing(CentralMemoryModel.shared.rowValue) { open(.memory) }
                 }
                 SRow("Connectors", info: "Email, Calendar, Contacts, Reminders, Passwords, Health, Finances and Location. Agents read only the data you allow.") {
                     trailing(nil, title: "Manage") { open(.connectors) }
@@ -95,6 +95,7 @@ struct CustomizeSettingsPage: View {
                 }
             }
         }
+        .task(id: store.baseURL) { await CentralMemoryModel.shared.loadSummary(store.baseURL) }
         .task {
             await store.refreshProviders()
             await store.refreshAdminData()

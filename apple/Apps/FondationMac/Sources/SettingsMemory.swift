@@ -14,7 +14,9 @@ struct MemorySettingsPage: View {
     var body: some View {
         // Pas de titre de page : la barre latérale nomme la page, comme pour les autres réglages.
         VStack(alignment: .leading, spacing: 16) {
-            CentralMemorySection(model: central, baseURL: store.baseURL, projects: store.shell?.projects ?? [])
+            CentralMemorySection(model: central, baseURL: store.baseURL, projects: store.shell?.projects ?? []) {
+                NotificationCenter.default.post(name: ScheduledSettingsPage.openThreadNotification, object: $0)
+            }
             Text("Conversation backup").textFont(15, weight: .semibold).padding(.top, 10)
             ConversationMemorySettingsView(model: model, baseURL: store.baseURL, projects: store.shell?.projects ?? [])
         }

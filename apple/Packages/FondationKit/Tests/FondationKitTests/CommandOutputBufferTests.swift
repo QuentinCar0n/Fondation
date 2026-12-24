@@ -212,6 +212,42 @@ final class CommandOutputBufferTests: XCTestCase {
         XCTAssertEqual(outputs["gone"], "")
     }
 
+    func testAHoleInTheOutputIsSeen() {
+        var buffer = CommandOutputBuffer()
+        var outputs: [String: String] = [:]
+        XCTAssertTrue(buffer.append(Array("1\n".utf8), to: "c", seq: 2))
+        XCTAssertTrue(buffer.append(Array("2\n".utf8), to: "c", seq: 4))
+        // Two lines were printed while the connection was cut.
+        XCTAssertFalse(buffer.append(Array("5\n".utf8), to: "c", seq: 10))
+        // The first chunk seen of a command that already ran for a while.
+        XCTAssertFalse(buffer.append(Array("9\n".utf8), to: "late", seq: 20))
+        _ = published(&buffer, &outputs)
+        // The copy fills the hole; a chunk it already holds is not shown twice.
+        buffer.beginFetch("c")
+        XCTAssertTrue(buffer.append(Array("6\n".utf8), to: "c", seq: 12))
+        XCTAssertTrue(buffer.append(Array("7\n".utf8), to: "c", seq: 14))
+        buffer.set("1\n2\n3\n4\n5\n6\n", bytes: 12, for: "c")
+        _ = published(&buffer, &outputs)
+        XCTAssertEqual(outputs["c"], "1\n2\n3\n4\n5\n6\n7\n")
+        XCTAssertTrue(buffer.append(Array("7\n".utf8), to: "c", seq: 14))
+        XCTAssertTrue(buffer.append(Array("8\n".utf8), to: "c", seq: 16))
+        _ = published(&buffer, &outputs)
+        XCTAssertEqual(outputs["c"], "1\n2\n3\n4\n5\n6\n7\n8\n")
+    }
+
+    func testAnOutputThatLostItsBeginningSaysSo() {
+        var buffer = CommandOutputBuffer(maxBytes: 16, maxCommands: 8)
+        var outputs: [String: String] = [:]
+        buffer.append(Array("short\n".utf8), to: "c")
+        _ = published(&buffer, &outputs)
+        XCTAssertTrue(buffer.cut.isEmpty)
+        buffer.append(Array("0123456789\n0123456789\n".utf8), to: "c")
+        _ = published(&buffer, &outputs)
+        XCTAssertEqual(buffer.cut, ["c"])
+        buffer.set("whole\n", for: "c")
+        XCTAssertTrue(buffer.cut.isEmpty)
+    }
+
     func testRemoveAllForgetsPendingOutput() {
         var buffer = CommandOutputBuffer()
         var outputs: [String: String] = [:]

@@ -366,6 +366,7 @@ struct MobileShellView: View {
         .environment(\.timelineCanOperateThread, MobileThreadB2Scopes.shared.canOperateThread)
         .environment(\.questionAnswerField, MobileWave19QuestionAttachmentsHook.field(store: store)) // [wave19] QuestionAttachments
         .environment(\.timelineCommandOutputError, { [store] cid in store.commandOutputErrors[cid] })
+        .environment(\.timelineCommandOutputCut, { [store] cid in store.commandOutputIsCut(cid) })
         .task(id: store.baseURL) { await MobileThreadB2Scopes.shared.load(store.baseURL) }
         // The picker starts from the open thread's own mode: the next send never escalates a
         // Supervised thread to Full access (UI audit iOS #2). A new chat starts from Settings >

@@ -132,7 +132,9 @@ public final class FondationStoreViewModel {
     /// 10 times a second, whatever the number of chunks the daemon pushes.
     public var commandOutputs: [String: String] = [:]
     /// Output chunks received since the last write to `commandOutputs`.
-    @ObservationIgnored private var commandOutputBuffer = CommandOutputBuffer()
+    @ObservationIgnored var commandOutputBuffer = CommandOutputBuffer()
+    /// Commands opened in a timeline and not ended: loaded again after a cut of the connection.
+    @ObservationIgnored var openedCommandOutputs: Set<String> = []
     @ObservationIgnored private var commandOutputFlush: Task<Void, Never>?
     /// Streaming deltas waiting for their batch (PERF3, WireFrameInbox.swift).
     @ObservationIgnored let frameCoalescer = WireFrameCoalescer()
@@ -546,7 +548,7 @@ public final class FondationStoreViewModel {
             // Command ids belong to the daemon that was left: its outputs cannot be shown again.
             commandOutputFlush?.cancel()
             commandOutputFlush = nil
-            commandOutputBuffer.removeAll()
+            commandOutputBuffer.removeAll(); openedCommandOutputs = []
             commandOutputs = [:]
             // Bots belong to the daemon that was left.
             resetBotsState()
@@ -726,6 +728,7 @@ public final class FondationStoreViewModel {
             if let kind = ev["kind"] as? [String: Any], let cid = kind["command_id"] as? String,
                kind["exit_code"] is NSNumber {
                 commandOutputBuffer.finish(cid)
+                openedCommandOutputs.remove(cid)
                 if commandOutputBuffer.hasPending { flushCommandOutputs() }
             }
             // Perf: the event carries the item; refetch the page only when it cannot be placed.
@@ -740,7 +743,7 @@ public final class FondationStoreViewModel {
         case "command_output_chunk":
             if let cid = payload["command_id"] as? String,
                let bytes = payload["data"] as? [Int] {
-                commandOutputBuffer.append(bytes.map { UInt8(clamping: $0) }, to: cid)
+                commandOutputArrived(cid, bytes.map { UInt8(clamping: $0) }, seq: (payload["seq"] as? NSNumber)?.intValue)
                 scheduleCommandOutputFlush()
             }
 
@@ -763,6 +766,7 @@ public final class FondationStoreViewModel {
                 // happened in between is missing (no gap between the initial fetch and the
                 // subscription).
                 requestRefresh { $0.thread = true; $0.settled = true }
+                reloadOpenedCommandOutputs()
                 // Bot events are live only (sequence 0): fetch the bots missed meanwhile.
                 requestBotsRefresh()
                 extensionsStreamOpened()
@@ -1048,34 +1052,6 @@ public final class FondationStoreViewModel {
         let next = !viewedFiles.contains(filePath)
         if next { viewedFiles.insert(filePath) } else { viewedFiles.remove(filePath) }
         _ = await postJSON("api/threads/\(tid)/viewed", body: ["file_path": filePath, "viewed": next])
-    }
-
-    /// Préfixe de `commandOutputErrors` quand le daemon n'a plus la sortie (suivi de `kept_since_ms`).
-    public static let commandOutputGonePrefix = "fondation.output-gone:"
-
-    public func fetchCommandOutput(commandId: String) async {
-        do {
-            let (data, resp) = try await session.data(from: baseURL.appendingPathComponent("api/command-output/\(commandId)"))
-            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                commandOutputErrors[commandId] = (obj?["error"] as? String) ?? "HTTP \(http.statusCode)"
-                return
-            }
-            // [ios-parity2] Sortie gardée en mémoire par le daemon : absente pour une commande d'avant son démarrage.
-            if obj?["available"] as? Bool == false, let since = (obj?["kept_since_ms"] as? NSNumber)?.int64Value {
-                commandOutputErrors[commandId] = Self.commandOutputGonePrefix + String(since)
-                commandOutputBuffer.set("", for: commandId)
-                flushCommandOutputs()
-                return
-            }
-            if let output = obj?["output"] as? String {
-                commandOutputErrors[commandId] = nil
-                commandOutputBuffer.set(output, for: commandId)
-                flushCommandOutputs()
-            }
-        } catch {
-            commandOutputErrors[commandId] = error.localizedDescription
-        }
     }
 
     // ── Dispatch Commands ──

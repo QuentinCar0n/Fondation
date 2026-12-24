@@ -2367,6 +2367,7 @@ struct FondationMacRootView: View {
             .environment(\.markdownTextStyle, appFonts.markdownStyle)
             .tint(FStyle.accent(scheme))
             .environment(\.timelineContext, TimelineContext(page: page))
+            .environment(\.timelineCommandOutputCut, { [store] cid in store.commandOutputIsCut(cid) })
             .environment(\.timelineBotApprovalItem, page == nil ? nil : botApprovalItem)
             .environment(\.markdownRunInTerminal, { cmd in TerminalRunQueue.run(cmd) })
             .environment(\.planSaveToWorkspace, { path, content in

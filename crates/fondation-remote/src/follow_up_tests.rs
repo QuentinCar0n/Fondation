@@ -34,14 +34,14 @@ fn a_correction_word_steers_the_running_turn() {
         "no, use the other file",
         "Stop",
         "wait. not that one",
-        "actually keep the old name",
-        "also add a test",
-        "and the iPad too",
+        "actually no, keep the old name",
+        "also add a test for that",
+        "and on the iPad, do the same there",
         "instead, call it twice",
         "Non, pas comme ça",
         "attends, je reprends",
         "pas ça",
-        "aussi le Mac",
+        "aussi ici",
         "plutôt en bleu",
     ] {
         assert_eq!(
@@ -112,7 +112,7 @@ fn a_question_card_still_takes_a_steer() {
         started_at_ms: 1,
         queued_steers: vec![],
     };
-    assert_eq!(decide(&input("also the iPad", &s)).0, RoutedMode::Steer);
+    assert_eq!(decide(&input("no, the iPad", &s)).0, RoutedMode::Steer);
 }
 
 #[test]
@@ -206,12 +206,12 @@ fn common_corrections_steer_in_both_languages() {
     for pair in [
         ["Stop, not this file", "Arrête, pas ce fichier"],
         ["Wait, I check", "Attendez, je vérifie"],
-        ["And the iPad too", "Et l'iPad aussi"],
-        ["But keep the tests", "Mais garde les tests"],
+        ["And do this", "Et fais ça"],
+        ["But don't drop the tests", "Mais ne supprime pas les tests"],
         ["Don’t touch that file", "Ne touche pas à ce fichier"],
         ["Do not use the old API", "N’utilise pas l'ancienne API"],
         ["Um, no", "Euh, non"],
-        ["Ok but in French", "Bon, mais en français"],
+        ["Ok but not that", "Bon, mais pas ça"],
     ] {
         for text in pair {
             assert_eq!(
@@ -337,3 +337,258 @@ fn a_correction_sent_while_the_turn_starts_goes_to_it_once_it_runs() {
     assert_eq!(then("No, b.rs", Queue, &starting), None);
     assert_eq!(then("No, b.rs", Auto, &running()), None);
 }
+
+/// The openings of a correction, however they are typed: capitals, no accent, either apostrophe.
+#[test]
+fn a_correction_steers_however_it_is_typed() {
+    let s = running();
+    for text in [
+        "YOU FORGOT the tests",
+        "Tu as oublié les tests",
+        "tu as oublie les tests",
+        "T’as oublié les tests",
+        "That’s not the file",
+        "thats not the file",
+        "C’est pas le bon fichier",
+        "C'ETAIT PAS CA",
+        "Pas la, plus haut",
+        "Je voulais dire le Mac",
+        "Never mind the icons",
+        "Please don't touch it",
+        "S’il te plaît, arrête",
+        "Oh ok, wrong branch",
+        "Mauvaise branche",
+        "Use tabs rather than spaces",
+        "Mets un lien au lieu d’un bouton",
+        "Mets-en un aussi ici",
+        "Ajoute aussi un test là",
+        "Do it on the iPad too, not only here",
+        "Non, mets-le après le titre",
+        "Non, prends celui d'après",
+        "Revert that last change",
+        "Annule ta dernière modif",
+        "T'as pas mis les accents",
+        "I said French, not English",
+        "Nan, laisse comme c'était",
+        "C'est trop gros, réduis un peu",
+        // The accent written after its letter, as in a text copied from a file name.
+        "Arre\u{302}te",
+    ] {
+        assert_eq!(decide(&input(text, &s)).0, RoutedMode::Steer, "{text}");
+    }
+}
+
+/// Another subject, or "not now", wins over every cue, and a cue in a long message says too little.
+#[test]
+fn another_subject_wins_over_a_correction_word() {
+    let s = running();
+    for text in [
+        "And next, fix the login bug",
+        "Et après, corrige la connexion",
+        "Et apres ca ouvre une pull request",
+        "Et puis déploie",
+        "Sinon, on en est où du site ?",
+        "Mais au fait, tu as vu le mail ?",
+        "Actually, by the way, who owns the domain?",
+        "But look at the invoice tomorrow",
+        "Also, what does the cache do?",
+        "Et comment on publie ?",
+        "And could you order the invoices by date?",
+        "En fait j'ai une autre question",
+        "Also I need a logo",
+        "But before I forget, renew the domain",
+        "Mais garde les tests",
+        "Oublie pas de réserver la salle",
+        "N’oublie pas de réserver la salle",
+        "Don't forget to book the room",
+        "No idea if you saw it, but Paul sent a new spec",
+        "Actually, different topic: can you translate the landing page?",
+        "En fait, autre sujet : tu peux traduire la page d'accueil ?",
+        "Et tant que j'y pense, la page confidentialité est à mettre à jour",
+        "Regarde aussi le rapport de crash",
+        "Which database should we use instead?",
+        "Write a page that explains to new people why the team chose Postgres instead of MySQL",
+    ] {
+        assert_eq!(decide(&input(text, &s)).0, RoutedMode::Queue, "{text}");
+    }
+}
+
+/// A stop word is for the running turn, whatever comes after it.
+#[test]
+fn a_stop_word_wins_over_everything() {
+    let s = running();
+    for text in [
+        "Stop, then use the other file",
+        "Wait, and after that ask me",
+        "Arrête, on verra demain",
+        "Attends, rien à voir avec ça",
+        "Mais arrête, et ensuite explique",
+    ] {
+        assert_eq!(decide(&input(text, &s)).0, RoutedMode::Steer, "{text}");
+    }
+}
+
+/// 80 realistic messages, in English and in French (#11). None about another subject, or for later, may enter
+/// the running turn.
+#[test]
+fn realistic_messages_go_where_they_belong() {
+    let s = running();
+    let wrong = |rows: &[[&'static str; 2]], right| -> Vec<&'static str> {
+        let all = rows.iter().flatten().copied();
+        all.filter(|t| decide(&input(t, &s)).0 != right).collect()
+    };
+    assert_eq!(wrong(OTHER_SUBJECT, RoutedMode::Queue), [""; 0]);
+    // Nothing in these surely says that they are about the running task: unsure means Queue.
+    let unsure = [
+        "Actually, keep the old name",
+        "En fait, garde l'ancien nom",
+        "Please keep the old API working",
+        "Garde l'ancienne API s'il te plaît",
+        "The file is in src/lib, not src/app",
+        "Le fichier est dans src/lib, pas dans src/app",
+        "Can you also update the README?",
+        "Tu peux aussi mettre à jour le README ?",
+        "And do the same for the settings screen",
+        "Et fais pareil pour l'écran des réglages",
+    ];
+    assert_eq!(wrong(RUNNING_TASK, RoutedMode::Steer), unsure);
+}
+
+const RUNNING_TASK: &[[&str; 2]] = &[
+    ["No, use the other file", "Non, utilise l'autre fichier"],
+    [
+        "Wait, that's the wrong branch",
+        "Attends, c'est la mauvaise branche",
+    ],
+    [
+        "Stop, you're editing the wrong file",
+        "Arrête, tu modifies le mauvais fichier",
+    ],
+    ["Actually, keep the old name", "En fait, garde l'ancien nom"],
+    ["Also add a test for that", "Ajoute aussi un test pour ça"],
+    ["Don't touch the migrations", "Ne touche pas aux migrations"],
+    ["Use Postgres instead", "Utilise plutôt Postgres"],
+    [
+        "I meant the iPhone app, not the Mac",
+        "Je voulais dire l'app iPhone, pas le Mac",
+    ],
+    ["You forgot the iPad", "Tu as oublié l'iPad"],
+    [
+        "Make it blue instead of green",
+        "Mets-le en bleu plutôt qu'en vert",
+    ],
+    [
+        "Please keep the old API working",
+        "Garde l'ancienne API s'il te plaît",
+    ],
+    ["That's not what I asked", "C'est pas ce que j'ai demandé"],
+    [
+        "The file is in src/lib, not src/app",
+        "Le fichier est dans src/lib, pas dans src/app",
+    ],
+    [
+        "Can you also update the README?",
+        "Tu peux aussi mettre à jour le README ?",
+    ],
+    [
+        "It still fails with the same error",
+        "Ça échoue encore avec la même erreur",
+    ],
+    [
+        "Skip the tests for now",
+        "Laisse tomber les tests pour l'instant",
+    ],
+    ["Just do the first one", "Fais juste le premier"],
+    [
+        "Never mind the icons, only fix the layout",
+        "Oublie les icônes, corrige seulement la mise en page",
+    ],
+    [
+        "And do the same for the settings screen",
+        "Et fais pareil pour l'écran des réglages",
+    ],
+    ["Not there, in the header", "Pas là, dans l'en-tête"],
+];
+
+const OTHER_SUBJECT: &[[&str; 2]] = &[
+    [
+        "Write the release notes for version 2.4",
+        "Écris les notes de version de la 2.4",
+    ],
+    [
+        "What's the weather in Paris tomorrow?",
+        "Quel temps fait-il à Paris demain ?",
+    ],
+    [
+        "When you're done, run the full test suite",
+        "Quand tu as fini, lance tous les tests",
+    ],
+    [
+        "After that, open a pull request",
+        "Après ça, ouvre une pull request",
+    ],
+    [
+        "Next, fix the login bug",
+        "Ensuite, corrige le bug de connexion",
+    ],
+    [
+        "Summarize yesterday's meeting notes",
+        "Résume les notes de la réunion d'hier",
+    ],
+    [
+        "Can you check why the CI is red on main?",
+        "Tu peux regarder pourquoi la CI est rouge sur main ?",
+    ],
+    [
+        "Remind me to call the bank",
+        "Rappelle-moi d'appeler la banque",
+    ],
+    [
+        "New task: rename the project to Atlas",
+        "Nouvelle tâche : renomme le projet en Atlas",
+    ],
+    [
+        "What does the cache module do?",
+        "À quoi sert le module de cache ?",
+    ],
+    [
+        "Let's look at the payment page next",
+        "On regarde la page de paiement après",
+    ],
+    [
+        "Draft an email to the design team",
+        "Rédige un e-mail pour l'équipe design",
+    ],
+    [
+        "And then deploy it to staging",
+        "Et ensuite déploie sur staging",
+    ],
+    [
+        "Also, unrelated: what time is it in Tokyo?",
+        "Aussi, rien à voir : quelle heure est-il à Tokyo ?",
+    ],
+    [
+        "Another thing: the logo is blurry on Android",
+        "Autre chose : le logo est flou sur Android",
+    ],
+    [
+        "Create a new branch for the search feature",
+        "Crée une nouvelle branche pour la recherche",
+    ],
+    [
+        "How many users signed up this week?",
+        "Combien d'inscrits cette semaine ?",
+    ],
+    [
+        "No hurry, but clean up the old logs",
+        "Rien d'urgent, mais nettoie les vieux logs",
+    ],
+    [
+        "Later, update the dependencies",
+        "Plus tard, mets à jour les dépendances",
+    ],
+    [
+        "Also look at the crash report from this morning",
+        "Regarde aussi le rapport de crash de ce matin",
+    ],
+];

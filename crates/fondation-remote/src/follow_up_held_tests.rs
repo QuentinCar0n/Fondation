@@ -74,16 +74,16 @@ async fn a_held_message_can_be_removed_or_edited() {
     let rt = runtime(dir.path());
     seed_starting(&rt);
     send(&rt, "m1", "No, only b.rs").await;
-    send(&rt, "m2", "Also c.rs").await;
+    send(&rt, "m2", "No, c.rs").await;
     rt.store.take_queued_turn("t1", "m1").unwrap();
     assert!(
         rt.store
-            .update_queued_turn_text("t1", "m2", "Also d.rs")
+            .update_queued_turn_text("t1", "m2", "No, d.rs")
             .unwrap()
     );
     turn_runs(&rt);
-    assert_eq!(pending_steers(&rt), ["Also d.rs"]);
-    assert_eq!(record(&rt, "m2").await["text"], "Also d.rs");
+    assert_eq!(pending_steers(&rt), ["No, d.rs"]);
+    assert_eq!(record(&rt, "m2").await["text"], "No, d.rs");
     assert_eq!(record(&rt, "m1").await["mode"], "queue");
 }
 

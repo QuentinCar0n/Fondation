@@ -63,6 +63,9 @@ impl FollowUpRouting {
     }
 }
 
+#[path = "follow_up_cues.rs"]
+mod cues;
+
 pub const REASON_ABOUT_TASK: &str = "about the running task";
 pub const REASON_NEW_TOPIC: &str = "not clearly about the running task";
 pub const REASON_CANNOT_STEER: &str = "this agent can't be steered";
@@ -100,78 +103,6 @@ pub fn state_takes_steer(state: &RunState) -> bool {
         state,
         RunState::Running { .. } | RunState::AwaitingInput { .. }
     )
-}
-
-/// Words that stop the running task: about it even when another message waits.
-const STOP_CUES: &[&str] = &[
-    "stop", "wait", "hold on", "arrête", "arrete", "arrêtez", "arretez", "attends", "attendez",
-    "attend",
-];
-
-/// Words at the start of a message that correct or extend the running task, English and French.
-const STEER_CUES: &[&str] = &[
-    "no", "nope", "not that", "instead", "actually", "also", "and", "rather", "but", "don't",
-    "dont", "do not", "non", "pas ça", "pas ca", "aussi", "plutôt", "plutot", "en fait", "au lieu",
-    "et", "mais", "ne",
-];
-
-/// A word said before the cue ("euh, non").
-const FILLERS: &[&str] = &[
-    "euh", "heu", "uh", "um", "hm", "hmm", "oh", "ah", "ok", "okay", "hey", "bon", "oops", "oups",
-    "sorry", "pardon",
-];
-
-/// Openings that say "not now", whatever cue word they start with.
-const LATER_PHRASES: &[&str] = &[
-    "no rush",
-    "no hurry",
-    "non urgent",
-    "non-urgent",
-    "not urgent",
-    "pas urgent",
-];
-
-/// Words that, right after a cue, put the message off ("and tomorrow remind me").
-const LATER_WORDS: &[&str] = &["later", "tomorrow", "plus tard", "demain"];
-
-/// What follows the first of `words` that opens `text` as a whole word: "no," or "no " or "no"
-/// alone, not "notes".
-fn after_word<'a>(text: &'a str, words: &[&str]) -> Option<&'a str> {
-    words.iter().find_map(|w| {
-        let rest = text.strip_prefix(w)?;
-        rest.chars()
-            .next()
-            .is_none_or(|c| !c.is_alphanumeric() && c != '\'')
-            .then(|| rest.trim_start_matches(|c: char| !c.is_alphanumeric()))
-    })
-}
-
-/// What a message says to the running task, from its first words.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Cue {
-    /// "stop", "attends".
-    Stop,
-    /// "no, ...", "also ...", "mais ...".
-    Correction,
-}
-
-fn cue(text: &str) -> Option<Cue> {
-    let lower = own_words(text).to_lowercase().replace('’', "'");
-    let start = after_word(&lower, FILLERS).unwrap_or(&lower);
-    if after_word(start, LATER_PHRASES).is_some() {
-        return None;
-    }
-    if after_word(start, STOP_CUES).is_some() {
-        return Some(Cue::Stop);
-    }
-    // "N'utilise pas ce fichier": the elided "ne" has no space after it.
-    if start.starts_with("n'") {
-        return Some(Cue::Correction);
-    }
-    let rest = after_word(start, STEER_CUES)?;
-    after_word(rest, LATER_WORDS)
-        .is_none()
-        .then_some(Cue::Correction)
 }
 
 /// The words of the person: `text` without the quotes and context links the apps put first (the
@@ -278,8 +209,8 @@ pub fn route(
     if choice == Some(Steer) {
         return FollowUpRouting::new(Steer, User, REASON_YOU_CHOSE);
     }
-    match cue(input.text) {
-        Some(Cue::Correction) if input.last_message_waits && !has_quote(input.text) => {
+    match cues::cue(&own_words(input.text)) {
+        Some(cues::Cue::Correction) if input.last_message_waits && !has_quote(input.text) => {
             return FollowUpRouting::new(Queue, Rule, REASON_CORRECTS_WAITING);
         }
         Some(_) => return FollowUpRouting::new(Steer, Rule, REASON_ABOUT_TASK),

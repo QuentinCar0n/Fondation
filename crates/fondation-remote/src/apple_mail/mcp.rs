@@ -37,6 +37,11 @@ impl Approver for NoCard {
 /// One tool call. The thread comes from the URL (checked against its token), never from the
 /// agent's arguments.
 pub async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, name: &str, args: &Value) -> Value {
+    if name == "mail_send"
+        && let Some(why) = crate::main_chat::tools::person_refusal(rt, thread_id)
+    {
+        return text_result(why, true);
+    }
     let s = settings(rt);
     if !s.enabled {
         return text_result(OFF_TEXT.into(), true);

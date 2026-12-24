@@ -465,6 +465,8 @@ async fn a_waiting_message_sent_now_keeps_its_author() {
 async fn on_the_general_server_it_acts_in_its_own_chat_only() {
     let rig = Rig::opened("mc_general").await;
     rig.chat("g_a", "web", "A");
+    rig.say(MAIN_CHAT_ID, "/hang Follow the work");
+    rig.until_running(MAIN_CHAT_ID).await;
     let refused = |tool: &'static str, args: Value| {
         let rt = Arc::clone(&rig.rt);
         as_calling_thread(MAIN_CHAT_ID.into(), async move {
@@ -492,6 +494,119 @@ async fn on_the_general_server_it_acts_in_its_own_chat_only() {
     }
     assert!(refused("fondation_feedback", json!({ "prompt": "x" })).await);
     assert!(!refused("list_issues", json!({})).await);
+}
+
+/// Every other tool of the general server that the main chat's agent has: each one changes
+/// something, so it needs the person's words. A tool that only reads goes in `tools::READS`.
+const CHANGES: &[&str] = &[
+    "tool_call",
+    "request_secret",
+    "fondation_environment_link",
+    "fondation_environment_unlink",
+    "fondation_environment_preferences_update",
+    "fondation_mcp_server_update",
+    "fondation_theme_set",
+    "fondation_project_create",
+    "fondation_project_update",
+    "fondation_project_delete",
+    "fondation_project_clone",
+    "delete_scheduled_task",
+    "pull_request_create",
+    "pull_request_update",
+    "pull_request_merge",
+    "pull_request_review",
+    "pull_request_respond",
+    "write_pull_request_guides",
+    "link_pull_request",
+    "link_pull_requests",
+    "unlink_pull_request",
+    "unlink_pull_requests",
+    "watch_pull_request",
+    "unwatch_pull_request",
+    "ci_rerun",
+    "create_issue",
+    "comment_on_issue",
+    "set_issue_state",
+    "link_issue",
+    "unlink_issue",
+    "preview_open",
+    "preview_navigate",
+    "preview_act",
+    "preview_evaluate",
+    "preview_dialog",
+    "preview_resize",
+    "preview_set_appearance",
+    "preview_recording_start",
+    "preview_recording_stop",
+    "fondation_preview_close",
+    "device_open",
+    "device_close",
+    "fondation_attachment_prepare_upload",
+    "fondation_attachment_discard",
+    "media_send",
+    "html_preview",
+    "html_render",
+    "fondation_submit_output",
+    "fondation_feedback",
+];
+
+#[test]
+fn every_general_tool_is_known_to_the_main_chat() {
+    for t in fondation_mcp::TOOL_CATALOG {
+        let places = [
+            tools::reaches_chats(t.name),
+            tools::READS.contains(&t.name),
+            CHANGES.contains(&t.name),
+        ];
+        assert_eq!(
+            places.iter().filter(|p| **p).count(),
+            1,
+            "{} only reads (tools::READS) or changes something (CHANGES): choose one",
+            t.name
+        );
+    }
+}
+
+#[tokio::test]
+async fn it_changes_something_only_in_the_persons_turn() {
+    let rig = Rig::opened("mc_changes").await;
+    rig.chat("w_a", "web", "Alpha");
+    let allowed = |tools: Vec<&'static str>| {
+        let rt = Arc::clone(&rig.rt);
+        as_calling_thread(MAIN_CHAT_ID.into(), async move {
+            let args = json!({ "thread_id": MAIN_CHAT_ID });
+            tools
+                .into_iter()
+                .filter(|t| scope_refusal(&rt, t, &args).is_none())
+                .collect::<Vec<_>>()
+        })
+    };
+    let changes = || [CHANGES, &["a_tool_added_later"]].concat();
+    // The two servers whose tools show the person a card follow the same rule.
+    let cards = async || {
+        let rt = &rig.rt;
+        let mail = crate::apple_mail::mcp::call(rt, MAIN_CHAT_ID, "mail_send", &json!({})).await;
+        // Without a label no card opens: only the reason of the refusal is read here.
+        let ask = json!({ "name": "request_secret", "arguments": {} });
+        let secret = crate::secret_mcp::call(Arc::clone(rt), MAIN_CHAT_ID.into(), ask).await;
+        [mail, secret].map(|v| !v.to_string().contains("Only a message of the person"))
+    };
+
+    assert_eq!(allowed(tools::READS.to_vec()).await, tools::READS);
+    assert!(allowed(changes()).await.is_empty(), "no turn runs");
+    assert_eq!(cards().await, [false, false], "no turn runs");
+
+    rig.say_as(MAIN_CHAT_ID, "/hang Remove web", from_alpha());
+    rig.until_running(MAIN_CHAT_ID).await;
+    assert!(allowed(changes()).await.is_empty(), "another chat asked");
+    assert_eq!(cards().await, [false, false], "another chat asked");
+    assert_eq!(allowed(tools::READS.to_vec()).await, tools::READS);
+    rig.stop(MAIN_CHAT_ID).await;
+
+    rig.say(MAIN_CHAT_ID, "/hang Remove the web project");
+    rig.until_running(MAIN_CHAT_ID).await;
+    assert_eq!(allowed(changes()).await, changes(), "the person asked");
+    assert_eq!(cards().await, [true, true], "the person asked");
 }
 
 #[tokio::test]

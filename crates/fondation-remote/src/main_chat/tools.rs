@@ -664,7 +664,7 @@ fn start(
 
 /// Tools of the general MCP server that reach other chats, start work or answer requests. The
 /// main chat has its own for the first two and none for the last.
-fn reaches_chats(tool: &str) -> bool {
+pub(super) fn reaches_chats(tool: &str) -> bool {
     tool.starts_with("fondation_thread_")
         || tool.starts_with("fondation_workflow")
         || matches!(
@@ -680,6 +680,49 @@ fn reaches_chats(tool: &str) -> bool {
                 | "schedule_task"
                 | "run_scheduled_task_now"
         )
+}
+
+/// Tools of the general MCP server that only read. Every other one, a new one included, waits for a
+/// turn that comes from the person's words. A test asks where each new tool belongs.
+pub(super) const READS: &[&str] = &[
+    "orchestrator_capabilities",
+    "tool_search",
+    "fondation_environment_read",
+    "fondation_environment_links",
+    "fondation_mcp_servers_read",
+    "fondation_theme_read",
+    "fondation_project_list",
+    "fondation_project_read",
+    "fondation_worktree_list",
+    "fondation_worktree_status",
+    "fondation_preview_list",
+    "list_scheduled_tasks",
+    "list_issues",
+    "read_issue",
+    "list_thread_issues",
+    "pull_request_list",
+    "pull_request_read",
+    "list_thread_pull_requests",
+    "read_pull_request_guide",
+    "ci_logs",
+    "html_read",
+    "preview_status",
+    "preview_snapshot",
+    "preview_wait_for",
+    "device_list",
+    "device_screenshot",
+];
+
+/// Why a tool that acts for the person is refused to the agent of `thread_id`, if it is: the main
+/// chat's needs a turn that comes from the person's words.
+pub(crate) fn person_refusal(rt: &FondationRuntime, thread_id: &str) -> Option<String> {
+    if thread_id != MAIN_CHAT_ID {
+        return None;
+    }
+    match rt.store.load_orchestrator_state() {
+        Ok(state) => person_turn(rt, &state, thread_id).err(),
+        Err(_) => Some("The chats could not be read.".into()),
+    }
 }
 
 /// Whether a call of the main chat's agent on the general server stays in the main chat: it names
@@ -722,9 +765,13 @@ pub fn scope_refusal(rt: &FondationRuntime, tool: &str, args: &Value) -> Option<
         return Some("The chats could not be read.".into());
     };
     if caller == MAIN_CHAT_ID {
-        return (reaches_chats(tool) || !stays_in_main_chat(tool, args, &state)).then(|| {
-            "The main chat uses its own chat_ tools. Questions and approvals are answered by the person.".into()
-        });
+        if reaches_chats(tool) || !stays_in_main_chat(tool, args, &state) {
+            return Some("The main chat uses its own chat_ tools. Questions and approvals are answered by the person.".into());
+        }
+        if READS.contains(&tool) {
+            return None;
+        }
+        return person_turn(rt, &state, MAIN_CHAT_ID).err();
     }
     if matches!(tool, "fondation_thread_list" | "fondation_thread_search") {
         return Some("Only the main chat sees the other chats.".into());

@@ -103,6 +103,22 @@ struct ChildAnswerTests {
         #expect(ChildAnswerStub.answers() == ["a q QUIC", "b q WebSocket"])
     }
 
+    /// The five ways an answer leaves the card, with the parent chat on screen: none goes there.
+    @Test func everyWayToAnswerReachesTheSubAgentThatAsked() async {
+        let store = makeStore(200)
+        store.selectedThreadId = "parent"
+        let one = UserInputQuestionDTO(id: "where", question: "Where?", options: [UserInputOptionDTO(label: "Staging", value: "Staging")])
+        let listed: [String: Any] = ["dismissible": true, "questions": [["id": "where", "question": "Where?", "options": [["label": "Staging"]]]]]
+        let several = entry("c", ["multi_select": true])
+        guard case .form(let questions)? = ChildQuestion.of(several.item), let id = questions.first?.id else { Issue.record("not a form"); return }
+        #expect(await ChildAnswer.send("QUIC", to: entry("a"), question: nil, store) == .sent)
+        #expect(await ChildAnswer.send("Staging", to: entry("b", listed), question: one, store) == .sent)
+        #expect(await ChildAnswer.send([id: .choices(["QUIC", "WebSocket"])], to: several, store) == .sent)
+        #expect(await ChildAnswer.send(["where": .text("Staging")], to: entry("d", listed), store) == .sent)
+        #expect(await ChildAnswer.dismiss(entry("e", listed), store) == .sent)
+        #expect(ChildAnswerStub.answers() == ["a q QUIC", "b q where=Staging", "c q QUIC, WebSocket", "d q where=Staging", "e q dismissed"])
+    }
+
     @Test func anAnswerThatDidNotArriveIsNotCountedAsSent() async {
         for status in [nil, 500] as [Int?] {
             let store = makeStore(status)
@@ -131,8 +147,10 @@ private final class ChildAnswerStub: URLProtocol, @unchecked Sendable {
     static func answers() -> [String] {
         lock.withLock { bodies }.compactMap { body in
             guard let command = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["command"] as? [String: Any],
-                  command["type"] as? String == "respond_user_input" else { return nil }
-            return ["thread_id", "request_id", "answer"].map { command[$0] as? String ?? "?" }.joined(separator: " ")
+                  let type = command["type"] as? String, ["respond_user_input", "dismiss_user_input"].contains(type) else { return nil }
+            let listed = (command["answers"] as? [String: Any])?.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ",")
+            let words = type == "dismiss_user_input" ? "dismissed" : listed ?? command["answer"] as? String ?? "?"
+            return ["thread_id", "request_id"].map { command[$0] as? String ?? "?" }.joined(separator: " ") + " " + words
         }
     }
 

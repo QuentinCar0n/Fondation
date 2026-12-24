@@ -168,8 +168,7 @@ in place of the gallery.
 - A page is made of `Part`s: each is made again only when what it shows changed, never while a menu is open over it
   (`IFlyoutHold`), and it keeps the keyboard where it was.
 - `core.RunAsync(plan)` gives a call the time its plan asks for. A plain `RequestAsync` ends after 15 s.
-- `LinkMapView` is made for the page of the computers in the settings. Until it stands there, Ctrl+Shift+F7 opens it
-  in a debug build.
+- The map of the linked machines (`LinkMapPage`) stands on the page Computers of the settings, by `EnvironmentsPage.Map`.
 - UI tests have no GitHub: `FakeGh` puts a `gh.exe` in the account of the test that answers from a JSON file and
   notes each call. `FakeGh.Set("fail", ...)` makes a command fail.
 

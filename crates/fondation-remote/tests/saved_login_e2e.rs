@@ -6,6 +6,8 @@
 mod app_auth;
 #[path = "../../fondation-browser/tests/support/found_browser.rs"]
 mod found_browser;
+#[path = "../../fondation-browser/tests/support/one_runtime.rs"]
+mod one_runtime;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -27,6 +29,13 @@ use found_browser::found_browser;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+
+one_runtime::on_one_runtime!(
+    the_agent_never_sees_nor_asks_for_a_saved_password,
+    a_password_in_the_address_of_the_next_page_is_not_shown,
+    a_login_refused_on_the_same_page_calls_the_user,
+    a_saved_login_answers_the_sign_in_dialog,
+);
 
 const THREAD: &str = "thr_login";
 const PASSWORD: &str = "fake-pass+never shown&1";
@@ -176,7 +185,6 @@ async fn mcp(http: &reqwest::Client, host: &str, tool: &str, args: Value) -> Val
     serde_json::from_str(text).unwrap()
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_agent_never_sees_nor_asks_for_a_saved_password() {
     let (host, _dir, rt) = spawn_server().await;
     let http = app_auth::http(rt.store.data_dir());
@@ -315,7 +323,6 @@ async fn the_agent_never_sees_nor_asks_for_a_saved_password() {
 
 /// A form can put the password in the address of the next page: the card for that page, the tab
 /// list, the network list and the stored events show the address without it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_password_in_the_address_of_the_next_page_is_not_shown() {
     let (host, _dir, rt) = spawn_server().await;
     let http = app_auth::http(rt.store.data_dir());
@@ -459,7 +466,6 @@ async fn login_state(http: &reqwest::Client, host: &str, tab: &str, want: &str) 
 }
 
 /// The site answers "wrong password" on the same page: the person is called, and the agent knows.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_login_refused_on_the_same_page_calls_the_user() {
     let (host, _dir, rt) = spawn_server().await;
     let http = app_auth::http(rt.store.data_dir());
@@ -491,6 +497,13 @@ async fn a_login_refused_on_the_same_page_calls_the_user() {
     let st = login_state(&http, &host, &tab, "by_hand").await;
     let note = st["login"]["note"].as_str().unwrap();
     assert!(note.contains("did not accept"), "{note}");
+    // The card comes right after the state.
+    for _ in 0..100 {
+        if cards(&rt) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     assert_eq!(cards(&rt), 1);
     mcp(
         &http,
@@ -502,7 +515,6 @@ async fn a_login_refused_on_the_same_page_calls_the_user() {
 }
 
 /// HTTP authentication asks in a dialog: the saved login answers it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_saved_login_answers_the_sign_in_dialog() {
     let (host, _dir, rt) = spawn_server().await;
     let http = app_auth::http(rt.store.data_dir());

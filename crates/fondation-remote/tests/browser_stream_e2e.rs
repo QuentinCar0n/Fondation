@@ -1,8 +1,13 @@
 //! Agent browser end to end: MCP `preview_*` against a local login page with a fake captcha,
 //! the intervention card, a multi-field secret card, the `/api/preview-stream` viewer (frames and
-//! input), and the agent/viewer control handoff. Skipped when the host has no Chromium.
+//! input), and the agent/viewer control handoff. Skipped when the host has no Chromium, unless
+//! `FONDATION_REQUIRE_BROWSER=1`.
 
 mod app_auth;
+#[path = "../../fondation-browser/tests/support/found_browser.rs"]
+mod found_browser;
+#[path = "../../fondation-browser/tests/support/one_runtime.rs"]
+mod one_runtime;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,6 +22,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
+
+one_runtime::on_one_runtime!(agent_browser_intervention_secret_stream_and_handoff);
 
 const THREAD: &str = "t_browser";
 
@@ -148,10 +155,8 @@ async fn wait_item(host: &str, pred: impl Fn(&Value) -> bool) -> Value {
     panic!("timeline item never appeared");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn agent_browser_intervention_secret_stream_and_handoff() {
-    if fondation_browser::find_browser().is_none() {
-        eprintln!("no Chromium on this host; skipping");
+    if found_browser::found_browser().is_none() {
         return;
     }
     let (host, _dir, _rt) = spawn_server().await;

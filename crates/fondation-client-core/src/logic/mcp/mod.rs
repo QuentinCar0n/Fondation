@@ -4,9 +4,11 @@
 //! the page to open, and whether the server is signed in.
 
 mod app;
+mod servers;
 mod sign_in;
 
 pub use app::*;
+pub use servers::*;
 pub use sign_in::*;
 
 #[cfg(test)]

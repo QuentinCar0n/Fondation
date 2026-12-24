@@ -470,16 +470,7 @@ public struct TurnItemRow: View {
                 .buttonStyle(.plain)
 
                 if expanded {
-                    ScrollView(.horizontal) {
-                        Text(liveCommandOutput?.isEmpty == false ? (liveCommandOutput ?? "") : "Exit code: \(item.kind.exitCode ?? 0)")
-                            .textFont(11.5, design: .monospaced)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .padding(10)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(FondationPalette.codeBlock(scheme))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    CommandOutputPanel(item: item, output: liveCommandOutput)
                 }
             }
 

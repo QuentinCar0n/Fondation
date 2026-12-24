@@ -171,10 +171,12 @@ public struct ThreadStatusLine: Equatable, Sendable {
            let active = todo.kind.items?.first(where: { $0.status == "in_progress" }) {
             return short(active.title)
         }
-        for item in run {
-            if let s = step(item) { return s }
-        }
-        return nil
+        // Two commands at once: the one that still runs, even when the other started after it.
+        if let running = run.first(where: { $0.stepState == .running }) { return step(running) }
+        // A step that ended says nothing about now, nor do the ones before it.
+        guard let latest = run.first(where: { step($0) != nil }) else { return nil }
+        let ended = latest.stepState != nil && latest.kind.type != "file_change"
+        return ended ? nil : step(latest)
     }
 
     static func step(_ item: TurnItem) -> String? {

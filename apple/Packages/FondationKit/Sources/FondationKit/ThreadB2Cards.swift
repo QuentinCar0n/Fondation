@@ -70,6 +70,11 @@ private struct TimelineCommandOutputErrorKey: EnvironmentKey {
 }
 
 public extension EnvironmentValues {
+    /// The beginning of this command's output is no longer kept (by command id).
+    @Entry var timelineCommandOutputCut: @MainActor (String) -> Bool = { _ in false }
+}
+
+public extension EnvironmentValues {
     /// Thread-command-output : erreur de chargement de la sortie d'une commande (par commandId).
     var timelineCommandOutputError: @MainActor (String) -> String? {
         get { self[TimelineCommandOutputErrorKey.self] }

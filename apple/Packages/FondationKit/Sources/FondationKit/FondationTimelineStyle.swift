@@ -74,6 +74,16 @@ public struct FNoticeContent: Equatable, Sendable {
 
 /// What the agent is doing now, read from the last item of the running turn.
 public enum FActivity {
+    /// The words of the live line. A command still runs behind an approval card, or behind another
+    /// command that ended before it. `naming`: the steps are closed, so the line names the command.
+    public static func label(in items: [TurnItem], runId: String?, naming: Bool) -> String {
+        guard let last = items.last, last.kind.type != "user_message" else { return "Working" }
+        var shown = last
+        if label(last) == "Working", let running = items.last(where: { $0.runId == runId && $0.stepState == .running }) { shown = running }
+        if naming, shown.kind.type == "command_execution", shown.stepState == .running, let named = ThreadStatusLine.step(shown) { return named }
+        return label(shown)
+    }
+
     public static func label(_ last: TurnItem?) -> String {
         guard let k = last?.kind else { return "Working" }
         switch k.type {
@@ -324,12 +334,10 @@ public struct FPageActivityRow: View {
     }
 
     public var body: some View {
-        // A turn that just started has no item of its own yet: "Working".
-        let last = page.items.last.flatMap { $0.kind.type == "user_message" ? nil : $0 }
         let starting = page.thread.runState.kind == "starting"
         let runId = page.thread.runState.runId
         let open = folds.isActivityOpen(runId: runId)
-        FActivityRow(label: starting ? "Setting up" : FActivity.label(last),
+        FActivityRow(label: starting ? "Setting up" : FActivity.label(in: page.items, runId: runId, naming: !open),
                      startedAtMs: page.thread.runState.startedAtMs, fontSize: fontSize, isOpen: open,
                      onToggle: open || TimelinePlanRows.hasSteps(shownItems, runId: runId)
                          ? { folds.setActivityOpen(!open, runId: runId) } : nil)
@@ -388,7 +396,8 @@ public enum TimelinePlanRows {
 
     /// Splits the work of one fold: the rows left in the fold, the plan shown after it, and the
     /// answer being written when it stands apart. Hidden steps keep the latest answer in view;
-    /// opened steps keep it apart only at the end, so the steps stay in the order they happened.
+    /// opened steps, and the "Working" section of Advanced mode, keep it apart only at the end, so the
+    /// steps stay in the order they happened.
     public static func split(_ work: [TurnItem], running: Bool, runningWork: TimelineRunningWork)
         -> (work: [TurnItem], plan: TurnItem?, live: TurnItem?) {
         let plan = work.last { $0.kind.type == "todo_list" }
@@ -396,12 +405,10 @@ public enum TimelinePlanRows {
         var live: TurnItem?
         guard running else { return (rest, plan, nil) }
         switch runningWork {
-        case .fold:
-            break
         case .hidden:
             live = rest.last { $0.kind.type == "assistant_message" }
             rest = []
-        case .steps:
+        case .steps, .fold:
             if rest.last?.kind.type == "assistant_message" { live = rest.removeLast() }
         }
         return (rest, plan, live)

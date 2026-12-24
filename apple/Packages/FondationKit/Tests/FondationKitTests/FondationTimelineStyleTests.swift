@@ -87,7 +87,7 @@ struct FondationTimelineStyleTests {
         #expect(live.plan?.id == "p")
         #expect(live.live?.id == "a")
         let advanced = TimelinePlanRows.split(work, running: true, runningWork: .fold)
-        #expect(advanced.work.map(\.id) == ["c", "a"])
+        #expect(advanced.work.map(\.id) == ["c"] && advanced.live?.id == "a")
     }
 
     @Test func openedStepsKeepTheirOrder() {

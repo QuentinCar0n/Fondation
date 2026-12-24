@@ -350,10 +350,8 @@ struct MobileCommandRow: View {
     let output: String?
     let callbacks: TurnItemCallbacks
     @Environment(\.timelineCommandOutputError) private var outputError
+    @Environment(\.timelineCommandOutputCut) private var outputCut
     @State private var expanded = false
-
-    /// Tampon du daemon plein (COMMAND_RING_MAX_BYTES) : le début de la sortie est perdu.
-    static let ringBytes = 1024 * 1024
 
     private var failed: Bool { (item.kind.exitCode ?? 0) != 0 }
     private var command: String { item.kind.command ?? "" }
@@ -404,8 +402,8 @@ struct MobileCommandRow: View {
     private var outputView: some View {
         if let text = output, !text.isEmpty {
             // Hors du ScrollView : la sortie est ancrée en bas, la note resterait sinon hors écran.
-            if text.utf8.count >= Self.ringBytes - 4 {
-                Text("Earlier output not shown")
+            if item.kind.commandId.map(outputCut) == true {
+                Text(CommandOutputWords.cut)
                     .textFont(10)
                     .foregroundStyle(MThread.secondaryFg(scheme))
                     .padding(.top, 6)
@@ -446,8 +444,8 @@ struct MobileCommandRow: View {
             // [ios-parity2] « Output is no longer available. » : sortie perdue au redémarrage du daemon.
             let gone = err.flatMap { e in e.hasPrefix(FondationStoreViewModel.commandOutputGonePrefix)
                 ? Int64(e.dropFirst(FondationStoreViewModel.commandOutputGonePrefix.count)) : nil }
-            Text(gone.map { item.createdAtMs < $0 ? "Output is no longer available." : "No output." }
-                 ?? err.map { "Couldn't load output: \($0)" } ?? (output == nil ? "Loading output…" : "No output."))
+            Text(gone.map { item.createdAtMs < $0 ? "Output is no longer available." : CommandOutputWords.empty(item) }
+                 ?? err.map { "Couldn't load output: \($0)" } ?? (output == nil ? "Loading output…" : CommandOutputWords.empty(item)))
                 .textFont(11, design: .monospaced)
                 .foregroundStyle(MThread.secondaryFg(scheme))
                 .padding(.top, 6)

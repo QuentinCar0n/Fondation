@@ -10,7 +10,8 @@ import uniffi.fondation_client_core.NotificationAnswer
 interface AnswerQueue {
     val isEmpty: Boolean
     val nextAttemptAtMs: Long?
-    suspend fun answer(machine: String, answer: NotificationAnswer): AnswerResult
+    /** Null: nothing to post, a [flush] meanwhile has the result. */
+    suspend fun answer(machine: String, answer: NotificationAnswer): AnswerResult?
     suspend fun flush(machine: String, allDue: Boolean): List<AnswerResult>
 }
 

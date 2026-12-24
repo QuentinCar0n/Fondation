@@ -8,6 +8,7 @@ use super::verbs::{
     ApprovalOutcome, ApprovalScope, ApprovalSubject, ApprovalVerb, CANNOT_RESPOND, HEADER,
     approval_outcome,
 };
+use crate::logic::machine_words::words;
 use crate::logic::models::routing::validated_runtime_mode;
 use crate::logic::swift;
 
@@ -273,7 +274,7 @@ pub struct AnswerTimeout {
 pub fn answer_timeout() -> AnswerTimeout {
     AnswerTimeout {
         after_ms: 15_000,
-        text: "No answer from your Mac yet. Try again.".into(),
+        text: words("No answer from your Mac yet. Try again."),
     }
 }
 

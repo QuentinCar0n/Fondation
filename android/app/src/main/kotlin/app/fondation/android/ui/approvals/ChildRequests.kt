@@ -44,6 +44,8 @@ class ChildRequests(private val threadId: String, private val api: DaemonApi) {
             ApprovalDecisionValue.ApproveOnce -> ApprovalScope.ONCE
             ApprovalDecisionValue.ApproveSession -> ApprovalScope.SESSION
             is ApprovalDecisionValue.Deny -> ApprovalScope.DECLINE
+            // Never made from a verb, never sent.
+            ApprovalDecisionValue.Unknown -> return
         }
         send(request) {
             val a = api.post("/api/threads/${request.threadId}/child-approvals/$id", childApprovalBody(scope)).getOrNull()

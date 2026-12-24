@@ -123,6 +123,7 @@
     <string name="needs_your_ok">Needs your OK</string>
     <string name="allow_for_session">Allow for this session</string>
     <string name="open_to_answer">Open Fondation to answer</string>
+    <string name="answer_not_known">Fondation does not know this answer, so nothing was sent.</string>
     <string name="tied_to_no_request">This notification is not tied to one %1$s, so nothing was sent.</string>
     <string name="word_request">request</string>
     <string name="word_card">card</string>

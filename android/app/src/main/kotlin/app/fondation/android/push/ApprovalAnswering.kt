@@ -54,7 +54,7 @@ class ApprovalAnswering(
     fun answer(answer: NotificationAnswer): Job = scope.launch {
         val q = queue()
         keepAwake(true)
-        show(q.answer(repo.currentMachine().orEmpty(), answer))
+        q.answer(repo.currentMachine().orEmpty(), answer)?.let(show)
         again(q)
     }
 
@@ -76,10 +76,13 @@ class ApprovalAnswering(
 class ApprovalActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val graph = (context.applicationContext as FondationApp).graph
-        // A word this app does not know answers nothing.
-        val choice = approvalScope(intent.getStringExtra(CHOICE).orEmpty()) ?: return
         val thread = intent.getStringExtra(THREAD) ?: return
         val tag = intent.getStringExtra(TAG) ?: return
+        // A word this app does not know approves nothing, and the notification says so.
+        val choice = approvalScope(intent.getStringExtra(CHOICE).orEmpty()) ?: run {
+            graph.approvalNotifications.quiet(tag, thread, context.getString(R.string.open_to_answer), context.getString(R.string.answer_not_known))
+            return
+        }
         val isBot = intent.getBooleanExtra(BOT, false)
         val request = intent.getStringExtra(REQUEST)
         if (request == null) {

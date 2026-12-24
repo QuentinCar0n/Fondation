@@ -72,18 +72,23 @@ pub fn approval_scope(mode: String) -> Option<ApprovalScope> {
 pub enum ApprovalDecisionValue {
     ApproveOnce,
     ApproveSession,
-    Deny { feedback: Option<String> },
+    Deny {
+        feedback: Option<String>,
+    },
+    /// A word of a newer machine. It reads as answered, never as allowed, and is never sent.
+    Unknown,
 }
 
 impl ApprovalDecisionValue {
-    /// An unknown word reads as `approve_once`, as in Swift.
     pub fn of(v: &Value) -> Option<Self> {
         match v {
             Value::String(s) => Some(match s.as_str() {
                 "approve_session" => Self::ApproveSession,
                 "deny" => Self::Deny { feedback: None },
-                _ => Self::ApproveOnce,
+                "approve_once" => Self::ApproveOnce,
+                _ => Self::Unknown,
             }),
+            Value::Object(o) if !o.contains_key("deny") => Some(Self::Unknown),
             Value::Object(o) => Some(Self::Deny {
                 feedback: o
                     .get("deny")
@@ -99,14 +104,18 @@ impl ApprovalDecisionValue {
             Self::ApproveOnce => json!("approve_once"),
             Self::ApproveSession => json!("approve_session"),
             Self::Deny { feedback } => json!({ "deny": { "feedback": feedback } }),
+            // No machine takes it: the send fails where the user sees it.
+            Self::Unknown => Value::Null,
         }
     }
 
-    pub fn scope(&self) -> ApprovalScope {
+    /// `None`: a word this version does not know.
+    pub fn scope(&self) -> Option<ApprovalScope> {
         match self {
-            Self::ApproveOnce => ApprovalScope::Once,
-            Self::ApproveSession => ApprovalScope::Session,
-            Self::Deny { .. } => ApprovalScope::Decline,
+            Self::ApproveOnce => Some(ApprovalScope::Once),
+            Self::ApproveSession => Some(ApprovalScope::Session),
+            Self::Deny { .. } => Some(ApprovalScope::Decline),
+            Self::Unknown => None,
         }
     }
 
@@ -132,11 +141,12 @@ impl ApprovalDecisionValue {
 /// How an answered request reads: `None` for one that closed without a decision.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ApprovalOutcome {
-    /// `Allowed`, `Allowed for this session`, `Declined`, `Expired` or `Stopped`.
+    /// `Allowed`, `Allowed for this session`, `Declined`, `Expired`, `Stopped`, or `Answered`
+    /// for a decision this version does not know.
     pub word: String,
-    /// `checkmark`, `xmark`, `clock` or `stop` (SF Symbols of the Apple apps).
+    /// `checkmark`, `xmark`, `clock`, `stop` or `info.circle` (SF Symbols of the Apple apps).
     pub symbol: String,
-    /// The machine's word, for the end-to-end marker; empty without a decision.
+    /// The machine's word, for the end-to-end marker; empty without a known decision.
     pub decision: String,
 }
 
@@ -146,9 +156,10 @@ pub fn approval_outcome(decision: Option<ApprovalDecisionValue>) -> ApprovalOutc
     let stopped = d.is_some_and(|d| d.stopped());
     let scope = d
         .filter(|d| !d.stopped() && !d.expired())
-        .map(|d| d.scope());
+        .and_then(|d| d.scope());
     let (word, symbol) = match scope {
         _ if stopped => ("Stopped", "stop"),
+        _ if d == Some(&ApprovalDecisionValue::Unknown) => ("Answered", "info.circle"),
         None => ("Expired", "clock"),
         Some(s @ ApprovalScope::Decline) => (s.outcome(), "xmark"),
         Some(s) => (s.outcome(), "checkmark"),
@@ -156,7 +167,10 @@ pub fn approval_outcome(decision: Option<ApprovalDecisionValue>) -> ApprovalOutc
     ApprovalOutcome {
         word: word.into(),
         symbol: symbol.into(),
-        decision: d.map_or("", |d| d.scope().decision()).into(),
+        decision: d
+            .and_then(|d| d.scope())
+            .map_or("", ApprovalScope::decision)
+            .into(),
     }
 }
 
@@ -421,7 +435,13 @@ mod tests {
                 feedback: f.map(Into::into),
             })
         };
-        assert_eq!(read(r#""later""#), Some(ApprovalDecisionValue::ApproveOnce));
+        assert_eq!(
+            read(r#""approve_once""#),
+            Some(ApprovalDecisionValue::ApproveOnce)
+        );
+        for newer in [r#""refused_by_policy""#, r#"{"later":{}}"#] {
+            assert_eq!(read(newer), Some(ApprovalDecisionValue::Unknown));
+        }
         assert_eq!(read(r#""deny""#), deny(None));
         assert_eq!(read(r#"{"deny":{"feedback":"no"}}"#), deny(Some("no")));
         assert_eq!(read(r#"{"deny":{}}"#), deny(None));
@@ -440,6 +460,10 @@ mod tests {
                 respond_approval_command("t".into(), "r".into(), approval_answer(verb, None));
             serde_json::from_str::<fondation_protocol::OrchestrationCommand>(&json).unwrap();
         }
+        // A word nobody knows approves nothing: the machine refuses the command.
+        let unknown = ApprovalDecisionValue::Unknown;
+        let json = respond_approval_command("t".into(), "r".into(), unknown);
+        assert!(serde_json::from_str::<fondation_protocol::OrchestrationCommand>(&json).is_err());
     }
 
     #[test]
@@ -473,6 +497,12 @@ mod tests {
             (deny(None), "Declined", "xmark", "decline"),
             (deny(Some("use staging")), "Declined", "xmark", "decline"),
             (None, "Expired", "clock", ""),
+            (
+                Some(ApprovalDecisionValue::Unknown),
+                "Answered",
+                "info.circle",
+                "",
+            ),
             (
                 Some(ApprovalDecisionValue::ApproveOnce),
                 "Allowed",

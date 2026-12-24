@@ -284,13 +284,14 @@ impl ApprovalOutbox {
 
     /// A tap on Allow or Not now: kept, then tried for about 12 s. The result to post at once;
     /// when `waiting`, go on with `flush(all_due)` every 4 s while the system leaves time. An
-    /// error: the answer is not kept, tell the user to open the app.
+    /// error: the answer is not kept, tell the user to open the app. `None`: nothing to post, a
+    /// `flush` meanwhile sent this answer and has its result, or a newer tap took its place.
     pub async fn answer(
         &self,
         calls: &dyn DaemonCalls,
         host: &str,
         answer: NotificationAnswer,
-    ) -> Result<AnswerResult, StateError> {
+    ) -> Result<Option<AnswerResult>, StateError> {
         let a = self.add(host, answer, now_ms())?;
         let start = Instant::now();
         let mut attempt = 0;
@@ -300,11 +301,14 @@ impl ApprovalOutbox {
             }
             attempt += 1;
             if let Some(done) = self.send(calls, &a.id).await {
-                return Ok(done);
+                return Ok(Some(done));
+            }
+            if self.item(&a.id).is_none() {
+                return Ok(None);
             }
         }
-        let still = self.item(&a.id).unwrap_or(a);
-        Ok(result(&still, End::Queued, None))
+        let still = self.item(&a.id);
+        Ok(still.map(|a| result(&a, End::Queued, None)))
     }
 
     /// Sends what is due to a machine and answers the results to post. `all_due`: the network is
@@ -380,7 +384,7 @@ async fn attempt(calls: &dyn DaemonCalls, a: &Pending) -> (AnswerOutcome, Option
         .filter(|(_, k)| k.decision().is_none());
     let Some((raw, _)) = open else {
         let decided = asked.first().and_then(|(_, k)| k.decision());
-        let approves = decided.map(|d| d.scope().approves());
+        let approves = decided.and_then(|d| Some(d.scope()?.approves()));
         let outcome = closed_outcome(approves, a.choice);
         let raw = asked.first().map(|(raw, _)| *raw);
         return (outcome, raw.and_then(|r| allowed_card(a, outcome, r)));
@@ -487,6 +491,7 @@ mod tests {
         let r = o
             .answer(&calls, HOST, tap("req_1", ApprovalScope::Once))
             .await
+            .unwrap()
             .unwrap();
         assert_eq!(
             (r.title.as_str(), r.body.as_str()),
@@ -523,7 +528,11 @@ mod tests {
         ] {
             let (_, o) = outbox();
             let calls = Script::new([(PAGE, 200, page(decision))]);
-            let r = o.answer(&calls, HOST, tap("req_1", choice)).await.unwrap();
+            let r = o
+                .answer(&calls, HOST, tap("req_1", choice))
+                .await
+                .unwrap()
+                .unwrap();
             assert_eq!(r.title, title);
         }
         // The card is no longer on the page.
@@ -532,6 +541,7 @@ mod tests {
         let r = o
             .answer(&calls, HOST, tap("gone", ApprovalScope::Once))
             .await
+            .unwrap()
             .unwrap();
         assert_eq!(
             (r.body.as_str(), r.remove_after_ms),
@@ -549,6 +559,7 @@ mod tests {
         let r = o
             .answer(&calls, HOST, tap("req_1", ApprovalScope::Once))
             .await
+            .unwrap()
             .unwrap();
         assert_eq!(r.title, "Not sent · git push");
         assert_eq!((r.remove_after_ms, r.read_notice_key), (None, None));
@@ -563,6 +574,7 @@ mod tests {
         let r = o
             .answer(&calls, HOST, tap("req_1", ApprovalScope::Once))
             .await
+            .unwrap()
             .unwrap();
         calls.done();
         assert!(r.waiting);
@@ -626,6 +638,42 @@ mod tests {
         assert_eq!(o.items()[0].id, new.id);
     }
 
+    /// The machine is back during the tries: the flush sends the answer and posts its end.
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_the_flush_sent_is_not_said_to_wait() {
+        let (_, o) = outbox();
+        let none = Script::new(vec![(PAGE, 0, String::new()); 5]);
+        let back = Script::new([
+            (PAGE, 200, page(Value::Null)),
+            (DISPATCH, 200, String::new()),
+        ]);
+        let flush = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            o.flush(&back, HOST, true).await
+        };
+        let answer = o.answer(&none, HOST, tap("req_1", ApprovalScope::Once));
+        let (answered, sent) = tokio::join!(answer, flush);
+        assert_eq!(sent[0].body, "Sent to MacBook Pro.");
+        assert_eq!(answered.unwrap(), None);
+    }
+
+    /// K2: a refusal in the words of a newer machine is not "Allowed", nor counted as such.
+    #[tokio::test]
+    async fn a_decision_of_a_newer_machine_is_not_read_as_ours() {
+        let (_, o) = outbox();
+        let bot = NotificationAnswer {
+            is_bot: true,
+            ..tap("req_1", ApprovalScope::Once)
+        };
+        let calls = Script::new([(PAGE, 200, page(json!("refused_by_policy")))]);
+        let r = o.answer(&calls, HOST, bot).await.unwrap().unwrap();
+        assert_eq!(r.title, "Already answered · git push");
+        assert_eq!(
+            (r.body.as_str(), r.allowed_bot_card),
+            ("Nothing was sent.", None)
+        );
+    }
+
     #[tokio::test]
     async fn an_allowed_bot_card_counts_for_its_app() {
         let (_, o) = outbox();
@@ -637,7 +685,7 @@ mod tests {
             (PAGE, 200, page(Value::Null)),
             (DISPATCH, 200, String::new()),
         ]);
-        let r = o.answer(&calls, HOST, bot).await.unwrap();
+        let r = o.answer(&calls, HOST, bot).await.unwrap().unwrap();
         assert!(r.allowed_bot_card.unwrap().contains("req_1"));
     }
 }

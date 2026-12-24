@@ -2,8 +2,8 @@
 //! `Hooks::session_mcp` and never names a feature.
 //!
 //! Registered once per runtime, in the order agents always saw the servers: browser, devices,
-//! (the bot's servers), device connectors, OnePass, secrets, memory, widgets, health, mail, then the
-//! rules of what an agent shows in the chat (a note, no server) and the coordinator. The bots
+//! (the bot's servers), device connectors, OnePass, secrets, memory, widgets, health, mail, then
+//! what an agent shows in the chat (pages and media, with their rules) and the coordinator. The bots
 //! decorator gives a bot home thread its own primary endpoint and its servers after the
 //! devices; a webhook turn of a bot gets the bot's servers alone, with no primary endpoint
 //! (Ruling I10).
@@ -15,7 +15,7 @@ use fondation_providers::SessionMcp;
 
 use crate::{
     FondationRuntime, agent_browser, agent_devices, apple_mail, bots_glue, coordinator_mcp,
-    device_connectors, health, memory_backup, secret_mcp, widgets,
+    device_connectors, health, memory_backup, secret_mcp, visual_mcp, widgets,
 };
 
 /// Which server a [`Provider`] adds.
@@ -93,12 +93,9 @@ impl SessionMcpProvider for Provider {
             ),
             // Only while the Apple Mail connector is on.
             Kind::Mail => apple_mail::session_for(&rt, ctx.http_port, thread_id),
-            // #32: the same short design rules for every provider. The native bots engine, which
-            // has no session, puts them in its system prompt.
-            Kind::Visuals => SessionMcp {
-                servers: Vec::new(),
-                notes: vec![fondation_mcp::visual_tools::DESIGN_RULES.into()],
-            },
+            // Pages and media (#29 to #32), with their design rules. The native bots engine, which
+            // has no session, has the same tools and puts the rules in its system prompt.
+            Kind::Visuals => visual_mcp::session_for(&rt, ctx),
             // A coordinator chat (#12): `fondation-agents` and the coordinator note.
             Kind::Agents => coordinator_mcp::session_for(&rt, ctx),
         }

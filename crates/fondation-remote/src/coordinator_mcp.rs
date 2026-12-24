@@ -48,15 +48,10 @@ pub fn session_for(rt: &Arc<FondationRuntime>, ctx: &TurnCtx) -> SessionMcp {
         .and_then(|s| s.threads.get(&ctx.thread_id).cloned())
         .is_some_and(|t| is_coordinator(&t));
     let main = ctx.thread_id == MAIN_CHAT_ID;
-    // An agent that takes no server gets no note about its tools either.
-    let takes_server = rt
-        .thread_provider(&ctx.thread_id)
-        .and_then(|p| rt.providers.get(&p))
-        .is_none_or(|a| {
-            let caps = a.capabilities();
-            caps.can_inject_mcp || caps.mcp_unchecked
-        });
-    if !coordinates || !takes_server || (main && !main_chat::is_active(rt, MAIN_CHAT_ID)) {
+    if !coordinates
+        || !takes_server(rt, &ctx.thread_id)
+        || (main && !main_chat::is_active(rt, MAIN_CHAT_ID))
+    {
         return SessionMcp::default();
     }
     SessionMcp {
@@ -71,6 +66,16 @@ pub fn session_for(rt: &Arc<FondationRuntime>, ctx: &TurnCtx) -> SessionMcp {
         }],
         notes: vec![note_of(&ctx.thread_id).into()],
     }
+}
+
+/// An agent that takes no session server gets no note about its tools either.
+pub(crate) fn takes_server(rt: &FondationRuntime, thread_id: &str) -> bool {
+    rt.thread_provider(thread_id)
+        .and_then(|p| rt.providers.get(&p))
+        .is_none_or(|a| {
+            let caps = a.capabilities();
+            caps.can_inject_mcp || caps.mcp_unchecked
+        })
 }
 
 /// The main chat (#28) has its own note and tools on the same server.

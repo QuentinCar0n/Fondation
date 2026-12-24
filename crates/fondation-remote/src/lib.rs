@@ -143,6 +143,7 @@ pub(crate) mod usage_limits;
 pub(crate) mod usage_limits_test_config;
 pub(crate) mod usage_prices;
 pub mod usage_summary;
+pub(crate) mod visual_mcp;
 pub(crate) mod voice;
 pub(crate) mod voice_openrouter;
 pub(crate) mod webhook_deliveries;
@@ -1683,6 +1684,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(turn_queue::turn_queue_router())
         .merge(coordinator_mcp::router())
         .merge(secret_mcp::router())
+        .merge(visual_mcp::router())
         .merge(main_chat::router())
         .merge(follow_up_api::follow_up_router())
         .merge(notice_presence::notice_presence_router())

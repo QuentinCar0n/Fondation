@@ -7,7 +7,8 @@
       "fondation-devices",
       "fondation-secrets",
       "fondation-memory",
-      "fondation-widgets"
+      "fondation-widgets",
+      "fondation-visuals"
     ]
   }
 }

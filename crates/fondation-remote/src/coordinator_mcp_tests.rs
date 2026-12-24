@@ -540,4 +540,6 @@ async fn an_agent_without_the_tools_gets_no_note() {
     agent.refresh_models().await;
     assert!(!agent.capabilities().mcp_unchecked);
     assert!(session_for(&rt, &ctx("chat_a")).is_empty());
+    // The same for the pages and media, whose rules every other agent gets.
+    assert!(crate::visual_mcp::session_for(&rt, &ctx("chat_a")).is_empty());
 }

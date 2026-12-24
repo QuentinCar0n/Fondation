@@ -606,6 +606,8 @@ async fn refused_elsewhere(rig: &Rig, chat: &str) -> Vec<&'static str> {
     for (server, tool) in [
         ("mail", "mail_send"),
         ("secrets", "request_secret"),
+        ("visuals", "media_send"),
+        ("visuals", "html_render"),
         ("browser", "preview_navigate"),
         ("devices", "device_open"),
         ("widgets", "widget_save"),
@@ -615,6 +617,7 @@ async fn refused_elsewhere(rig: &Rig, chat: &str) -> Vec<&'static str> {
         ("memory", "memory_forget"),
         ("connectors", "secret_get"),
         ("connectors", "onepassword_get"),
+        ("visuals", "html_read"),
         ("widgets", "widget_list"),
         ("devices", "device_list"),
         ("memory", "memory_recall"),
@@ -626,6 +629,10 @@ async fn refused_elsewhere(rig: &Rig, chat: &str) -> Vec<&'static str> {
             "secrets" => {
                 let params = call["params"].clone();
                 crate::secret_mcp::call(Arc::clone(rt), chat.into(), params).await
+            }
+            "visuals" => {
+                let params = call["params"].clone();
+                crate::visual_mcp::call(Arc::clone(rt), chat.into(), params).await
             }
             "browser" => crate::agent_browser::call(rt, chat, &call["params"]).await,
             "devices" => crate::agent_devices::call_tool(rt, chat, tool, &none).await,
@@ -653,6 +660,8 @@ async fn its_other_servers_act_only_in_the_persons_turn() {
     let acts = [
         "mail_send",
         "request_secret",
+        "media_send",
+        "html_render",
         "preview_navigate",
         "device_open",
         "widget_save",

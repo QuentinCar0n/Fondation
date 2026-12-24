@@ -2,8 +2,8 @@
 //!
 //! Every agent session gets, in its MCP entries, a random token tied to its own thread. The
 //! daemon's agent servers (`/mcp/agent-browser`, `/mcp/agent-devices`, `/mcp/widgets`,
-//! `/mcp/health`, `/mcp/memory`, `/mcp/secrets`, `/mcp/bot`, and `/mcp` itself) accept a token only for the
-//! thread it was issued to, and `/mcp` takes the calling thread (`sender_thread_id`) from the
+//! `/mcp/health`, `/mcp/memory`, `/mcp/secrets`, `/mcp/visuals`, `/mcp/bot`, and `/mcp` itself) accept a
+//! token only for the thread it was issued to, and `/mcp` takes the calling thread (`sender_thread_id`) from the
 //! token, never from the arguments. Agents never receive the API token. Tokens live in memory
 //! for the daemon's run: a new run gives every session a new token on its next turn.
 
@@ -229,6 +229,7 @@ mod tests {
             "health",
             "memory",
             "secrets",
+            "visuals",
         ] {
             for (auth, want_ok) in [
                 (None, false),

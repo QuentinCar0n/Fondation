@@ -267,6 +267,10 @@ Segments are up to one minute long and end on a silence. A picture answers 415.
 `html_render` without `html` announces a page (`creating`, or `updating` with an `artifact_id`). The same
 page twice is not a new version. An agent can only touch the artifacts of its own chat.
 
+Every agent session gets these four tools from the server `fondation-visuals`
+(`/mcp/visuals/{thread_id}`, `crates/fondation-remote/src/visual_mcp.rs`), with the token of its chat: a page or
+a file goes to that chat, whatever the arguments say. Native bots get them from their engine.
+
 ## 5. Swift files to change
 
 Paths from `apple/`; the kit is `Packages/FondationKit/Sources/FondationKit/`.

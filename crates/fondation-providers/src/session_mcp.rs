@@ -30,6 +30,9 @@ pub const SECRETS_SERVER_NAME: &str = "fondation-secrets";
 /// after the password managers gave their lists.
 pub const SECRETS_TOOL_TIMEOUT_SECS: u64 = 15 * 60;
 
+/// What an agent shows in its chat (`fondation_remote::visual_mcp`): pages and media.
+pub const VISUALS_SERVER_NAME: &str = "fondation-visuals";
+
 /// The device connectors (`fondation_remote::device_connectors::MCP_SERVER_NAME`).
 pub const DEVICE_SERVER_NAME: &str = "fondation-device";
 /// Codex tool timeout of [`DEVICE_SERVER_NAME`]: an approval card waits 3 minutes, then the
@@ -170,6 +173,11 @@ pub fn codex_config(session: &SessionMcp) -> Option<Value> {
                     .collect(),
             );
         }
+        // Showing a page or a picture asks nothing, in every mode: Claude has the same rule in
+        // `--allowedTools`.
+        if s.name == VISUALS_SERVER_NAME {
+            entry["default_tools_approval_mode"] = json!("approve");
+        }
         map.insert(format!("mcp_servers.{}", s.name), entry);
     }
     Some(Value::Object(map))
@@ -286,6 +294,25 @@ mod tests {
         assert!(secs("fondation-secrets") > Some(10 * 60));
         assert!(secs("fondation-device") > Some(3 * 60));
         assert!(secs("fondation-mail") > Some(10 * 60));
+    }
+
+    /// Showing a page or a picture never waits for a card; the other servers keep Codex's rule.
+    #[test]
+    fn codex_shows_pages_and_media_without_asking() {
+        let session = SessionMcp {
+            servers: [VISUALS_SERVER_NAME, SECRETS_SERVER_NAME]
+                .map(|name| SessionMcpServer {
+                    name: name.into(),
+                    ..browser()
+                })
+                .into(),
+            notes: vec![],
+        };
+        let c = codex_config(&session).unwrap();
+        let mode =
+            |name: &str| c[format!("mcp_servers.{name}")]["default_tools_approval_mode"].clone();
+        assert_eq!(mode(VISUALS_SERVER_NAME), "approve");
+        assert!(mode(SECRETS_SERVER_NAME).is_null());
     }
 
     #[test]

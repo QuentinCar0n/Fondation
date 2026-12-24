@@ -129,6 +129,25 @@ async fn images_make_one_group_that_says_its_size() {
     assert!(f.rt.assets.get_bytes(&media[0].hash_blake3).is_ok());
 }
 
+/// A project that holds the daemon's folder does not open it; a chat that works inside it keeps
+/// its own folder.
+#[test]
+fn the_daemons_own_folders_are_not_opened() {
+    let p = |s: &str| PathBuf::from(s);
+    let reach = |roots: &[&str]| Reach {
+        roots: roots.iter().map(|r| p(r)).collect(),
+        private: vec![p("/home/.fondation"), p("/tmp/fondation-secrets")],
+    };
+    let wide = reach(&["/home", "/tmp"]);
+    assert!(wide.holds(&p("/home/a.png")) && wide.holds(&p("/tmp/a.png")));
+    assert!(!wide.holds(&p("/home/.fondation/assets/a.png")));
+    assert!(!wide.holds(&p("/tmp/fondation-secrets/d/a.png")));
+    assert!(!reach(&["/home/.fondation"]).holds(&p("/home/.fondation/a.png")));
+    let inside = reach(&["/home/.fondation/worktrees/w1"]);
+    assert!(inside.holds(&p("/home/.fondation/worktrees/w1/a.png")));
+    assert!(!inside.holds(&p("/home/.fondation/worktrees/w2/a.png")));
+}
+
 #[tokio::test]
 async fn a_path_outside_the_project_a_wrong_type_or_a_large_file_is_refused() {
     let f = fixture();

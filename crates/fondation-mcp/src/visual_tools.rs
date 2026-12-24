@@ -2,8 +2,8 @@
 //! `media_send`): their design rules, their guide and their schemas.
 //!
 //! One text for every agent (#32). Claude, Codex and ACP agents get [`DESIGN_RULES`] as a session
-//! note (`session_hooks.rs` of fondation-remote); the native bots engine puts the same text in its
-//! system prompt and declares the same tools from [`native_specs`].
+//! note and the tools from their session server (`visual_mcp.rs` of fondation-remote); the native
+//! bots engine puts the same text in its system prompt. Both declare the tools from [`native_specs`].
 
 use serde_json::{Value, json};
 
@@ -129,8 +129,8 @@ pub fn input_schema(tool: &str) -> Option<Value> {
     Some(v)
 }
 
-/// `(name, description, input schema)` of the tools the native bots engine declares itself: it has
-/// no MCP session.
+/// `(name, description, input schema)` of the tools, for the session server `fondation-visuals` and for the
+/// native bots engine, which has no MCP session.
 pub fn native_specs() -> Vec<(&'static str, &'static str, Value)> {
     [
         ("html_render", RENDER_DESC),

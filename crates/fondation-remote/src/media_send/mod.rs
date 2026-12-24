@@ -74,7 +74,7 @@ struct Source {
 }
 
 /// Folders a thread's agent may send files from: its folder, its project, the temporary folders.
-fn thread_roots(rt: &FondationRuntime, thread_id: &str) -> Vec<PathBuf> {
+fn thread_roots(rt: &FondationRuntime, thread_id: &str) -> Reach {
     let mut roots: Vec<PathBuf> = [
         rt.resolve_thread_cwd(thread_id),
         rt.thread_project_root(thread_id),
@@ -85,16 +85,42 @@ fn thread_roots(rt: &FondationRuntime, thread_id: &str) -> Vec<PathBuf> {
     if TEMP_ROOTS {
         roots.extend(temp_roots());
     }
-    roots
-        .into_iter()
-        .filter_map(|p| p.canonicalize().ok())
-        .filter(|p| p != Path::new("/"))
-        .collect()
+    let real = |all: Vec<PathBuf>| -> Vec<PathBuf> {
+        all.into_iter()
+            .filter_map(|p| p.canonicalize().ok())
+            .filter(|p| p != Path::new("/"))
+            .collect()
+    };
+    let secrets = std::env::temp_dir().join("fondation-secrets");
+    Reach {
+        roots: real(roots),
+        private: real(vec![rt.store.data_dir().to_path_buf(), secrets]),
+    }
+}
+
+/// Where a thread's agent may send files from.
+struct Reach {
+    roots: Vec<PathBuf>,
+    /// The daemon's own folders: a project that holds them, or the temporary folder, does not open
+    /// them. A chat whose own folder is inside one keeps that folder.
+    private: Vec<PathBuf>,
+}
+
+impl Reach {
+    fn holds(&self, path: &Path) -> bool {
+        let own = |folder: &Path| {
+            self.roots
+                .iter()
+                .any(|r| r != folder && r.starts_with(folder) && path.starts_with(r))
+        };
+        inside_roots(path, &self.roots)
+            && self.private.iter().all(|p| !path.starts_with(p) || own(p))
+    }
 }
 
 /// Opens a file the thread may read. Links are followed first, then the real place is checked,
 /// and checked again once the file is open: a link swapped in between gets nothing out.
-fn open_checked(raw: &str, cwd: Option<&Path>, roots: &[PathBuf]) -> Result<File, String> {
+fn open_checked(raw: &str, cwd: Option<&Path>, reach: &Reach) -> Result<File, String> {
     let refused = |e: MediaError| match e {
         MediaError::BadPath => "this path cannot be read".to_string(),
         MediaError::NotFound => "file not found".to_string(),
@@ -102,7 +128,7 @@ fn open_checked(raw: &str, cwd: Option<&Path>, roots: &[PathBuf]) -> Result<File
     };
     let resolve = || {
         let path = resolve_media_path(raw, cwd, &home_dir()).map_err(refused)?;
-        if inside_roots(&path, roots) {
+        if reach.holds(&path) {
             Ok(path)
         } else {
             Err(refused(MediaError::OutsideRoots))
@@ -121,12 +147,12 @@ fn open_checked(raw: &str, cwd: Option<&Path>, roots: &[PathBuf]) -> Result<File
     Ok(file)
 }
 
-fn source(entry: &Value, cwd: Option<&Path>, roots: &[PathBuf]) -> Result<Source, String> {
+fn source(entry: &Value, cwd: Option<&Path>, reach: &Reach) -> Result<Source, String> {
     let path = entry.as_str().or_else(|| entry["path"].as_str());
     let path = path.ok_or("each file needs a path")?;
     let name = path.rsplit('/').next().unwrap_or(path).to_string();
     let fail = |e: String| format!("{path}: {e}");
-    let mut file = open_checked(path, cwd, roots).map_err(fail)?;
+    let mut file = open_checked(path, cwd, reach).map_err(fail)?;
     let mut head = Vec::new();
     (&mut file)
         .take(64)
@@ -264,10 +290,10 @@ pub(crate) async fn call_tool(rt: &Arc<FondationRuntime>, args: &Value) -> Resul
     if entries.is_empty() || entries.len() > MAX_FILES {
         return Err(format!("send 1 to {MAX_FILES} files"));
     }
-    let roots = thread_roots(rt, &thread_id);
+    let reach = thread_roots(rt, &thread_id);
     let sources = entries
         .iter()
-        .map(|e| source(e, Some(&cwd), &roots))
+        .map(|e| source(e, Some(&cwd), &reach))
         .collect::<Result<Vec<_>, _>>()?;
     let mut files = Vec::with_capacity(sources.len());
     for s in sources {

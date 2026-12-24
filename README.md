@@ -29,7 +29,7 @@ It works with Claude Code, Codex, and any ACP agent such as OpenCode or Gemini. 
 - **Native apps.** SwiftUI on macOS (multi-window, command palette, diff, files, terminal, pull requests, browser and simulator surfaces) and on iOS and iPadOS (one-tap approvals, QR pairing).
 - **Remote ready.** One app drives several daemons: your laptop, a desktop at home or a server on your tailnet. Pairing links carry exactly the permissions you choose.
 - **Local first.** WebSocket push over your network. Everything stays on your machines, no account required. Fondation Connect is optional: it relays an end-to-end encrypted link when you are away.
-- **Agent tools over MCP.** 16 toolkits (threads, projects, worktrees, pull requests, issues, previews, devices, workflows and more) for the agents you connect to `/mcp`. The agents that Fondation starts get the tools of their session: browser, devices, memory, widgets and `request_secret`.
+- **Agent tools over MCP.** 16 toolkits (threads, projects, worktrees, pull requests, issues, previews, devices, workflows and more) for the agents you connect to `/mcp`. The agents that Fondation starts get the tools of their session: browser, devices, pages and media, memory, widgets and `request_secret`.
 - **Signed updates.** The macOS app updates with Sparkle and `fondationd` with `fondationd update`. Both check an Ed25519 signature and a SHA-256 checksum.
 
 ## Install

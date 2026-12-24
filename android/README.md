@@ -80,6 +80,22 @@ timelineRow("approval-card", order = 100, matches = { it is TimelineCard.Request
 - A row that draws nothing takes no space.
 - `timelineAgents` draws consecutive sub-agents as one block, `timelineFoldChip` the "N agents" chip at the end of a fold, `timelineMark` a line after an item (`feed.setMarks`, "thread moved"), and the mark `handoff-pending` the divider of the next account (`feed.setHandoffPending`).
 
+## Write in a message from elsewhere
+
+An unsent message is a `MessageDraft`, kept by `graph.drafts` for each place. It outlives its screen and the app.
+
+```kotlin
+val draft = graph.drafts.of(DraftKey(threadId))          // or DraftKey(null, projectId) for a new chat
+draft.append("src/main.rs:12 looks wrong")               // on a line of its own; nothing is sent
+draft.contexts.add(newComposerContext("terminal").copy(terminalLabel = "build", text = output))
+draft.files.take { graph.drafts.intake.documents(uris) } // reads, converts, checks the limits, uploads
+draft.ask(ComposerAction.Send)                           // taken by the composer, now or when it shows
+```
+
+`ComposerBox` draws it, for a thread and for a new chat. A message leaves through `graph.outbox`: it is on the disk first, and a lost answer never sends it twice.
+
+The answers to the cards of an agent go through `actions.requests` (`ThreadRequests`), with the verbs of the core only.
+
 ## Fill a slot of the thread screen
 
 ```kotlin

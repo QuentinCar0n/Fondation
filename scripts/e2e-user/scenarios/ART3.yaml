@@ -6,6 +6,7 @@ devices: [ios]
 # Issues #31 and #16. The message carries one line for the agent, "[Artifact art_...]". The person sees a chip,
 # in the bubble, in the row of a message that waits, and over the field when that message is edited.
 # /burst 1: the replay agent answers "0". Its usual answer quotes the whole message, with the line for the agent.
+# /longturn 1 for the second one: the answers of /burst have the same id in each turn and replace each other.
 steps:
   - simulator: { appearance: "light", content_size: "large" }
   - daemon: { create_thread: { title: "ART3 change ${uid}" } }
@@ -33,7 +34,7 @@ steps:
   - ios: { tap: "fd.artifact.card" }
   - ios: { visible: "fd.artifact.ask", timeout_ms: 8000 }
   - net: { cut_ms: 60000 }
-  - ios: { type: "fd.artifact.ask", text: "Add the goal line ${uid} /burst 1" }
+  - ios: { type: "fd.artifact.ask", text: "Add the goal line ${uid} /longturn 1" }
   - ios: { tap: "fd.artifact.send" }
   - ios: { visible: "Will send when connected", timeout_ms: 15000 }
   - ios: { screenshot: "ART3-viewer-waits" }

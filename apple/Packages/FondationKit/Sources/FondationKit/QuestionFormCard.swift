@@ -510,9 +510,9 @@ public struct QuestionFormSummary: View {
 
     private var phone: Bool { layout == .phone }
 
-    /// At the accessibility sizes of the phone the label stands above the question: next to it, it was cut.
+    /// On the phone, above the default text size, the label stands above the question: next to it, it was cut.
     static func labelAbove(_ size: DynamicTypeSize, layout: QuestionFormLayout) -> Bool {
-        layout == .phone && size.isAccessibilitySize
+        layout == .phone && size > .large
     }
 
     /// "Skipped", "Closed", or nil when answered.

@@ -146,8 +146,8 @@ struct QuestionFormTests {
     }
 
     @MainActor @Test func theLabelOfAnAnsweredQuestionIsNeverCutAtLargeText() throws {
-        #expect(QuestionFormSummary.labelAbove(.accessibility1, layout: .phone) && QuestionFormSummary.labelAbove(.accessibility5, layout: .phone))
-        #expect(!QuestionFormSummary.labelAbove(.xxxLarge, layout: .phone) && !QuestionFormSummary.labelAbove(.accessibility5, layout: .mac))
+        #expect(QuestionFormSummary.labelAbove(.xxxLarge, layout: .phone) && QuestionFormSummary.labelAbove(.accessibility5, layout: .phone))
+        #expect(!QuestionFormSummary.labelAbove(.large, layout: .phone) && !QuestionFormSummary.labelAbove(.accessibility5, layout: .mac))
         func height(_ text: String, wraps: Bool) throws -> Int {
             let renderer = ImageRenderer(content: QuestionHeaderChip(text: text, phone: true, wraps: wraps))
             renderer.proposedSize = ProposedViewSize(width: 80, height: nil)

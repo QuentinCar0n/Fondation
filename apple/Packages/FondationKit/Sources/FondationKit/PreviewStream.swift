@@ -777,6 +777,7 @@ struct BrowserInterventionCard: View {
         case "password": return "Password"
         case "two_factor": return "Verification code (2FA)"
         case "dialog": return "Dialog"
+        case "onepass": return "Saved in OnePass"
         default: return r
         }
     }
@@ -867,7 +868,7 @@ public final class BrowserInterventionNotifier {
             let tid = item["thread_id"] as? String ?? ""
             let title = store.shell?.activeThreads.first(where: { $0.id == tid })?.title ?? ""
             let reasons = (item["reasons"] as? [String] ?? []).map {
-                switch $0 { case "captcha": "captcha"; case "password": "password"; case "two_factor": "verification code"; case "dialog": "dialog"; default: $0 }
+                switch $0 { case "captcha": "captcha"; case "password": "password"; case "two_factor": "verification code"; case "dialog": "dialog"; case "onepass": "saved in OnePass"; default: $0 }
             }
             let c = UNMutableNotificationContent()
             c.title = "A website needs you"

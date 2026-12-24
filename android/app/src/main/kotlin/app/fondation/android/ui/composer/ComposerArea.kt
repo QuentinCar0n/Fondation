@@ -1,5 +1,6 @@
 package app.fondation.android.ui.composer
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -163,8 +164,8 @@ fun ThreadScope.ThreadComposerBox(onStop: () -> Unit, focus: FocusRequester) {
             placeholder = feedState.status?.placeholder ?: stringResource(R.string.reply_placeholder), label = stringResource(R.string.message_named, title), focus = focus, suggestion = suggestion,
             header = { areas.slot(ThreadSlot.ComposerTop).forEach { it.content(this@ThreadComposerBox) } }, trailing = { areas.slot(ThreadSlot.ComposerTrailing).forEach { it.content(this@ThreadComposerBox) } },
         )
-        // Under the box, as wide as its text.
-        if (!catalog.canOperate) Text(stringResource(R.string.cannot_control_task), Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), Fondation.colors.muted, style = Type.dynamic(12))
+        // Under the box, as wide as its text. The timeline does not show through it.
+        if (!catalog.canOperate) Text(stringResource(R.string.cannot_control_task), Modifier.fillMaxWidth().background(Fondation.colors.screen).padding(start = 16.dp, end = 16.dp, bottom = 8.dp), Fondation.colors.muted, style = Type.dynamic(12))
     }
     opened?.let { ref ->
         FondationSheet({ opened = null }, size = SheetSize.Medium) {

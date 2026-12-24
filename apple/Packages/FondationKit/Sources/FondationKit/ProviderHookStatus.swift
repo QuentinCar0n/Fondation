@@ -43,9 +43,10 @@ public struct ThreadWorkingIndicator: View {
         self.fontSize = fontSize
     }
 
-    /// The open page as the store has it now: the timeline may hold a copy of an older page.
+    /// The open page as the store has it now: the timeline may hold a copy of an older page. Once the
+    /// turn has ended, the line that fades out keeps the words it was given.
     private var livePage: TimelinePage {
-        if let current = store.currentPage, current.thread.id == page.thread.id { return current }
+        if let current = store.currentPage, current.thread.id == page.thread.id, current.thread.runState.isWorking { return current }
         return page
     }
 

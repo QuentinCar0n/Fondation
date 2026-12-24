@@ -2279,20 +2279,16 @@ struct FondationMacRootView: View {
                         }
                         TimelineCompactingFooter(thread: page.thread)
                         GuestPendingMessagesView(monitor: guestMonitor, store: store) // GuestPendingMessages
-                        if AgentThinkingIndicator.shows(page) {
-                            // Ligne vivante à la Claude Code / Codex (vue partagée avec l'iPhone).
-                            // With the running Claude hook under it ("Running Stop hook").
-                            ThreadWorkingIndicator(store: store, page: page,
-                                                   palette: .init(fg: FStyle.fg(scheme), muted: FStyle.fgMuted(scheme), tertiary: FStyle.textDim(scheme)))
-                                .frame(minHeight: 28, alignment: .leading)
-                                .accessibilityIdentifier("thinking-row")
-                        }
                     } else {
                         emptyState
                     }
                     // Réserve la hauteur du composer flottant : la dernière ligne reste lisible au-dessus.
                     // Porte l'ancre "bottom", pour que le défilement en fin de fil s'arrête au-dessus du composer.
-                    Color.clear.frame(height: max(1, floatingComposerInset + 12)).id("bottom")
+                    VStack(alignment: .leading, spacing: 0) {
+                        // The live line of the turn (#23), with its own space: it comes and goes without a jump.
+                        if let page = shownPage { ThreadLiveRow(store: store, page: page, insets: .init(top: 0, leading: 0, bottom: 18, trailing: 0)) }
+                        Color.clear.frame(height: max(1, floatingComposerInset + 12))
+                    }.id("bottom")
                 }
                 .scrollTargetLayout().frame(width: max(0, width - 8), alignment: .leading)
                 .padding(.leading, left + 4)
@@ -2462,21 +2458,10 @@ struct FondationMacRootView: View {
         model.tail.append(MacTimelineFixedRow(id: "guest-pending", key: AnyHashable(threadId)) {
             AnyView(timelineRowEnvironment(GuestPendingMessagesView(monitor: guestMonitor, store: store), page: page)) // GuestPendingMessages
         })
-        if AgentThinkingIndicator.shows(page) {
-            // Ligne vivante à la Claude Code / Codex (vue partagée avec l'iPhone).
-            var thinkingKey = Hasher()
-            thinkingKey.combine(page.thread.id)
-            thinkingKey.combine(page.thread.providerInstanceId)
-            thinkingKey.combine(page.thread.runState.startedAtMs)
-            model.tail.append(MacTimelineFixedRow(id: "thinking", key: AnyHashable(thinkingKey.finalize())) {
-                AnyView(timelineRowEnvironment(
-                    // With the running Claude hook under it ("Running Stop hook").
-                    ThreadWorkingIndicator(store: store, page: page,
-                                           palette: .init(fg: FStyle.fg(scheme), muted: FStyle.fgMuted(scheme), tertiary: FStyle.textDim(scheme)))
-                        .frame(minHeight: 28, alignment: .leading)
-                        .accessibilityIdentifier("thinking-row"), page: page))
-            })
-        }
+        // Always a row: the live line comes and goes in it (#23).
+        model.tail.append(MacTimelineFixedRow(id: "thinking", key: AnyHashable(page.thread.id)) {
+            AnyView(timelineRowEnvironment(ThreadLiveRow(store: store, page: page), page: page))
+        })
         return model
     }
 

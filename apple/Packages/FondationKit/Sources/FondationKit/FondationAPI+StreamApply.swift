@@ -115,11 +115,12 @@ extension FondationStoreViewModel {
               currentPage?.thread.id == id || sideChatPage?.thread.id == id, !firstMessageFlies(id),
               let data = try? JSONSerialization.data(withJSONObject: event),
               let thread = try? JSONDecoder().decode(ThreadSummary.self, from: data) else { return }
-        if let p = currentPage, p.thread.id == id, p.thread != thread {
+        // An event that comes after a newer page never brings an ended turn back (issue #23).
+        if let p = currentPage, p.thread.id == id, p.thread != thread, thread.updatedAtMs >= p.thread.updatedAtMs {
             currentPage = TimelinePage(thread: thread, items: p.items, hasEarlier: p.hasEarlier,
                                        gapBeforeOrdinal: p.gapBeforeOrdinal, totalItems: p.totalItems)
         }
-        if let p = sideChatPage, p.thread.id == id, p.thread != thread {
+        if let p = sideChatPage, p.thread.id == id, p.thread != thread, thread.updatedAtMs >= p.thread.updatedAtMs {
             sideChatPage = TimelinePage(thread: thread, items: p.items, hasEarlier: p.hasEarlier,
                                         gapBeforeOrdinal: p.gapBeforeOrdinal, totalItems: p.totalItems)
         }
@@ -172,7 +173,7 @@ extension FondationStoreViewModel {
 
     /// A fetched page can be older than items the stream already applied: keep the newer snapshot,
     /// and keep the items the stream appended after the page was read (above its last ordinal), which a
-    /// page that lands late used to drop.
+    /// page that lands late used to drop. The same for the thread itself: its newer run state stays.
     nonisolated static func keepingNewerItems(_ fetched: TimelinePage, over existing: TimelinePage?) -> TimelinePage {
         guard !ChatPerfFlags.legacy, let existing, existing.thread.id == fetched.thread.id, !existing.items.isEmpty else { return fetched }
         let tail = existing.items.suffix(fetched.items.count + 8)
@@ -189,9 +190,10 @@ extension FondationStoreViewModel {
             let above = existing.items.filter { $0.ordinal > last && !fetchedIds.contains($0.id) }
             if !above.isEmpty { items.append(contentsOf: above.sorted { $0.ordinal < $1.ordinal }); changed = true }
         }
-        guard changed else { return fetched }
+        let thread = existing.thread.updatedAtMs > fetched.thread.updatedAtMs ? existing.thread : fetched.thread
+        guard changed || thread != fetched.thread else { return fetched }
         let top = items.last?.ordinal ?? 0
-        return TimelinePage(thread: fetched.thread, items: items, hasEarlier: fetched.hasEarlier,
+        return TimelinePage(thread: thread, items: items, hasEarlier: fetched.hasEarlier,
                             gapBeforeOrdinal: fetched.gapBeforeOrdinal, totalItems: max(fetched.totalItems, top))
     }
 

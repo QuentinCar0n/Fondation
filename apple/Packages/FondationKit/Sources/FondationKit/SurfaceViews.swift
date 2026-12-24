@@ -4141,7 +4141,7 @@ public struct SideChatView: View {
                         ).environment(\.mediaHost, store.baseURL)
                     }
                 }
-                .padding(16)
+                .modifier(SideChatLiveRow(store: store)).padding(16)
             }
 
             composer

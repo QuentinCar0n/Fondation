@@ -1,7 +1,9 @@
 //! The text of one Claude turn keeps its true order around tool calls: text written
 //! after a command gets its own row below that command, never appended to the row above it
 //! (E2E pilot 2026-12-15). Text blocks with no tool between them stay one row, as separate
-//! paragraphs (before, they were glued: "relance sûre.La commande"). An empty thinking block
+//! paragraphs (before, they were glued: "relance sûre.La commande"). A block arrives whole, so its
+//! row is never marked as being written: the apps then show that the turn goes on (issue #23), instead
+//! of nothing until the next tool. An empty thinking block
 //! gets no reasoning row. A fake `claude` prints the stream-json lines. No real provider runs.
 
 use std::path::{Path, PathBuf};
@@ -98,6 +100,17 @@ async fn text_after_a_tool_gets_its_own_row_below_it() {
     let mut latest: std::collections::HashMap<String, TurnItemKind> = Default::default();
     while let Ok(e) = rx.try_recv() {
         if let ProviderEvent::ItemUpserted(it) = e {
+            assert!(
+                !matches!(
+                    it.kind,
+                    TurnItemKind::AssistantMessage {
+                        streaming: true,
+                        ..
+                    }
+                ),
+                "a whole text block is finished: {:?}",
+                it.kind
+            );
             if !order.contains(&it.id) {
                 order.push(it.id.clone());
             }

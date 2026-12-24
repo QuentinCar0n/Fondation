@@ -1079,9 +1079,7 @@ struct TimelineAssistantMessageRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: mobile ? ReadingMetrics.replyActionsGap.mobile : ReadingMetrics.replyActionsGap.mac) {
             MarkdownView(shownText, fontSize: fontSize, onOpenFile: callbacks.onOpenFile)
-            if streaming {
-                if !mobile { ProgressView().controlSize(.mini) }
-            } else if !text.isEmpty && showsActions {
+            if !streaming && !text.isEmpty && showsActions {
                 AssistantMessageActions(item: item, text: text, callbacks: callbacks,
                                         pinned: !mobile && latestId == item.id)
             }

@@ -98,16 +98,8 @@ public struct AgentThinkingIndicator: View {
 
     static func hash(_ s: String) -> Int { s.unicodeScalars.reduce(0) { $0 &+ Int($1.value) } }
 
-    /// threadFeed.ts : isWorking, pas de compactage en cours, dernière ligne pas une réponse en cours d'écriture.
-    public static func shows(_ page: TimelinePage) -> Bool {
-        let rs = page.thread.runState
-        guard rs.isWorking, rs.kind != "compacting" else { return false }
-        if let last = page.items.last, last.kind.type == "assistant_message", last.kind.streaming == true {
-            // The answer says the turn is live. With the steps open, the row stays: it closes them.
-            return TimelineRunningWork.current(runId: rs.runId) == .steps
-        }
-        return true
-    }
+    /// The live line is due now (the rules and the pause after a finished text: LiveTurnRow.swift).
+    public static func shows(_ page: TimelinePage) -> Bool { presence(page) == .shown }
 
     /// Style effectif pour un fil (réglage courant, Auto résolu par le thème puis le fournisseur).
     public static func style(providerInstanceId: String) -> WorkingIndicatorStyle {

@@ -504,7 +504,8 @@ struct MacTimelineCollection: NSViewRepresentable {
 
         // MARK: Stack
 
-        private func gap(_ h: CGFloat) -> CGFloat { h > 1.5 ? spacing : 0 }
+        /// A row that opens or closes frame by frame (live line, issue #23) brings its space with it.
+        private func gap(_ h: CGFloat) -> CGFloat { min(spacing, max(0, h - 1.5) * 2) }
 
         private func cachedHeight(_ i: Int) -> CGFloat? {
             heights.height(ids[i], width: columnWidth) { version(i) }
@@ -546,7 +547,7 @@ struct MacTimelineCollection: NSViewRepresentable {
             guard !ys.isEmpty, ys.count == hs.count else { total = top + bottomPad; return }
             var i = ys.count - 1
             while i > 0 && hs[i] <= 1.5 { i -= 1 }
-            total = ys[i] + hs[i] + bottomPad
+            total = ys[i] + hs[i] + bottomPad - (i > 0 ? spacing - gap(hs[i]) : 0)
         }
 
         /// First row whose bottom is below `y`.

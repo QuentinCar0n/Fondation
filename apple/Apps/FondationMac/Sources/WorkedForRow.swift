@@ -31,10 +31,10 @@ struct WorkedForRow: View {
                 } label: {
                     HStack(spacing: 6) {
                         let stats = TimelineWorkStats(items); let simple = mode == .simple && !running && !stats.sentence.isEmpty
-                        Text(simple ? stats.sentence : context.isBotThread ? (running ? "Working" : "Worked")
-                             : TimelineWorkLabels.worked(running: running, duration: FStyle.duration(durationMs)))
+                        Text(simple ? stats.sentence : running ? "Working" : context.isBotThread ? "Worked"
+                             : TimelineWorkLabels.worked(running: false, duration: FStyle.duration(durationMs)))
                             .textFont(simple ? .scaled(13) : FStyle.theme == .codex ? TimelineWorkLabels.statusFont(13) : FStyle.body)
-                            .foregroundStyle(FStyle.textMuted(scheme)).layoutPriority(1) // [bots] no time on a bot's thread
+                            .foregroundStyle(FStyle.textMuted(scheme)).layoutPriority(1) // No time on a bot's thread, nor while the live line has the timer (#23).
                         if !simple { TimelineWorkSummary(stats: stats) } // icon summary (Claude Code, Codex), as on iPhone
                         Image(systemName: "chevron.right")
                             .glyphFont(10, weight: .semibold)

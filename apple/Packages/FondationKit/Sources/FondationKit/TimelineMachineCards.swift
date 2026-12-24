@@ -764,10 +764,6 @@ public enum TimelineWorkLabels {
         let fa = f.string(from: NSNumber(value: after ?? 0)) ?? "\(after ?? 0)"
         return "\(title) \(fb) → \(fa) tokens"
     }
-    /// Indicateur du run en cours : "Compacting…" pendant un compactage, sinon "Thinking".
-    public static func liveIndicator(compacting: Bool, label: String? = nil) -> String {
-        compacting ? "Compacting…" : (label ?? "Thinking")
-    }
 }
 
 extension EnvironmentValues {
@@ -822,23 +818,15 @@ struct TimelineReasoningRow: View {
     }
 }
 
-/// Pied de timeline pendant un compactage : ligne "Compacting context" et indicateur "Compacting…".
+/// Foot of the timeline while the context is compacted: the same live line as a turn, with its own words.
 public struct TimelineCompactingFooter: View {
     let thread: ThreadSummary
     public init(thread: ThreadSummary) { self.thread = thread }
     public var body: some View {
         // FONDATION_FORCE_RUNSTATE=compacting : état figé pour les preuves (le compactage réel dure moins d'une seconde en replay).
         if thread.runState.kind == "compacting" || ProcessInfo.processInfo.environment["FONDATION_FORCE_RUNSTATE"] == "compacting" {
-            VStack(alignment: .leading, spacing: 6) {
-                TimelineLifecycleRow(icon: "arrow.down.right.and.arrow.up.left",
-                                     label: TimelineWorkLabels.compaction(active: true, before: nil, after: nil))
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.mini)
-                    Text(TimelineWorkLabels.liveIndicator(compacting: true)).textFont(12.5).foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(TimelineWorkLabels.liveIndicator(compacting: true))
-            }
+            FActivityRow(label: TimelineWorkLabels.compaction(active: true, before: nil, after: nil),
+                         startedAtMs: thread.runState.startedAtMs)
         }
     }
 }

@@ -10,10 +10,13 @@ struct MobileThreadB2ThinkingRow: View {
     /// working", still and without a timer (same words as the Mac inline row, InlineLastSeenWorking).
     var connected = true
 
-    static func shows(_ page: TimelinePage) -> Bool { AgentThinkingIndicator.shows(page) }
-
     var body: some View {
-        if Self.shows(page), !connected {
+        // The line comes and goes smoothly, and the row of the list follows its height (issue #23).
+        LiveTurnRow(page: page) { line($0) }
+    }
+
+    @ViewBuilder private func line(_ page: TimelinePage) -> some View {
+        if !connected {
             HStack(spacing: 7) {
                 Image(systemName: "clock").glyphFont(12).frame(width: 16)
                 Text("Last seen working").textFont(13.5)
@@ -22,7 +25,7 @@ struct MobileThreadB2ThinkingRow: View {
             .frame(minHeight: 32, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("b2-thinking-row")
-        } else if Self.shows(page), FActivity.usesActivityRow(mode) {
+        } else if FActivity.usesActivityRow(mode) {
             // Simple mode, "Auto" indicator: "Running a command 29s", same row as the Mac.
             FPageActivityRow(page: page,
                              shownItems: MobileToolCalls.visible(page.items, stored: UserDefaults.standard.string(forKey: MobilePref.toolCalls.key),
@@ -30,7 +33,7 @@ struct MobileThreadB2ThinkingRow: View {
                              fontSize: 13.5)
                 .frame(minHeight: 32, alignment: .leading)
                 .accessibilityIdentifier("b2-thinking-row")
-        } else if Self.shows(page) {
+        } else {
             HStack(spacing: 6) {
                 AgentThinkingIndicator(providerInstanceId: page.thread.providerInstanceId,
                                        startedAtMs: page.thread.runState.startedAtMs,

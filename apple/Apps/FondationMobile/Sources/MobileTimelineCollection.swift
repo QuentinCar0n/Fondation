@@ -652,7 +652,8 @@ struct MobileTimelineCollection: UIViewRepresentable {
         /// cache par id). Une mesure ne coûte plus un recalcul de tout le fil (9 000 lignes à 3 000 tours).
         /// [chat-ui] Espacement après une ligne : aucun pour une ligne vide (pieds "compacting", "background",
         /// indicateur de réflexion caché…), qui ajoutaient chacune 18 pt de vide sous la dernière réponse.
-        private func gap(_ h: CGFloat) -> CGFloat { h > 1.5 ? spacing : 0 }
+        /// A row that opens or closes frame by frame (live line, issue #23) brings its space with it.
+        private func gap(_ h: CGFloat) -> CGFloat { min(spacing, max(0, h - 1.5) * 2) }
 
         private func setHeight(_ id: String, _ h: CGFloat) {
             heights.set(id, width: width, height: h)
@@ -674,7 +675,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
             guard !ys.isEmpty, ys.count == hs.count else { return }
             var i = ys.count - 1
             while i > 0 && hs[i] <= 1.5 { i -= 1 }
-            total = ys[i] + hs[i] + bottom
+            total = ys[i] + hs[i] + bottom - (i > 0 ? spacing - gap(hs[i]) : 0)
         }
 
         /// Applique un lot de changements de hauteur : taille du contenu, cadres des vues montées, défilement

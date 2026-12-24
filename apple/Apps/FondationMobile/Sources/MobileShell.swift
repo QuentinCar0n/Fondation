@@ -1661,12 +1661,6 @@ struct MobileShellView: View {
 
     // MARK: - Thread
 
-    /// Server start of the thread's running turn (`runState.startedAtMs`), for the live "Working for" header.
-    private func turnStartMs(threadId: String) -> Int64? {
-        if let page = store.currentPage, page.thread.id == threadId { return page.thread.runState.startedAtMs }
-        return store.shell?.activeThreads.first(where: { $0.id == threadId })?.runState.startedAtMs
-    }
-
     /// Bloc du fil, égalable : son body n'est réévalué que si l'élément, sa sortie ou le pli changent.
     @ViewBuilder
     private func timelineBlock(_ block: TimelineBlock, threadId: String) -> some View {
@@ -1706,13 +1700,11 @@ struct MobileShellView: View {
             }
             }
         case .work(_, let items, let dur, let running):
-            let liveStart = running ? turnStartMs(threadId: threadId) : nil
             MobileWorkFoldRow(items: items, durationMs: dur, running: running,
-                              outputs: items.compactMap { $0.kind.commandId.flatMap { store.commandOutputs[$0] } },
-                              liveStartMs: liveStart) {
+                              outputs: items.compactMap { $0.kind.commandId.flatMap { store.commandOutputs[$0] } }) {
                 WorkedForRow(items: items, durationMs: dur, running: running, render: { it in
                     AnyView(row(it, threadId: threadId).modifier(W4CopyThought(item: it)).id(it.id))
-                }, trailing: agentsChip(runId: items.first?.runId, threadId: threadId), liveStartMs: liveStart)
+                }, trailing: agentsChip(runId: items.first?.runId, threadId: threadId))
             }
             .equatable()
             .id(block.id)
@@ -2489,10 +2481,9 @@ struct MobileWorkFoldRow<Content: View>: View, Equatable {
     let durationMs: Int64
     let running: Bool
     let outputs: [String]
-    var liveStartMs: Int64? = nil
     let content: () -> Content
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.durationMs == b.durationMs && a.running == b.running && a.liveStartMs == b.liveStartMs
+        a.durationMs == b.durationMs && a.running == b.running
             && a.items == b.items && a.outputs == b.outputs
     }
     var body: some View { content() }

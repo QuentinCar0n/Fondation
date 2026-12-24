@@ -231,8 +231,6 @@ struct WorkedForRow: View {
     let render: (TurnItem) -> AnyView
     /// [threads-B] Run fold chip ("N agents", ThreadFeed agentsLabel), at the end of the header row.
     var trailing: AnyView? = nil
-    /// Server start of the running turn (`runState.startedAtMs`): the header ticks from it each second.
-    var liveStartMs: Int64? = nil
     /// Open or closed, kept outside the row so a rebuild while the turn streams keeps it (issue #7).
     @State private var folds = WorkFoldExpansion.shared
     private var expanded: Bool {
@@ -250,28 +248,20 @@ struct WorkedForRow: View {
         return s.isEmpty ? nil : s
     }
 
-    /// "Working for Xs": live from the turn start while running, else the fold's own duration.
+    /// "Worked for Xs". No time while the turn runs: the live line under the chat has the timer (#23).
     @ViewBuilder private var workedLabel: some View {
-        if botChrome != nil {
+        if botChrome != nil || running {
             // [bots] A bot's thread shows no time: "Working" then "Worked".
             Text(running ? "Working" : "Worked")
                 .textFont(13)
                 .foregroundStyle(FStyle.textMuted(scheme))
-        } else if running, let start = liveStartMs {
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                workedText(max(durationMs, Int64(ctx.date.timeIntervalSince1970 * 1000) - start))
-            }
         } else {
-            workedText(durationMs)
+            // Calm timeline: system font at 13 pt in every theme, never monospaced, digits kept steady.
+            Text(TimelineWorkLabels.worked(running: false, duration: FStyle.duration(durationMs)))
+                .textFont(13)
+                .monospacedDigit()
+                .foregroundStyle(FStyle.textMuted(scheme))
         }
-    }
-
-    private func workedText(_ ms: Int64) -> some View {
-        // Calm timeline: system font at 13 pt in every theme, never monospaced, digits kept steady.
-        Text(TimelineWorkLabels.worked(running: running, duration: FStyle.duration(ms)))
-            .textFont(13)
-            .monospacedDigit()
-            .foregroundStyle(FStyle.textMuted(scheme))
     }
 
     /// Simple mode: the working row under the thread opened these steps and closes them (issue #7),

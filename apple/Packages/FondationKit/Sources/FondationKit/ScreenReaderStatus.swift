@@ -52,19 +52,25 @@ public enum ScreenReaderStatus {
         }
         guard mode != .status else { return out }
         // Rows that just finished: new and complete, or a reply that stopped streaming.
-        var wasStreaming: [String: Bool] = [:]
-        for it in oldItems { wasStreaming[it.id] = it.kind.streaming == true }
+        // Or a finished reply that got one more paragraph: only that paragraph is new.
+        var before: [String: TurnItem] = [:]
+        for it in oldItems { before[it.id] = it }
+        func added(_ it: TurnItem) -> String? {
+            guard let was = before[it.id], was.kind.streaming != true else { return it.kind.text }
+            guard let text = it.kind.text, let old = was.kind.text, text.hasPrefix(old) else { return nil }
+            return String(text.dropFirst(old.count))
+        }
         let finished = newItems.filter { it in
             guard it.kind.streaming != true else { return false }
-            if let was = wasStreaming[it.id] { return was }
-            return true
+            guard let was = before[it.id] else { return true }
+            return was.kind.streaming == true || (it.kind.type == "assistant_message" && it.kind.text != was.kind.text)
         }
         let lastAnswer = newItems.last { $0.kind.type == "assistant_message" }?.id
         var steps: [String] = []
         for it in finished {
             switch it.kind.type {
             case "assistant_message" where newStatus != nil || it.id != lastAnswer:
-                if let text = it.kind.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                if let text = added(it)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
                     steps.append(String(text.prefix(400)))
                 }
             case "media":

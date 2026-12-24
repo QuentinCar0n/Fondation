@@ -87,7 +87,7 @@ public enum FActivity {
             return "Using a tool"
         case "subagent": return "Running an agent"
         case "todo_list", "proposed_plan": return "Planning"
-        case "assistant_message": return "Writing"
+        case "assistant_message": return k.streaming == true ? "Writing" : "Working"
         default: return "Working"
         }
     }
@@ -278,20 +278,19 @@ public struct FActivityRow: View {
     }
 
     public var body: some View {
-        if let onToggle {
-            Button {
-                withAnimation(.snappy(duration: 0.22)) { onToggle() }
-            } label: {
-                line
-                    .frame(maxWidth: .infinity, minHeight: Self.minHeight, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(label)
-            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
-        } else {
-            line.accessibilityElement(children: .ignore).accessibilityLabel(label)
+        // One view with or without steps: when the first step arrives the line neither blinks nor grows.
+        Button {
+            withAnimation(.snappy(duration: 0.22)) { onToggle?() }
+        } label: {
+            line
+                .frame(maxWidth: .infinity, minHeight: Self.minHeight, alignment: .leading)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .allowsHitTesting(onToggle != nil)
+        .accessibilityRemoveTraits(onToggle == nil ? .isButton : [])
+        .accessibilityLabel(label)
+        .accessibilityValue(onToggle == nil ? "" : isOpen ? "Expanded" : "Collapsed")
     }
 
     private var line: some View {

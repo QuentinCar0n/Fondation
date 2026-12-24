@@ -464,9 +464,11 @@ impl ClaudeCliAdapter {
                                                     ordinal: 0,
                                                     created_at_ms: now_ms(),
                                                     updated_at_ms: now_ms(),
+                                                    // The CLI sends whole blocks: this text is written.
+                                                    // More can still join the same row.
                                                     kind: TurnItemKind::AssistantMessage {
                                                         text: accumulated.clone(),
-                                                        streaming: true,
+                                                        streaming: false,
                                                     },
                                                 }))
                                                 .await;

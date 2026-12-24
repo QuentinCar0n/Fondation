@@ -135,6 +135,21 @@ struct ThreadStatusLineTests {
         #expect(ThreadStatusLine.answerCard(thread: approving, items: [approval, live]) == nil)
     }
 
+    @Test func aChatOpensAtItsQuestionAlsoOutsideATurn() {
+        let request = ["type": "user_input_request", "request_id": "q1"]
+        let outside = Self.item("outside", run: PendingRequest.standaloneRunId, ordinal: 2, request)
+        let answered = Self.item("done", run: PendingRequest.standaloneRunId, ordinal: 3, ["type": "user_input_request", "request_id": "q2", "answer": "yes"])
+        let stale = Self.item("old", run: "r0", ordinal: 4, request)
+        let idle = Self.thread(run: ["kind": "idle"], pending: 1, requestKind: "user_input")
+        #expect(ThreadStatusLine.openingQuestion(thread: idle, items: [outside, answered, stale])?.id == "outside")
+        #expect(ThreadStatusLine.openingQuestion(thread: idle, items: [answered, stale]) == nil)
+        // The composer stays, and a turn that works is followed at its end.
+        #expect(ThreadStatusLine.answerCard(thread: idle, items: [outside]) == nil)
+        #expect(ThreadStatusLine.openingQuestion(thread: Self.thread(run: ["kind": "running", "run_id": "r1"]), items: [outside]) == nil)
+        let waiting = Self.thread(run: ["kind": "awaiting_input", "run_id": "r1"], pending: 1, requestKind: "user_input")
+        #expect(ThreadStatusLine.openingQuestion(thread: waiting, items: [Self.item("live", ordinal: 5, request), outside])?.id == "live")
+    }
+
     @MainActor @Test func answerWaitsForAllItsAttachmentsButNotOtherQuestions() {
         let drafts = QuestionAnswerAttachments()
         drafts.beginUpload("first")

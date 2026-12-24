@@ -132,6 +132,14 @@ public struct ThreadStatusLine: Equatable, Sendable {
         return items.last { $0.threadId == thread.id && $0.runId == run && isOpenQuestion($0) }
     }
 
+    /// The question a chat opens at, its title on screen: the one of the turn, or one asked outside a
+    /// turn while no turn works. The composer stays for the second one.
+    public static func openingQuestion(thread: ThreadSummary, items: [TurnItem]) -> TurnItem? {
+        if let card = answerCard(thread: thread, items: items) { return card }
+        guard !thread.runState.isWorking, !thread.runState.isAwaitingInput else { return nil }
+        return items.last { $0.threadId == thread.id && $0.runId == PendingRequest.standaloneRunId && isOpenQuestion($0) }
+    }
+
     /// The thread waits on a question (the daemon also counts it in pending_approvals).
     static func isQuestion(_ t: ThreadSummary) -> Bool {
         t.pendingRequestKind == "user_input"

@@ -1934,7 +1934,7 @@ struct MobileShellView: View {
         guard let page = store.currentPage, page.thread.id == threadId else { return nil }
         // A large question can be taller than the viewport. Start at its prompt,
         // not its dismiss button. Explicit reading-position restoration still wins.
-        if let question = ThreadStatusLine.answerCard(thread: page.thread, items: page.items) {
+        if let question = ThreadStatusLine.openingQuestion(thread: page.thread, items: page.items) {
             return question.id
         }
         guard W4OpenThreads.atLastUserMessage else { return nil }
@@ -2048,7 +2048,7 @@ struct MobileShellView: View {
                         MobileEarlierHistory.shared.anchorBlockId = nil
                         proxy.scrollTo(anchor, anchor: .top)
                     } else if let page = store.currentPage, page.thread.id == threadId,
-                              let question = ThreadStatusLine.answerCard(thread: page.thread, items: page.items) {
+                              let question = ThreadStatusLine.openingQuestion(thread: page.thread, items: page.items) {
                         proxy.scrollTo(question.id, anchor: .top)
                     } else {
                         proxy.scrollTo("bottom", anchor: .bottom)

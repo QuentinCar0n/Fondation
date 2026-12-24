@@ -47,7 +47,7 @@ steps:
   - sleep: 1200
   # In full, without a scroll: the panel does not cut the last button, which ends above the composer.
   - ios: { inside: "fd.question.submit", of: "fd.mainChat.request.panel" }
-  - ios: { above: "fd.question.submit", below: "fd.composer.field" }
+  - ios: { above: "fd.question.submit", below: "Message Main chat" }
   - ios: { screenshot: "MC1-question-light" }
   - ios: { dump: "MC1-question" }
   - ios: { tap: "fd.question.option.1" }
@@ -143,7 +143,8 @@ steps:
   - sleep: 1500
   - ios: { above: "fd.mainChat.request", below: "fd.mainChat.status" }
   # The composer stands on the keyboard: the suggestions take 51 pt above its first row.
-  - ios: { above: "fd.composer.send", below: "Q", by: 51 }
+  # By its label: the composer of the new chat, under this page, has the same identifier.
+  - ios: { above: "Send message", below: "Q", by: 51 }
   - ios: { screenshot: "MC1-approval-keyboard-light" }
   - ios: { dump: "MC1-keyboard" }
   # With the keyboard up, a pull on the request puts the keyboard away and the request stays.

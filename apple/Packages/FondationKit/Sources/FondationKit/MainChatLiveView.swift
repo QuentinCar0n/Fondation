@@ -30,12 +30,14 @@ struct MainChatLiveList: View {
 private struct MainChatLiveHeader: View {
     let state: MainChatOverview.State
     let count: Int
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        // Colours of its own: `.secondary` inside a list header, already secondary, is too pale to read.
         HStack(spacing: 6) {
             Text(MainChatWords.title(state))
-                .foregroundStyle(state == .waiting ? AnyShapeStyle(FStatus.needsYouColor) : AnyShapeStyle(.secondary))
-            Text("\(count)").monospacedDigit().foregroundStyle(.secondary)
+                .foregroundStyle(state == .waiting ? FStatus.needsYouColor : FStyle.textMuted(scheme))
+            Text("\(count)").monospacedDigit().foregroundStyle(FStyle.textMuted(scheme))
         }
         .textFont(13, weight: .semibold)
         .textCase(nil)
@@ -107,6 +109,7 @@ struct MainChatLivePage: View {
         }
         .frame(width: 420)
         .frame(minHeight: 120, maxHeight: 520)
+        .background(FStyle.canvas(scheme)) // opaque: a film of the chat behind it hid its first lines
         #endif
     }
 

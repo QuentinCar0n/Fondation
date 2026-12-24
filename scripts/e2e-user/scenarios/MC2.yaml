@@ -112,7 +112,7 @@ steps:
   - mac: { dump: "MC2-live" }
   # The first one, which waits, opens with its messages. Then back to the main chat.
   - mac: { press: "fd.mainChat.live.chat" }
-  - mac: { value: "fd.thread.view", equals: "${ship}", timeout_ms: 8000 }
+  - mac: { visible: "Message Ship the site", timeout_ms: 8000 }
   - mac: { visible: "fd.message.user", timeout_ms: 8000 }
   - sleep: 1200
   - mac: { screenshot: "MC2-live-opened-light", optional: true }

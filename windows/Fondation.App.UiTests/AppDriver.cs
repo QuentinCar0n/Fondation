@@ -138,10 +138,16 @@ public sealed class AppDriver : IDisposable
     public void MouseClick(string id)
     {
         // What still travels to its place (the composer, from the home to a thread) is not where it says a moment later.
-        var e = Find(id);
-        var before = e.BoundingRectangle;
-        Until($"{id} at rest", () => { Thread.Sleep(80); var now = e.BoundingRectangle; var still = now == before; before = now; return still; });
-        Mouse.Click(e.GetClickablePoint());
+        System.Drawing.Point? before = null;
+        Until($"{id} at rest", () =>
+        {
+            System.Drawing.Point? now = Find(id).TryGetClickablePoint(out var p) ? p : null;
+            var still = now is not null && now == before;
+            before = now;
+            if (!still) Thread.Sleep(80);
+            return still;
+        });
+        Mouse.Click(before!.Value);
         Thread.Sleep(300);
     }
 

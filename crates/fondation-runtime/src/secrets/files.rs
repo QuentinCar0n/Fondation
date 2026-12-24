@@ -15,6 +15,8 @@ use std::time::{Duration, SystemTime};
 
 use parking_lot::{Mutex, RwLock};
 
+use super::{FieldKind, note_given};
+
 /// How long a file from a password manager or the vault lives: just long enough for the command
 /// that reads it.
 pub const SHORT_TTL: Duration = Duration::from_secs(10 * 60);
@@ -106,6 +108,9 @@ impl SecretFiles {
             .map(|(name, value)| {
                 let path = dir.join(name);
                 private_file(&path, value)?;
+                if FieldKind::of(name) != FieldKind::Username {
+                    note_given(value);
+                }
                 Ok((name.to_string(), path))
             })
             .collect()

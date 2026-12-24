@@ -113,19 +113,39 @@ struct ExtensionApprover<'a> {
     ext_id: &'a str,
 }
 
+/// Takes the notice back when nobody waits for its answer any more: its time is over, or the
+/// process of the extension ended.
+struct Withdraw<'a> {
+    from: &'a ExtensionApprover<'a>,
+    request_id: &'a str,
+    answered: bool,
+}
+
+impl Drop for Withdraw<'_> {
+    fn drop(&mut self) {
+        if !self.answered {
+            let ExtensionApprover { approvals, ext_id } = self.from;
+            approvals.withdraw(ext_id, self.request_id);
+        }
+    }
+}
+
 #[async_trait]
 impl Approver for ExtensionApprover<'_> {
     async fn approve(&self, card: &SecretCard, timeout: Duration) -> Reply {
         let answer = self
             .approvals
             .ask(self.ext_id, &card.request_id, &card.title, &card.detail);
-        match tokio::time::timeout(timeout, answer).await {
+        let mut notice = Withdraw {
+            from: self,
+            request_id: &card.request_id,
+            answered: false,
+        };
+        let answer = tokio::time::timeout(timeout, answer).await;
+        notice.answered = answer.is_ok();
+        match answer {
             Ok(Ok(decision)) => Reply::Decision(decision),
-            Ok(Err(_)) => Reply::NoAnswer,
-            Err(_) => {
-                self.approvals.withdraw(self.ext_id, &card.request_id);
-                Reply::NoAnswer
-            }
+            _ => Reply::NoAnswer,
         }
     }
 }

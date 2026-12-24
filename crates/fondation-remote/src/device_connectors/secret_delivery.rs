@@ -78,6 +78,36 @@ pub(super) fn env_name(raw: &str) -> String {
 mod tests {
     use super::*;
 
+    /// The conversation backup hides every value that an agent or a page got.
+    #[test]
+    fn a_value_handed_over_is_known_to_the_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = fondation_auth::HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store = fondation_store::FondationStore::open(&dir.path().join("db")).unwrap();
+        let assets = fondation_auth::AssetStore::new(dir.path().join("assets")).unwrap();
+        let rt = crate::FondationRuntime::new(
+            id,
+            store.into(),
+            assets.into(),
+            std::sync::Arc::new(fondation_providers::ProviderRegistry::default()),
+            0,
+        );
+        for (name, value) in [
+            ("DEPLOY_TOKEN", "fake-in-a-file"),
+            ("USERNAME", "fake-user-name"),
+        ] {
+            let out = deliver_secret(name, name, value.into(), "file", vec![]).unwrap();
+            let file = std::path::PathBuf::from(out["file"].as_str().unwrap());
+            let _ = std::fs::remove_dir_all(file.parent().unwrap());
+        }
+        crate::preview_login::note_typed("tab_backup", "fake-on-a-page");
+        let known = rt.secret_values_in_memory();
+        assert!(known.iter().any(|v| v == "fake-in-a-file"));
+        assert!(known.iter().any(|v| v == "fake-on-a-page"));
+        // A user name is no secret.
+        assert!(!known.iter().any(|v| v == "fake-user-name"));
+    }
+
     #[test]
     fn env_names() {
         assert_eq!(

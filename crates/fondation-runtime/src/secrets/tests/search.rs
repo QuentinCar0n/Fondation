@@ -148,3 +148,24 @@ async fn none_of_these_then_not_now_types_the_value() {
     assert_eq!(out, Outcome::TypeIt);
     assert_eq!(user.shown(), 2);
 }
+
+/// The process of an extension ended while its request waited: nobody can use the answer.
+#[tokio::test]
+async fn the_request_of_an_extension_that_ended_goes_away() {
+    let src = FakeSource::with(
+        "fake",
+        vec![item("v1", "DEPLOY_TOKEN", ItemKind::Single, &[])],
+    );
+    let (tx, mut live) = tokio::sync::broadcast::channel(16);
+    let approvals = Arc::new(ExtensionApprovals::new(Some(tx)));
+    let secrets = ExtensionSecrets::new(Arc::new(broker(&[&src])), Arc::clone(&approvals));
+    let call = tokio::spawn(async move {
+        let args = json!({ "label": "DEPLOY_TOKEN", "reason": "Deploy" });
+        secrets.request("dev.x", &args).await
+    });
+    live.recv().await.unwrap();
+    assert_eq!(approvals.pending().len(), 1);
+    call.abort();
+    assert!(call.await.unwrap_err().is_cancelled());
+    assert_eq!(approvals.pending().len(), 0);
+}

@@ -300,6 +300,9 @@ impl Inner {
                     break;
                 }
                 _ = tokio::time::sleep(tick) => {
+                    if r.client.asks_the_user() {
+                        *r.last_used.lock() = Instant::now();
+                    }
                     if r.last_used.lock().elapsed() >= idle {
                         r.expected.store(true, Ordering::SeqCst);
                         r.kill.cancel();

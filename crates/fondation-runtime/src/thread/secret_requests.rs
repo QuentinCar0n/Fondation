@@ -141,7 +141,9 @@ fn store_ref(value: String) -> String {
 
 pub fn store_ref_for(value: String, to: RefUse) -> String {
     let r = format!("secretref_{}", uuid::Uuid::new_v4().simple());
-    refs().lock().insert(
+    let mut refs = refs().lock();
+    refs.retain(|_, stored| stored.expires >= Instant::now());
+    refs.insert(
         r.clone(),
         StoredRef {
             value,
@@ -775,6 +777,23 @@ mod tests {
         assert_eq!(consume_ref(&r, None).unwrap(), "hunter2");
         assert_eq!(consume_ref(&r, None).unwrap_err(), "ref_unavailable");
         assert_eq!(consume_ref("nope", None).unwrap_err(), "invalid_ref");
+    }
+
+    /// A reference nobody used does not stay in memory after its time.
+    #[test]
+    fn a_reference_past_its_time_is_dropped() {
+        let old = "secretref_past_its_time".to_string();
+        refs().lock().insert(
+            old.clone(),
+            StoredRef {
+                value: "fake-old".into(),
+                expires: Instant::now(),
+                to: RefUse::Anywhere,
+            },
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        store_ref("fake-new".into());
+        assert!(!refs().lock().contains_key(&old));
     }
 
     #[test]

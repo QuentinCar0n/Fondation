@@ -124,6 +124,7 @@ Buttons for a `secapr_` card:
   counting it, and the login is typed when the user approves.
 - Stop closes the open cards of the chat, with or without a turn. The daemon closes the cards
   outside a turn at its start, because the request that waited for them is gone.
+- Words typed under the card ("type to redirect") decline it, and the agent reads them as a message.
 - Only the user answers this card. A parent agent cannot answer it for its sub-agent.
 - An app that does not know `approve_always` keeps working: today's decoder reads an unknown
   string as `approve_once`. After an "Always allow" it shows "Approved".
@@ -299,6 +300,9 @@ The file goes away at the first of these:
   never touches the files of another running daemon). Elsewhere under `fondation-secrets` it
   removes only what is past its time.
 
+The conversation backup hides every value that was written to such a file or typed in a page since
+the daemon started (`secrets/given.rs`, in memory only), when it has 6 characters or more.
+
 In the driven browser, `preview_status` and the other tab tools return
 `login: {state, note}`. `state` is `asking`, `filled`, `declined`, `timed_out`, `form_changed`,
 `use_manager`, `source_unavailable` or `by_hand`, and `note` says what to do. The card "This website
@@ -325,7 +329,8 @@ locator does not use it up.
 
 An extension card uses the notice of the extension approvals, with `Allow once` and `Not now`.
 `POST /api/extensions/{id}/approvals/{request_id}` accepts `{"approved": true}` as before. The
-wider `{"decision": "approve_session"}` counts as once.
+wider `{"decision": "approve_session"}` counts as once. The process of the extension is not idle
+while its request waits. When the process ends, the notice goes away.
 
 ## 6b. Notifications
 

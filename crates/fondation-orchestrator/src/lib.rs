@@ -1148,6 +1148,11 @@ fn decide_inner(
                     let rid = run_id.clone();
                     let req = request_id.clone();
                     if decline_pending_request {
+                        // The card of a saved secret is answered by the daemon, which hands no
+                        // words on: the agent reads them as a message.
+                        if req.starts_with(fondation_protocol::SECRET_APPROVAL_PREFIX) {
+                            queued_steers.push(entry);
+                        }
                         // Steers queued earlier go out now; another open request of the run
                         // keeps it waiting.
                         after_request_answered(state, &mut thread, &req, &rid, &mut d);
@@ -4855,6 +4860,38 @@ mod tests {
         run(&mut s, cancel(), 1100);
         assert_eq!(s.threads["t1"].pending_approvals, 0);
         assert!(s.open_requests.is_empty());
+    }
+
+    /// Words typed under the card of a saved secret decline it, and the agent reads them: the
+    /// side that waits for the card only learns that it was declined.
+    #[test]
+    fn words_typed_under_a_secret_card_reach_the_agent() {
+        for (kind, delivered) in [
+            (approval_kind("secapr_a"), true),
+            (question_kind("secapr_b"), true),
+            // The agent program hands on the words of its own requests.
+            (approval_kind("a1"), false),
+        ] {
+            let mut s = base_state();
+            send_and_start(&mut s, "r1", 1000);
+            run(&mut s, open_req("r1", 3, kind), 1010);
+            let steer = OrchestrationCommand::SteerRun {
+                choices: Default::default(),
+                thread_id: "t1".into(),
+                steer_id: "s1".into(),
+                text: "Use staging".into(),
+                decline_pending_request: true,
+            };
+            let d = run(&mut s, steer, 1020);
+            let told = d.effects.iter().any(
+                |e| matches!(e, OutboxEffect::DeliverSteer { text, .. } if text == "Use staging"),
+            );
+            assert_eq!(told, delivered);
+            assert!(matches!(
+                s.threads["t1"].run_state,
+                RunState::Running { .. }
+            ));
+        }
     }
 
     /// The side that waits for a secret card reads that the card closed: nobody said no.

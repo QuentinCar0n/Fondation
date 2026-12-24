@@ -263,10 +263,13 @@ impl std::ops::Deref for FondationRuntime {
 }
 
 impl FondationRuntime {
-    /// Values typed in `request_secret` cards still held in RAM: the conversation backup masks
-    /// them wherever an agent may have echoed one (memory_backup::redact).
+    /// Values typed in `request_secret` cards still held in RAM, and those this daemon handed over
+    /// since its start: the conversation backup masks them wherever an agent may have echoed one
+    /// (memory_backup::redact).
     pub(crate) fn secret_values_in_memory(&self) -> Vec<String> {
-        self.secret_vault.lock().values().cloned().collect()
+        let mut values = fondation_runtime::secrets::given_values();
+        values.extend(self.secret_vault.lock().values().cloned());
+        values
     }
 
     pub fn new(

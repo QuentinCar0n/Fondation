@@ -53,6 +53,7 @@ pub(crate) fn note_typed(tab_id: &str, value: &str) {
     if value.chars().count() < MIN_HIDDEN {
         return;
     }
+    fondation_runtime::secrets::note_given(value);
     let mut tabs = tabs().lock();
     let typed = &mut tabs.entry(tab_id.into()).or_default().typed;
     if !typed.iter().any(|t| t.is(value)) {

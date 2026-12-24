@@ -22,7 +22,7 @@ steps:
   - mac: { press: "Stop voice input" }
   - sleep: 4000
   - mac: { screenshot: "DV3-syllable-text" }
-  - mac: { tap: "fd.composer.send" }
+  - mac: { press: "fd.composer.send" }
   - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='alpha') == 1", timeout_ms: 20000 }
   - daemon: { settle: true }
   - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DICTATION_SOUND: "1 0.5 6 0.5 6 0.5 1" } }
@@ -46,7 +46,7 @@ steps:
   - mac: { tap: "fd.sidebar.thread.${thread}" }
   - sleep: 2000
   - mac: { screenshot: "DV3-words-in-their-chat" }
-  - mac: { tap: "fd.composer.send" }
+  - mac: { press: "fd.composer.send" }
   - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='alpha bravo charlie') == 1", timeout_ms: 30000 }
 teardown:
   - sh: "defaults delete com.ultra.fondation.mac.e2e dictation.engine || true"

@@ -383,6 +383,10 @@ struct MacProgressRing: View {
 }
 
 enum MacAttachmentIntake {
+    #if DEBUG
+    @MainActor private static var picked = 0
+    #endif
+
     /// Image collée : écrite dans un fichier temporaire pour suivre le même chemin d'envoi que les fichiers.
     static func temporaryFile(data: Data, name: String) -> URL? {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fondation-paste/\(UUID().uuidString)", isDirectory: true)
@@ -393,6 +397,13 @@ enum MacAttachmentIntake {
 
     /// Fenêtre de choix "Photos…" : images et vidéos seulement, sélection multiple.
     @MainActor static func pickPhotos() -> [URL] {
+        #if DEBUG
+        // E2E bench: each choice of "Photos…" gives the next file of FONDATION_PICK_PHOTOS ("path|path"), without the panel.
+        if let files = ComposerDebug.list("FONDATION_PICK_PHOTOS") {
+            defer { picked += 1 }
+            return picked < files.count ? [URL(fileURLWithPath: files[picked])] : []
+        }
+        #endif
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false

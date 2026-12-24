@@ -1,0 +1,70 @@
+id: IM2
+title: Mac images in the composer (two added, one removed, one opened and closed, then the same with Reduce Motion)
+persona: P1
+lane: [nightly]
+devices: [mac]
+# Issue #25, the Mac side of IM1. FONDATION_PICK_PHOTOS answers in the place of the panel of the system, one file for each
+# choice of "Photos…". The film of the run is the evidence: a picture comes and goes at its place, the composer grows and
+# shrinks without a jump, Quick Look flies out of the picture and back into it, and only fades with Reduce Motion.
+steps:
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "make", "${root}/media-im2"]
+  - daemon: { create_thread: { title: "IM2 images ${uid}" } }
+  - daemon: { send: "/echo turn 1" }
+  - daemon: { settle: true }
+  - daemon: { seed_turns: 12 }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_PICK_PHOTOS: "${root}/media-im2/draft-a.png|${root}/media-im2/draft-b.png" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 20000 }
+  - sleep: 2000
+  - mac: { press: "Attach files or a folder" }
+  - mac: { press: "Photos…" }
+  - mac: { visible: "Remove draft-a.png", timeout_ms: 5000 }
+  - sleep: 2500
+  - mac: { screenshot: "IM2-one-image" }
+  - mac: { press: "Attach files or a folder" }
+  - mac: { press: "Photos…" }
+  - mac: { visible: "Remove draft-b.png", timeout_ms: 5000 }
+  - sleep: 2500
+  - mac: { screenshot: "IM2-two-images" }
+  - mac: { press: "Remove draft-a.png" }
+  - mac: { gone: "Remove draft-a.png", timeout_ms: 3000 }
+  - sleep: 1500
+  - mac: { count: "Remove draft-", equals: 1 }
+  - mac: { screenshot: "IM2-one-removed" }
+  # A real click: the panel of Quick Look looks for its files in the window that has the keyboard.
+  - mac: { tap: "Preview draft-b.png" }
+  - mac: { visible: "AXStaticText||||draft-b", timeout_ms: 5000 }
+  - sleep: 1500
+  - mac: { esc: true }
+  - mac: { gone: "AXStaticText||||draft-b", timeout_ms: 3000 }
+  - sleep: 1500
+  - mac: { screenshot: "IM2-closed" }
+  # The last one goes: the row closes.
+  - mac: { press: "Remove draft-b.png" }
+  - mac: { gone: "Remove draft-b.png", timeout_ms: 3000 }
+  - sleep: 1500
+  - mac: { screenshot: "IM2-row-closed" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_REDUCE_MOTION: "1", FONDATION_PICK_PHOTOS: "${root}/media-im2/draft-a.png|${root}/media-im2/draft-b.png" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 20000 }
+  - sleep: 2000
+  - mac: { press: "Attach files or a folder" }
+  - mac: { press: "Photos…" }
+  - mac: { visible: "Remove draft-a.png", timeout_ms: 5000 }
+  - sleep: 2000
+  - mac: { press: "Attach files or a folder" }
+  - mac: { press: "Photos…" }
+  - mac: { visible: "Remove draft-b.png", timeout_ms: 5000 }
+  - sleep: 2000
+  - mac: { screenshot: "IM2-two-images-reduce-motion" }
+  - mac: { tap: "Preview draft-b.png" }
+  - mac: { visible: "AXStaticText||||draft-b", timeout_ms: 5000 }
+  - sleep: 1500
+  - mac: { esc: true }
+  - mac: { gone: "AXStaticText||||draft-b", timeout_ms: 3000 }
+  - sleep: 1500
+  - mac: { press: "Remove draft-a.png" }
+  - mac: { press: "Remove draft-b.png" }
+  - mac: { gone: "Remove draft-", timeout_ms: 3000 }
+  - sleep: 1500
+  - mac: { screenshot: "IM2-removed-reduce-motion" }
+teardown:
+  - mac: { launch: true, env: {} }

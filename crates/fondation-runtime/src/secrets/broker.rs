@@ -276,7 +276,6 @@ impl SecretBroker {
             if !self.ask_unlock(&ask, &locked, again, approver).await {
                 break locked.outcome();
             }
-            locked.source.unlock().await;
             ask.timeout = deadline.saturating_duration_since(Instant::now());
         };
         tracing::info!(
@@ -359,7 +358,7 @@ impl SecretBroker {
             && allowed.next().is_none()
         {
             tracing::info!(source = one.source.id(), scope = ?scope, "secret_use_allowed_before");
-            return Ok(self.read(ask, one).await);
+            return Ok(self.read(ask, one, approver).await);
         }
         Ok(if certain && candidates.len() == 1 {
             self.ask_use(ask, candidates[0], approver).await
@@ -368,7 +367,7 @@ impl SecretBroker {
         })
     }
 
-    /// Asks to unlock the source. `again`: the last attempt left it locked.
+    /// Asks to unlock the source, and starts its unlock. `again`: the last attempt left it locked.
     async fn ask_unlock(
         &self,
         ask: &Ask,
@@ -405,11 +404,16 @@ impl SecretBroker {
                 self.grants.refuse_unlock(ask, source.id());
                 false
             }
-            Reply::Decision(_) => true,
+            Reply::Decision(_) => {
+                source.unlock().await;
+                true
+            }
         }
     }
 
-    async fn read(&self, ask: &Ask, found: &Found) -> Outcome {
+    /// Reads the values of an approved use. A manager can lock itself while the card waits: it asks
+    /// to be unlocked, and the approval already given still counts.
+    async fn read(&self, ask: &Ask, found: &Found, approver: &dyn Approver) -> Outcome {
         if let Release::Manager { server } = found.source.release() {
             return Outcome::InManager {
                 source: found.source.id().into(),
@@ -417,21 +421,30 @@ impl SecretBroker {
                 item: found.item.title.clone(),
             };
         }
-        match found.source.read(&found.item, &ask.fields, ask).await {
-            Ok(mut values) => {
-                values.retain(|k, v| {
-                    !v.expose().is_empty() && ask.fields.iter().any(|f| &f.name == k)
-                });
-                Outcome::Approved {
-                    source: found.source.id().into(),
-                    item: found.item.title.clone(),
-                    values,
+        let mut again = false;
+        loop {
+            let e = match found.source.read(&found.item, &ask.fields, ask).await {
+                Ok(mut values) => {
+                    values.retain(|k, v| {
+                        !v.expose().is_empty() && ask.fields.iter().any(|f| &f.name == k)
+                    });
+                    return Outcome::Approved {
+                        source: found.source.id().into(),
+                        item: found.item.title.clone(),
+                        values,
+                    };
                 }
+                Err(e) => e,
+            };
+            tracing::info!(source = found.source.id(), status = %e.status, "secret_read_failed");
+            let locked = Locked {
+                source: Arc::clone(&found.source),
+                message: e.message.clone(),
+            };
+            if !e.locked() || !self.ask_unlock(ask, &locked, again, approver).await {
+                return unavailable(found.source.as_ref(), e);
             }
-            Err(e) => {
-                tracing::info!(source = found.source.id(), status = %e.status, "secret_read_failed");
-                unavailable(found.source.as_ref(), e)
-            }
+            again = true;
         }
     }
 
@@ -475,7 +488,7 @@ impl SecretBroker {
     async fn ask_use(&self, ask: &Ask, found: &Found, approver: &dyn Approver) -> Outcome {
         // The manager shows its own approval.
         if matches!(found.source.release(), Release::Manager { .. }) {
-            return self.read(ask, found).await;
+            return self.read(ask, found, approver).await;
         }
         let title = format!(
             "{}: Fondation would like to use \"{}\" for {}",
@@ -517,7 +530,7 @@ impl SecretBroker {
                     }
                     _ => {}
                 }
-                self.read(ask, found).await
+                self.read(ask, found, approver).await
             }
         }
     }
@@ -545,7 +558,7 @@ impl SecretBroker {
         drop(shown_card);
         match pick {
             Pick::Item(i) => match found.get(i) {
-                Some(f) => self.read(ask, f).await,
+                Some(f) => self.read(ask, f, approver).await,
                 None => Outcome::TimedOut,
             },
             Pick::NoneOfThese => Outcome::TypeIt,

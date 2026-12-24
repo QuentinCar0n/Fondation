@@ -151,6 +151,8 @@ When a source that is on is locked, and no other source has the item, the chat g
 - Still locked: a new card, with `Still locked: <message>` as its first line.
 - `Not now` holds for the turn, for every item of this source. The requester gets
   `source_unavailable`, as it does when nobody answers.
+- A manager that locks itself while an approval card waits asks in the same way after the answer.
+  That approval still counts: there is no second approval card.
 - An answered card reads `Unlock requested`, never `Allowed`.
 - An extension has no chat: it gets `source_unavailable` at once.
 

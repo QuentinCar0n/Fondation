@@ -83,6 +83,7 @@ impl SecretSource for FakeSource {
         fields: &[WantedField],
         _ask: &Ask,
     ) -> Result<BTreeMap<String, SecretValue>, SourceFailure> {
+        self.items.lock().clone()?;
         self.reads.fetch_add(1, Ordering::SeqCst);
         if item.kind == ItemKind::Single {
             return Ok(single_value_field(&item.title, fields)
@@ -563,6 +564,43 @@ async fn a_locked_manager_asks_to_be_unlocked_then_goes_on() {
     assert!(approved(&b.resolve(&next, &user).await));
     let kinds: Vec<_> = user.1.cards.lock().iter().map(|c| c.kind).collect();
     assert_eq!(kinds, ["unlock", "approve"]);
+}
+
+/// The manager locks itself while the approval card waits: one more card to unlock it, not a
+/// second approval.
+#[tokio::test]
+async fn a_manager_that_locks_during_the_approval_keeps_the_answer() {
+    struct LocksItself(Arc<FakeSource>, Script);
+    #[async_trait]
+    impl Approver for LocksItself {
+        async fn approve(&self, card: &SecretCard, t: Duration) -> Reply {
+            *self.0.items.lock() = Err(SourceFailure::new("locked", "FakePass is locked."));
+            self.1.approve(card, t).await
+        }
+        async fn unlock(&self, card: &SecretCard, t: Duration) -> Reply {
+            let reply = self.1.unlock(card, t).await;
+            if !matches!(reply, Reply::Decision(ApprovalDecision::Deny { .. })) {
+                *self.0.items.lock() = Ok(vec![supabase()]);
+            }
+            reply
+        }
+    }
+    let ask = login_ask("https://supabase.com");
+    for answer in [ApprovalDecision::ApproveOnce, deny()] {
+        let src = FakeSource::with("fake", vec![supabase()]);
+        let mut script = Script::says([ApprovalDecision::ApproveOnce]);
+        script.unlocks = Mutex::new(vec![Reply::Decision(answer.clone())]);
+        let user = LocksItself(Arc::clone(&src), script);
+        let out = broker(&[&src]).resolve(&ask, &user).await;
+        let shown: Vec<_> = user.1.cards.lock().iter().map(|c| c.kind).collect();
+        assert_eq!(shown, ["approve", "unlock"]);
+        if answer == ApprovalDecision::ApproveOnce {
+            assert!(approved(&out), "{out:?}");
+        } else {
+            assert!(matches!(&out, Outcome::Unavailable { status, .. } if status == "locked"));
+            assert_eq!(src.reads(), 0);
+        }
+    }
 }
 
 #[tokio::test]

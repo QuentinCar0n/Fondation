@@ -63,10 +63,8 @@ fun EndControl(far: Boolean, feed: ThreadFeed, state: FeedState, modifier: Modif
         var count by remember { mutableIntStateOf(0) }
         LaunchedEffect(state.items, state.ready) {
             if (!state.ready) return@LaunchedEffect
-            withContext(Dispatchers.Default) {
-                val from = last ?: feed.lastMessageOrdinal().also { last = it }
-                count = feed.newMessages(from)
-            }
+            val from = last ?: withContext(Dispatchers.Default) { feed.lastMessageOrdinal() }.also { last = it }
+            count = withContext(Dispatchers.Default) { feed.newMessages(from) }
         }
         AnimatedContent(count > 0, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, contentAlignment = Alignment.CenterEnd, label = "end") { some ->
             if (some) NewMessagesPill(count, onClick) else ScrollToEndButton(onClick)

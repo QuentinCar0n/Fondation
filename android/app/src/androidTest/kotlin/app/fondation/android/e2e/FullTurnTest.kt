@@ -74,14 +74,11 @@ class FullTurnTest {
         compose.onNode(hasContentDescription("Message") and hasSetTextAction()).performTextInput(PROMPT)
         compose.onNodeWithContentDescription("Send").performClick()
 
-        // Thread: the reply streams in (the cursor only follows a streaming message), then settles.
+        // Thread: the reply streams in, then settles.
         compose.waitFor("own message in the thread") { hasText(PROMPT) }
-        compose.waitFor("live streaming text") { hasText(STREAM_CURSOR, substring = true) }
+        // Its first words show while the last ones are not written yet.
+        compose.waitUntil(REPLY_TIMEOUT_MS) { shows(REPLY_START) && !shows(REPLY_END) }
         compose.waitFor("final reply", REPLY_TIMEOUT_MS) { hasText(REPLY_END, substring = true) }
-        compose.waitUntil(REPLY_TIMEOUT_MS) {
-            compose.onAllNodes(hasText(STREAM_CURSOR, substring = true), useUnmergedTree = true)
-                .fetchSemanticsNodes().isEmpty()
-        }
 
         // Approval: the replay agent opens an approval card for a message holding "/approve" and
         // ends the turn with a fixed note once it is answered.
@@ -101,6 +98,8 @@ class FullTurnTest {
         compose.waitUntil(REPLY_TIMEOUT_MS) { draft.files.state.value.files.isEmpty() }
         compose.waitFor("file in the message", REPLY_TIMEOUT_MS) { hasText(ATTACHED, substring = true) }
     }
+
+    private fun shows(text: String) = compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     /** The thread on screen: the one the machine made for the first message. */
     private fun threadId(): String = (compose.activity.applicationContext as FondationApp).graph.repository.shell.value!!.activeThreads.first().id
@@ -232,7 +231,7 @@ class FullTurnTest {
         private const val ATTACHED = "e2e.txt"
         const val PROMPT = "Réponds juste OK"
         const val REPLY_END = "rejoué en direct."
-        const val STREAM_CURSOR = "\u258C"
+        const val REPLY_START = "OK. Ce"
         /** Replay agent trigger and its note once the card is approved (fondation-providers replay.rs). */
         const val APPROVE_PROMPT = "/approve"
         const val APPROVED_NOTE = "Commande approuvée et exécutée."

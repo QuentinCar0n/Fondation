@@ -275,8 +275,8 @@ class ShellTest {
         val h = host { shell.openThread("t1") }
         waitFor("--repeat 50")
         text("Allow").performClick()
-        compose.waitUntil(5_000) { h.client.approvalCalls.isNotEmpty() }
-        assertEquals(Triple("t1", "r1", true), h.client.approvalCalls.single())
+        // The card answers with a word of the core, by the command of the machine.
+        compose.waitUntil(5_000) { h.client.requests.any { it.startsWith("POST /api/dispatch") } }
     }
 
     @Test fun aReplyIsReadWhileItIsWritten() {

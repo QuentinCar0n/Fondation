@@ -375,6 +375,8 @@ struct McpEditorDraft: Identifiable {
     var args = ""
     var url = ""
     var editingName: String?
+    /// A server that is off stays off when it is edited.
+    var enabled = true
     /// Réglages de l'agent que la copie ne garde pas (import depuis « Found in your agents »).
     var dropped: [String] = []
     /// Une seule liste, affichée « Headers » pour une URL et « Environment variables » pour une commande.
@@ -408,6 +410,7 @@ struct McpEditorDraft: Identifiable {
         args = m.args.joined(separator: "\n")
         url = m.transport == "http" ? m.commandOrUrl : ""
         editingName = m.name
+        enabled = m.enabled
         let source = m.transport == "http" ? m.headers : m.env
         variables = source.keys.sorted().map { k in
             let secret = m.secretKeys.contains(k)
@@ -536,7 +539,7 @@ struct McpServerEditor: View {
                         transport: isHTTP ? "http" : "stdio",
                         commandOrUrl: isHTTP ? draft.url : draft.command.trimmingCharacters(in: .whitespaces),
                         args: isHTTP ? [] : draft.args.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
-                        enabled: true,
+                        enabled: draft.enabled,
                         env: isHTTP ? [:] : pairs,
                         headers: isHTTP ? pairs : [:],
                         secretKeys: secrets,

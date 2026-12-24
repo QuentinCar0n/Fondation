@@ -125,7 +125,7 @@ fn resume_paused(
         let ok = rt.dispatch(CommandEnvelope {
             idempotency_key: format!("auto_resume_turn_{run_id}_{reset_at_ms}"),
             command: OrchestrationCommand::SendTurn {
-                sender: None,
+                sender: Some(fondation_orchestrator::limit_resume_sender()),
                 model_options: None,
                 thread_id: thread.id.clone(),
                 run_id: format!("run_{}", uuid::Uuid::now_v7().simple()),

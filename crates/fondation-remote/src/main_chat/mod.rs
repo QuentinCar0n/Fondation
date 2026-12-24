@@ -19,6 +19,7 @@
 //! - `POST /api/main-chat/close`: turns it off; only then can its thread be deleted.
 //! - `GET /api/main-chat/overview`: the live view, with an `ETag`.
 
+pub(crate) mod person;
 pub(crate) mod tools;
 pub(crate) mod view;
 mod watch;

@@ -271,6 +271,10 @@ pub(crate) fn send_from_agent(
     text: &str,
     sender: QueuedSender,
 ) -> Result<FollowUpRecord, String> {
+    // The same answer as the apps get for a chat that moved to another machine.
+    if let Some((_, why)) = crate::thread_handoff::message_refusal(rt, thread_id) {
+        return Err(why);
+    }
     let state = thread_state(rt, thread_id).map_err(|e| e.1)?;
     let id = format!("run_{}", uuid::Uuid::now_v7().simple());
     let rec = FollowUpRecord {

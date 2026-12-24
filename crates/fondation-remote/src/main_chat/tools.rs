@@ -22,6 +22,7 @@ use fondation_protocol::{
 };
 use serde_json::{Value, json};
 
+use super::person::{asked_by_person, other_author, person_turn};
 use super::view::{self, ChatRow, Filter, Overview, STATES, one_line};
 use super::{is_active, overview, service, watch};
 use crate::{
@@ -39,8 +40,6 @@ const LIST_MAX: usize = 100;
 /// Chats, and characters, of the view put in the agent's context.
 const CONTEXT_CHATS: usize = 25;
 const CONTEXT_MAX: usize = 5_000;
-/// Rows of the main chat searched for the person's words.
-const ASKED_ROWS: u32 = 200;
 
 pub fn tool_list() -> Value {
     let chat = json!({ "type": "string", "description": "The chat's thread id (from chat_list)." });
@@ -168,81 +167,6 @@ fn target<'a>(state: &'a OrchestratorState, id: &str) -> Result<&'a ThreadSummar
         return Err("This is the main chat itself.".into());
     }
     Ok(t)
-}
-
-/// The last rows of chat `thread_id`, newest last.
-fn last_rows(rt: &FondationRuntime, thread_id: &str) -> Vec<TurnItem> {
-    rt.store
-        .get_thread_page(thread_id, None, ASKED_ROWS)
-        .map(|p| p.items)
-        .unwrap_or_default()
-}
-
-/// The messages the person typed in the turn in progress of `thread_id`. A turn a bot, an
-/// automation or another agent started has none: it changes nothing elsewhere.
-fn person_turn(
-    rt: &FondationRuntime,
-    state: &OrchestratorState,
-    thread_id: &str,
-) -> Result<Vec<String>, String> {
-    let run = state
-        .threads
-        .get(thread_id)
-        .filter(|t| fondation_orchestrator::thread_is_working(&t.run_state))
-        .and_then(|t| current_run_id(&t.run_state));
-    let mut said = last_rows(rt, thread_id)
-        .into_iter()
-        .filter_map(|i| match i.kind {
-            TurnItemKind::UserMessage { text, sender, .. } if Some(i.run_id.as_str()) == run => {
-                Some((text, sender))
-            }
-            _ => None,
-        });
-    match said.next() {
-        Some((first, None)) => Ok(std::iter::once(first)
-            .chain(said.filter(|(_, by)| by.is_none()).map(|(t, _)| t))
-            .collect()),
-        _ => Err("Only a message of the person can lead to this. Tell them what you would do and wait for their answer.".into()),
-    }
-}
-
-/// Lowercase words, without the punctuation around them, so a quote matches as it was typed.
-fn words(text: &str) -> String {
-    text.split_whitespace()
-        .map(|w| {
-            w.trim_matches(|c: char| !c.is_alphanumeric())
-                .to_lowercase()
-        })
-        .filter(|w| !w.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// The quoted words must be in the message of the person this turn answers: all of it, or three
-/// words of it at least, so that an old request or a common word allows nothing. `field` names the
-/// quote in the refusal.
-pub(crate) fn asked_by_person(
-    rt: &FondationRuntime,
-    state: &OrchestratorState,
-    thread_id: &str,
-    field: &str,
-    quote: &str,
-) -> Result<(), String> {
-    let quote = words(quote);
-    let found = !quote.is_empty()
-        && person_turn(rt, state, thread_id)?.iter().any(|m| {
-            let m = words(m);
-            m == quote
-                || (quote.split(' ').count() >= 3
-                    && format!(" {m} ").contains(&format!(" {quote} ")))
-        });
-    if found {
-        Ok(())
-    } else {
-        Err(format!(
-            "{field} is not in the message you are answering. Copy at least three of the person's words exactly, or ask them first."
-        ))
-    }
 }
 
 fn find_project<'a>(state: &'a OrchestratorState, name: &str) -> Result<&'a Project, String> {
@@ -412,9 +336,16 @@ pub fn take_context(
     ) else {
         return context;
     };
+    // Every message reads the same to the agent: it is told of one the person did not write.
+    let by = rt
+        .store
+        .load_orchestrator_state()
+        .ok()
+        .and_then(|state| other_author(rt, &state, thread_id));
     let mut doc = service.doc.lock();
     // A new session (`context` set) has read nothing yet.
-    if context.is_none() && doc.unread.is_empty() && doc.context_rev.as_ref() == Some(&v.rev) {
+    let same_view = doc.context_rev.as_ref() == Some(&v.rev);
+    if context.is_none() && by.is_none() && doc.unread.is_empty() && same_view {
         return None;
     }
     let mut body = view_text(&v, CONTEXT_MAX);
@@ -440,7 +371,20 @@ pub fn take_context(
     if let Err(e) = service.save(&rt.store, &mut doc, next) {
         tracing::warn!(error = %e, "main_chat_context_not_saved");
     }
-    let block = fenced(&body);
+    let mut block = String::new();
+    if let Some(by) = by {
+        if let Some(name) = by.label.as_deref().filter(|l| !l.trim().is_empty()) {
+            body = format!(
+                "Sender of the next message: {}\n\n{body}",
+                one_line(name, 80)
+            );
+        }
+        block = format!(
+            "The next message was not written by the person. It comes from {}.\n\n",
+            crate::timeline::author(&by)
+        );
+    }
+    block.push_str(&fenced(&body));
     Some(match context {
         Some(c) => format!("{block}\n\n---\n\n{c}"),
         None => format!("{block}\n\n---\nNew message:"),
@@ -723,6 +667,21 @@ fn reaches_chats(tool: &str) -> bool {
         )
 }
 
+/// Whether a call of the main chat's agent on the general server stays in the main chat: it names
+/// no other chat, and it names its own where the tool would else pick one.
+fn stays_in_main_chat(tool: &str, args: &Value, state: &OrchestratorState) -> bool {
+    let mut named = HashSet::new();
+    named_chats(args, state, &mut named);
+    let names_itself = str_named(args, "thread_id") || str_named(args, "threadId");
+    named.iter().all(|id| *id == MAIN_CHAT_ID) && (tool != "fondation_feedback" || names_itself)
+}
+
+fn str_named(args: &Value, key: &str) -> bool {
+    args.get(key)
+        .and_then(Value::as_str)
+        .is_some_and(|id| id.trim() == MAIN_CHAT_ID)
+}
+
 /// Every chat an argument names, whatever its key. An id is read as the tools read it, without the
 /// spaces around it.
 fn named_chats<'a>(args: &'a Value, state: &OrchestratorState, out: &mut HashSet<&'a str>) {
@@ -744,17 +703,17 @@ pub fn scope_refusal(rt: &FondationRuntime, tool: &str, args: &Value) -> Option<
     if bots_glue::calling_bot().is_some() {
         return None;
     }
+    let Ok(state) = rt.store.load_orchestrator_state() else {
+        return Some("The chats could not be read.".into());
+    };
     if caller == MAIN_CHAT_ID {
-        return reaches_chats(tool).then(|| {
+        return (reaches_chats(tool) || !stays_in_main_chat(tool, args, &state)).then(|| {
             "The main chat uses its own chat_ tools. Questions and approvals are answered by the person.".into()
         });
     }
     if matches!(tool, "fondation_thread_list" | "fondation_thread_search") {
         return Some("Only the main chat sees the other chats.".into());
     }
-    let Ok(state) = rt.store.load_orchestrator_state() else {
-        return Some("The chats could not be read.".into());
-    };
     let mut named = HashSet::new();
     named_chats(args, &state, &mut named);
     named

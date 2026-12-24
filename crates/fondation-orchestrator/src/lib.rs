@@ -7,6 +7,7 @@ use fondation_protocol::{
 };
 
 mod account_switch;
+pub use account_switch::{LIMIT_RESUME_LABEL, limit_resume_sender};
 mod error;
 pub use error::OrchestratorError;
 
@@ -1092,12 +1093,13 @@ fn decide_inner(
             }
             let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
             let mut d = Decision::new(Some(thread_id.clone()));
-            // "Send now" on a waiting message is no new pick.
-            let was_waiting = state
+            // "Send now" on a waiting message is no new pick, and it stays its author's.
+            let waiting = state
                 .queued_turns
                 .get(&thread_id)
-                .is_some_and(|q| q.iter().any(|q| steer_id == format!("str_{}", q.run_id)));
-            if !was_waiting {
+                .and_then(|q| q.iter().find(|q| steer_id == format!("str_{}", q.run_id)));
+            let sender = waiting.and_then(|q| q.sender.clone());
+            if waiting.is_none() {
                 turn_choices::pick_during_turn(state, &mut thread, choices.runtime_mode, &mut d);
             }
 
@@ -1135,7 +1137,7 @@ fn decide_inner(
                             text,
                             attachments: vec![],
                             is_steer: true,
-                            sender: None,
+                            sender,
                         },
                     }));
                 }
@@ -1204,7 +1206,7 @@ fn decide_inner(
                             text,
                             attachments: vec![],
                             is_steer: true,
-                            sender: None,
+                            sender,
                         },
                     }));
                 }

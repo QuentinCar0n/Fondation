@@ -313,7 +313,7 @@ pub async fn call_tool(
                 .map(|i| i.thread_id.clone())
                 .ok_or_else(|| format!("no open request {request_id}"))?;
             own_child(&state, coordinator, &owner)?;
-            main_chat::tools::asked_by_person(
+            main_chat::person::asked_by_person(
                 rt,
                 &state,
                 coordinator,

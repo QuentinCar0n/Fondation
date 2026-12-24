@@ -832,6 +832,14 @@ pub(crate) mod tests {
         move || load(rt, thread_id).is_some()
     }
 
+    /// Makes `thread_id` the read-only copy of a chat that moved.
+    pub(crate) fn moved_away(rt: &FondationRuntime, thread_id: &str) {
+        let _ = pending_move_survives(rt, thread_id);
+        let mut h = load(rt, thread_id).unwrap();
+        h.state = "departed".into();
+        save(rt, thread_id, Some(&h));
+    }
+
     #[test]
     fn option_asks_for_a_project_only_without_one_of_the_same_name() {
         let p = |n: &str| ProjectChoice {

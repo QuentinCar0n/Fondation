@@ -5,10 +5,23 @@
 //! handoff, the next turn resumes the same session on the other account.
 
 use fondation_protocol::{
-    DomainEvent, OrchestrationCommand, OutboxEffect, RunState, TurnItem, TurnItemKind,
+    DomainEvent, OrchestrationCommand, OutboxEffect, QueuedSender, RunState, TurnItem, TurnItemKind,
 };
 
 use crate::{Decision, OrchestratorError, OrchestratorState, decide};
+
+/// Label of the "Continue" Fondation sends after a usage limit.
+pub const LIMIT_RESUME_LABEL: &str = "Resumed after the usage limit";
+
+/// The sender of that message: Fondation, not the person.
+pub fn limit_resume_sender() -> QueuedSender {
+    QueuedSender {
+        attribution: "app".into(),
+        label: Some(LIMIT_RESUME_LABEL.into()),
+        thread_id: None,
+        task_id: None,
+    }
+}
 
 pub(crate) struct ContinueWith {
     pub thread_id: String,
@@ -44,7 +57,7 @@ pub(crate) fn decide_continue_with(
             runtime_mode: None,
             interaction_mode: None,
             model_options: None,
-            sender: None,
+            sender: Some(limit_resume_sender()),
         },
         now_ms,
     )?;

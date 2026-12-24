@@ -282,3 +282,254 @@ async fn a_move_is_forgotten_with_its_chat() {
     .unwrap();
     assert!(!survives());
 }
+
+fn starting(run: &str) -> RunState {
+    RunState::Starting {
+        run_id: run.into(),
+        phase: "launching".into(),
+        turn_started: false,
+        cancel_requested: false,
+        started_at_ms: now_ms(),
+    }
+}
+
+fn from_app(label: &str) -> Option<QueuedSender> {
+    Some(QueuedSender {
+        attribution: "app".into(),
+        label: Some(label.into()),
+        thread_id: None,
+        task_id: None,
+    })
+}
+
+fn from_alpha() -> Option<QueuedSender> {
+    Some(QueuedSender {
+        attribution: "agent".into(),
+        label: Some("Alpha".into()),
+        thread_id: Some("w_a".into()),
+        task_id: None,
+    })
+}
+
+impl Rig {
+    async fn until_failed(&self, chat: &str) {
+        self.until("the failure", |s| {
+            matches!(s.threads[chat].run_state, RunState::Failed { .. })
+        })
+        .await;
+    }
+
+    async fn stop(&self, chat: &str) {
+        self.run(OrchestrationCommand::CancelRun {
+            thread_id: chat.into(),
+            reason: "test".into(),
+        })
+        .unwrap();
+        self.until("the stop", |s| {
+            matches!(s.threads[chat].run_state, RunState::Cancelled { .. })
+        })
+        .await;
+    }
+
+    /// Whether the main chat's agent may write to `w_a` with these words.
+    fn may_send(&self, words: &str) -> bool {
+        self.tool(
+            "chat_send",
+            json!({ "chat": "w_a", "text": "Use blue", "person_words": words }),
+        )
+        .is_ok()
+    }
+}
+
+#[tokio::test]
+async fn the_persons_words_count_until_their_request_is_done() {
+    let rig = Rig::opened("mc_goes_on").await;
+    rig.chat("w_a", "web", "Alpha");
+    let words = "tell Alpha to use blue";
+
+    // "Retry" runs the same message again and adds none, also a second time.
+    rig.say(MAIN_CHAT_ID, &format!("/fail {words}"));
+    rig.until_failed(MAIN_CHAT_ID).await;
+    rig.put(MAIN_CHAT_ID, starting("retry_1"));
+    assert!(rig.may_send(words), "retry");
+    rig.put(MAIN_CHAT_ID, starting("retry_2"));
+    assert!(rig.may_send(words), "second retry");
+    rig.put(MAIN_CHAT_ID, done("retry_2"));
+
+    // Fondation goes on after a restart, then after a usage limit.
+    for label in [
+        crate::restart_resume::RESUME_SENDER_LABEL,
+        fondation_orchestrator::LIMIT_RESUME_LABEL,
+    ] {
+        rig.say(MAIN_CHAT_ID, &format!("/fail {words}"));
+        rig.until_failed(MAIN_CHAT_ID).await;
+        rig.say_as(MAIN_CHAT_ID, "/hang Continue", from_app(label));
+        rig.until_running(MAIN_CHAT_ID).await;
+        assert!(rig.may_send(words), "{label}");
+        assert!(!rig.may_send("/hang Continue"), "Fondation's own words");
+        rig.stop(MAIN_CHAT_ID).await;
+    }
+
+    // Any other message of Fondation goes on with nothing.
+    rig.say(MAIN_CHAT_ID, &format!("/fail {words}"));
+    rig.until_failed(MAIN_CHAT_ID).await;
+    rig.say_as(MAIN_CHAT_ID, "/hang Pull request merged", from_app("CI"));
+    rig.until_running(MAIN_CHAT_ID).await;
+    assert!(!rig.may_send(words));
+    rig.stop(MAIN_CHAT_ID).await;
+
+    // A message of another chat stays its own, however its turn starts again.
+    rig.say_as(MAIN_CHAT_ID, &format!("/fail {words}"), from_alpha());
+    rig.until_failed(MAIN_CHAT_ID).await;
+    rig.put(MAIN_CHAT_ID, starting("retry_3"));
+    assert!(!rig.may_send(words));
+}
+
+#[tokio::test]
+async fn an_answer_to_its_own_question_is_the_persons_word() {
+    let rig = Rig::opened("mc_tap").await;
+    rig.chat("w_a", "web", "Alpha");
+    let answered = async |answer: &str| {
+        let request = rig.until_waiting(MAIN_CHAT_ID).await;
+        let run = current_run(&rig);
+        rig.run(OrchestrationCommand::RespondUserInput {
+            thread_id: MAIN_CHAT_ID.into(),
+            request_id: request,
+            answer: answer.into(),
+            attachments: vec![],
+            answers: Default::default(),
+        })
+        .unwrap();
+        rig.until_done(MAIN_CHAT_ID).await;
+        rig.put(MAIN_CHAT_ID, starting(&run));
+    };
+    rig.say(MAIN_CHAT_ID, "/question about Alpha");
+    answered("Yes, tell Alpha to use blue").await;
+    assert!(rig.may_send("tell Alpha to use blue"));
+    assert!(!rig.may_send("tell Alpha to use red"));
+    rig.put(MAIN_CHAT_ID, done("r"));
+
+    // In a turn another chat started, an answer changes nothing elsewhere, as a message.
+    rig.say_as(MAIN_CHAT_ID, "/question about Alpha", from_alpha());
+    answered("Yes, tell Alpha to use blue").await;
+    assert!(!rig.may_send("tell Alpha to use blue"));
+}
+
+fn current_run(rig: &Rig) -> String {
+    fondation_orchestrator::current_run_id(&rig.thread(MAIN_CHAT_ID).run_state)
+        .unwrap()
+        .to_string()
+}
+
+#[tokio::test]
+async fn a_waiting_message_sent_now_keeps_its_author() {
+    let rig = Rig::opened("mc_now").await;
+    rig.chat("w_a", "web", "Alpha");
+    rig.say(MAIN_CHAT_ID, "/hang Good morning");
+    rig.until_running(MAIN_CHAT_ID).await;
+    let words = "tell Alpha to use blue";
+    rig.run(OrchestrationCommand::QueueTurn {
+        choices: Default::default(),
+        thread_id: MAIN_CHAT_ID.into(),
+        run_id: "run_waits".into(),
+        text: words.into(),
+        attachments: vec![],
+        sender: from_alpha(),
+    })
+    .unwrap();
+    rig.run(OrchestrationCommand::SteerRun {
+        choices: Default::default(),
+        thread_id: MAIN_CHAT_ID.into(),
+        steer_id: "str_run_waits".into(),
+        text: words.into(),
+        decline_pending_request: false,
+    })
+    .unwrap();
+    let from = rig
+        .rows()
+        .into_iter()
+        .find_map(|i| match i.kind {
+            TurnItemKind::UserMessage {
+                sender,
+                is_steer: true,
+                ..
+            } => Some(sender),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(from, from_alpha());
+    assert!(!rig.may_send(words));
+}
+
+#[tokio::test]
+async fn on_the_general_server_it_acts_in_its_own_chat_only() {
+    let rig = Rig::opened("mc_general").await;
+    rig.chat("g_a", "web", "A");
+    let refused = |tool: &'static str, args: Value| {
+        let rt = Arc::clone(&rig.rt);
+        as_calling_thread(MAIN_CHAT_ID.into(), async move {
+            scope_refusal(&rt, tool, &args).is_some()
+        })
+    };
+    for tool in [
+        "fondation_feedback",
+        "fondation_submit_output",
+        "link_pull_request",
+        "unlink_pull_request",
+        "watch_pull_request",
+        "unwatch_pull_request",
+        "link_issue",
+        "unlink_issue",
+    ] {
+        assert!(
+            refused(tool, json!({ "thread_id": "g_a" })).await,
+            "{tool} elsewhere"
+        );
+        assert!(
+            !refused(tool, json!({ "thread_id": MAIN_CHAT_ID })).await,
+            "{tool} on itself"
+        );
+    }
+    assert!(refused("fondation_feedback", json!({ "prompt": "x" })).await);
+    assert!(!refused("list_issues", json!({})).await);
+}
+
+#[tokio::test]
+async fn a_chat_that_moved_takes_no_message_here() {
+    let rig = Rig::opened("mc_gone").await;
+    rig.chat("w_a", "web", "Alpha");
+    rig.say(MAIN_CHAT_ID, "/hang tell Alpha to use blue");
+    rig.until_running(MAIN_CHAT_ID).await;
+    crate::thread_handoff::tests::moved_away(&rig.rt, "w_a");
+    let e = rig
+        .tool(
+            "chat_send",
+            json!({ "chat": "w_a", "text": "Use blue", "person_words": "tell Alpha to use blue" }),
+        )
+        .unwrap_err();
+    assert!(e.contains("Build box"), "{e}");
+    assert_eq!(rig.thread("w_a").run_state, RunState::Idle);
+}
+
+#[tokio::test]
+async fn its_agent_is_told_who_wrote_the_message() {
+    let rig = Rig::opened("mc_author").await;
+    rig.chat("w_a", "web", "Alpha");
+    let told = "was not written by the person";
+    rig.say_as(MAIN_CHAT_ID, "/hang Alpha is ready", from_alpha());
+    rig.until_running(MAIN_CHAT_ID).await;
+    // Even when nothing else changed since it read the view.
+    for _ in 0..2 {
+        let context = take_context(&rig.rt, MAIN_CHAT_ID, None).unwrap();
+        assert!(context.contains(told), "{context}");
+        assert!(context.contains("the agent of another chat"));
+        let (before, inside) = context.split_once("<chat_data").unwrap();
+        assert!(!before.contains("Alpha"), "a title is data");
+        assert!(inside.contains("Sender of the next message: Alpha"));
+    }
+    rig.stop(MAIN_CHAT_ID).await;
+    rig.say(MAIN_CHAT_ID, "/hang Hello");
+    rig.until_running(MAIN_CHAT_ID).await;
+    let context = take_context(&rig.rt, MAIN_CHAT_ID, Some("Earlier".into())).unwrap();
+    assert!(!context.contains(told));
+}

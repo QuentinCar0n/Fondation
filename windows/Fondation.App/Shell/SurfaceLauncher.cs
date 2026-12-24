@@ -84,7 +84,7 @@ internal sealed partial class SurfaceLauncher : GroupView
         row.IsTabStop = reason is null;
         row.Tip(reason ?? $"{s.Title} ({key})");
         if (reason is null) row.PointerEntered += (_, _) => { highlight = s.Id; Light(); };
-        else row.Colors(null, "Clear");
+        else row.HoverFill = Tokens.Clear;
         AutomationProperties.SetHelpText(row, reason ?? Texts.Panel_LauncherHint.Fill(("shortcut", key), ("letter", s.Letter)));
         row.GotFocus += (_, _) => { if (reason is null && highlight != s.Id) { highlight = s.Id; Light(); } };
         return row;

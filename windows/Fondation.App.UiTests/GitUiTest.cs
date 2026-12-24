@@ -100,8 +100,7 @@ public sealed partial class GitUiTest(ITestOutputHelper output)
         foreach (var (id, name) in new[] { ("prj_1", "web-shop"), ("prj_2", "api-server") }) await AppDriver.Dispatch(new { type = "create_project", project_id = id, name, root_path = Path.Combine(Code, name) });
         await AppDriver.CreateThread("thr_shop", "prj_1", "Keep the address of the form", "claude-default");
         app.Window.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Maximized);
-        app.OpenSettings("general");
-        AppDriver.Until("the switch of the advanced interface", () => app.Window.FindFirstDescendant("fd.settings.advanced")).AsToggleButton().Toggle();
+        app.SetAdvanced(true);
         app.CloseSettings();
         app.SetMode("Dark");
         AppDriver.ToFront(app.Window);

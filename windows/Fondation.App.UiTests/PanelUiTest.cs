@@ -318,6 +318,17 @@ public sealed class PanelUiTest(ITestOutputHelper output)
             AppDriver.Until("Delete", () => app.Window.FindFirstDescendant(c => c.ByName("Delete"))).AsButton().Invoke();
             AppDriver.Until("the side chat empty", () => app.Find("fd.side.title").Name == "Side chat");
             Note("the side chat");
+
+            // The advanced interface: every surface, and the row of git in the card.
+            app.SetAdvanced(true);
+            app.CloseSettings();
+            app.Click("fd.panel.newTab");
+            app.Find("fd.panel.launcher.agents");
+            Both(app, "launcher-advanced");
+            app.MouseClick("fd.panel.hide");
+            app.Find("fd.envcard");
+            Thread.Sleep(600);
+            AppDriver.Shot("details-advanced", app.Window);
         });
         app.Quit();
     }

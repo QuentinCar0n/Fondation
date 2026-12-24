@@ -33,6 +33,8 @@ mod import_tests;
 pub mod inject;
 #[cfg(test)]
 mod inject_tests;
+#[cfg(test)]
+mod learn_tests;
 pub mod maintain;
 #[cfg(test)]
 mod session_tests;
@@ -91,6 +93,7 @@ pub struct Central {
     rt: Weak<FondationRuntime>,
     downloading: AtomicBool,
     backfilling: AtomicBool,
+    pub learning: Mutex<extract::Learning>,
 }
 
 fn now_ms() -> i64 {
@@ -148,6 +151,7 @@ pub fn shared(rt: &Arc<FondationRuntime>) -> Option<Arc<Central>> {
         rt: Arc::downgrade(rt),
         downloading: AtomicBool::new(false),
         backfilling: AtomicBool::new(false),
+        learning: Mutex::default(),
     });
     map.insert(dir, Arc::clone(&c));
     drop(map);

@@ -179,13 +179,14 @@ pub fn is_sensitive_tool(name: &str, server: Option<&str>) -> bool {
     .any(|k| n.contains(k) || s.contains(k))
 }
 
-/// Tools that hand out secrets (`secret_get`, `onepassword_get`, `request_secret`).
-pub fn is_secret_tool(name: &str) -> bool {
+/// Tools that hand out secrets (`secret_get`, `onepassword_get`, `request_secret`), and every
+/// tool of a password manager's server (`fill_template` of OnePass).
+pub fn is_secret_tool(name: &str, server: Option<&str>) -> bool {
     let n = name.to_ascii_lowercase();
-    n.contains("secret")
-        || n.contains("onepassword")
-        || n.contains("password")
-        || n.contains("1password")
+    let s = server.unwrap_or("").to_ascii_lowercase();
+    ["secret", "password", "onepass"]
+        .iter()
+        .any(|k| n.contains(k) || s.contains(k))
 }
 
 fn tool_line(kind: &TurnItemKind, opts: &RenderOptions) -> Option<String> {
@@ -252,7 +253,7 @@ fn tool_line(kind: &TurnItemKind, opts: &RenderOptions) -> Option<String> {
                     "{}: result not backed up (health or finance connector)",
                     code(&label)
                 )
-            } else if is_secret_tool(name) {
+            } else if is_secret_tool(name, server.as_deref()) {
                 format!("{}: secret used, value never stored", code(&label))
             } else {
                 let s = one_line(&redact(summary, known), TOOL_LINE_MAX);

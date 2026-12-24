@@ -112,7 +112,7 @@ async fn api_list(State(ctx): State<Ctx>, Query(q): Query<ListQuery>) -> ApiResu
         "memories": list,
         "counts": { "active": counts.0, "pending": counts.1 },
         "projects": names,
-        "model": c.model_status(),
+        "model": c.model_status(), "learning": c.learning.lock().failure,
         "config": c.config(),
     })))
 }
@@ -237,7 +237,7 @@ async fn api_export(State(ctx): State<Ctx>) -> ApiResult {
 async fn api_get_config(State(ctx): State<Ctx>) -> ApiResult {
     let c = ctx.central()?;
     Ok(Json(
-        json!({ "config": c.config(), "model": c.model_status() }),
+        json!({ "config": c.config(), "model": c.model_status(), "learning": c.learning.lock().failure }),
     ))
 }
 
@@ -262,7 +262,9 @@ async fn api_put_config(State(ctx): State<Ctx>, Json(p): Json<ConfigPatch>) -> A
         cfg.extract = v;
     }
     c.save_config(&cfg);
-    Ok(Json(json!({ "config": cfg, "model": c.model_status() })))
+    Ok(Json(
+        json!({ "config": cfg, "model": c.model_status(), "learning": c.learning.lock().failure }),
+    ))
 }
 
 #[derive(Deserialize, Default)]
@@ -286,7 +288,9 @@ async fn api_import(State(ctx): State<Ctx>, Json(b): Json<ImportBody>) -> ApiRes
 async fn api_download(State(ctx): State<Ctx>) -> ApiResult {
     let c = ctx.central()?;
     c.ensure_model();
-    Ok(Json(json!({ "model": c.model_status() })))
+    Ok(Json(
+        json!({ "model": c.model_status(), "learning": c.learning.lock().failure }),
+    ))
 }
 
 pub fn router(rt: Arc<FondationRuntime>) -> Router {

@@ -14,14 +14,14 @@ use super::{extract, shared};
 use crate::FondationRuntime;
 use crate::thread_titles::{Driver, GenCommand, Runner, Target};
 
-fn runtime(dir: &Path) -> Arc<FondationRuntime> {
+pub(super) fn runtime(dir: &Path) -> Arc<FondationRuntime> {
     let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(&dir.join("db")).unwrap());
     let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
     FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0)
 }
 
-fn item(run: &str, n: u64, kind: TurnItemKind) -> TurnItem {
+pub(super) fn item(run: &str, n: u64, kind: TurnItemKind) -> TurnItem {
     TurnItem {
         id: format!("itm_{n}"),
         thread_id: "thr_x".into(),
@@ -33,7 +33,7 @@ fn item(run: &str, n: u64, kind: TurnItemKind) -> TurnItem {
     }
 }
 
-fn user(run: &str, n: u64, text: &str) -> TurnItem {
+pub(super) fn user(run: &str, n: u64, text: &str) -> TurnItem {
     item(
         run,
         n,
@@ -46,7 +46,7 @@ fn user(run: &str, n: u64, text: &str) -> TurnItem {
     )
 }
 
-fn answer(run: &str, n: u64, text: &str) -> TurnItem {
+pub(super) fn answer(run: &str, n: u64, text: &str) -> TurnItem {
     item(
         run,
         n,
@@ -57,7 +57,7 @@ fn answer(run: &str, n: u64, text: &str) -> TurnItem {
     )
 }
 
-fn target() -> Target {
+pub(super) fn target() -> Target {
     Target {
         driver: Driver::Claude,
         binary: Some("fake".into()),
@@ -68,7 +68,7 @@ fn target() -> Target {
 }
 
 /// Answers like `claude -p --output-format json` with `reply`, and keeps the prompt.
-fn fake(reply: &str, seen: Arc<Mutex<Vec<GenCommand>>>) -> Runner {
+pub(super) fn fake(reply: &str, seen: Arc<Mutex<Vec<GenCommand>>>) -> Runner {
     let out = serde_json::json!({ "result": reply }).to_string();
     Arc::new(move |cmd: GenCommand| {
         seen.lock().push(cmd);

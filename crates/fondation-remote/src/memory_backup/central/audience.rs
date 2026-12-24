@@ -68,13 +68,14 @@ pub fn is_outside_turn(rt: &Arc<FondationRuntime>, thread_id: &str) -> bool {
         .any(|(sender, _)| sender.as_ref().is_some_and(is_outsider))
 }
 
-/// A thread another agent started: its first message is that agent's order, not the person's.
-pub fn is_delegate(rt: &Arc<FondationRuntime>, thread_id: &str) -> bool {
+/// A thread another agent or an automation started: its messages carry no sender, and they are
+/// not the person's words.
+pub fn is_from_agent(rt: &Arc<FondationRuntime>, thread_id: &str) -> bool {
     rt.store
         .load_orchestrator_state()
         .ok()
         .and_then(|st| st.threads.get(thread_id)?.link_origin.clone())
-        .is_some_and(|o| o == fondation_orchestrator::DELEGATE_ORIGIN)
+        .is_some_and(|o| o == fondation_orchestrator::DELEGATE_ORIGIN || o == "automation")
 }
 
 /// What the person asks about the memory in a turn.
@@ -87,7 +88,7 @@ pub enum Ask {
 /// The person's own words in this turn ask for it. Never the words of another agent, of an
 /// automation or of a page the agent read.
 pub fn person_asks(rt: &Arc<FondationRuntime>, thread_id: &str, ask: Ask) -> bool {
-    !is_delegate(rt, thread_id)
+    !is_from_agent(rt, thread_id)
         && current_messages(rt, thread_id)
             .iter()
             .any(|(sender, text)| sender.is_none() && asks(text, ask))

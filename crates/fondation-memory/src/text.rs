@@ -47,16 +47,30 @@ pub fn subject_key(s: &str) -> String {
 /// Two texts that share most of their words, a hint that one may correct the other. Only ever a
 /// question to the writer, never a reason to drop or close a memory.
 pub fn share_most_words(a: &str, b: &str) -> bool {
-    fn words(s: &str) -> std::collections::HashSet<String> {
-        normalize_subject(s)
-            .split(' ')
-            .filter(|w| !w.is_empty() && !matches!(*w, "the" | "le" | "la" | "les" | "with"))
-            .map(str::to_string)
-            .collect()
-    }
     let (a, b) = (words(a), words(b));
     let shared = a.intersection(&b).count();
     shared >= 2 && 10 * shared >= 3 * (a.len() + b.len())
+}
+
+/// How many words of three letters or more two texts share, common words left out.
+pub fn shared_words(a: &str, b: &str) -> usize {
+    words(a)
+        .intersection(&words(b))
+        .filter(|w| w.chars().count() >= 3 && !STOP.contains(&w.as_str()))
+        .count()
+}
+
+fn words(s: &str) -> std::collections::HashSet<String> {
+    let clean: String = s
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    clean
+        .to_lowercase()
+        .split_whitespace()
+        .filter(|w| !matches!(*w, "the" | "le" | "la" | "les" | "with"))
+        .map(str::to_string)
+        .collect()
 }
 
 /// Same text for dedup: case, spaces and the final period ignored.

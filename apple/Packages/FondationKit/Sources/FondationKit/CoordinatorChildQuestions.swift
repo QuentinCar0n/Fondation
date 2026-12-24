@@ -143,6 +143,7 @@ struct ChildQuestionRow: View {
                         Button { send(option.answerValue) } label: {
                             Text(option.label)
                                 .textFont(15, weight: .medium)
+                                .padding(.vertical, 8) // two lines of large text keep off the edge
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .padding(.horizontal, 14)
                                 .background(FStyle.fg(scheme).opacity(scheme == .dark ? 0.08 : 0.05),
@@ -158,6 +159,7 @@ struct ChildQuestionRow: View {
                 HStack(spacing: 8) {
                     TextField(options.isEmpty ? "Answer" : "Or type an answer", text: $text, axis: .vertical)
                         .textFont(15)
+                        .textFieldStyle(.plain)
                         .lineLimit(1...4)
                         .focused($focused)
                         .submitLabel(.send)

@@ -133,7 +133,7 @@ internal sealed partial class FindBar : UserControl
         var find = services.Conversation.Find;
         var box = new TextBox
         {
-            PlaceholderText = Texts.Find_Placeholder, BorderThickness = new Thickness(0), Background = Tokens.Clear, FontSize = 13, MinHeight = 0, Height = 28, Padding = new Thickness(0, 4, 0, 0),
+            PlaceholderText = Texts.Find_Placeholder, BorderThickness = new Thickness(0), Background = Tokens.Clear, FontSize = 13, MinHeight = 0, Height = 28, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(0, 4, 0, 0),
         }.Named(Texts.Find_Placeholder, "fd.find.field");
         box.Resources["TextControlBackgroundFocused"] = Tokens.Clear;
         box.Resources["TextControlBackgroundPointerOver"] = Tokens.Clear;

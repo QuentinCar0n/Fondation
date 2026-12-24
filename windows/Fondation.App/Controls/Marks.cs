@@ -217,11 +217,7 @@ public sealed partial class WorkingRow : UserControl
     private static void Tick(FrameworkElement owner, Action<double> draw)
     {
         var from = Environment.TickCount64;
-        var clock = owner.DispatcherQueue.CreateTimer();
-        clock.Interval = TimeSpan.FromSeconds(1);
-        void Go() => draw((Environment.TickCount64 - from) / 1000.0);
-        clock.Tick += (_, _) => Go();
-        owner.While(() => { Go(); clock.Start(); }, clock.Stop);
+        Motion.Every(owner, TimeSpan.FromSeconds(1), () => draw((Environment.TickCount64 - from) / 1000.0));
     }
 
     private string Timer(double t) => elapsed(t) is { } s ? Rust.ElapsedTimer(s) : "";
@@ -326,12 +322,9 @@ public sealed partial class ActivityRow : UserControl
         IsTabStop = false;
         HorizontalAlignment = HorizontalAlignment.Left;
         var clock = Kit.Text("", size - 1, "TextDim").Digits();
-        var timer = DispatcherQueue.CreateTimer();
-        timer.Interval = TimeSpan.FromSeconds(1);
         var from = Environment.TickCount64;
         void Say() => clock.Text = elapsed((Environment.TickCount64 - from) / 1000.0) is { } s ? Rust.ElapsedTimer(s) : "";
-        timer.Tick += (_, _) => Say();
-        this.While(() => { Say(); timer.Start(); }, timer.Stop);
+        Motion.Every(this, TimeSpan.FromSeconds(1), Say);
         var line = Kit.Row(8, new Grid { Width = 16, Children = { new FondationMark(size + 3, "TextMuted", true) } }, new ShimmerText(label, size), clock);
         if (detail.Length == 0) Content = line;
         else

@@ -62,10 +62,8 @@ internal static class Rows
     /// <summary>Runs once a second while the element is on screen.</summary>
     public static T EverySecond<T>(this T element, Action run, double seconds = 1) where T : FrameworkElement
     {
-        var clock = element.DispatcherQueue.CreateTimer();
-        clock.Interval = TimeSpan.FromSeconds(seconds);
-        clock.Tick += (_, _) => run();
-        return element.While(() => { run(); clock.Start(); }, clock.Stop);
+        Motion.Every(element, TimeSpan.FromSeconds(seconds), run);
+        return element;
     }
 
     /// <summary>Registers the rows of the conversation. The cards of the approvals have a plain row until their area is there.</summary>

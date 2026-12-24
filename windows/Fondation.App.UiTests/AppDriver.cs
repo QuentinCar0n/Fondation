@@ -227,6 +227,13 @@ public sealed class AppDriver : IDisposable
         image.ToFile(Path.Combine(Shots, name + ".png"));
     }
 
+    /// <summary>The same without moving the mouse away: what shows under the pointer.</summary>
+    public static void ShotHere(string name, Window window)
+    {
+        using var image = Capture.Element(window);
+        image.ToFile(Path.Combine(Shots, name + ".png"));
+    }
+
     public static T Until<T>(string what, Func<T?> probe, int seconds = 60) where T : class
     {
         var clock = Stopwatch.StartNew();

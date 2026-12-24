@@ -64,6 +64,7 @@ internal sealed partial class RowHost : UserControl
         view = row.Item is { } i ? services.Registry.RowOf(new RowContext(services, page.ThreadId ?? "", i) { ReadOnly = readOnly, Page = page })
             : new WorkRow(services, page, row, readOnly);
         stack.Children.Add(view);
+        TimelinePerf.Made?.Add(new WeakReference(view));
     }
 
     private void Above(ConversationRow row)

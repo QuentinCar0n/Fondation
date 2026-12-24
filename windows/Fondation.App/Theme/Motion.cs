@@ -54,18 +54,43 @@ public static class Motion
     public static void Loop(FrameworkElement element, Action<double> draw)
     {
         var from = 0L;
-        var timer = element.DispatcherQueue.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(33);
-        timer.Tick += (_, _) => { if (element.XamlRoot is { IsHostVisible: true }) draw((Environment.TickCount64 - from) / 1000.0); };
-        void Start()
+        Every(element, TimeSpan.FromMilliseconds(33), () => { if (element.XamlRoot is { IsHostVisible: true }) draw((Environment.TickCount64 - from) / 1000.0); }, () =>
         {
             draw(0);
-            if (Reduced) return;
             from = Environment.TickCount64;
+            return !Reduced;
+        });
+    }
+
+    /// <summary>
+    /// Runs again and again while the element is on screen. The timer lives only that long: one that is kept holds
+    /// its element, which holds it, and neither is ever freed.
+    /// </summary>
+    /// <param name="element">What it is for.</param>
+    /// <param name="pace">Between two runs.</param>
+    /// <param name="run">On the UI thread.</param>
+    /// <param name="start">When the element comes on screen; false: no timer. Without it, <paramref name="run"/>.</param>
+    public static void Every(FrameworkElement element, TimeSpan pace, Action run, Func<bool>? start = null)
+    {
+        Microsoft.UI.Dispatching.DispatcherQueueTimer? timer = null;
+        void Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer _, object __) => run();
+        void Start()
+        {
+            if (start is null) run();
+            if (timer is not null || start?.Invoke() == false) return;
+            timer = element.DispatcherQueue.CreateTimer();
+            timer.Interval = pace;
+            timer.Tick += Tick;
             timer.Start();
         }
         element.Loaded += (_, _) => Start();
-        element.Unloaded += (_, _) => timer.Stop();
+        element.Unloaded += (_, _) =>
+        {
+            if (timer is null) return;
+            timer.Stop();
+            timer.Tick -= Tick;
+            timer = null;
+        };
         if (element.IsLoaded) Start();
     }
 

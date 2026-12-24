@@ -55,7 +55,7 @@ internal sealed partial class TimelineView : UserControl
         (this.services, this.page, this.readOnly) = (services, page, readOnly);
         IsTabStop = false;
         layout = new RowsLayout { Gap = readOnly ? 14 : 18 };
-        list = new ItemsRepeater { ItemsSource = page.Rows, ItemTemplate = new RowFactory(services, page, readOnly), Layout = layout, VerticalCacheLength = 1.5 }
+        list = new ItemsRepeater { ItemsSource = page.Rows, ItemTemplate = new RowFactory(services, page, readOnly), Layout = layout, VerticalCacheLength = 1 }
             .Named(Texts.Thread_Messages, readOnly ? "fd.agents.timeline" : "fd.thread.timeline");
         earlier = new SoftButton
         {

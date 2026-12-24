@@ -44,7 +44,10 @@ internal sealed partial class RowsLayout : VirtualizingLayout
     public (int First, int Last) Between(double top, double bottom)
     {
         if (tops.Length == 0) return (0, -1);
-        return (At(top), Math.Max(At(top), At(Math.Max(top, bottom - 1))));
+        var from = At(top);
+        // In the space under a row, the next one is the first.
+        if (from < tops.Length - 1 && top >= tops[from] + heights[from]) from++;
+        return (from, Math.Max(from, At(Math.Max(top, bottom - 1))));
     }
 
     protected override void OnItemsChangedCore(VirtualizingLayoutContext context, object source, NotifyCollectionChangedEventArgs args)

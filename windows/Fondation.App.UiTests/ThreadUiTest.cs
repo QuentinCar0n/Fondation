@@ -303,6 +303,86 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
     }
 
     [UiFact]
+    public async Task Sheets_panels_and_menus_open()
+    {
+        await PrepareAsync(60);
+        using var app = new AppDriver();
+        app.Window.Patterns.Window.Pattern.SetWindowVisualState(FlaUI.Core.Definitions.WindowVisualState.Maximized);
+        Guard(app, () =>
+        {
+            // The sub-agent of the thread opens in the panel, read only.
+            app.Click(Rich);
+            app.Find("timeline-failure-row");
+            app.ScrollTo("fd.thread.scroll", 25);
+            Thread.Sleep(600);
+            app.Click("fd.thread.subagent");
+            app.Find("fd.agents.back");
+            app.Text("cart");
+            AppDriver.Shot("agents-one", app.Window);
+            app.Click("fd.agents.back");
+            app.Find("fd.agent." + Agent);
+            AppDriver.Shot("agents-list", app.Window);
+            app.MouseClick("fd.panel.hide");
+            Note("sub-agents");
+
+            // The actions of a message show under the pointer; its menu and "Edit from here".
+            app.ScrollTo("fd.thread.scroll", 0);
+            Thread.Sleep(500);
+            var bubble = app.Find("fd.message.user").BoundingRectangle;
+            AppDriver.MoveMouse(new(bubble.Right - 60, bubble.Top + 20));
+            Thread.Sleep(400);
+            AppDriver.ShotHere("message-hover", app.Window);
+            Mouse.Click(new(bubble.Right - 200, bubble.Bottom - 6), MouseButton.Right);
+            Thread.Sleep(500);
+            AppDriver.ShotHere("message-menu", app.Window);
+            Keyboard.Type(VirtualKeyShort.ESCAPE);
+            Thread.Sleep(300);
+            app.Window.FindFirstDescendant(c => c.ByName("Edit from here")).AsButton().Invoke();
+            app.Text("Edit from here?");
+            AppDriver.Shot("message-edit", app.Window);
+            Keyboard.Type(VirtualKeyShort.ESCAPE);
+            var rail = app.Find("fd.thread.minimap").BoundingRectangle;
+            AppDriver.MoveMouse(new(rail.Left + 8, rail.Top + rail.Height / 2 + 4));
+            Thread.Sleep(500);
+            AppDriver.ShotHere("minimap-hover", app.Window);
+            Note("actions, menu, minimap");
+
+            // The diagram and the picture, alone.
+            app.Click(Text);
+            Thread.Sleep(1200);
+            app.Window.FindFirstDescendant(c => c.ByName("Expand diagram")).AsButton().Invoke();
+            Thread.Sleep(600);
+            AppDriver.Shot("diagram", app.Window);
+            Keyboard.Type(VirtualKeyShort.ESCAPE);
+            Thread.Sleep(400);
+            AppDriver.Until("the picture", () => app.Window.FindFirstDescendant(c => c.ByName("The cart after the merge, zoomable image"))).AsButton().Invoke();
+            Thread.Sleep(1200);
+            app.Window.FindFirstDescendant(c => c.ByName("Draw on image")).AsButton().Invoke();
+            Thread.Sleep(400);
+            var stage = app.Window.BoundingRectangle;
+            Keyboard.Type("a");
+            AppDriver.DragTo(new(stage.Left + stage.Width / 2 - 200, stage.Top + 500), new(stage.Left + stage.Width / 2 + 60, stage.Top + 320));
+            AppDriver.Shot("viewer-drawing", app.Window);
+            app.Window.FindFirstDescendant(c => c.ByName("Done")).AsButton().Invoke();
+            Thread.Sleep(1000);
+            AppDriver.Shot("viewer-done", app.Window);
+            Keyboard.Type(VirtualKeyShort.ESCAPE);
+            Note("diagram, picture, drawing");
+
+            // A fork, with the way back to its source.
+            app.Click(Fork);
+            app.Find("fd.thread.parent");
+            app.Find("fd.thread.merge");
+            AppDriver.Shot("fork", app.Window);
+
+            // Last: a web view hides from this test what comes after it.
+            app.Click(Html);
+            Thread.Sleep(4000);
+            AppDriver.Shot("html", app.Window);
+        });
+    }
+
+    [UiFact]
     public async Task Text_is_read_selected_and_copied()
     {
         await PrepareAsync(60);
@@ -350,15 +430,15 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
         {
             app.Click(Talk);
             Thread.Sleep(800);
-            AppDriver.Dispatch(Turn(Talk, "run_talk", "/burst 400")).GetAwaiter().GetResult();
-            Thread.Sleep(1200);
-            AppDriver.Shot("thread-writing-dark", app.Window);
+            AppDriver.Dispatch(Turn(Talk, "run_talk", "/longturn 6")).GetAwaiter().GetResult();
+            Thread.Sleep(2500);
+            AppDriver.Shot("thread-writing", app.Window);
             AppDriver.Until("the end of the reply", () => app.Find(Talk).HelpText is "Done" or "", 90);
             Thread.Sleep(1000);
-            AppDriver.Shot("thread-written-dark", app.Window);
+            AppDriver.Shot("thread-written", app.Window);
             app.Click(Long);
             AppDriver.Until("the figures", () => ReadLog().Any(l => l.Contains("perf done")), 240);
-            AppDriver.Shot("thread-long-dark", app.Window);
+            AppDriver.Shot("thread-long", app.Window);
             foreach (var line in ReadLog().Where(l => l.Contains(" perf "))) Note(line);
             KeepLog();
         });

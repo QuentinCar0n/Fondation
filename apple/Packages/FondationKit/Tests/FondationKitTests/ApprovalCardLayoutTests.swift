@@ -40,9 +40,10 @@ import Testing
         #expect(ApprovalCommandBox.isLong(String(repeating: "x", count: 241)))
     }
 
-    /// The outline has its four edges on every screen, also on one with one pixel per point.
+    /// The outline fills whole pixels on every screen: on a 1x screen each edge is as strong as on a 2x one.
     @Test func theOutlineIsWholeAtEveryScale() throws {
-        for scale in [1, 2, 3] as [CGFloat] {
+        var strength: Int?
+        for scale in [2, 1, 3] as [CGFloat] {
             let view = Color.white.frame(width: 100, height: 60).modifier(ApprovalCardSurface())
                 .frame(width: 140).environment(\.colorScheme, .light).environment(\.displayScale, scale)
             let renderer = ImageRenderer(content: view)
@@ -53,9 +54,12 @@ import Testing
             let context = try #require(CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
             context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-            let red = { (x: Int, y: Int) in pixels[(y * w + x) * 4] }
+            let red = { (x: Int, y: Int) in Int(pixels[(y * w + x) * 4]) }
+            let whole = strength ?? red(0, h / 2)
+            strength = whole
+            #expect(whole < 250)
             for (edge, value) in [("left", red(0, h / 2)), ("right", red(w - 1, h / 2)), ("top", red(w / 2, 0)), ("bottom", red(w / 2, h - 1))] {
-                #expect(value < 250, "\(edge) edge at \(scale)x")
+                #expect(abs(value - whole) <= 2, "\(edge) edge at \(scale)x: \(value), not \(whole)")
             }
         }
     }

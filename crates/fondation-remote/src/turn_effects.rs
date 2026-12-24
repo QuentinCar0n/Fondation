@@ -209,6 +209,8 @@ impl FondationRuntime {
                     new_session = out.new_session_id.is_some(),
                     "compaction_completed"
                 );
+                // The memories it received went with the old context (#15).
+                crate::memory_backup::central::inject::session_lost(&thread_id);
                 // Bound first: a turn that starts right after the compaction resumes the new
                 // session.
                 if let Some(session_id) = out.new_session_id {

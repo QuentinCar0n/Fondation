@@ -1,0 +1,102 @@
+//! What a chat already received follows the store and the life of its session (#15).
+
+use std::sync::Arc;
+
+use fondation_memory::{Kind, Memory, MemoryPatch, NewMemory};
+
+use super::inject_tests::{runtime, thread};
+use super::{inject, shared};
+use crate::FondationRuntime;
+
+const ASK: &str = "when does staging deploy?";
+
+fn add(rt: &Arc<FondationRuntime>, text: &str, subject: &str) -> Memory {
+    let m = NewMemory::new("project:prj_a", Kind::Semantic, text).subject(subject);
+    shared(rt).unwrap().write(m).unwrap().memory
+}
+
+#[tokio::test]
+async fn a_corrected_or_deleted_memory_is_told_to_the_chat_that_has_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    let tid = "thr_told";
+    thread(&rt, dir.path(), "prj_a", tid);
+    let c = shared(&rt).unwrap();
+    let m = add(&rt, "Staging deploys on Friday.", "staging day");
+    let next = |text: &str| inject::for_turn(&rt, tid, text, false);
+    assert!(
+        inject::for_turn(&rt, tid, ASK, true)
+            .unwrap()
+            .contains("Friday")
+    );
+    assert!(next(ASK).is_none());
+    // Edited on the page: given again, whatever the message is about.
+    let p = MemoryPatch {
+        text: Some("Staging deploys on Monday.".into()),
+        ..Default::default()
+    };
+    c.store.update(&m.id, &p, 5).unwrap();
+    let block = next("thanks, fix the typo").unwrap();
+    assert!(
+        block.contains("Monday") && !block.contains("Friday"),
+        "{block}"
+    );
+    assert!(next(ASK).is_none(), "told once");
+    // Replaced by another one: the new one comes with the end of the old one.
+    let newer = add(&rt, "Staging deploys on Tuesday.", "staging day");
+    let block = next("thanks").unwrap();
+    assert!(
+        block.contains("Tuesday") && block.contains("No longer true"),
+        "{block}"
+    );
+    assert!(block.contains(&m.id), "{block}");
+    // Deleted: its id is named, once, and its text is not said again.
+    c.store.delete(&newer.id).unwrap();
+    let block = next(ASK).unwrap();
+    assert!(block.contains(&newer.id), "{block}");
+    assert!(!block.contains("Tuesday"), "{block}");
+    assert!(next(ASK).is_none());
+}
+
+#[tokio::test]
+async fn a_compacted_or_lost_session_gets_its_memories_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    let tid = "thr_compacted";
+    thread(&rt, dir.path(), "prj_a", tid);
+    let c = shared(&rt).unwrap();
+    let m = NewMemory::new("user", Kind::Semantic, "Always answer in French.").pinned(true);
+    c.write(m).unwrap();
+    add(&rt, "Staging deploys on Friday.", "staging day");
+    let first = inject::for_turn(&rt, tid, "hello there", true).unwrap();
+    assert!(first.contains("French"));
+    inject::session_lost(tid);
+    let again = inject::for_turn(&rt, tid, "hello there", false).unwrap();
+    assert!(again.contains("French"), "after a compaction");
+
+    // The session is refused while the turn runs: the replay brings what the turn did not.
+    let delta = inject::for_turn(&rt, tid, ASK, false).unwrap();
+    assert!(delta.contains("Friday") && !delta.contains("French"));
+    let replay = inject::with_replay(&rt, tid, ASK, Some("Earlier: hello.".into())).unwrap();
+    assert!(
+        replay.contains("French") && replay.contains("Earlier: hello."),
+        "{replay}"
+    );
+    assert!(
+        !replay.contains("Friday"),
+        "the turn has it already: {replay}"
+    );
+    assert!(inject::for_turn(&rt, tid, ASK, false).is_none());
+}
+
+#[tokio::test]
+async fn a_turn_that_never_started_received_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    let tid = "thr_never";
+    thread(&rt, dir.path(), "prj_a", tid);
+    add(&rt, "Staging deploys on Friday.", "staging day");
+    assert!(inject::for_turn(&rt, tid, ASK, false).is_some());
+    inject::turn_not_started(tid);
+    assert!(inject::for_turn(&rt, tid, ASK, false).is_some());
+}

@@ -1013,7 +1013,8 @@ impl FondationRuntime {
                 // or webhook turn (no primary endpoint), whose input may not be the user's.
                 // On the blocking pool: the lookup reads SQLite and waits for the embedding model,
                 // which a backfill can hold for a whole batch.
-                let memory_context = if mcp_endpoint_url.is_some() {
+                let with_memory = mcp_endpoint_url.is_some();
+                let memory_context = if with_memory {
                     let (rt, tid, prompt) = (Arc::clone(&self), thread_id.clone(), text.clone());
                     let fresh_session = provider_session_id.is_none();
                     tokio::task::spawn_blocking(move || {
@@ -1049,8 +1050,15 @@ impl FondationRuntime {
                     lost_session_replay: Some({
                         let rt = Arc::clone(&self);
                         let (tid, rid) = (thread_id.clone(), run_id.clone());
+                        let prompt = with_memory.then(|| text.clone());
                         fondation_providers::ReplayContext::new(move || {
-                            timeline::lost_session_context_for(&rt.store, &tid, &rid)
+                            let replay = timeline::lost_session_context_for(&rt.store, &tid, &rid);
+                            match &prompt {
+                                Some(p) => memory_backup::central::inject::with_replay(
+                                    &rt, &tid, p, replay,
+                                ),
+                                None => replay,
+                            }
                         })
                     }),
                 };
@@ -1071,6 +1079,7 @@ impl FondationRuntime {
                     .is_some_and(|s| turn_watchdog::run_is_waiting(&s, &run_id));
                 if !still_waiting {
                     info!(thread_id = %thread_id, run_id = %run_id, "provider_turn_skipped_run_ended");
+                    memory_backup::central::inject::turn_not_started(&thread_id);
                     if let Some(w) = watchdog {
                         w.abort();
                     }

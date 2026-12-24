@@ -314,11 +314,11 @@ struct MacConnectorDetail: View {
             }
             SStackRow("Add a secret", "Letters, digits and _, like an environment variable: GITHUB_TOKEN.") {
                 HStack(spacing: 8) {
-                    STextField(placeholder: "NAME", text: $newName, width: 180, mono: true)
+                    STextField(placeholder: "NAME", text: $newName, width: 180, mono: true).accessibilityLabel("Secret name")
                     SecureField("", text: $newValue, prompt: Text("Value"))
                         .textFieldStyle(.plain).settingsFont(14)
-                        .padding(.horizontal, 11).frame(width: 200, height: 28).sField()
-                    STextField(placeholder: "Description (optional)", text: $newNote, width: 200)
+                        .padding(.horizontal, 11).frame(width: 200, height: 28).sField().accessibilityLabel("Secret value")
+                    STextField(placeholder: "Description (optional)", text: $newNote, width: 200).accessibilityLabel("Description (optional)")
                     SButton("Add", prominent: true) {
                         Task {
                             vaultError = await service.saveSecret(name: newName.trimmingCharacters(in: .whitespaces), value: newValue, description: newNote)

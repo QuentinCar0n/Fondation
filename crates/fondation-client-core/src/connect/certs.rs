@@ -43,6 +43,11 @@ pub(crate) fn host_id(sign_pub: &[u8]) -> String {
     format!("host_{}", hex(&sha256(sign_pub)[..12]))
 }
 
+/// A short name made from a text, for the keys of a secure store.
+pub(crate) fn fingerprint(text: &str) -> String {
+    hex(&sha256(text.as_bytes())[..16])
+}
+
 /// The "root key" of an account, as its screens show it.
 pub(crate) fn root_fingerprint(root_sign_pub: &[u8]) -> String {
     hex(&sha256(root_sign_pub)[..8])

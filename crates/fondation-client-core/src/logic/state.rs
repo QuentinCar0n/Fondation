@@ -69,6 +69,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 fn load(conn: &Connection) -> rusqlite::Result<Buckets> {
     conn.busy_timeout(std::time::Duration::from_secs(2))?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
+    // What is deleted leaves the file: messages, answers.
+    conn.pragma_update(None, "secure_delete", "ON")?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS state (
             bucket TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
@@ -107,7 +109,7 @@ impl DeviceState {
     /// Opens the store of `data_dir` (the folder given to `FondationClient`). Does disk I/O.
     #[uniffi::constructor]
     pub fn open(data_dir: String) -> Result<Arc<Self>, StateError> {
-        std::fs::create_dir_all(&data_dir).map_err(|e| StateError::Storage {
+        super::private_file::folder(Path::new(&data_dir)).map_err(|e| StateError::Storage {
             detail: e.kind().to_string(),
         })?;
         let path = Path::new(&data_dir).join(FILE_NAME);
@@ -198,6 +200,33 @@ impl DeviceState {
         let conn = Connection::open_in_memory().expect("SQLite in memory");
         let buckets = load(&conn).expect("SQLite in memory");
         Self::from_inner(Inner { conn, buckets })
+    }
+
+    /// The disk takes `after` more writes to a bucket, then refuses them.
+    #[cfg(test)]
+    pub fn refuse_writes(&self, bucket: &str, after: u32) {
+        let inner = lock(&self.inner);
+        let mut sql = format!(
+            "CREATE TEMP TABLE IF NOT EXISTS budget (bucket TEXT PRIMARY KEY, n INTEGER);
+             INSERT OR REPLACE INTO budget VALUES ('{bucket}', {after});"
+        );
+        // A replaced row is an update: the insert that found it does not count.
+        let new = "WHEN NOT EXISTS (SELECT 1 FROM main.state s
+                     WHERE s.bucket = NEW.bucket AND s.key = NEW.key)";
+        for (name, event, row, when) in [
+            ("i", "INSERT", "NEW", new),
+            ("u", "UPDATE", "NEW", ""),
+            ("d", "DELETE", "OLD", ""),
+        ] {
+            sql += &format!(
+                "CREATE TEMP TRIGGER IF NOT EXISTS refuse_{name} BEFORE {event} ON main.state {when} BEGIN
+                   SELECT RAISE(ABORT, 'disk full') FROM budget
+                     WHERE bucket = {row}.bucket AND n = 0;
+                   UPDATE budget SET n = n - 1 WHERE bucket = {row}.bucket;
+                 END;"
+            );
+        }
+        inner.conn.execute_batch(&sql).unwrap();
     }
 
     fn stored(&self, key: &str) -> Option<SettingValue> {

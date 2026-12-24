@@ -199,11 +199,19 @@ impl GitHubApp {
             }
             s.starting = true;
         }
+        // The caller may go away before the answer: "Starting…" must not stay.
+        struct Starting<'a>(&'a GitHubApp);
+        impl Drop for Starting<'_> {
+            fn drop(&mut self) {
+                self.0.state().starting = false;
+            }
+        }
+        let starting = Starting(self);
         let a = calls
             .call("POST", "/api/github-app/sign-in".into(), None, 30_000)
             .await;
+        drop(starting);
         let mut s = self.state();
-        s.starting = false;
         if a.status == 0 {
             s.alert(START_FAILED, UNREACHABLE);
             return false;
@@ -380,6 +388,15 @@ mod tests {
         assert_eq!(m.view().row_value, "Signed in");
         assert_eq!((m.view().prompt, m.view().alert), (None, None));
         calls.done();
+    }
+
+    /// The screen closes before the answer: the next tap starts again.
+    #[tokio::test]
+    async fn a_sign_in_whose_caller_goes_away_is_not_starting_for_ever() {
+        let m = GitHubApp::default();
+        let calls = Script::new([("POST /api/github-app/sign-in", 0, String::new())]);
+        assert!(futures_util::FutureExt::now_or_never(m.sign_in(&calls)).is_none());
+        assert!(!m.view().starting);
     }
 
     #[tokio::test]

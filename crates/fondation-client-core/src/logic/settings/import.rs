@@ -3,6 +3,7 @@
 
 use serde_json::{Map, Value};
 
+use crate::logic::settings::registry::{self, SettingStorage};
 use crate::logic::state::{DeviceState, StateError};
 use crate::logic::swift;
 
@@ -192,6 +193,9 @@ fn apply(
             .into_iter()
             .flatten()
         {
+            if !may_import(k) {
+                continue;
+            }
             let cur = d.pref(k);
             if v.is_null() || cur.as_ref().is_some_and(|c| same(c, v)) {
                 continue;
@@ -210,10 +214,37 @@ fn apply(
     Ok(n)
 }
 
+/// The machine chooses the keys: only the settings a user sees are taken, never what the core or
+/// the apps keep for themselves (a sign-in under way, the machine in use, a backup).
+fn may_import(key: &str) -> bool {
+    const MOBILE: [&str; 2] = [
+        "fondation.mobile.boringSidebar",
+        "fondation.mobile.favoriteModels",
+    ];
+    let known = registry::find(key);
+    known.is_some_and(|e| e.storage() == SettingStorage::Preferences)
+        && (key.starts_with("pref.") || MOBILE.contains(&key))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The machine names the keys: what the core keeps for itself is out of its reach.
+    #[test]
+    fn only_settings_of_the_apps_are_imported() {
+        let d = DeviceState::in_memory();
+        let payload = json!({"import_id": "i", "mac": {
+            "pref.labs.boringSidebar": true, "fondation.account.pendingSignIn": "other",
+            "fondation.settingsImport.backup": {}, "nobody.knows": 1}});
+        assert_eq!(
+            apply_imported_prefs(&d, payload.to_string(), "mac".into()).unwrap(),
+            1
+        );
+        assert_eq!(d.pref("fondation.account.pendingSignIn"), None);
+        assert_eq!(d.pref("nobody.knows"), None);
+    }
 
     #[test]
     fn applies_once_with_backup_and_undo_restores() {

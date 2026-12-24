@@ -25,7 +25,7 @@ fn same_place(a: &str, b: &str) -> bool {
 }
 
 /// With the current machine of an install made before there was a list.
-fn paired(store: &dyn SecureStore) -> Vec<PairedMachine> {
+pub(crate) fn paired(store: &dyn SecureStore) -> Vec<PairedMachine> {
     let mut list: Vec<PairedMachine> = store
         .get(PAIRED_KEY.into())
         .and_then(|v| serde_json::from_str(&v).ok())

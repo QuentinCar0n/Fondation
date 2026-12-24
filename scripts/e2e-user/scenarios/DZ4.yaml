@@ -1,0 +1,45 @@
+id: DZ4
+title: Design tour of the changed iPhone screens, xxxl
+persona: P1
+lane: [nightly]
+devices: [ios]
+steps:
+  - simulator: { appearance: "light", content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_WELCOME", "1", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ4-xxxl-welcome" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ4-xxxl-prs" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-FONDATION_PR_FIXTURE", "8", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ4-xxxl-prs-rows" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-FONDATION_PR_SECTION", "issues", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ4-xxxl-issues" }
+  - ios: { launch: ["-FONDATION_TAB", "usage", "-FONDATION_USAGE_FIXTURE", "empty", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ4-xxxl-usage-empty" }
+  - ios: { launch: ["-FONDATION_SCREEN", "automations", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ4-xxxl-automations" }
+  - ios: { launch: ["-FONDATION_SCREEN", "addproject", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ4-xxxl-addproject" }
+  - ios: { launch: ["-FONDATION_SCREEN", "pair", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ4-xxxl-pair" }
+  - ios: { launch: ["-FONDATION_SCREEN", "workspace-folder", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ4-xxxl-workspace-folder" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Extensions", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ4-xxxl-set-extensions" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Appearance", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ4-xxxl-set-appearance" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { tap: "fd.settings.open", timeout_ms: 15000 }
+  - sleep: 3600
+  - ios: { screenshot: "DZ4-xxxl-signin" }
+  - simulator: { appearance: "light", content_size: "large" }

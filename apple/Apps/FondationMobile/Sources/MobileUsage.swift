@@ -23,7 +23,7 @@ struct MobileUsageScreen: View {
     @AppStorage("activity.usage.agentConsent") private var agentConsent = ""
     @State private var allowClaude = true
     /// [ios-screens] UsageRouteScreen environmentMenu : l'environnement peut être désélectionné
-    /// (« Select an environment to see usage. »).
+    /// (« Select a computer to see usage. »).
     @State private var envSelected = true
     /// [w4] Fournisseurs masqués par le menu « Filters ».
     @State private var hiddenProviders: Set<String> = []
@@ -85,16 +85,16 @@ struct MobileUsageScreen: View {
                 .withoutGlass()
             }
             // UsageRouteScreen environmentMenu: shown once an environment exists. One daemon here,
-            // so "All environments" and that environment are both selected.
+            // so "All computers" and that computer are both selected.
             if let env = store.shell?.environment, uiMode == .advanced {
                 ToolbarItem(placement: .topBarTrailing) {
                     // [w4] « Filters » en coût / tokens (environnements puis fournisseurs),
-                    // « Filter usage environments » en Limits.
-                    let filterTitle = view == "limits" ? "Filter usage environments" : "Filters"
+                    // « Filter usage by computer » en Limits.
+                    let filterTitle = view == "limits" ? "Filter usage by computer" : "Filters"
                     Menu {
                         Section(filterTitle) {
                             Button { envSelected = true } label: {
-                                if envSelected { Label("All environments", systemImage: "checkmark") } else { Text("All environments") }
+                                if envSelected { Label("All computers", systemImage: "checkmark") } else { Text("All computers") }
                             }
                             Button { envSelected.toggle() } label: {
                                 if envSelected { Label(env.name, systemImage: "checkmark") } else { Text(env.name) }
@@ -134,7 +134,7 @@ struct MobileUsageScreen: View {
 
     /// At least one environment is paired. `isConnected` is not the gate: it drops during a
     /// reconnect (or after one failed shell refresh) while the daemon still serves usage, and
-    /// "Connect an environment" must only show when there is truly nothing to connect to.
+    /// "Connect a computer" must only show when there is truly nothing to connect to.
     static func hasEnvironment(saved: Int, hasShell: Bool, connected: Bool) -> Bool {
         saved > 0 || hasShell || connected
     }
@@ -190,7 +190,7 @@ struct MobileUsageScreen: View {
     @ViewBuilder
     private var content: some View {
         if !hasEnvironment {
-            note("Connect an environment to see usage.")
+            note("Connect a computer to see usage.")
         } else if shownView == "limits" {
             MobileScreensUsageLimits(store: store) // [ios-screens] UsageLimitsPooled
         } else {
@@ -198,7 +198,7 @@ struct MobileUsageScreen: View {
             periodPicker
             if envSelected { MobileScreensChatGptUsageSummary(store: store) } // [ios-screens] ChatGptUsageSummary.tsx
             if !envSelected {
-                note("Select an environment to see usage.")
+                note("Select a computer to see usage.")
             } else if let r = report {
                 // [ios-parity2] Échec d'actualisation, derniers totaux gardés.
                 if let error { Text("\(error) Showing saved totals.").textFont(13).foregroundStyle(MStyle.muted) }
@@ -234,7 +234,7 @@ struct MobileUsageScreen: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Claude Code").textFont(16).foregroundStyle(MStyle.fg)
                         // UsageAccessCard.tsx:129 : « <environnement> · <détail> » dès que plusieurs environnements existent.
-                        Text(MobileEnvironmentStore.shared.saved.count > 1 ? "\(store.shell?.environment.name ?? "This environment") · Session history" : "Session history")
+                        Text(MobileEnvironmentStore.shared.saved.count > 1 ? "\(store.shell?.environment.name ?? "This computer") · Session history" : "Session history")
                             .textFont(13).foregroundStyle(MStyle.muted)
                     }
                     Spacer()

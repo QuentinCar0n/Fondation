@@ -597,7 +597,7 @@ struct MobileSettingsNotifications: View {
                 eventSwitch("xmark.octagon", "Failures", $failed)
                 eventSwitch("checkmark.circle", "Finished runs",
                             Binding(get: { !onlyNeeded }, set: { onlyNeeded = !$0 }))
-                eventSwitch("exclamationmark.triangle", "Machine health", $hostHealth)
+                eventSwitch("exclamationmark.triangle", "Computer health", $hostHealth)
                 eventSwitch("arrow.triangle.pull", "Pull request and CI updates", $pullRequest)
             }
             MSSection("Delivery", info: "In-app banners show above the composer for other chats while Fondation is open. The chat on screen never notifies. When the machine is linked to your Fondation account, alerts also reach this iPhone by push while the app is closed.") {

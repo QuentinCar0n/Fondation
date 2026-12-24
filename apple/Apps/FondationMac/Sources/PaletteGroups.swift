@@ -98,14 +98,16 @@ enum PaletteGroups {
         if let new = create.first { suggested.append(new) }
 
         var out: [PaletteSection] = []
-        if query.isEmpty, !suggested.isEmpty {
-            out.append(PaletteSection(label: "Suggested", items: suggested.prefix(3).map { e in
+        // An entry shows once: a suggested one leaves its own group while Suggested is on screen.
+        let promoted = query.isEmpty ? Array(suggested.prefix(3)) : []
+        if !promoted.isEmpty {
+            out.append(PaletteSection(label: "Suggested", items: promoted.map { e in
                 PaletteEntry(id: "suggested:" + e.id, title: e.title, bold: e.bold, description: e.description, icon: e.icon, symbol: e.symbol,
                              shortcut: e.shortcut, badge: e.badge, terms: e.terms, keepOpen: e.keepOpen, kind: e.kind)
             }))
         }
         for (label, items) in [("Create", create), ("Go to", goTo), ("Bots", bots), ("View", view)] {
-            let a = items.filter { $0.matches(query) }
+            let a = items.filter { e in e.matches(query) && !promoted.contains { $0.id == e.id } }
             if !a.isEmpty { out.append(PaletteSection(label: label, items: a)) }
         }
         return out

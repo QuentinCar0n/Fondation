@@ -495,7 +495,7 @@ struct MobileSettingsProjectsSection: View {
         MSPage(spacing: 21) {
             MSSection("Projects", footer: store.isConnected ? nil : "Connect a computer to see its projects.") {
                 ForEach(Array(projects.enumerated()), id: \.element.id) { i, p in
-                    MSLinkRow(icon: "folder", label: p.name, description: p.rootPath, separated: i > 0) {
+                    MSProjectRow(name: p.name, path: p.rootPath, separated: i > 0) {
                         MobileProjectOverview(store: store, project: p).msPageChrome(p.name)
                     }
                 }
@@ -513,6 +513,43 @@ struct MobileSettingsProjectsSection: View {
             }
         }
         .msPageChrome("Chats & projects")
+    }
+}
+
+/// A project and its folder, each on one line. The path is cut in the middle: its two ends tell the folder.
+private struct MSProjectRow<Destination: View>: View {
+    let name: String
+    let path: String
+    var separated = false
+    @ViewBuilder var destination: Destination
+    @Environment(\.msMetrics) private var m
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if separated { MSSeparator.row(icon: "folder") }
+            NavigationLink { destination.modifier(MobileHidesDock()) } label: {
+                HStack(spacing: MSMetrics.rowIconGap) {
+                    Image(systemName: "folder").glyphFont(17).foregroundStyle(MStyle.fg)
+                        .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(name).textFont(MSType.body).foregroundStyle(MStyle.fg)
+                            .multilineTextAlignment(.leading).textLines(1, large: 3)
+                        Text(path).textFont(13, design: .monospaced).foregroundStyle(MStyle.muted)
+                            .multilineTextAlignment(.leading).textLines(1).truncationMode(.middle)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    MSChevron()
+                }
+                .padding(.horizontal, m.hPad)
+                .padding(.vertical, m.vPad)
+                .frame(minHeight: m.minRowDescribed)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(MSPressStyle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(name), \(path)")
+            .accessibilityAddTraits(.isButton)
+        }
     }
 }
 

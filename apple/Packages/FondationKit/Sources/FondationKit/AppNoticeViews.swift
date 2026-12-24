@@ -170,7 +170,7 @@ public struct AppNoticeCard: View {
                     .help("Later. It stays in notifications.")
                     .accessibilityLabel("Later")
                 } else {
-                    Text(notice.resolvedAt ?? notice.createdAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
+                    NoticeTime(notice.resolvedAt ?? notice.createdAt)
                         .textFont(11)
                         .foregroundStyle(.secondary)
                 }

@@ -122,6 +122,23 @@ struct MobileAutomationsList: View {
     var automations: AutomationsStore = .shared
     @State private var showGallery = false
 
+    /// Loaded, and nothing in it: the empty state holds the one "New automation" of the screen.
+    private var showsEmpty: Bool {
+        automations.available && automations.lastError == nil && automations.automations.isEmpty
+    }
+
+    @ViewBuilder private var emptyContent: some View {
+        if let error = automations.lastError {
+            FEmptyState("Couldn't load automations", systemImage: "exclamationmark.triangle", message: error,
+                        action: ("Try again", { Task { _ = await automations.load() } }))
+        } else if !automations.available {
+            FEmptyState("Loading automations", systemImage: "moon.stars", working: true)
+        } else {
+            FEmptyState("No automations yet", systemImage: "moon.stars", message: "An automation fixes labeled issues while you sleep.",
+                        prominent: true, action: ("New automation", { showGallery = true }))
+        }
+    }
+
     var body: some View {
         List {
             if automations.stopped {
@@ -132,34 +149,26 @@ struct MobileAutomationsList: View {
                 } footer: { Text("No night starts while automations are stopped.") }
                     .listRowBackground(MStyle.groupedCard)
             }
-            Section {
-                if !automations.available && automations.lastError == nil {
-                    ProgressView().frame(maxWidth: .infinity)
-                } else if let error = automations.lastError, automations.automations.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Couldn't load automations").foregroundStyle(MStyle.fg)
-                        Text(error).font(.footnote).foregroundStyle(MStyle.muted)
-                        Button("Try again") { Task { _ = await automations.load() } }
-                    }
-                } else if automations.automations.isEmpty {
-                    Text("No automation yet. Start from a template below.")
-                        .foregroundStyle(MStyle.muted)
-                }
-                ForEach(automations.automations) { a in
-                    Button { MobileScreens.push(.automation(id: a.id)) } label: { MobileAutomationRow(automation: a) }
-                        .buttonStyle(MobileRowPressStyle())
-                }
-            }
-            .listRowBackground(MStyle.groupedCard)
-            Section {
-                Button { showGallery = true } label: { Label("New automation", systemImage: "plus") }
-                if !automations.stopped && !automations.automations.isEmpty {
-                    Button(role: .destructive) { Task { await automations.setAllStopped(true) } } label: {
-                        Label("Stop all automations", systemImage: "stop.fill")
+            if automations.automations.isEmpty {
+                Section { emptyContent.listRowBackground(Color.clear).listRowSeparator(.hidden) }
+            } else {
+                Section {
+                    ForEach(automations.automations) { a in
+                        Button { MobileScreens.push(.automation(id: a.id)) } label: { MobileAutomationRow(automation: a) }
+                            .buttonStyle(MobileRowPressStyle())
                     }
                 }
+                .listRowBackground(MStyle.groupedCard)
+                Section {
+                    Button { showGallery = true } label: { Label("New automation", systemImage: "plus") }
+                    if !automations.stopped {
+                        Button(role: .destructive) { Task { await automations.setAllStopped(true) } } label: {
+                            Label("Stop all automations", systemImage: "stop.fill")
+                        }
+                    }
+                }
+                .listRowBackground(MStyle.groupedCard)
             }
-            .listRowBackground(MStyle.groupedCard)
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -170,9 +179,11 @@ struct MobileAutomationsList: View {
         .navigationTitle("Automations")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showGallery = true } label: { Image(systemName: "plus").foregroundStyle(MStyle.fg) }
-                    .accessibilityLabel("New automation")
+            if !showsEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showGallery = true } label: { Image(systemName: "plus").foregroundStyle(MStyle.fg) }
+                        .accessibilityLabel("New automation")
+                }
             }
         }
         .refreshable { await automations.load() }

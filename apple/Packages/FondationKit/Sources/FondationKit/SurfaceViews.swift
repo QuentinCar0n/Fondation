@@ -215,23 +215,13 @@ public struct DiffInspectorView: View {
                         .textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                         .frame(maxWidth: .infinity).padding(.top, 40)
                     } else if visibleDiffs.isEmpty && hiddenTestCount == 0 && store.diffLoadFailed {
-                        VStack(spacing: 8) {
-                            Text("Could not load the diff.").foregroundStyle(FStyle.textMuted(scheme))
-                            Button("Retry loading diff") { refresh() }.buttonStyle(.borderless) // .link est macOS seulement
-                        }
-                        .textFont(13).frame(maxWidth: .infinity).padding(.top, 40)
+                        FEmptyState("Couldn't load the changes", systemImage: "exclamationmark.triangle", action: ("Retry", { refresh() }))
                     } else if visibleDiffs.isEmpty && hiddenTestCount == 0 && store.diffScope == "turn"
                                 && store.currentPage?.items.contains(where: { $0.kind.type == "checkpoint" }) == false {
                         // Aucun point de contrôle de fin de tour encore.
-                        Text("No completed turns yet.")
-                            .textFont(13).foregroundStyle(FStyle.textMuted(scheme))
-                            .frame(maxWidth: .infinity).padding(.top, 40)
+                        FEmptyState("No finished turns yet", systemImage: "doc.text")
                     } else if visibleDiffs.isEmpty && hiddenTestCount == 0 {
-                        Text(store.diffScope == "turn" ? "No changes in the latest turn" : "No changes")
-                            .textFont(13)
-                            .foregroundStyle(FStyle.textMuted(scheme))
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 40)
+                        FEmptyState(store.diffScope == "turn" ? "No changes in the latest turn" : "No changes", systemImage: "doc.text")
                     }
                     ForEach(visibleDiffs) { file in
                         fileRow(file).id("diff-file:" + file.path)
@@ -309,7 +299,7 @@ public struct DiffInspectorView: View {
                 baseMenu
             }
             Spacer(minLength: 8)
-            if stat { DiffStat(added: totals.0, removed: totals.1).fixedSize() }
+            if stat, totals.0 + totals.1 > 0 { DiffStat(added: totals.0, removed: totals.1).fixedSize() }
             actions().fixedSize()
         }
     }
@@ -1907,29 +1897,26 @@ public struct LiveTerminalView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
-            Text("No terminal sessions for this chat yet.")
-                .textFont(13)
-                .foregroundStyle(FStyle.textMuted(scheme))
-            Button { newTerminal() } label: {
-                Text("New Terminal (⌘T)").textFont(12, weight: .medium).foregroundStyle(FStyle.textStrong(scheme))
-                    .padding(.horizontal, 8).frame(minHeight: 24)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(FStyle.border(scheme), lineWidth: 1))
+        FEmptyState("No open terminal", systemImage: "terminal", action: ("New terminal", { newTerminal() }))
+            .background {
+                // ⌘T, as in the strip of an open terminal.
+                Button("New terminal") { newTerminal() }.keyboardShortcut("t", modifiers: .command)
+                    .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
             }
-            .buttonStyle(.plain)
-            .keyboardShortcut("t", modifiers: .command)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var singlePane: some View {
-        let border: Color = FStyle.border(scheme).opacity(0.8)
-        return ZStack(alignment: .topTrailing) {
-            pane(terminals[0])
+        // The strip has its own row: floating, it hid the end of the prompt line.
+        VStack(spacing: 0) {
             actionCluster
-                .background(FStyle.canvas(scheme), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(border, lineWidth: 1))
-                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+#if os(iOS)
+                .padding(.horizontal, 4)
+#else
+                .padding(.horizontal, 8).padding(.vertical, 4)
+#endif
+            Rectangle().fill(FStyle.border(scheme).opacity(0.7)).frame(height: 1)
+            pane(terminals[0])
         }
     }
 
@@ -1995,7 +1982,49 @@ public struct LiveTerminalView: View {
             }
     }
 
-    // Grappe flottante : scinder horizontalement, verticalement, nouveau, fermer.
+#if os(iOS)
+    // New terminal, then a menu: Close is never next to another touch target.
+    private var actionCluster: some View {
+        let canSplit = terminals.count < Self.maxPerGroup
+        return HStack(spacing: 0) {
+            Button { newTerminal() } label: { clusterIcon("rectangle.badge.plus") } // the tab row above has its own "+"
+                .accessibilityLabel("New terminal")
+            Menu {
+                Section {
+                    Button("Split side by side", systemImage: "rectangle.split.2x1") { split(vertical: false) }
+                    Button("Split stacked", systemImage: "rectangle.split.1x2") { split(vertical: true) }
+                }
+                .disabled(!canSplit)
+                Section {
+                    Button("Close terminal", systemImage: "trash", role: .destructive) { if let a = active { close(a) } }
+                        .disabled(active == nil)
+                }
+            } label: { clusterIcon("ellipsis") }
+                .accessibilityLabel("Terminal actions")
+        }
+        .buttonStyle(.plain)
+        .background { clusterShortcuts(canSplit: canSplit) }
+    }
+
+    private func clusterIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol).glyphFont(17)
+            .foregroundStyle(FStyle.text(scheme))
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    /// Hardware keyboard. Outside the menu, so the keys work before the menu is opened for the first time.
+    private func clusterShortcuts(canSplit: Bool) -> some View {
+        Group {
+            Button("New terminal") { newTerminal() }.keyboardShortcut("t", modifiers: .command)
+            Button("Split side by side") { split(vertical: false) }.keyboardShortcut("d", modifiers: .command).disabled(!canSplit)
+            Button("Split stacked") { split(vertical: true) }.keyboardShortcut("d", modifiers: [.command, .shift]).disabled(!canSplit)
+            Button("Close terminal") { if let a = active { close(a) } }.keyboardShortcut("w", modifiers: .command).disabled(active == nil)
+        }
+        .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+#else
+    // Grappe : scinder horizontalement, verticalement, nouveau, fermer.
     private var actionCluster: some View {
         HStack(spacing: 0) {
             clusterButton("rectangle.split.2x1", help: terminals.count < Self.maxPerGroup ? "Split Terminal Horizontally (⌘D)" : "Split Terminal Horizontally (max \(Self.maxPerGroup) per group)", key: "d", enabled: terminals.count < Self.maxPerGroup) { splitVertical = false; newTerminal() }
@@ -2022,6 +2051,16 @@ public struct LiveTerminalView: View {
         .help(help)
         .accessibilityLabel(help)
     }
+#endif
+
+    /// Side bar rows and strip: a finger needs 44 pt.
+#if os(iOS)
+    private static let sidebarStripHeight: CGFloat = 44
+    private static let sidebarRowHeight: CGFloat = 44
+#else
+    private static let sidebarStripHeight: CGFloat = 22
+    private static let sidebarRowHeight: CGFloat = 24
+#endif
 
     private var terminalSidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -2029,7 +2068,7 @@ public struct LiveTerminalView: View {
                 Spacer()
                 actionCluster
             }
-            .frame(height: 22)
+            .frame(height: Self.sidebarStripHeight)
             Rectangle().fill(FStyle.border(scheme).opacity(0.7)).frame(height: 1)
             // Libellé de disposition du groupe : Single / Side by side / Stacked.
             HStack(spacing: 6) {
@@ -2051,7 +2090,7 @@ public struct LiveTerminalView: View {
                         }
                         .foregroundStyle(active == id ? FStyle.textStrong(scheme) : FStyle.textMuted(scheme))
                         .padding(.leading, 6)
-                        .frame(minHeight: 24)
+                        .frame(minHeight: Self.sidebarRowHeight)
                         .background(active == id ? FStyle.pill(scheme) : .clear, in: RoundedRectangle(cornerRadius: 6))
                         .contentShape(Rectangle())
                     }
@@ -2060,7 +2099,7 @@ public struct LiveTerminalView: View {
                         Button("Previous terminal") { cycle(-1) }.disabled(terminals.count < 2)
                         Button("Next terminal") { cycle(1) }.disabled(terminals.count < 2)
                         Divider()
-                        Button("Close Terminal") { close(id) }
+                        Button("Close terminal", role: .destructive) { close(id) }
                     }
                 }
             }
@@ -2548,8 +2587,7 @@ public struct PullRequestsSurfaceView: View {
     }
 
     private func emptyState(_ s: String) -> some View {
-        Text(s).textFont(13).foregroundStyle(FStyle.textMuted(scheme))
-            .frame(maxWidth: .infinity).padding(.top, 40)
+        FEmptyState(s, systemImage: "arrow.triangle.pull").padding(.top, 16)
     }
 
     private func stateIcon(_ pr: PullRequestSummary) -> (String, Color) {

@@ -35,7 +35,7 @@ public enum HelpTopics {
         paragraphs: [
             "Your iPhone talks to your Mac. Nothing runs on the phone itself.",
             "**On the Mac:** open **Settings > About > Mobile app** and click **iPhone and iPad**, or open the **Phone** step of the welcome guide. A QR code appears.",
-            "**On the iPhone:** open Fondation, tap **Pair this iPhone**, then **Scan the code on your Mac**. If the Mac asks you to approve the device, check that both screens show the same code.",
+            "**On the iPhone:** open Fondation, tap **Pair with a code**, then **Scan the code**. If the Mac asks you to approve the device, check that both screens show the same code.",
             "Away from home, sign in to **Fondation Connect** on both devices, or use Tailscale, to reach the Mac from anywhere.",
         ],
         page: "pairing")

@@ -4,7 +4,7 @@ import FondationKit
 // [ios-misc] Archived threads, copie de ArchivedThreadsScreen.tsx :
 // groupes par projet (favicon + titre en capitales + environnement), ligne carte 34 pt
 // "archivebox.fill", titre gras + temps relatif, sous-titre branche en mono,
-// états Loading archive... / No archived threads / No matching threads, carte d'erreur
+// états Loading archived chats / No archived chats / No matching chats, carte d'erreur
 // "Could not load every archive" + Try again, menu "Archived thread options"
 // (Environment, Sort by archived date, Refresh archived threads), recherche en bas.
 
@@ -68,16 +68,14 @@ struct MobileArchivedThreadsScreen: View {
             }
             if groups.isEmpty {
                 if isLoading && loadError == nil && store.settledThreads.isEmpty {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                        Text("Loading archive...").textFont(14).foregroundStyle(MStyle.muted)
-                    }
-                    .frame(maxWidth: .infinity).padding(.vertical, 64)
-                } else {
+                    FEmptyState("Loading archived chats", systemImage: "archivebox", working: true).padding(.vertical, 24)
+                } else if isFiltered {
                     // [ui-mode] Shared empty state (FondationUI).
-                    FEmptyState(isFiltered ? "No matching chats" : "No archived chats", systemImage: "archivebox",
-                                message: isFiltered ? "Try another search or environment." : "Chats you archive will appear here.")
-                        .frame(maxWidth: .infinity).padding(.vertical, 24)
+                    FEmptyState("No matching chats", systemImage: "magnifyingglass",
+                                action: ("Show all archived chats", { query = ""; environmentFilter = nil }))
+                        .padding(.vertical, 24)
+                } else if loadError == nil { // after a failed load the card above says it: the archive may not be empty
+                    FEmptyState("No archived chats", systemImage: "archivebox").padding(.vertical, 24)
                 }
             } else {
                 ForEach(Array(groups.enumerated()), id: \.element.id) { gi, g in
@@ -175,8 +173,8 @@ struct MobileArchivedThreadsScreen: View {
     private var bottomBar: some View {
         HStack(spacing: 12) {
             Menu {
-                Section("Environment") {
-                    MSMenuCheck(title: "All environments", on: environmentFilter == nil) { environmentFilter = nil }
+                Section("Computer") {
+                    MSMenuCheck(title: "All computers", on: environmentFilter == nil) { environmentFilter = nil }
                     MSMenuCheck(title: envLabel, on: environmentFilter == envLabel) { environmentFilter = envLabel }
                 }
                 Section("Sort by archived date") {

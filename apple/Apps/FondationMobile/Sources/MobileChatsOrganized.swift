@@ -194,10 +194,11 @@ struct MobileChatRow: View, Equatable {
         // FADED_CARD_STYLE: Snoozed and Settled shelves stay at 55 %.
         .opacity(data.shelf == .snoozed || data.shelf == .settled ? 0.55 : 1)
         .padding(.leading, hanging ? 4 : 20).padding(.trailing, 20)
-        .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0)
+        // A row without a fixed height (iPad, accessibility text sizes) makes its own room.
+        .padding(.vertical, data.rowHeight == nil || typeSize.isAccessibilitySize ? 10 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: selecting ? nil : data.rowHeight)
-        .frame(minHeight: selecting ? MobileChatRowMetrics.oneLine : nil)
+        .frame(minHeight: selecting ? MobileChatRowMetrics.oneLine : data.rowHeight == nil ? 44 : nil)
         .contentShape(Rectangle())
     }
 
@@ -421,7 +422,7 @@ struct MobileChatsShowAllRow: View {
     var body: some View {
         Button(action: onPress) {
             Text(label).textFont(14).foregroundStyle(MStyle.muted)
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: UIDevice.current.userInterfaceIdiom == .pad ? 44 : 36, alignment: .leading)
                 .padding(.leading, indent)
                 .contentShape(Rectangle())
         }

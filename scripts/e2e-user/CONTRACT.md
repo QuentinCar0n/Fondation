@@ -93,11 +93,11 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.onboarding.welcome` | iOS welcome screen (first launch, nothing paired) | |
 | `fd.onboarding.welcomeTitle` | iOS welcome title, the screen's one brand line | |
 | `fd.onboarding.welcomeStep.<n>` | iOS welcome steps in simple mode (1 to 3) | |
-| `fd.onboarding.signIn` | iOS welcome: Sign in to Fondation Connect | |
-| `fd.onboarding.pair` | iOS welcome: Pair this iPhone (simple mode) / Connect locally instead | |
+| `fd.onboarding.signIn` | iOS welcome: "Sign in", the main action | |
+| `fd.onboarding.pair` | iOS welcome: Pair with a code (simple mode) / Connect locally instead | |
 | `fd.onboarding.pairIntro` | iOS pairing explanation sheet (MobilePairingIntro): its title | |
 | `fd.onboarding.pairIntro.close` | Its Close button | |
-| `fd.pairIntro.scan` | Its "Scan the code on your Mac" button (opens the scanner) | |
+| `fd.pairIntro.scan` | Its "Scan the code" button (opens the scanner) | |
 | `fd.pairIntro.address` | Its "Enter an address instead" button | |
 | `fd.panel.newTab` | Mac right panel: "+" button (opens a New tab) | |
 | `fd.panel.tab.new` | Mac right panel: the New tab chip | |

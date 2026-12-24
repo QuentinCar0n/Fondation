@@ -179,13 +179,13 @@ struct MobileScreensUsageLimits: View {
     var body: some View {
         VStack(spacing: 16) {
             if store.shell == nil && pools == nil {
-                Text("Select an environment to see limits.")
-                    .textFont(16).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
-                    .padding(.vertical, 48)
+                FEmptyState("No computer selected", systemImage: "desktopcomputer", message: "Select one to see its limits.")
+                    .padding(.vertical, 24)
             } else if let pools, pools.isEmpty {
-                Text("None of the selected computers reports usage limits.")
-                    .textFont(16).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
-                    .padding(.vertical, 48)
+                // Same words and symbol as the usage page of the ring (MobileUsageRing.swift).
+                FEmptyState("No limits reported", systemImage: "gauge.with.dots.needle.0percent",
+                            message: "No provider on \(store.presenceMachineName) reports usage limits.")
+                    .padding(.vertical, 24)
             } else if let pools {
                 if let staleFrom {
                     Text("\(staleFrom) could not refresh limits. Showing the last known values.")
@@ -195,21 +195,13 @@ struct MobileScreensUsageLimits: View {
                 // une barre colorée par compte.
                 ForEach(Self.groups(pools), id: \.driver) { g in driverGroup(g) }
             } else if let error {
-                VStack(spacing: 12) {
-                    Text("Could not load limits from \(store.environmentLabel).")
-                        .textFont(15, weight: .medium).foregroundStyle(MStyle.fg)
-                    Text(error).textFont(13).foregroundStyle(MStyle.muted)
-                    Button {
-                        if !store.isConnected { store.retryConnectionNow() }
-                        self.error = nil
-                        Task { await load() }
-                    } label: {
-                        Text("Retry").textFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
-                            .padding(.horizontal, 20).frame(minHeight: 36).background(MStyle.overlay.opacity(0.1), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 48)
+                FEmptyState("Couldn't load limits from \(store.presenceMachineName)", systemImage: "exclamationmark.triangle", message: error,
+                            action: ("Try again", {
+                                if !store.isConnected { store.retryConnectionNow() }
+                                self.error = nil
+                                Task { await load() }
+                            }))
+                    .padding(.vertical, 24)
             } else {
                 MobileLimitsSkeleton().transition(.opacity)
             }
@@ -237,13 +229,11 @@ struct MobileScreensUsageLimits: View {
         }
         .navigationDestination(item: $account) { t in
             if let pool = pools?.first(where: { $0.id == t.pool }), let acc = pool.accounts.first(where: { $0.key == t.account }) {
-                MobileScreensUsageAccountScreen(pool: pool, account: acc, windowId: t.window, environment: store.shell?.environment.name ?? "This environment", showUsed: showUsed,
+                MobileScreensUsageAccountScreen(pool: pool, account: acc, windowId: t.window, environment: store.shell?.environment.name ?? "This computer", showUsed: showUsed,
                                                 canManage: canManage, base: store.baseURL, onReset: loadAfterReset)
                     .mobileZoomDestination(.usage(t.pool)) // [motion]
             } else {
-                Text("This account no longer reports limits on the selected computers.")
-                    .textFont(16).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
-                    .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+                FEmptyState("This account no longer reports limits", systemImage: "gauge.with.dots.needle.0percent")
                     .background(MStyle.screen.ignoresSafeArea())
             }
         }
@@ -289,7 +279,7 @@ struct MobileScreensUsageLimits: View {
             // Leaving the page or switching environment cancels the request: not a failed refresh.
             guard !Task.isCancelled else { return false }
             if pools != nil {
-                staleFrom = store.shell?.environment.name ?? "This environment"
+                staleFrom = store.shell?.environment.name ?? "This computer"
             } else {
                 self.error = FondationErrorText.describe(error)
             }
@@ -744,7 +734,7 @@ struct MobileScreensChatGptUsageSummary: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(.isLink)
                     }
-                    Text("Codex on \(store.shell?.environment.name ?? "this environment"). Open ChatGPT with the account you connected.")
+                    Text("Codex on \(store.shell?.environment.name ?? "this computer"). Open ChatGPT with the account you connected.")
                         .textFont(12).foregroundStyle(MStyle.muted)
                 }
             }

@@ -9,7 +9,7 @@ import FondationKit
 // [ios-misc] Fichiers du fil sur iOS, copie native mobile features/files (aucune WebView) :
 // - ThreadFilesRouteScreen.tsx + thread-file-navigator-pane.tsx + FileTreeBrowser.tsx : navigateur
 //   (Search files / Close file search / Clear file search / Refresh files, Loading <dossier>,
-//   The workspace is empty., Try a different search., More search results available..., Files
+//   This project is empty, No files found, More search results available..., Files
 //   unavailable + Try again, This connection cannot read host files.), en-tête d'un fichier (Return to
 //   chat, Hide / Show file navigator, menu File actions : word wrap, Select text / Done selecting,
 //   Copy path, Copy contents / Copy preview, Open PDF, Open in Safari, Save or share), Partial file.
@@ -153,7 +153,7 @@ struct MobileThreadFilesScreen: View {
                 }
                 .tint(MStyle.fg)
             } else {
-                MobileFilesMessage(title: "Files unavailable", detail: "This chat does not have an active workspace path.")
+                MobileFilesMessage(title: "Files unavailable", detail: "This chat has no project folder.", systemImage: "folder")
             }
         }
         .overlay(alignment: .bottom) { if let toast { MobileFilesToast(text: toast) { withAnimation { self.toast = nil } } } }
@@ -204,17 +204,10 @@ struct MobileFilesMessage: View {
     let title: String
     var detail: String = ""
     var action: (String, () -> Void)? = nil
+    var systemImage = "doc"
+    var working = false
     var body: some View {
-        VStack(spacing: 8) {
-            Text(title).textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
-            if !detail.isEmpty {
-                Text(detail).textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
-            }
-            if let action {
-                Button(action.0, action: action.1).filesGlassButton().padding(.top, 4)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity).padding(24)
+        FEmptyState(title, systemImage: systemImage, message: detail, working: working, action: action)
         .background(MStyle.screen)
         .accessibilityElement(children: .contain)
     }
@@ -250,9 +243,9 @@ struct MobileFileNavigator: View {
             if searching { searchField.padding(.horizontal, 16).padding(.bottom, 8) }
             Group {
                 switch state {
-                case "denied": MobileFilesMessage(title: "This connection cannot read host files.")
-                case "failed": MobileFilesMessage(title: "Files unavailable", action: ("Try again", { Task { await reload() } }))
-                case "loading": MobileFilesMessage(title: "Opening files...")
+                case "denied": MobileFilesMessage(title: "This connection can't read files", systemImage: "lock")
+                case "failed": MobileFilesMessage(title: "Couldn't load files", action: ("Try again", { Task { await reload() } }), systemImage: "exclamationmark.triangle")
+                case "loading": MobileFilesMessage(title: "Opening files", working: true)
                 default: list
                 }
             }
@@ -333,7 +326,7 @@ struct MobileFileNavigator: View {
     @ViewBuilder private var list: some View {
         if let hits {
             if hits.isEmpty {
-                MobileFilesMessage(title: "No files found", detail: "Try a different search.")
+                MobileFilesMessage(title: "No files found", systemImage: "magnifyingglass")
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -346,7 +339,7 @@ struct MobileFileNavigator: View {
                 }
             }
         } else if (children[""] ?? []).isEmpty {
-            MobileFilesMessage(title: "The workspace is empty.")
+            MobileFilesMessage(title: "This project is empty", systemImage: "folder")
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -503,7 +496,7 @@ struct MobileFileViewer: View {
             } else if failed {
                 MobileFilesMessage(title: "Preview unavailable",
                                    detail: notFound ? W4FilePreview.notFound(path: (projectRoot as NSString).appendingPathComponent(path))
-                                                    : "This file may be missing, unsupported, or unavailable on this environment.",
+                                                    : "This file may be missing, unsupported, or unavailable on this computer.",
                                    action: ("Try again", { Task { await load() } }))
             } else if kind == .zip {
                 MobileZipArchiveView(api: api, path: path, onQuote: onQuote, onShare: share)
@@ -514,7 +507,7 @@ struct MobileFileViewer: View {
             } else if let data {
                 content(data)
             } else {
-                MobileFilesMessage(title: kind == .image ? "Preparing image preview..." : kind == .pdf ? "Loading PDF..." : "Loading file...")
+                MobileFilesMessage(title: kind == .image ? "Preparing image preview" : kind == .pdf ? "Loading PDF" : "Loading file", working: true)
             }
         }
         .background(MStyle.screen)
@@ -540,7 +533,7 @@ struct MobileFileViewer: View {
         defer { if data != nil { loadedPath = path } }
         mode = kind.hasPreview ? (kind.isDelimited ? "table" : "preview") : "source"
         if MobileListsDebug.flag("FONDATION_FILES_SLOW") { try? await Task.sleep(for: .seconds(3)) }
-        // [ios-screens] FONDATION_FILES_SLOW_SECONDS=<n> : délai de test plus long (preuve "Loading PDF...").
+        // [ios-screens] FONDATION_FILES_SLOW_SECONDS=<n> : délai de test plus long (preuve "Loading PDF").
         if let n = Double(UserDefaults.standard.string(forKey: "FONDATION_FILES_SLOW_SECONDS") ?? ""), n > 0 { try? await Task.sleep(for: .seconds(n)) }
         if kind == .pdf {
             let (d, code) = await api.rawWithStatus(path)
@@ -1027,7 +1020,7 @@ struct MobilePDFPreview: View {
                 }
                 .padding(32).frame(maxWidth: 360, maxHeight: .infinity)
             } else {
-                MobileFilesMessage(title: "Preview unavailable", detail: "This file may be missing, unsupported, or unavailable on this environment.")
+                MobileFilesMessage(title: "Preview unavailable", detail: "This file may be missing, unsupported, or unavailable on this computer.")
             }
         }
         .task {
@@ -1102,9 +1095,9 @@ struct MobileWebDocumentPreview: View {
                         })
                 }
             case "failed":
-                MobilePlainMessage(title: "Preview failed", detail: "The file could not be rendered.")
+                MobileFilesMessage(title: "Preview failed", detail: "The file could not be rendered.", systemImage: "exclamationmark.triangle")
             default:
-                MobilePlainMessage(title: "Preparing preview...", detail: "")
+                MobileFilesMessage(title: "Preparing preview", working: true)
             }
         }
         .task(id: path) {
@@ -1113,18 +1106,6 @@ struct MobileWebDocumentPreview: View {
             guard let d = await api.raw(path), let r = MobileHTMLText.render(d) else { state = "failed"; return }
             rendered = r; state = "ready"
         }
-    }
-}
-
-struct MobilePlainMessage: View {
-    let title: String
-    let detail: String
-    var body: some View {
-        VStack(spacing: 6) {
-            Text(title).textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
-            if !detail.isEmpty { Text(detail).textFont(14).foregroundStyle(MStyle.muted) }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity).padding(24)
     }
 }
 
@@ -1137,7 +1118,7 @@ struct MobileEpubPreview: View {
     var body: some View {
         Group {
             if failed {
-                MobilePlainMessage(title: "No preview for this file", detail: "The file could not be rendered.")
+                MobileFilesMessage(title: "No preview for this file", detail: "The file could not be rendered.")
             } else if let chapters {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 24) {
@@ -1146,7 +1127,7 @@ struct MobileEpubPreview: View {
                     .padding(16)
                 }
             } else {
-                MobilePlainMessage(title: "Loading file...", detail: "")
+                MobileFilesMessage(title: "Loading file", working: true)
             }
         }
         .task {
@@ -1195,7 +1176,7 @@ struct MobileZipArchiveView: View {
         Group {
             switch phase {
             case .start:
-                MobilePlainMessage(title: "Opening ZIP...", detail: "")
+                MobileFilesMessage(title: "Opening ZIP", working: true)
             case .downloading(let got, let total, let rate):
                 VStack(spacing: 12) {
                     Text(total > 0 ? "\(mobileFileSize(got)) of \(mobileFileSize(total))" : mobileFileSize(got))
@@ -1273,7 +1254,7 @@ struct MobileZipArchiveView: View {
                 // [w4] Texte de l'erreur ZIP, puis l'invite à ouvrir le fichier ailleurs.
                 phase = .failed("Couldn't browse this ZIP", "\(e.text) Save the ZIP to open it in another app.", nil, false, false)
             } catch {
-                phase = .failed("Couldn't download this ZIP", "Check the connection to this environment and try again.", nil, false, true)
+                phase = .failed("Couldn't download this ZIP", "Check the connection to this computer and try again.", nil, false, true)
             }
         }
     }
@@ -1304,14 +1285,10 @@ struct MobileZipArchiveView: View {
                 .padding(.horizontal, 16).padding(.bottom, 6)
             }
             if zip.entries.isEmpty {
-                MobilePlainMessage(title: "This ZIP is empty", detail: "It has no files.")
+                MobileFilesMessage(title: "This ZIP is empty", systemImage: "doc.zipper")
             } else if rows.isEmpty {
-                VStack(spacing: 8) {
-                    Text("No files match “\(query.trimmingCharacters(in: .whitespaces))”").textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
-                    Text("The filter checks file names and folder paths.").textFont(14).foregroundStyle(MStyle.muted)
-                    Button("Clear filter") { query = "" }.buttonStyle(.bordered)
-                }
-                .frame(maxHeight: .infinity)
+                FEmptyState("No files match “\(query.trimmingCharacters(in: .whitespaces))”", systemImage: "magnifyingglass",
+                            action: ("Clear filter", { query = "" }))
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -1385,10 +1362,10 @@ struct MobileZipEntryView: View {
             }
             .textFont(16).foregroundStyle(MStyle.fg).padding(.horizontal, 16).padding(.vertical, 10)
             if tooBig {
-                MobilePlainMessage(title: "Too big to preview",
+                MobileFilesMessage(title: "Too big to preview",
                                    detail: "Previews stop at \(mobileFileSize(MobileZipArchive.entryMaxBytes)). Save the file to open it in another app.")
             } else if let error {
-                MobilePlainMessage(title: "Couldn't read this file", detail: error)
+                MobileFilesMessage(title: "Couldn't read this file", detail: error, systemImage: "exclamationmark.triangle")
             } else if let data {
                 if kind == .image, !showSource, let img = UIImage(data: data) {
                     Image(uiImage: img).resizable().scaledToFit().padding(16).frame(maxHeight: .infinity)
@@ -1399,10 +1376,10 @@ struct MobileZipEntryView: View {
                 } else if let text {
                     MobileSourceFileSurface(text: text, path: entry.path, wrap: false, selectingText: false, onQuote: onQuote)
                 } else {
-                    MobilePlainMessage(title: "No preview for this file", detail: "Open it in the file viewer, save it, or add it to chat.")
+                    MobileFilesMessage(title: "No preview for this file", detail: "Open it in the file viewer, save it, or add it to chat.")
                 }
             } else {
-                MobilePlainMessage(title: "Loading file...", detail: "")
+                MobileFilesMessage(title: "Loading file", working: true)
             }
         }
         .task(id: entry.path) {

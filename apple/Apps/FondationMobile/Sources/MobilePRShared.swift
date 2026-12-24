@@ -131,7 +131,7 @@ struct MobilePRAvatar: View {
     var size: CGFloat = 16
     var body: some View {
         Circle().fill(MobilePR.subtleStrong)
-            .overlay(Text(String((login ?? "?").prefix(1)).uppercased()).textFont(size * 0.55, weight: .semibold).foregroundStyle(MStyle.muted))
+            .overlay(Text(String((login ?? "?").prefix(1)).uppercased()).glyphFont(size * 0.55, weight: .semibold).foregroundStyle(MStyle.muted))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

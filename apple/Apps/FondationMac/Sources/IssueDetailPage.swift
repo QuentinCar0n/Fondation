@@ -123,7 +123,7 @@ struct IssueDetailPage: View {
             HStack(spacing: 6) {
                 stateMenu(open: open)
                 Text(detail?.author ?? item.issue.author).textFont(FStyle.small).fontWeight(.medium).foregroundStyle(AU.fg(scheme))
-                Text("opened \(activityRelative(detail?.createdAt ?? item.issue.updatedAt)) ago").textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
+                Text("opened \(agoText(activityRelative(detail?.createdAt ?? item.issue.updatedAt)))").textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                 Spacer(minLength: 8)
                 if let onStartThread {
                     ForgeHeaderButton(icon: "plus.bubble", title: "Start chat from issue", active: true) { onStartThread(item) }
@@ -176,8 +176,8 @@ struct IssueDetailPage: View {
 
     @ViewBuilder private var content: some View {
         if let error, detail == nil {
-            ActivityEmptyState(icon: "exclamationmark.triangle", title: "Could not load issue", message: error,
-                               actionTitle: "Retry", action: { Task { await load() } })
+            FEmptyState("Couldn't load the issue", systemImage: "exclamationmark.triangle", message: error,
+                        action: ("Retry", { Task { await load() } }))
         } else if let d = detail {
             ScrollView {
                 HStack(alignment: .top, spacing: 28) {
@@ -353,7 +353,7 @@ struct IssueDetailPage: View {
                 .glyphFont(11).foregroundStyle(FStyle.hex(0xA371F7))
             Text(Self.closedText(d.stateReason)).textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
             if let at = d.closedAt {
-                Text("\(activityRelative(at)) ago").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                Text(agoText(activityRelative(at))).textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
             }
         }
         .padding(.vertical, 4)

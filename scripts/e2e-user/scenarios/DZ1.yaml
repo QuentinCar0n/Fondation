@@ -1,0 +1,228 @@
+id: DZ1
+title: Design tour of the secondary iPhone screens, light and dark
+persona: P1
+lane: [nightly]
+devices: [ios]
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - ios: { launch: ["-FONDATION_WELCOME", "1", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-welcome" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-prs" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-FONDATION_PR_FIXTURE", "8", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-prs-rows" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-FONDATION_PR_SECTION", "issues", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-issues" }
+  - ios: { launch: ["-FONDATION_TAB", "usage", "-FONDATION_USAGE_FIXTURE", "empty", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-usage-empty" }
+  - ios: { launch: ["-FONDATION_TAB", "usage", "-FONDATION_USAGE_FIXTURE", "1", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-usage" }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-bots" }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots-new", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-bots-new" }
+  - ios: { launch: ["-FONDATION_SCREEN", "automations", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-automations" }
+  - ios: { launch: ["-FONDATION_SCREEN", "environments", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-environments" }
+  - ios: { launch: ["-FONDATION_SCREEN", "addproject", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-addproject" }
+  - ios: { launch: ["-FONDATION_SCREEN", "browser", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-browser" }
+  - ios: { launch: ["-FONDATION_SCREEN", "health", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-health" }
+  - ios: { launch: ["-FONDATION_SCREEN", "pair", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-pair" }
+  - ios: { launch: ["-FONDATION_SCREEN", "guest-share", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-guest-share" }
+  - ios: { launch: ["-FONDATION_SCREEN", "thread-prs", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-thread-prs" }
+  - ios: { launch: ["-FONDATION_SCREEN", "thread-agents", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-thread-agents" }
+  - ios: { launch: ["-FONDATION_SCREEN", "workspace-folder", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-workspace-folder" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-FONDATION_PANEL", "right", "-FONDATION_SURFACE", "files", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-panel-files" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-FONDATION_PANEL", "right", "-FONDATION_SURFACE", "terminal", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-panel-terminal" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "General", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-general" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Chat", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-chat" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Agents", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-agents" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Appearance", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-appearance" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Notifications", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-notifications" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Extensions", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-extensions" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Providers", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-providers" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "About", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-about" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Projects", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-projects" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Voice", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-voice" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Advanced", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-advanced" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Help", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-help" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Memory", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-memory" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Diagnostics", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-diagnostics" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Accounts", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-light-set-accounts" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { tap: "fd.settings.open", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "DZ1-light-signin" }
+  - simulator: { appearance: "dark", content_size: "large" }
+  - ios: { launch: ["-FONDATION_WELCOME", "1", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-welcome" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-prs" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-FONDATION_PR_FIXTURE", "8", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-prs-rows" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-FONDATION_PR_SECTION", "issues", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-issues" }
+  - ios: { launch: ["-FONDATION_TAB", "usage", "-FONDATION_USAGE_FIXTURE", "empty", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-usage-empty" }
+  - ios: { launch: ["-FONDATION_TAB", "usage", "-FONDATION_USAGE_FIXTURE", "1", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-usage" }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-bots" }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots-new", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-bots-new" }
+  - ios: { launch: ["-FONDATION_SCREEN", "automations", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-automations" }
+  - ios: { launch: ["-FONDATION_SCREEN", "environments", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-environments" }
+  - ios: { launch: ["-FONDATION_SCREEN", "addproject", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-addproject" }
+  - ios: { launch: ["-FONDATION_SCREEN", "browser", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-browser" }
+  - ios: { launch: ["-FONDATION_SCREEN", "health", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-health" }
+  - ios: { launch: ["-FONDATION_SCREEN", "pair", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-pair" }
+  - ios: { launch: ["-FONDATION_SCREEN", "guest-share", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-guest-share" }
+  - ios: { launch: ["-FONDATION_SCREEN", "thread-prs", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-thread-prs" }
+  - ios: { launch: ["-FONDATION_SCREEN", "thread-agents", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-thread-agents" }
+  - ios: { launch: ["-FONDATION_SCREEN", "workspace-folder", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-workspace-folder" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-FONDATION_PANEL", "right", "-FONDATION_SURFACE", "files", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-panel-files" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-FONDATION_PANEL", "right", "-FONDATION_SURFACE", "terminal", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-panel-terminal" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "General", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-general" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Chat", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-chat" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Agents", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-agents" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Appearance", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-appearance" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Notifications", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-notifications" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Extensions", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-extensions" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Providers", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-providers" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "About", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-about" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Projects", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-projects" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Voice", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-voice" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Advanced", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-advanced" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Help", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-help" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Memory", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-memory" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Diagnostics", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-diagnostics" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Accounts", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3200
+  - ios: { screenshot: "DZ1-dark-set-accounts" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { tap: "fd.settings.open", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "DZ1-dark-signin" }
+teardown:
+  - simulator: { appearance: "dark", content_size: "large" }

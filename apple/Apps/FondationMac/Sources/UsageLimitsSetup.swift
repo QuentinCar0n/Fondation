@@ -185,14 +185,16 @@ struct UsageLimitsList: View {
                 }
                 .animation(FMotion.pick(FMotion.reduced, .easeOut(duration: 0.18)), value: stale)
             } else if pools != nil || failed != nil {
-                VStack(spacing: 4) {
-                    // Démon injoignable : aucun environnement à lire.
-                    Text(failed != nil ? "No environments connected." : "No limits to show").textFont(20, weight: .semibold).foregroundStyle(FStyle.fg(scheme)).frame(height: 28)
-                    Text(failed != nil ? "Connect an environment to see limits." : "Rate limits appear here when an allowed agent reports them.")
-                        .textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
-                        .multilineTextAlignment(.center).frame(maxWidth: 384)
+                Group {
+                    if failed != nil {
+                        FEmptyState("Couldn't load limits", systemImage: "exclamationmark.triangle",
+                                    action: ("Try again", { failed = nil; retries += 1 }))
+                    } else {
+                        FEmptyState("No limits reported", systemImage: "gauge.with.dots.needle.0percent",
+                                    message: "No provider on this computer reports usage limits.")
+                    }
                 }
-                .frame(maxWidth: .infinity).frame(height: 544)
+                .frame(height: 544)
             } else {
                 MacLimitsSkeleton().frame(maxWidth: .infinity, alignment: .top).frame(minHeight: 544, alignment: .top)
             }

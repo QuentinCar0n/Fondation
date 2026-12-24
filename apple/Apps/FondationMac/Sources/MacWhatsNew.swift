@@ -50,6 +50,20 @@ struct WhatsNewAboutRow: View {
     }
 }
 
+/// Pictures of an edition, decoded before the sheet opens: a catalog picture not drawn in time, or
+/// missing, left an empty area. A missing picture has no entry, and the sheet draws its symbol instead.
+@MainActor
+enum WhatsNewPictures {
+    private(set) static var loaded: [String: CGImage] = [:]
+
+    static func load(_ edition: ReleaseEdition) {
+        let names = ([edition.highlight?.image] + edition.items.map(\.image)).compactMap { $0 }
+        for name in names where loaded[name] == nil {
+            loaded[name] = ImageRenderer(content: Image.releaseNote(name)).cgImage
+        }
+    }
+}
+
 private struct MacWhatsNewHost: ViewModifier {
     @State private var edition: ReleaseEdition?
 
@@ -62,11 +76,16 @@ private struct MacWhatsNewHost: ViewModifier {
                 guard let pending = MacWhatsNew.store.pending else { return }
                 // After the window settles, never in the middle of the first paint.
                 try? await Task.sleep(for: .milliseconds(1200))
-                edition = pending
+                show(pending)
             }
             .onReceive(NotificationCenter.default.publisher(for: .fondationShowWhatsNew)) { _ in
-                edition = MacWhatsNew.store.current
+                if let current = MacWhatsNew.store.current { show(current) }
             }
+    }
+
+    private func show(_ e: ReleaseEdition) {
+        WhatsNewPictures.load(e)
+        edition = e
     }
 }
 
@@ -152,8 +171,8 @@ struct MacWhatsNewSheet: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("VERSION \(edition.version)")
-                .textFont(11, weight: .semibold).tracking(1.1)
+            Text("Version \(edition.version)")
+                .textFont(12, weight: .semibold)
                 .foregroundStyle(MacWhatsNewTone.indigo(scheme))
             Text("What's New in Fondation")
                 .textFont(30, weight: .semibold)
@@ -169,15 +188,17 @@ struct MacWhatsNewSheet: View {
     }
 
     /// Picture on the left, words on the right: a wide sheet reads better side by side.
+    /// No picture, the symbol on an indigo tile: the sheet always has something to look at.
     private func highlight(_ h: ReleaseHighlight) -> some View {
         HStack(spacing: 0) {
             Group {
-                if let image = h.image {
-                    Image.releaseNote(image).resizable().scaledToFill()
+                if let picture = h.image.flatMap({ WhatsNewPictures.loaded[$0] }) {
+                    Image(decorative: picture, scale: 1).resizable().scaledToFill()
                 } else {
                     ZStack {
                         MacWhatsNewTone.indigo(scheme)
-                        Image(systemName: h.symbol).glyphFont(44, weight: .light).foregroundStyle(.white)
+                        Image(systemName: h.symbol).glyphFont(44, weight: .light)
+                            .foregroundStyle(MacWhatsNewTone.onIndigo(scheme))
                     }
                 }
             }
@@ -202,8 +223,8 @@ struct MacWhatsNewSheet: View {
 
     private func section(_ kind: ReleaseNoteItem.Kind, _ items: [ReleaseNoteItem]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(kind.title.uppercased(), systemImage: kind.symbol)
-                .textFont(11, weight: .semibold).tracking(0.8)
+            Label(kind.title, systemImage: kind.symbol)
+                .textFont(12, weight: .semibold)
                 .foregroundStyle(kind == .fixed ? MacWhatsNewTone.muted(scheme) : MacWhatsNewTone.indigo(scheme))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("fd.whatsnew.section.\(kind.rawValue)")
@@ -240,8 +261,8 @@ struct MacWhatsNewSheet: View {
     private func tile(_ item: ReleaseNoteItem) -> some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         return Group {
-            if let image = item.image {
-                Image.releaseNote(image).resizable().scaledToFill()
+            if let picture = item.image.flatMap({ WhatsNewPictures.loaded[$0] }) {
+                Image(decorative: picture, scale: 1).resizable().scaledToFill()
             } else {
                 ZStack {
                     switch item.kind {

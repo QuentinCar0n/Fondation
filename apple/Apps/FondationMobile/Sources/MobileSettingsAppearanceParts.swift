@@ -3,7 +3,8 @@ import FondationKit
 
 // Parts of Settings > Appearance (MobileSettingsAppearance.swift).
 
-/// Color scheme tile: a stylised phone, its label, an accent ring when chosen.
+/// Color scheme tile: a stylised phone on a card, an accent ring when chosen, the label under it
+/// (same structure and sizes as the theme cards, MobileThemePreview).
 struct MSSchemeTile: View {
     let mode: String
     let label: String
@@ -14,17 +15,20 @@ struct MSSchemeTile: View {
     var body: some View {
         Button(action: action) {
             let large = typeSize.isAccessibilitySize
-            let layout = large ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 7))
+            let layout = large ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 8))
             layout {
                 phone
-                Text(LocalizedStringKey(label)).textFont(17, weight: selected ? .semibold : .regular)
+                    .frame(maxWidth: large ? 104 : .infinity)
+                    .frame(height: 112)
+                    .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(selected ? MStyle.primary : MStyle.fg.opacity(0.08), lineWidth: selected ? 2 : 1))
+                Text(LocalizedStringKey(label)).textFont(14, weight: selected ? .semibold : .regular)
                     .foregroundStyle(selected ? MStyle.fg : MStyle.muted)
+                    .minimumScaleFactor(0.7).textLines(1, large: 1)
             }
             .frame(maxWidth: .infinity, alignment: large ? .leading : .center)
-            .padding(.vertical, 10).padding(.horizontal, large ? 14 : 0)
-            .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: MSMetrics.hig.radius, style: .continuous)
-                .stroke(selected ? MStyle.primary : .clear, lineWidth: 2))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(LocalizedStringKey(label)))
@@ -33,12 +37,11 @@ struct MSSchemeTile: View {
     }
 
     private var phone: some View {
-        HStack(spacing: 0) {
+        ZStack {
+            screen(light: mode != "dark")
+            // System: the same screen, its right half dark.
             if mode == "system" {
-                screen(light: true).frame(maxWidth: .infinity).clipped()
-                screen(light: false).frame(maxWidth: .infinity).clipped()
-            } else {
-                screen(light: mode == "light")
+                screen(light: false).mask { HStack(spacing: 0) { Color.clear; Color.black } }
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -78,9 +81,9 @@ struct MSColorSchemePicker: View {
     static let modes: [(id: String, label: String)] = [("system", "System"), ("light", "Light"), ("dark", "Dark")]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             MSHeader("Color scheme")
-            TextStack(spacing: 8) {
+            TextStack(spacing: 10) {
                 ForEach(Self.modes, id: \.id) { mode in
                     MSSchemeTile(mode: mode.id, label: mode.label, selected: scheme == mode.id) { scheme = mode.id }
                 }

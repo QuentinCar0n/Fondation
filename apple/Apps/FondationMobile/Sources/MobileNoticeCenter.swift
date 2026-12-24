@@ -251,7 +251,7 @@ struct MobileNotificationInbox: View {
         .overlay {
             if center.inbox.isEmpty {
                 ContentUnavailableView("No notifications", systemImage: "bell.slash",
-                                       description: Text("Finished runs, approvals, failures and machine health show up here."))
+                                       description: Text("Finished runs, approvals, failures and computer health show up here."))
             }
         }
         .navigationTitle("Notifications")

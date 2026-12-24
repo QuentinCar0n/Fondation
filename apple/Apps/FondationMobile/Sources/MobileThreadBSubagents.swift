@@ -317,8 +317,7 @@ struct MobileThreadBAgentsSheet: View {
                     MobileThreadBWorkflowCard(store: store, item: w, onOpen: onOpen).padding(.horizontal, 20).padding(.top, 8)
                 }
                 if agents.isEmpty && workflows.isEmpty {
-                    Text("No agents yet").textFont(14).foregroundStyle(MStyle.muted)
-                        .frame(maxWidth: .infinity).padding(.top, 24)
+                    FEmptyState("No agents yet", systemImage: "person.2").padding(.top, 24)
                 } else {
                     TimelineView(.periodic(from: .now, by: running > 0 ? 1 : 3600)) { ctx in
                         VStack(spacing: 0) {

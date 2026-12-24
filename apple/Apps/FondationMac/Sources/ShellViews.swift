@@ -252,7 +252,7 @@ struct ThreadBannerStack: View {
                         title: far ? "Snoozed" : "Snoozed, \(Self.remaining(until - now)) left",
                         actions: [("Wake now", { Task { await SidebarAPI.snooze(store.baseURL, t.id, until: nil); await store.refreshShell() } })])
         } else if let at = t.settledAtMs {
-            ShellBanner(tone: .neutral, icon: "checkmark.circle", title: "Settled \(FStyle.relative(at))",
+            ShellBanner(tone: .neutral, icon: "checkmark.circle", title: "Settled \(agoText(FStyle.relative(at)))",
                         actions: [("Un-settle", { Task { await store.settleThread(t.id, settled: false); await store.refreshShell() } })])
         } else if let until = t.snoozedUntilMs, until <= now {
             ShellBanner(tone: .neutral, icon: "alarm", title: "Woke from snooze",
@@ -265,8 +265,8 @@ struct ThreadBannerStack: View {
     @ViewBuilder private func delegatedBanner(_ t: ThreadSummary) -> some View {
         if t.linkOrigin == "delegate-remote", !state.dismissed.contains("delegated:\(t.id)") {
             ShellBanner(tone: .neutral, icon: "arrow.turn.down.right", title: "Delegated chat",
-                        detail: "Delegated from another machine. Connect to it to open the parent chat.",
-                        actions: [("Open Environments", { onOpenSettings(.environments) })],
+                        detail: "Delegated from another computer. Connect to it to open the parent chat.",
+                        actions: [("Open Computers", { onOpenSettings(.environments) })],
                         onDismiss: { state.dismissed.insert("delegated:\(t.id)") }, dismissLabel: "Dismiss")
         }
     }
@@ -410,18 +410,10 @@ struct ThreadBannerStack: View {
 
 /// "Thread unavailable" : le thread n'existe pas ou son environnement est absent.
 struct ThreadUnavailableView: View {
-    @Environment(\.colorScheme) private var scheme
     let onOpenEnvironments: () -> Void
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "bubble.left.and.exclamationmark.bubble.right").glyphFont(26).foregroundStyle(FStyle.fgMuted(scheme))
-            Text("Chat unavailable").textFont(16, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme))
-            Text("This chat is on an environment this app is not connected to.")
-                .textFont(13).foregroundStyle(FStyle.fgMuted(scheme)).multilineTextAlignment(.center)
-            SidebarDialogButton(title: "Open Environments", primary: true, action: onOpenEnvironments)
-        }
-        .frame(maxWidth: 360)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        FEmptyState("Chat unavailable", systemImage: "bubble.left.and.exclamationmark.bubble.right",
+                    message: "It is on a computer this app is not connected to.", action: ("Open Computers", onOpenEnvironments))
     }
 }
 
@@ -499,28 +491,28 @@ struct ContinueElsewhereDialog: View {
     @State private var selected: String?
 
     var body: some View {
-        SidebarDialog(title: "Move chat to another machine", subtitle: "The conversation continues on the machine you pick.", onClose: onClose) {
+        SidebarDialog(title: "Move chat to another computer", subtitle: "The conversation continues on the computer you pick.", onClose: onClose) {
             if machines.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text("This machine has no linked machines.").textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text("This computer has no linked computers.").textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                         Button("Link one in Settings", action: onLinkMachine).buttonStyle(.plain)
                             .textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                     }
-                    Text("Link another machine that runs Fondation, such as a VPS.")
+                    Text("Link another computer that runs Fondation, such as a VPS.")
                         .textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                Picker("Machine", selection: $selected) {
+                Picker("Computer", selection: $selected) {
                     Group {
-                        Text("Choose a machine").tag(String?.none)
+                        Text("Choose a computer").tag(String?.none)
                         ForEach(machines) { m in Text(Self.machineLabel(m)).tag(Optional(m.environmentId)) }
                     }
                     .controlText()
                 }
                 .labelsHidden()
                 if let m = machines.first(where: { $0.environmentId == selected }), m.status != "connected" {
-                    Text(m.status == "paired" ? "Waiting for the machine to connect" : "Environment unavailable")
+                    Text(m.status == "paired" ? "Waiting for the computer to connect" : "This computer is offline")
                         .textFont(12).foregroundStyle(FondationPalette.amber)
                 }
             }
@@ -541,8 +533,8 @@ extension ContinueElsewhereDialog {
     static func machineLabel(_ m: PeerLink) -> String {
         switch m.status {
         case "connected": return m.name
-        case "paired": return "\(m.name) · Waiting for the machine to connect"
-        default: return "\(m.name) · Environment unavailable"
+        case "paired": return "\(m.name) · Waiting for the computer to connect"
+        default: return "\(m.name) · Offline"
         }
     }
 }
@@ -693,7 +685,7 @@ struct SidebarHealthFooter: View {
             }
         case .memory:
             Menu {
-                Text("This machine is low on memory")
+                Text("This computer is low on memory")
                 Divider()
                 let working = (store.shell?.activeThreads ?? []).filter { $0.runState.isWorking }
                 ForEach(working) { t in Button("Force stop \(t.title)") { Task { await store.cancelRun(threadId: t.id) } } }
@@ -762,7 +754,7 @@ struct SidebarHealthFooter: View {
         .padding(14).frame(width: 280)
     }
 
-    /// UpdateEverythingDialog : This app, Server, Machine, Providers ; Cancel / Update.
+    /// UpdateEverythingDialog : This app, Server, Computer, Providers ; Cancel / Update.
     /// Le serveur redémarre en dernier ("restarts last"), après 5 s ("Restart in 5s", annulable) ;
     /// sans retour au bout de 2 minutes : "Not back after 2 minutes" et "Copy relaunch command".
     private var updateEverything: some View {
@@ -787,7 +779,7 @@ struct SidebarHealthFooter: View {
                 Text("\(store.shell?.environment.daemonVersion ?? "?") → \(health.diskDaemonVersion ?? "?")")
                     .textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
             }
-            row("Machine", store.shell?.environment.name ?? "")
+            row("Computer", store.shell?.environment.name ?? "")
             ForEach(store.providers) { p in row(p.label, p.version ?? (p.available ? "" : "Not installed")) }
             if working > 0 {
                 Text("\(working) can resume after the restart.").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
@@ -890,7 +882,7 @@ struct ThreadHoverCard: View {
                     Text("-\(thread.diffRemoved)").foregroundStyle(FStyle.removed)
                 }
                 Spacer()
-                Text("Updated \(FStyle.relative(thread.updatedAtMs))").foregroundStyle(FStyle.fgMuted(scheme))
+                Text("Updated \(agoText(FStyle.relative(thread.updatedAtMs)))").foregroundStyle(FStyle.fgMuted(scheme))
             }
             .textFont(11, design: .monospaced)
         }

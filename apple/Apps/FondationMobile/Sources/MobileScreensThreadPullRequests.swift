@@ -139,10 +139,8 @@ struct MobileScreensThreadPullRequestsSheet: View {
                         Text(model.summary).textFont(12).foregroundStyle(MStyle.muted).textCase(nil)
                     }
                 } else if model.loaded {
-                    Text("No linked \(model.noun)s.")
-                        .textFont(14).foregroundStyle(MStyle.muted)
-                        .frame(maxWidth: .infinity).padding(.top, 24)
-                        .listRowBackground(Color.clear)
+                    FEmptyState("No linked \(model.noun)s", systemImage: "arrow.triangle.pull")
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 } else {
                     ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
                 }

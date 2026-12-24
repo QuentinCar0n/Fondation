@@ -381,7 +381,7 @@ struct MobileNativeRoot: View {
                                 .navigationTitle("Navigation")
                                 .navigationBarTitleDisplayMode(.inline)
                         } else if MobileScreensIPad.split(sizeClass) && MobileEnvironmentStore.shared.saved.isEmpty && !store.isConnected {
-                            MobileScreensWorkspaceEmptyDetail(tab: .chats, onNewThread: compose, onAddConnection: { showSettings() })
+                            MobileScreensWorkspaceEmptyDetail(tab: .chats, onNewThread: compose, onAddConnection: { showSettings() }, addStore: store)
                                 .navigationTitle("")
                                 .toolbar {
                                     ToolbarItem(placement: .topBarTrailing) {

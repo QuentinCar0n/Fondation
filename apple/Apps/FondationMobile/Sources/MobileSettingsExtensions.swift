@@ -18,14 +18,17 @@ struct MobileExtensionsPage: View {
     var body: some View {
         MSPage {
             if !catalog.loaded {
-                HStack(spacing: 8) { ProgressView(); Text("Loading extensions…").foregroundStyle(MStyle.muted) }
-                    .padding(.top, 12)
+                FEmptyState("Loading extensions", systemImage: "puzzlepiece.extension", working: true)
             } else if catalog.extensions.isEmpty {
-                MSNote(catalog.legacy ? "Update Fondation on your Mac to manage its extensions." : "Your Mac has no extensions yet.")
+                FEmptyState(catalog.legacy ? "Update Fondation on your Mac" : "No extensions yet",
+                            systemImage: "puzzlepiece.extension",
+                            message: catalog.legacy
+                                ? "Its version is too old to manage extensions from this \(MobileConnectionPresence.deviceName)." : nil)
             } else {
-                MSSection(info: "Turning an extension off hides it here and on the Mac.") {
-                    ForEach(Array(catalog.extensions.enumerated()), id: \.element.id) { i, info in
-                        MobileExtensionRow(row: ExtensionRowModel(info), catalog: catalog, separated: i > 0)
+                // One card per extension: its switch, then its permissions.
+                ForEach(Array(catalog.extensions.enumerated()), id: \.element.id) { i, info in
+                    MSSection(info: i == 0 ? "Turning an extension off hides it here and on the Mac." : nil) {
+                        MobileExtensionRow(row: ExtensionRowModel(info), catalog: catalog)
                     }
                 }
             }
@@ -44,7 +47,6 @@ struct MobileExtensionsPage: View {
 struct MobileExtensionRow: View {
     let row: ExtensionRowModel
     let catalog: ExtensionCatalog
-    var separated = false
     @State private var busy = false
     @State private var error: String?
     @State private var showPermissions = false
@@ -73,66 +75,80 @@ struct MobileExtensionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if separated { MSSeparator.row(icon: "puzzlepiece.extension") }
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: large ? .top : .center, spacing: MSMetrics.rowIconGap) {
-                    Image(systemName: Self.symbol(info.id))
-                        .glyphFont(17)
-                        .foregroundStyle(MStyle.primary)
-                        .frame(width: MSMetrics.rowIcon)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        TextStack(spacing: 6) {
-                            Text(info.name).textFont(MSType.body)
-                            if info.builtin {
-                                Text("Built in").textFont(MSType.caption).foregroundStyle(MStyle.muted)
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(MStyle.muted.opacity(0.12), in: Capsule())
-                            }
-                        }
-                        // Says what the extension is: its name alone does not.
-                        if !info.summary.isEmpty {
-                            Text(info.summary).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        if let line = row.stateLine {
-                            Text(line).textFont(MSType.footnote).foregroundStyle(.orange)
-                        }
-                        if !Self.showsToggle(row), let locked = row.phoneLockedText {
-                            Text(locked).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
-                        }
-                        if let error { Text(error).textFont(MSType.footnote).foregroundStyle(.red) }
-                        if large { toggle }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if !large { toggle }
-                }
-                DisclosureGroup(isExpanded: $showPermissions) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(row.permissionWords.isEmpty ? ["No special permissions"] : row.permissionWords, id: \.self) { word in
-                            Label(word, systemImage: "checkmark.shield").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+            HStack(alignment: large ? .top : .center, spacing: MSMetrics.rowIconGap) {
+                Image(systemName: Self.symbol(info.id))
+                    .glyphFont(17)
+                    .foregroundStyle(MStyle.primary)
+                    .frame(width: MSMetrics.rowIcon)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    TextStack(spacing: 6) {
+                        Text(info.name).textFont(MSType.body)
+                        if info.builtin {
+                            Text("Built in").textFont(MSType.caption).foregroundStyle(MStyle.muted)
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(MStyle.muted.opacity(0.12), in: Capsule())
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 4)
-                } label: {
-                    Text("Permissions").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
-                        // A 44 pt touch target laid out at the text's height: the card keeps its size.
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .padding(.vertical, -10)
+                    // Says what the extension is: its name alone does not.
+                    if !info.summary.isEmpty {
+                        Text(info.summary).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                            .lineLimit(large ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let line = row.stateLine {
+                        Text(line).textFont(MSType.footnote).foregroundStyle(MStyle.warning)
+                    }
+                    if !Self.showsToggle(row), let locked = row.phoneLockedText {
+                        Text(locked).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                    }
+                    if let error { Text(error).textFont(MSType.footnote).foregroundStyle(MStyle.danger) }
+                    if large { toggle }
                 }
-                .padding(.leading, MSMetrics.rowIcon + MSMetrics.rowIconGap)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Permissions: \(row.permissionsSummary)")
-                .accessibilityIdentifier("fd.extensions.permissions.\(info.id)")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !large { toggle }
             }
             .padding(.horizontal, m.hPad)
             .padding(.vertical, m.vPad)
+            .frame(minHeight: MSMetrics.iconRow)
+            MSSeparator(icon: true)
+            permissions
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("fd.extensions.row.\(info.id)")
         .accessibilityValue(row.stateValue)
+    }
+
+    /// A row that opens in place on what the extension may do, aligned with the extension's name.
+    /// Muted: the extension is the one main item of the card.
+    private var permissions: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(MobileMotion.snappy) { showPermissions.toggle() } } label: {
+                HStack(spacing: MSMetrics.rowIconGap) {
+                    Text("Permissions").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    MSChevron().rotationEffect(.degrees(showPermissions ? 90 : 0))
+                }
+                .padding(.leading, m.rowIconTextInset).padding(.trailing, m.hPad)
+                .frame(minHeight: m.minRow)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(MSPressStyle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Permissions: \(row.permissionsSummary)")
+            .accessibilityValue(showPermissions ? "Expanded" : "Collapsed")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("fd.extensions.permissions.\(info.id)")
+            if showPermissions {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(row.permissionWords.isEmpty ? ["No special permissions"] : row.permissionWords, id: \.self) { word in
+                        Label(word, systemImage: "checkmark.shield").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, m.rowIconTextInset).padding(.trailing, m.hPad).padding(.bottom, m.vPad)
+            }
+        }
     }
 
     static func symbol(_ id: String) -> String {

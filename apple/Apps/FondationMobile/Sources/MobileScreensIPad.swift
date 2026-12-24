@@ -6,9 +6,9 @@ import UIKit
 // - AdaptiveWorkspaceLayout.tsx : barre latérale (liste des fils) à côté du détail ; si elle ne peut pas
 //   s'afficher, "The sidebar couldn't be displayed" + "Open settings" (RenderFailureView).
 // - useSidebarToggle.ts : bouton du détail "Maximize content" (large) / "Hide sidebar" (moyen) / "Show sidebar".
-// - WorkspaceEmptyDetail.tsx / WorkspaceListEmptyDetail.tsx : "Select a thread" + "Choose a thread from the
-//   sidebar or start a new task." + "New thread" ; "Select a pull request" / "Select an issue" / "Select a
-//   setting" ; sans environnement "No environments connected" + "Add environment". Barre : "New task".
+// - WorkspaceEmptyDetail.tsx / WorkspaceListEmptyDetail.tsx : état vide commun (FEmptyState), "Select a chat"
+//   + "New chat" ; "Select a pull request" / "Select an issue" / "Select a setting" ; sans ordinateur
+//   "No computer connected" + "Add computer".
 // - workspace-pane-divider.tsx : séparateur réglable ("Make pane wider" / "Make pane narrower",
 //   valeur "<n> points wide", pas de 24 pt), utilisé par le volet inspecteur ("Resize detail pane",
 //   workspace-inspector-pane.tsx) ; "Close inspector" (AppBar.tsx).
@@ -73,42 +73,22 @@ struct MobileScreensWorkspaceEmptyDetail: View {
     let tab: Tab
     var onNewThread: (() -> Void)?
     var onAddConnection: (() -> Void)?
+    /// With a store, "Add computer" opens the add sheet here, in place of `onAddConnection`.
+    var addStore: FondationStoreViewModel?
+    @State private var adding = false
 
     var body: some View {
-        VStack {
+        Group {
             if let onAddConnection {
-                VStack(spacing: 12) {
-                    Text("No environments connected").textFont(20, weight: .bold).foregroundStyle(MStyle.fg)
-                    Text("Add an environment to load projects and start coding sessions.")
-                        .textFont(16).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
-                    Button(action: onAddConnection) {
-                        Label("Add computer", systemImage: "plus").textFont(16, weight: .bold).foregroundStyle(.white)
-                            .padding(.horizontal, 20).padding(.vertical, 14)
-                            .background(MStyle.primary, in: Capsule())
-                    }
-                    .buttonStyle(.plain).padding(.top, 6)
-                }
-                .frame(maxWidth: 430)
+                FEmptyState(String(localized: "No computer connected"), systemImage: "desktopcomputer",
+                            message: "Add one to load its projects and chats.", prominent: true,
+                            action: ("Add computer", { if addStore == nil { onAddConnection() } else { adding = true } }))
+                    .sheet(isPresented: $adding) { if let addStore { MobileAddEnvironmentSheet(store: addStore) } }
             } else {
-                VStack(spacing: 12) {
-                    Image(systemName: "sidebar.left").glyphFont(34).foregroundStyle(MStyle.tertiary)
-                        .accessibilityHidden(true)
-                    Text(title).textFont(20, weight: .bold).foregroundStyle(MStyle.fg).multilineTextAlignment(.center)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(detail).textFont(16).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
-                    if let onNewThread, tab == .chats {
-                        Button(action: onNewThread) {
-                            Text("New chat").textFont(16, weight: .bold).foregroundStyle(.white)
-                                .padding(.horizontal, 20).padding(.vertical, 12)
-                                .background(MStyle.primary, in: Capsule())
-                        }
-                        .buttonStyle(.plain).padding(.top, 8)
-                    }
-                }
-                .frame(maxWidth: 360)
+                FEmptyState(title, systemImage: "sidebar.left", prominent: true,
+                            action: tab == .chats ? onNewThread.map { (String(localized: "New chat"), $0) } : nil)
             }
         }
-        .padding(.horizontal, 40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // [w4] Barre de titre « Threads » au-dessus du détail vide des fils.
         .overlay(alignment: .topLeading) {
@@ -127,15 +107,6 @@ struct MobileScreensWorkspaceEmptyDetail: View {
         case .pullRequests: return "Select a pull request"
         case .issues: return "Select an issue"
         case .chats: return "Select a chat"
-        }
-    }
-
-    private var detail: String {
-        switch tab {
-        case .settings: return "Choose a page from the sidebar."
-        case .pullRequests: return "Choose a pull request from the sidebar to review it."
-        case .issues: return "Choose an issue from the sidebar to read it."
-        case .chats: return "Choose a chat from the sidebar or start a new one."
         }
     }
 }
@@ -333,8 +304,9 @@ struct MobileScreensSidebarHeaderLabel: ViewModifier {
     }
 }
 
-/// Liste vide de la barre latérale des fils (listEmpty) : texte discret aligné à gauche, puis
-/// "Add environment" quand aucun environnement n'est prêt.
+/// Empty chat list of the iPad side bar: the shared empty state. With no computer the detail beside it
+/// already has the full state and its button (MobileScreensWorkspaceEmptyDetail), so the side bar keeps
+/// one quiet line, and takes the full state when it is alone on the screen (compact window).
 struct MobileScreensSidebarListEmpty: View {
     enum Kind: Equatable {
         case loading, noEnvironment, searching, searchFailed, noMatch, noThreadsIn(String), noThreads
@@ -342,33 +314,63 @@ struct MobileScreensSidebarListEmpty: View {
     let state: Kind
     var onAddEnvironment: (() -> Void)?
 
+    /// A computer is saved and does not answer. The detail then shows the new chat, not "Add computer".
+    private var offline: Bool { state == .noEnvironment && !MobileEnvironmentStore.shared.saved.isEmpty }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(text).textFont(14).foregroundStyle(MStyle.muted)
-                .padding(.horizontal, 8).padding(.vertical, 16)
-            if state == .noEnvironment, let onAddEnvironment {
-                Button(action: onAddEnvironment) {
-                    Label("Add computer", systemImage: "plus").textFont(14, weight: .semibold).foregroundStyle(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(MStyle.primary, in: Capsule())
+        Group {
+            if state == .noEnvironment && !offline {
+                // Quiet: beside it, the detail shows the full empty state with the main button.
+                VStack(spacing: 0) {
+                    Text(text).textFont(15).foregroundStyle(MStyle.muted)
+                    if let onAddEnvironment {
+                        Button(action: onAddEnvironment) {
+                            Text("Add computer").textFont(15, weight: .semibold).foregroundStyle(MStyle.primary)
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 8)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+            } else {
+                FEmptyState(text, systemImage: symbol, message: message,
+                            working: state == .loading || state == .searching,
+                            prominent: !offline,
+                            action: state == .noEnvironment ? onAddEnvironment.map { ("Add computer", $0) } : nil)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .listRowBackground(Color.clear).listRowSeparator(.hidden)
+    }
+
+    private var message: String? {
+        switch state {
+        case .noEnvironment: return offline ? "Chats load once it is back." : nil
+        case .searchFailed: return "Change the search to try again."
+        case .noThreads: return "Start one with New chat."
+        case .loading, .searching, .noMatch, .noThreadsIn: return nil
+        }
     }
 
     var text: String {
         switch state {
-        case .loading: return "Loading chats…"
-        case .noEnvironment: return "No environments connected"
-        case .searching: return "Searching chat messages…"
-        case .searchFailed: return "Couldn't search chat messages"
+        case .loading: return "Loading chats"
+        case .noEnvironment: return offline ? "Computer offline" : "No computer connected"
+        case .searching: return "Searching messages"
+        case .searchFailed: return "Couldn't search messages"
         case .noMatch: return "No matching chats"
         case .noThreadsIn(let p): return "No chats in \(p)"
         case .noThreads: return "No chats yet"
+        }
+    }
+
+    private var symbol: String {
+        switch state {
+        case .noEnvironment: return "desktopcomputer"
+        case .searchFailed: return "exclamationmark.triangle"
+        case .searching, .noMatch: return "magnifyingglass"
+        case .loading, .noThreadsIn, .noThreads: return "bubble.left.and.bubble.right"
         }
     }
 }

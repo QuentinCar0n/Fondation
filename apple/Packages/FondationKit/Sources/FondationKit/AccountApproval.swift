@@ -14,7 +14,7 @@ public enum ApprovalCode {
     public static let olderMachine = "This machine runs an older version of Fondation. Update it, then run `fondationd connect link` again."
     public static let enterCode = "Enter the 13-character code shown by `fondationd connect link`."
     public static let waitingHint = "If the other device shows a shorter code, update it to the latest version of Fondation."
-    public static let machineHint = "Add it only if the machine shows this code. A shorter code means it needs an update."
+    public static let machineHint = "Add it only if the computer shows this code. A shorter code means it needs an update."
     static let deviceChanged = "This device's code changed. Compare the new code, then approve again."
     static let machineChanged = "This machine's code changed. Compare the new code, then add it again."
     static let wrongMachine = "This machine's keys do not match the code. Do not link it."

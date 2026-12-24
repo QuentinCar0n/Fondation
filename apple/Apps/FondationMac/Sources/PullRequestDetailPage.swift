@@ -671,8 +671,8 @@ struct PullRequestDetailPage: View {
 
     @ViewBuilder private var content: some View {
         if let error, detail == nil {
-            ActivityEmptyState(icon: "exclamationmark.triangle", title: "Could not load pull request", message: error,
-                               actionTitle: "Try again", action: { Task { await load() } })
+            FEmptyState("Couldn't load the pull request", systemImage: "exclamationmark.triangle", message: error,
+                        action: ("Retry", { Task { await load() } }))
         } else if let d = detail {
             switch tab {
             case "code": codeTab(d)
@@ -1093,8 +1093,8 @@ struct PullRequestDetailPage: View {
         if let diffError {
             // Limite de débit de l'hôte, ou échec générique.
             let e = Self.describeDiffError(diffError, provider: "GitHub")
-            ActivityEmptyState(icon: "exclamationmark.triangle", title: e.title, message: e.description,
-                               actionTitle: "Load diff", action: { Task { await loadDiff() } })
+            FEmptyState(e.title, systemImage: "exclamationmark.triangle", message: e.description,
+                        action: ("Retry", { Task { await loadDiff() } }))
         } else if let diff {
             let shown = codeHideTests ? diff.filter { !prIsTestFile($0.path) } : diff
             // Fichier listé par l'hôte avec des changements mais sans patch : binaire ou trop gros.
@@ -1138,7 +1138,7 @@ struct PullRequestDetailPage: View {
                         }
                         offDiffConversations(shown)
                         if diff.isEmpty {
-                            Text(scopeCommit == nil ? "No changes." : "This commit has no file changes.").textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
+                            FEmptyState(scopeCommit == nil ? "No changes" : "No changes in this commit", systemImage: "doc.text")
                         }
                     }
                     .padding(16)
@@ -1161,9 +1161,9 @@ struct PullRequestDetailPage: View {
     static func describeDiffError(_ error: String, provider: String) -> (title: String, description: String) {
         if error.range(of: #"\brate limit\b|\brate[-_]limited\b|\btoo many requests\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
             return ("\(provider) rate limit reached",
-                    "\(provider) is temporarily limiting requests, so this diff couldn't be loaded. Try again after the limit resets, or view the changes on \(provider).")
+                    "Try again after the limit resets, or see the changes on \(provider).")
         }
-        return ("Couldn't load the changes", "The environment couldn't load this pull request's diff. Try again, or view the changes on \(provider).")
+        return ("Couldn't load the changes", "You can also see them on \(provider).")
     }
 
     // ── Annotations du diff : fils de revue et commentaires en attente ──

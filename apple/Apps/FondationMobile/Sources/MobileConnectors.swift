@@ -150,7 +150,7 @@ struct MobileConnectorDetail: View {
     @ViewBuilder
     private func gated(title: String, why: String) -> some View {
         MSSection {
-            MSEmptyState(symbol: title == "Coming soon" ? "clock" : "nosign", title: title, message: why)
+            FEmptyState(title, systemImage: title == "Coming soon" ? "clock" : "nosign", message: why)
         }
         readsSection()
     }
@@ -655,31 +655,5 @@ struct MSInfoRow: View {
         .frame(minHeight: m.minRow)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(included ? "Reads: \(text)" : text)
-    }
-}
-
-/// État vide informatif dans une carte (« Coming soon », « Unavailable ») : symbole, titre, raison.
-struct MSEmptyState: View {
-    let symbol: String
-    let title: String
-    let message: String
-    @Environment(\.msMetrics) private var m
-
-    var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: symbol)
-                .glyphFont(26, weight: .regular)
-                .foregroundStyle(MStyle.tertiary)
-                .padding(.bottom, 2)
-                .accessibilityHidden(true)
-            Text(title).textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
-            Text(message).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, m.hPad + 4)
-        .padding(.vertical, 24)
-        .accessibilityElement(children: .combine)
     }
 }

@@ -231,7 +231,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .secrets: ["Secret providers", "1Password", "Add provider", "op", "Provider variables"]
         case .extensions: ["Extensions", "Automations", "Jumpspace", "Turn off", "Permissions"]
         case .jumpspace: ["Jumpspace", "Remote desktop", "Allow remote control", "Ask on connect", "Allowed devices", "Stop all"]
-        case .notifications: ["Notifications", "System notifications", "Sound", "In-app banners", "Dock badge", "Turn finished", "Needs approval", "Errors", "Pull request and CI updates", "Machine health", "Other devices", "History"]
+        case .notifications: ["Notifications", "System notifications", "Sound", "In-app banners", "Dock badge", "Turn finished", "Needs approval", "Errors", "Pull request and CI updates", "Computer health", "Other devices", "History"]
         }
     }
 

@@ -222,7 +222,7 @@ struct NoticeRecentRow: View {
     }
 
     private var timeText: some View {
-        Text(date, format: .relative(presentation: .named, unitsStyle: .abbreviated))
+        NoticeTime(date)
             .textFont(.style(.subheadline).monospacedDigit())
             .foregroundStyle(FStyle.fgMuted(scheme))
     }
@@ -297,7 +297,7 @@ struct NoticeRequestRow: View {
     }
 
     private var requestTime: some View {
-        Text(notice.createdAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
+        NoticeTime(notice.createdAt)
             .textFont(.style(.subheadline)).foregroundStyle(FStyle.fgMuted(scheme))
     }
 

@@ -2,7 +2,7 @@ import Foundation
 
 // One notification model for every surface of the Mac and iOS apps (design/notifications/inventory.md).
 //
-// A source (thread watcher, PR watcher, machine health, an error in the app) builds a `NoticeDraft`
+// A source (thread watcher, PR watcher, computer health, an error in the app) builds a `NoticeDraft`
 // and submits it. `NoticeEngine` decides which surfaces it reaches: the history, an in-app banner,
 // a system notification, a sound, a haptic, the badge. The engine is a pure value type, so every
 // rule below is covered by unit tests:
@@ -70,7 +70,7 @@ public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiabl
         case .limit: return "Usage limit"
         case .error: return "Error"
         case .pullRequest: return "Pull request"
-        case .hostHealth: return "Machine health"
+        case .hostHealth: return "Computer health"
         case .info: return "Information"
         }
     }
@@ -91,7 +91,7 @@ public enum NoticeSetting: String, Codable, CaseIterable, Sendable, Identifiable
         case .needsApproval: return "Needs approval or an answer"
         case .errors: return "Errors and failed turns"
         case .pullRequests: return "Pull request and CI updates"
-        case .hostHealth: return "Machine health"
+        case .hostHealth: return "Computer health"
         }
     }
 
@@ -101,7 +101,7 @@ public enum NoticeSetting: String, Codable, CaseIterable, Sendable, Identifiable
         case .needsApproval: return "A chat waits for an approval or for your answer."
         case .errors: return "A turn failed, or a usage limit paused it."
         case .pullRequests: return "Checks failed or passed, or a review came in on your pull requests."
-        case .hostHealth: return "The machine is low on memory or disk."
+        case .hostHealth: return "The computer is low on memory or disk."
         }
     }
 

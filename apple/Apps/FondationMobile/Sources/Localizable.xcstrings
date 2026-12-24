@@ -1101,6 +1101,16 @@
         }
       }
     },
+    "Computer": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordinateur"
+          }
+        }
+      }
+    },
     "Computers": {
       "localizations": {
         "fr": {
@@ -1867,6 +1877,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Trouver un modèle"
+          }
+        }
+      }
+    },
+    "Finished runs, approvals, failures and computer health show up here.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les exécutions terminées, approbations, échecs et l’état des ordinateurs apparaissent ici."
           }
         }
       }
@@ -2677,6 +2697,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aucune donnée en cache"
+          }
+        }
+      }
+    },
+    "No computer connected": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun ordinateur connecté"
           }
         }
       }

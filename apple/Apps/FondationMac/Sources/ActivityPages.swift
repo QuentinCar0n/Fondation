@@ -549,57 +549,38 @@ func auChoice(_ title: String, options: [(String, String)], glyphs: [String: AUG
 
 // ── Mise en page commune des pages liste ──
 
-/// État vide : visuel, titre 20 semibold, texte 14 atténué (384 pt max), action optionnelle.
+/// Empty list with its own illustration: same sizes and button as the shared `FEmptyState`, which
+/// serves every other case here (error, off, no result).
 struct AUEmptyState<Visual: View>: View {
     @Environment(\.colorScheme) private var scheme
     let title: String
-    let message: String
-    var visualGap: CGFloat = 24
-    var actionTitle: String?
-    var action: (() -> Void)?
-    /// Bouton secondaire à gauche.
-    var secondaryTitle: String? = nil
-    var secondaryAction: (() -> Void)? = nil
+    var message: String?
+    /// Accent button, as in `FEmptyState`: the button is what fills the screen.
+    var prominent = false
+    var action: (String, () -> Void)?
     @ViewBuilder var visual: () -> Visual
 
     var body: some View {
         VStack(spacing: 0) {
             visual()
+                .padding(.bottom, 12)
+                .accessibilityHidden(true)
             VStack(spacing: 4) {
-                Text(title).textFont(20, weight: .semibold).foregroundStyle(AU.fg(scheme))
-                    .frame(height: 28)
-                Text(message).textFont(14).foregroundStyle(AU.muted(scheme))
-                    .multilineTextAlignment(.center)
-                    .auLineHeight(20, fontSize: 14)
-                    .frame(maxWidth: 384)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(title).textFont(FMetrics.emptyTitle, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
+                    .accessibilityAddTraits(.isHeader)
+                if let message { Text(message).textFont(FMetrics.emptyMessage).foregroundStyle(FStyle.fgMuted(scheme)) }
             }
-            .padding(.top, visualGap)
-            HStack(spacing: 8) {
-                if let secondaryTitle, let secondaryAction { emptyButton(secondaryTitle, glyph: .x, secondaryAction) }
-                if let actionTitle, let action { emptyButton(actionTitle, glyph: .refresh, action) }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            if let action {
+                FEmptyAction(action.0, prominent: prominent, action: action.1)
+                .padding(.top, 20)
             }
-            .padding(.top, 24)
         }
-        .padding(.bottom, 48)
+        .frame(maxWidth: 300)
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func emptyButton(_ title: String, glyph: AUGlyph, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                AUIcon(glyph: glyph, size: 14, color: AU.muted(scheme))
-                Text(title).textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
-                    .auLabel(title, size: 14, weight: .medium)
-                    .offset(y: -1)
-            }
-            .padding(.leading, 8)
-            .padding(.trailing, 10)
-            .frame(height: 28)
-            .modifier(AUControlChrome())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
     }
 }
 
@@ -656,7 +637,6 @@ struct AUStackedIcon: View {
                 .overlay(AUIcon(glyph: glyph, size: 18, color: AU.fg(scheme)))
         }
         .frame(width: 36, height: 36)
-        .padding(.bottom, 24)
     }
 }
 
@@ -699,44 +679,14 @@ struct ActivityMenuLabel: View {
     }
 }
 
-struct ActivityEmptyState: View {
-    @Environment(\.colorScheme) private var scheme
-    let icon: String
-    let title: String
-    let message: String
-    var actionTitle: String?
-    var action: (() -> Void)?
-    var body: some View {
-        VStack(spacing: 0) {
-            Image(systemName: icon).glyphFont(16).foregroundStyle(AU.fg(scheme))
-                .frame(width: 36, height: 36)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(AU.card(scheme)))
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(AU.hairline(scheme), lineWidth: 1))
-                .padding(.bottom, 24)
-            Text(title).textFont(20, weight: .semibold).foregroundStyle(AU.fg(scheme))
-                .padding(.top, 24)
-            Text(message).textFont(14).foregroundStyle(AU.muted(scheme))
-                .multilineTextAlignment(.center).auLineHeight(20, fontSize: 14).frame(maxWidth: 384)
-                .padding(.top, 4)
-            if let actionTitle, let action {
-                Button(action: action) {
-                    Text(actionTitle).textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
-                        .padding(.horizontal, 10).frame(height: 28)
-                        .modifier(AUControlChrome())
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 24)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
 func activityRelative(_ iso: String) -> String {
     let f = ISO8601DateFormatter()
     guard let d = f.date(from: iso) else { return "" }
     return FStyle.relative(Int64(d.timeIntervalSince1970 * 1000))
 }
+
+/// "6m" of the lists inside a sentence: "6m ago", "just now".
+func agoText(_ relative: String) -> String { relative == "now" ? "just now" : relative + " ago" }
 
 func activityDate(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso) ?? .distantPast }
 
@@ -1058,7 +1008,7 @@ struct PullRequestsPage: View {
 
     private var refreshHelp: String {
         var lines = ["Refresh pull requests"]
-        if let savedAt { lines.append("Updated \(savedAt.formatted(.relative(presentation: .named)))") }
+        if let savedAt { lines.append("Updated \(agoText(FStyle.relative(Int64(savedAt.timeIntervalSince1970 * 1000))))") }
         lines += (result?.errors ?? []).map { "\($0.projectName): \($0.message)" }
         return lines.joined(separator: "\n")
     }
@@ -1137,30 +1087,26 @@ struct PullRequestsPage: View {
     @ViewBuilder private var content: some View {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         if !hasProjects {
-            AUEmptyState(title: "No pull requests", message: "Pull requests from every project\nin this workspace appear here.",
-                         actionTitle: "Add project", action: onAddProject) { AUPullRequestIllustration() }
+            AUEmptyState(title: "No pull requests", message: "Add a project to see its pull requests.",
+                         prominent: true, action: ("Add project", onAddProject)) { AUPullRequestIllustration() }
         } else if let r = result, !r.ghAvailable {
-            AUEmptyState(title: "GitHub CLI not found", message: "Install gh and run `gh auth login`,\nthen check again.",
-                         actionTitle: "Check again", action: { reload() }) { AUPullRequestIllustration() }
+            FEmptyState("GitHub CLI not found", systemImage: "terminal", message: "Install gh, then run gh auth login.",
+                        action: ("Check again", { reload() }))
         } else if result == nil, let error {
-            AUEmptyState(title: "Could not load pull requests", message: error,
-                         actionTitle: "Retry", action: { reload() }) { AUPullRequestIllustration() }
+            FEmptyState("Couldn't load pull requests", systemImage: "exclamationmark.triangle", message: error,
+                        action: ("Retry", { reload() }))
         } else if result == nil {
             // Vrai premier chargement (rien en cache pour cette liste) : squelette.
             ActivitySkeletonList()
         } else if items.isEmpty && !trimmed.isEmpty {
-            // "Nothing matches “q”" + Clear search / Check again.
-            AUEmptyState(title: "Nothing matches “\(trimmed)”",
-                         message: "The hosts were searched for it. Try fewer words, or search by number, author or branch.",
-                         actionTitle: "Check again", action: { reload() },
-                         secondaryTitle: "Clear search", secondaryAction: { query = "" }) { AUPullRequestIllustration() }
+            // Checking again stays on the refresh button above the list (⌘R).
+            FEmptyState("Nothing matches “\(trimmed)”", systemImage: "magnifyingglass", message: "Try a number, an author or a branch.",
+                        action: ("Clear search", { query = "" }))
         } else if items.isEmpty && filtersActive {
-            AUEmptyState(title: "No pull requests match", message: "Nothing matches these filters.",
-                         actionTitle: "Check again", action: { reload() },
-                         secondaryTitle: "Clear filters", secondaryAction: clearFilters) { AUPullRequestIllustration() }
+            FEmptyState("No pull request matches these filters", systemImage: "line.3.horizontal.decrease",
+                        action: ("Clear filters", { clearFilters() }))
         } else if items.isEmpty {
-            AUEmptyState(title: "No pull requests", message: "Pull requests from every project\nin this workspace appear here.",
-                         actionTitle: "Check again", action: { reload() }) { AUPullRequestIllustration() }
+            AUEmptyState(title: "No open pull requests", action: ("Check again", { reload() })) { AUPullRequestIllustration() }
         } else {
             list
         }
@@ -1656,7 +1602,7 @@ struct IssuesPage: View {
 
     private var refreshHelp: String {
         var lines = ["Refresh issues"]
-        if let savedAt { lines.append("Updated \(savedAt.formatted(.relative(presentation: .named)))") }
+        if let savedAt { lines.append("Updated \(agoText(FStyle.relative(Int64(savedAt.timeIntervalSince1970 * 1000))))") }
         lines += (result?.errors ?? []).map { "\($0.projectName): \($0.message)" }
         return lines.joined(separator: "\n")
     }
@@ -1708,28 +1654,23 @@ struct IssuesPage: View {
     @ViewBuilder private var content: some View {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         if everyProjectHidden {
-            AUEmptyState(title: "Every project is hidden", message: "",
-                         actionTitle: "Show all projects", action: { hiddenRaw = "" }) { AUStackedIcon(glyph: .circleDot) }
+            AUEmptyState(title: "Every project is hidden", action: ("Show all projects", { hiddenRaw = "" })) { AUStackedIcon(glyph: .circleDot) }
         } else if noTrackers {
             AUEmptyState(title: "No trackers to read", message: "Add a project whose remote is on a supported tracker.") {
                 AUStackedIcon(glyph: .circleDot)
             }
         } else if result == nil, let error {
-            AUEmptyState(title: "Could not load issues", message: error, actionTitle: "Retry", action: { reload() }) { AUStackedIcon(glyph: .circleDot) }
+            FEmptyState("Couldn't load issues", systemImage: "exclamationmark.triangle", message: error, action: ("Retry", { reload() }))
         } else if result == nil {
             // Vrai premier chargement (rien en cache pour cette liste) : squelette.
             ActivitySkeletonList()
         } else if items.isEmpty && !trimmed.isEmpty {
-            AUEmptyState(title: "Nothing matches “\(trimmed)”", message: "Try fewer words, or search by number, author or label:name.",
-                         actionTitle: "Check again", action: { reload() },
-                         secondaryTitle: "Clear search", secondaryAction: { query = "" }) { AUStackedIcon(glyph: .circleDot) }
+            FEmptyState("Nothing matches “\(trimmed)”", systemImage: "magnifyingglass", message: "Try a number, an author or label:name.",
+                        action: ("Clear search", { query = "" }))
         } else if items.isEmpty && filtersActive {
-            AUEmptyState(title: "No issues match", message: "Nothing matches these filters.",
-                         actionTitle: "Check again", action: { reload() },
-                         secondaryTitle: "Clear filters", secondaryAction: clearFilters) { AUStackedIcon(glyph: .circleDot) }
+            FEmptyState("No issue matches these filters", systemImage: "line.3.horizontal.decrease", action: ("Clear filters", { clearFilters() }))
         } else if items.isEmpty {
-            AUEmptyState(title: "No open issues", message: "Issues from every project in this workspace appear here.",
-                         actionTitle: "Check again", action: { reload() }) { AUStackedIcon(glyph: .circleDot) }
+            AUEmptyState(title: "No open issues", action: ("Check again", { reload() })) { AUStackedIcon(glyph: .circleDot) }
         } else {
             list
         }
@@ -2112,7 +2053,7 @@ struct UsagePage: View {
                     .auLabel("Usage", size: 14, weight: .medium)
                 if advancedUI {
                     slash
-                    crumb("All environments", id: "env")
+                    crumb("All computers", id: "env")
                     slash
                     crumb(provider == "all" ? "All providers" : providerLabel(provider), id: "provider")
                 }
@@ -2170,8 +2111,8 @@ struct UsagePage: View {
     private var menus: [AUMenuSpec] {
         [
             AUMenuSpec(id: "env", items: [
-                AUMenuItem(id: "env.all", glyph: .layers, glyphMuted: false, title: "All environments", checked: true, selected: true, action: {}),
-                AUMenuItem(id: "env.local", glyph: .plug, glyphMuted: false, title: "This machine", value: report == nil ? "Scanning…" : "Ready",
+                AUMenuItem(id: "env.all", glyph: .layers, glyphMuted: false, title: "All computers", checked: true, selected: true, action: {}),
+                AUMenuItem(id: "env.local", glyph: .plug, glyphMuted: false, title: "This computer", value: report == nil ? "Scanning…" : "Ready",
                            checked: true, action: {}),
                 AUMenuItem(id: "env.prices", glyph: .usagePrice, title: "Model prices", separatorBefore: true,
                            action: { pricesPrefill = nil; pricesOpen = true }),
@@ -2288,7 +2229,7 @@ struct UsagePage: View {
             }
             .scrollIndicators(.never)
         } else if let error {
-            ActivityEmptyState(icon: "exclamationmark.triangle", title: "Could not load usage", message: error)
+            FEmptyState("Couldn't load usage", systemImage: "exclamationmark.triangle", message: error, action: ("Retry", { reload() }))
         } else if let r = report {
             ScrollView {
                 column {
@@ -3001,11 +2942,12 @@ struct WorkflowsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider().overlay(AU.hairline(scheme))
+            if isOn {
+                header
+                Divider().overlay(AU.hairline(scheme))
+            }
             if !isOn {
-                ActivityEmptyState(icon: "flowchart", title: "Workflows are off",
-                                   message: "Turn them on for this server in Settings → Labs.")
+                FEmptyState("Workflows are off", systemImage: "flowchart", action: ("Turn on", { enabled = true }))
             } else {
                 switch view {
                 case "questions": questionsView
@@ -3062,23 +3004,21 @@ struct WorkflowsPage: View {
         }
     }
 
-    // En-tête : fil d'Ariane "Workflows", Environment, vue Runs / Questions / Definitions.
+    // En-tête (la barre de la fenêtre porte déjà le titre) : Computer, vue Runs / Questions / Definitions.
     private var header: some View {
         HStack(spacing: 8) {
-            Text("Workflows").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
-                .accessibilityLabel("Workflows breadcrumb")
             Spacer()
-            // Le sélecteur "Environment" n'apparaît qu'avec plus d'un serveur.
+            // Le sélecteur "Computer" n'apparaît qu'avec plus d'un serveur.
             if !store.peers.isEmpty || ProcessInfo.processInfo.environment["FONDATION_WF_ENV_SELECT"] == "1" {
                 ActivityMenu(icon: "desktopcomputer", title: environmentLabel) {
-                    Section("Environment") {
-                        Button { environment = "local" } label: { Label("This machine", systemImage: environment == "local" ? "checkmark" : "") }
+                    Section("Computer") {
+                        Button { environment = "local" } label: { Label("This computer", systemImage: environment == "local" ? "checkmark" : "") }
                         ForEach(store.peers) { p in
                             Button { environment = p.environmentId } label: { Label(p.name, systemImage: environment == p.environmentId ? "checkmark" : "") }
                         }
                     }
                 }
-                .accessibilityLabel("Environment")
+                .accessibilityLabel("Computer")
             }
             FSegmentedPicker("How to show workflows", selection: $view) {
                 Text("Runs").tag("runs")
@@ -3089,7 +3029,7 @@ struct WorkflowsPage: View {
         .padding(.horizontal, 20).frame(height: 52)
     }
     private var environmentLabel: String {
-        environment == "local" ? "This machine" : (store.peers.first { $0.environmentId == environment }?.name ?? "Environment")
+        environment == "local" ? "This computer" : (store.peers.first { $0.environmentId == environment }?.name ?? "Computer")
     }
 
     private var workflowNames: [String] { Array(Set(runs.map(\.workflow))).sorted() }
@@ -3168,12 +3108,12 @@ struct WorkflowsPage: View {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading workflow runs") }
                     .textFont(13).foregroundStyle(AU.muted(scheme)).padding(20)
             } else if peerOffline {
-                ActivityEmptyState(icon: "bolt.horizontal", title: "\(environmentLabel) is not connected",
-                                   message: "Its workflows show again when it reconnects. Pick another environment to see its runs.")
+                FEmptyState("\(environmentLabel) is not connected", systemImage: "bolt.horizontal", message: "Its runs show again when it reconnects.")
             } else if loadError {
-                ActivityEmptyState(icon: "exclamationmark.triangle", title: "Could not load workflow runs", message: "The server did not answer.", actionTitle: "Retry") { Task { await reload() } }
+                FEmptyState("Couldn't load workflow runs", systemImage: "exclamationmark.triangle", message: "Fondation did not answer.",
+                            action: ("Retry", { Task { await reload() } }))
             } else if runs.isEmpty {
-                ActivityEmptyState(icon: "flowchart", title: "No workflow runs yet", message: "Start one from Definitions.")
+                FEmptyState("No workflow runs yet", systemImage: "flowchart", action: ("Open definitions", { view = "definitions" }))
             } else if let fid = focusedRun, let r = runs.first(where: { $0.id == fid }) {
                 // Un run sur sa propre page, "Back to the list" revient à la liste.
                 ScrollView {

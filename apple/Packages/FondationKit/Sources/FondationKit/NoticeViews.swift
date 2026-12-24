@@ -340,6 +340,18 @@ public struct NoticeHistoryList: View {
     }
 }
 
+/// Time of a notice: "6m" as in the chat lists, read in full by VoiceOver ("6 minutes ago").
+struct NoticeTime: View {
+    let date: Date
+
+    init(_ date: Date) { self.date = date }
+
+    var body: some View {
+        Text(FStyle.relative(Int64(date.timeIntervalSince1970 * 1000)))
+            .accessibilityLabel(Text(date, format: .relative(presentation: .named, unitsStyle: .wide)))
+    }
+}
+
 public struct NoticeHistoryRow: View {
     @Environment(\.colorScheme) private var scheme
     let record: NoticeRecord
@@ -366,7 +378,7 @@ public struct NoticeHistoryRow: View {
                             .foregroundStyle(FStyle.textStrong(scheme))
                             .lineLimit(1)
                         Spacer(minLength: 4)
-                        Text(record.lastAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
+                        NoticeTime(record.lastAt)
                             .textFont(11)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                     }

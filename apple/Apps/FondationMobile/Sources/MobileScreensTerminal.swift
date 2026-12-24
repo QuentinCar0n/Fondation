@@ -108,12 +108,7 @@ struct MobileScreensTerminalScreen: View {
                 }
             }
             .task(id: "\(workspaceRoot ?? "")|\(MobileConnectionPhase.of(store) == .connected)") {
-                guard MobileConnectionPhase.of(store) == .connected else { return }
-                access = await MobileTerminalAccess.load(store.baseURL)
-                guard access.canRead else { return }
-                await bootstrap()
-                // [chat-ui] Reconnexion (tunnel revenu) : l'écran est relu, rien ne reste figé.
-                await resync()
+                await connect()
             }
             .task(id: access.canRead) {
                 // [ios-parity2] Statuts des terminaux (Ready, Task running, Exited...) relus en continu.
@@ -128,6 +123,17 @@ struct MobileScreensTerminalScreen: View {
             }
     }
 
+    private func connect() async {
+        guard MobileConnectionPhase.of(store) == .connected else { return }
+        access = await MobileTerminalAccess.load(store.baseURL)
+        guard access.canRead else { return }
+        await bootstrap()
+        // [chat-ui] Reconnexion (tunnel revenu) : l'écran est relu, rien ne reste figé.
+        await resync()
+    }
+
+    private var retryAction: (String, () -> Void) { ("Try again", { Task { await connect() } }) }
+
     private var subtitle: String { [thread?.title, folderName.isEmpty ? nil : folderName].compactMap { $0 }.joined(separator: " · ") }
 
     /// A terminal is on screen: a cut leaves it there.
@@ -135,38 +141,34 @@ struct MobileScreensTerminalScreen: View {
 
     private var closeTitle: String { "Close terminal \"\(label(for: terminalId ?? ""))\"?" }
 
+    /// Access check, session list, then the shell: one wait for the person, so one view and one title.
+    private var isOpening: Bool {
+        if case .checking = access { return true }
+        guard access.canRead, sessionsError == nil || terminalId != nil else { return false }
+        return terminalId == nil ? sessionsPending || access.canOperate : loading
+    }
+
     @ViewBuilder
     private var content: some View {
         if MobileReconnectRules.replacesPage(connected: MobileConnectionPhase.of(store) == .connected, loaded: screenLoaded) {
             // EnvironmentConnectionNotice si l'environnement n'est pas prêt.
             MobileScreensConnectionNotice(store: store, resource: .terminal) { store.retryConnectionNow() }
         } else if workspaceRoot == nil && thread == nil {
-            MobileScreensEmptyState(title: "Chat unavailable", detail: "This terminal route needs an active chat and workspace.")
+            FEmptyState("Chat unavailable", systemImage: "apple.terminal", message: "A terminal opens from an active chat.")
         } else if workspaceRoot == nil {
-            MobileScreensEmptyState(title: "Terminal unavailable",
-                                    detail: "This chat does not have a workspace root yet, so there is nowhere to open a shell.")
-        } else if case .checking = access {
-            MobileScreensEmptyState(title: "Checking terminal access", detail: "Waiting for this connection's permissions.")
+            FEmptyState("Terminal unavailable", systemImage: "apple.terminal", message: "This chat has no project folder.")
+        } else if isOpening {
+            FEmptyState("Opening terminal", systemImage: "apple.terminal", working: true)
         } else if !access.canRead {
             if case .failed(let error) = access {
-                MobileScreensEmptyState(title: "Could not check terminal access", detail: error)
+                FEmptyState("Couldn't check terminal access", systemImage: "exclamationmark.triangle", message: error, action: retryAction)
             } else {
-                MobileScreensEmptyState(title: "Terminal access unavailable",
-                                        detail: "This connection does not have permission to view terminals.")
+                FEmptyState("No terminal access", systemImage: "lock", message: "This connection can't view terminals.")
             }
         } else if let error = sessionsError, terminalId == nil {
-            MobileScreensEmptyState(title: "Could not load terminals", detail: error)
-        } else if sessionsPending && terminalId == nil {
-            MobileScreensEmptyState(title: "Loading terminals", detail: "Reading existing terminal sessions.")
-        } else if !access.canOperate && terminalId == nil {
-            MobileScreensEmptyState(title: "No terminal sessions",
-                                    detail: "Existing terminals will appear here when another client opens one.")
-        } else if loading || terminalId == nil {
-            VStack(spacing: 12) {
-                ProgressView().tint(MStyle.muted)
-                Text("Opening terminal…").textFont(14).foregroundStyle(MStyle.muted)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            FEmptyState("Couldn't load terminals", systemImage: "exclamationmark.triangle", message: error, action: retryAction)
+        } else if terminalId == nil {
+            FEmptyState("No open terminals", systemImage: "apple.terminal", message: "This connection can view terminals, not open them.")
         } else if let tid = terminalId {
             VStack(spacing: 0) {
                 if sessions.count > 1 { sessionTabs }
@@ -697,21 +699,6 @@ struct MobileTerminalContextSheet: View {
     }
 }
 
-/// EmptyState (titre + détail centrés).
-struct MobileScreensEmptyState: View {
-    let title: String
-    let detail: String
-    var body: some View {
-        VStack(spacing: 8) {
-            Text(title).textFont(18, weight: .bold).foregroundStyle(MStyle.fg)
-            Text(detail).textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
-        }
-        .padding(.horizontal, 40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(MStyle.screen.ignoresSafeArea())
-    }
-}
-
 // MARK: - [chat-ui] Clavier brut du terminal
 
 /// Champ texte UIKit invisible : chaque touche part tout de suite au PTY (pas de ligne à valider),
@@ -838,7 +825,7 @@ enum MobileTerminalAccess: Equatable {
             switch forced {
             case "read": return .granted(read: true, operate: false)
             case "none": return .granted(read: false, operate: false)
-            case "fail": return .failed("The environment did not answer.")
+            case "fail": return .failed("The computer did not answer.")
             default: break
             }
         }

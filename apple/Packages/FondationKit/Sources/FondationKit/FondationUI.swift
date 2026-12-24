@@ -15,8 +15,9 @@ import SwiftUI
 //   view.fPillChrome(tone:, glass:)            The same capsule around any content (a chip with a remove
 //                                              button). glass: true for a pill floating over content
 //                                              (Liquid Glass on 26, tinted fill before).
-//   FEmptyState("No chats", systemImage:,      Empty screen or list. Body: ContentUnavailableView, one
-//               message:, action: ("New chat", { }))   optional bordered action.
+//   FEmptyState("No chats", systemImage:,      Empty screen, list or panel: symbol, title, one sentence,
+//               message:, working:,            one optional action. working: true shows a spinner after
+//               prominent:, action:)           400 ms. prominent: true for a button that fills the screen.
 //   FInlineError("Couldn't load", detail:,     One line with a warning mark. The detail opens on demand,
 //                retry: { })                   Retry is optional (small prominent button).
 //   FInlineError(HumanErrors.describe(...),    Title, one-line cause, Retry, "Details" with the raw text
@@ -54,7 +55,16 @@ public enum FMetrics {
     public static let headerSize: CGFloat = 13
     /// Height of a pill.
     public static let pillHeight: CGFloat = 18
+    /// Empty state: symbol, title, sentence, height of its button.
+    public static let emptyMark: CGFloat = 28
+    public static let emptyTitle: CGFloat = 15
+    public static let emptyMessage: CGFloat = 13
+    public static let emptyAction: CGFloat = 28
     #else
+    public static let emptyMark: CGFloat = 36
+    public static let emptyTitle: CGFloat = 18
+    public static let emptyMessage: CGFloat = 15
+    public static let emptyAction: CGFloat = 44
     public static let rowMinHeight: CGFloat = 44
     public static let rowVPadding: CGFloat = 11
     /// Concentric with a 30 pt app icon (8 pt corners) set 11 pt from the edge of a 52 pt row.
@@ -162,30 +172,120 @@ public extension View {
 
 // MARK: - Empty state
 
-/// Empty screen or list: symbol, title, optional message and one optional action.
+/// Empty screen, list or panel: symbol, title, one short sentence and one optional action. The title
+/// always reads louder than the sentence under it, on every device. `working` shows a spinner in
+/// place of the symbol, and shows nothing during the first 400 ms so a short wait does not flash.
+/// `prominent` fills the button with the accent: use it when the button is what fills the screen
+/// ("New chat", "Add computer"), not for Retry or Clear filters.
 public struct FEmptyState: View {
     let title: String
     let systemImage: String
     let message: String?
+    let working: Bool
+    let prominent: Bool
     let action: (String, () -> Void)?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var waited = false
 
-    public init(_ title: String, systemImage: String, message: String? = nil, action: (String, () -> Void)? = nil) {
+    public init(_ title: String, systemImage: String, message: String? = nil, working: Bool = false,
+                prominent: Bool = false, action: (String, () -> Void)? = nil) {
         self.title = title
         self.systemImage = systemImage
         self.message = message
+        self.working = working
+        self.prominent = prominent
         self.action = action
     }
 
     public var body: some View {
-        ContentUnavailableView {
-            Label(title, systemImage: systemImage)
-        } description: {
-            if let message { Text(message) }
-        } actions: {
+        // The largest text sizes can be taller than a small screen: the button must stay reachable.
+        ViewThatFits(in: .vertical) {
+            column
+            ScrollView { column }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .opacity(working && !waited ? 0 : 1)
+        .task(id: working) {
+            waited = false
+            guard working, (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
+            waited = true
+        }
+    }
+
+    private var column: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                mark
+                    .frame(minHeight: FMetrics.emptyMark)
+                    .padding(.bottom, 12)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .textFont(FMetrics.emptyTitle, weight: .semibold)
+                    .foregroundStyle(FStyle.fg(scheme))
+                    // One step under the largest size, so that a long word is not cut in two.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility4)
+                    .accessibilityAddTraits(.isHeader)
+                if let message, !message.isEmpty {
+                    Text(message)
+                        .textFont(FMetrics.emptyMessage)
+                        .foregroundStyle(FStyle.fgMuted(scheme))
+                        .padding(.top, 4)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
             if let action {
-                Button(action.0, action: action.1).fBorderedButton()
+                FEmptyAction(action.0, prominent: prominent, action: action.1)
+                    .padding(.top, 20)
             }
         }
+        .frame(maxWidth: typeSize.isAccessibilitySize ? 480 : 300)
+        .padding(.horizontal, typeSize.isAccessibilitySize ? 8 : 24)
+        .padding(.vertical, 24)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var mark: some View {
+        if working {
+            ProgressView()
+        } else {
+            Image(systemName: systemImage)
+                .glyphFont(FMetrics.emptyMark, weight: .regular)
+                .foregroundStyle(FStyle.fgMuted(scheme))
+        }
+    }
+}
+
+/// The one button of an empty state: a capsule at one line, a rounded box when a large text wraps.
+public struct FEmptyAction: View {
+    let title: String
+    let prominent: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    public init(_ title: String, prominent: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.prominent = prominent
+        self.action = action
+    }
+
+    public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: FMetrics.emptyAction / 2, style: .circular)
+        Button(action: action) {
+            Text(title)
+                .textFont(FMetrics.emptyMessage, weight: .semibold)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 4)
+                .frame(minHeight: FMetrics.emptyAction)
+                .foregroundStyle(prominent ? FStyle.onAccent(scheme) : FStyle.fg(scheme))
+                .background(shape.fill(prominent ? FStyle.accent(scheme) : FStyle.fg(scheme).opacity(scheme == .dark ? 0.12 : 0.07)))
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
     }
 }
 

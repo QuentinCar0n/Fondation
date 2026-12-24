@@ -3,9 +3,9 @@ import SwiftUI
 import UIKit
 
 // [ios-screens] iOS NewTaskContextPickerScreens.tsx, NewTaskEnvironmentPickerRouteScreen (route
-// NewTaskEnvironment, "new/draft/environment") et la commande "Choose environment, <label>, Connected|Offline"
+// NewTaskEnvironment, "new/draft/environment") et la commande "Choose computer, <label>, Connected|Offline"
 // de la ligne de contexte du brouillon (NewTaskDraftScreen.tsx:905).
-// Écran "Environment" : sections "Pinned" / "Other environments" quand un environnement est épinglé,
+// Écran "Computer" : sections "Pinned" / "Other computers" quand un environnement est épinglé,
 // lignes radio "<titre>, <état>" (coche si choisi), "Pin <titre>" / "Unpin <titre>",
 // "Show connection details for <titre>" / "Hide connection details for <titre>", et "Reconnect now"
 // dans le détail tant que l'environnement n'est pas connecté. Choisir un environnement y bascule l'app
@@ -18,7 +18,7 @@ struct MobileScreensEnvironmentChip: View {
     private var label: String {
         (store.isConnected ? store.shell?.environment.name : nil)
             ?? envs.saved.first { $0.url == store.baseURL.absoluteString }?.label
-            ?? "Environment" // [threads-B1] NewTaskDraftScreen selectedEnvironmentLabel ?? "Environment"
+            ?? "Computer" // [threads-B1] NewTaskDraftScreen selectedEnvironmentLabel
     }
 
     var body: some View {
@@ -34,7 +34,7 @@ struct MobileScreensEnvironmentChip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Choose environment, \(label), \(store.isConnected ? "Connected" : "Offline")")
+        .accessibilityLabel("Choose computer, \(label), \(store.isConnected ? "Connected" : "Offline")")
     }
 }
 
@@ -52,7 +52,7 @@ struct MobileScreensEnvironmentPicker: View {
             VStack(alignment: .leading, spacing: 20) {
                 if !pinned.isEmpty {
                     section("Pinned", pinned)
-                    if !others.isEmpty { section("Other environments", others) }
+                    if !others.isEmpty { section("Other computers", others) }
                 } else {
                     surface(envs.saved)
                 }
@@ -60,7 +60,7 @@ struct MobileScreensEnvironmentPicker: View {
             .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 32)
         }
         .background(MStyle.screen.ignoresSafeArea())
-        .navigationTitle("Environment")
+        .navigationTitle("Computer")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { envs.syncCurrent(url: store.baseURL, label: store.isConnected ? store.shell?.environment.name : nil) }
     }

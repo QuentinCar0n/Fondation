@@ -20,6 +20,15 @@ fn tool_list(svc: &MemoryBackup) -> Value {
     if let Value::Array(a) = &mut v {
         a.extend(super::central::tools::tool_list(svc.runtime().as_ref()));
     }
+    fondation_providers::session_mcp::declare_reads(
+        &mut v,
+        &[
+            "memory_search",
+            "memory_get",
+            "memory_recent",
+            "memory_recall",
+        ],
+    );
     v
 }
 

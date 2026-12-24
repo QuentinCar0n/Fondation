@@ -14,6 +14,10 @@ const THREAD: &str = "thr_sec_a";
 
 /// A runtime with the chats `thr_sec_a` and `thr_sec_b`, and no password manager.
 fn runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
+    runtime_in(dir, RuntimeMode::Auto)
+}
+
+fn runtime_in(dir: &std::path::Path, runtime_mode: RuntimeMode) -> Arc<FondationRuntime> {
     let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(&dir.join("db")).unwrap());
     let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
@@ -33,7 +37,7 @@ fn runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
             title: "Products".into(),
             provider_instance_id: "replay".into(),
             model_id: None,
-            runtime_mode: RuntimeMode::Auto,
+            runtime_mode,
             interaction_mode: InteractionMode::Default,
             use_worktree: false,
             base_branch: None,
@@ -137,6 +141,22 @@ async fn a_request_belongs_to_the_chat_of_its_path() {
     let got: Value = serde_json::from_str(text).unwrap();
     assert!(got["secretRef"].is_string(), "{got}");
     assert!(!text.contains("typed-value") && !text.contains("made-up"));
+}
+
+/// Full access changes nothing here: the person still gives the value.
+#[tokio::test]
+async fn a_request_asks_in_full_access_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime_in(dir.path(), RuntimeMode::FullAccess);
+    let mut events = rt.events_tx.subscribe();
+    let args = json!({ "label": "Stripe API key", "reason": "Create the product" });
+    let params = json!({ "name": "request_secret", "arguments": args });
+    let (v, ()) = tokio::join!(post(&rt, "tools/call", params), async {
+        let (thread, request, _) = card(&mut events).await;
+        assert_eq!(thread, THREAD);
+        answer(&thread, &request, "typed-value");
+    });
+    assert_eq!(v["result"]["isError"], false, "{v}");
 }
 
 /// The main server has tools that wait too. The answer starts at once, and the tool still runs as

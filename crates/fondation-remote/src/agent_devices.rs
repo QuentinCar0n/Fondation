@@ -1047,12 +1047,17 @@ fn set_focus(rt: &FondationRuntime, id: &str, thread_id: &str) {
 fn tool_list() -> Value {
     let id = json!({ "type": "string", "description": "Device id from device_list." });
     let host = json!({ "type": "string", "description": "Host id from device_list (\"local\")." });
-    json!([
+    let mut list = json!([
         { "name": "device_list", "description": "List the iOS Simulators and Android Emulators this machine can open, with their state.", "inputSchema": { "type": "object", "properties": {} } },
         { "name": "device_open", "description": "Open a simulator or emulator for this thread. Pass `deviceId` and `hostId` from `device_list`. Boots it if needed and shows it in the user's Device panel. Returns the `agent-device` CLI call pinned to that device. Drive the device with that CLI.", "inputSchema": { "type": "object", "properties": { "deviceId": id, "hostId": host }, "required": ["deviceId"] } },
         { "name": "device_screenshot", "description": "Get a PNG of an open device's screen, to look at it. Interact through the agent-device CLI from device_open.", "inputSchema": { "type": "object", "properties": { "deviceId": id, "hostId": host }, "required": ["deviceId"] } },
         { "name": "device_close", "description": "End this thread's session on a device. Pass shutdown: true to also shut the simulator or emulator down.", "inputSchema": { "type": "object", "properties": { "deviceId": id, "hostId": host, "shutdown": { "type": "boolean" } }, "required": ["deviceId"] } }
-    ])
+    ]);
+    fondation_providers::session_mcp::declare_reads(
+        &mut list,
+        &["device_list", "device_screenshot"],
+    );
+    list
 }
 
 fn text_result(text: impl Into<String>, is_error: bool) -> Value {

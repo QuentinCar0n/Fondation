@@ -184,7 +184,14 @@ pub async fn rpc(rt: &Arc<FondationRuntime>, thread_id: &str, msg: Value) -> Opt
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tool_list() })),
+        "tools/list" => {
+            let mut tools = json!(tool_list());
+            fondation_providers::session_mcp::declare_reads(
+                &mut tools,
+                &["preview_status", "preview_list", "preview_snapshot"],
+            );
+            Ok(json!({ "tools": tools }))
+        }
         "tools/call" => Ok(call(rt, thread_id, &params).await),
         other => Err(json!({ "code": -32601, "message": format!("Unknown method: {other}") })),
     };

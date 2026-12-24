@@ -44,7 +44,7 @@ const CONTEXT_MAX: usize = 5_000;
 pub fn tool_list() -> Value {
     let chat = json!({ "type": "string", "description": "The chat's thread id (from chat_list)." });
     let words = json!({ "type": "string", "description": "The person's own words that ask for it, copied exactly from the message you are answering: at least three words, or all of a shorter one." });
-    json!([
+    let mut list = json!([
         {
             "name": "chat_list",
             "description": "Every chat that waits for the person, is blocked, failed, runs, is queued or finished in the last 24 hours, in all projects, with its title, project, state, since when and what it waits for.",
@@ -100,7 +100,9 @@ pub fn tool_list() -> Value {
                 "required": ["title", "task"]
             }
         }
-    ])
+    ]);
+    fondation_providers::session_mcp::declare_reads(&mut list, &["chat_list", "chat_read"]);
+    list
 }
 
 fn arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {

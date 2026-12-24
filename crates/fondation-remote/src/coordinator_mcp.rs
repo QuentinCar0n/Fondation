@@ -109,7 +109,7 @@ pub fn tool_list(rt: &FondationRuntime) -> Value {
         providers(rt)
     );
     let agent = json!({ "type": "string", "description": "The sub-agent's thread id (from agent_start or agent_status)." });
-    json!([
+    let mut list = json!([
         {
             "name": "agent_start",
             "description": "Start a sub-agent in the background on a task. It works in the same project folder, shows as a live card in this chat, and its result appears as a report card. At most 4 run at once per chat; more wait to start.",
@@ -163,7 +163,9 @@ pub fn tool_list(rt: &FondationRuntime) -> Value {
                 "required": ["request_id", "user_instruction"]
             }
         }
-    ])
+    ]);
+    fondation_providers::session_mcp::declare_reads(&mut list, &["agent_status"]);
+    list
 }
 
 fn str_arg<'a>(args: &'a Value, k: &str) -> Option<&'a str> {

@@ -47,17 +47,8 @@ fn instructions() -> String {
 }
 
 fn tool_list() -> Value {
-    let mut tools: Vec<Value> = computer_tool_specs()
-        .into_iter()
-        .chain(team_tool_specs())
-        .map(|s| {
-            json!({
-                "name": s.name,
-                "description": s.description,
-                "inputSchema": s.input_schema,
-            })
-        })
-        .collect();
+    let specs = computer_tool_specs().into_iter().chain(team_tool_specs());
+    let mut tools = super::tools::listed(specs);
     // Open loops and memory suggestions (SPEC 13.4, 13.5), after the twelve computer tools.
     tools.extend(crate::proactive::tools::tool_list());
     // The user's Mail, calendars and reminders, read on this Mac (SPEC 13.9).

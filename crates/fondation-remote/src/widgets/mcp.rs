@@ -55,7 +55,7 @@ pub fn tool_list() -> Value {
         },
         "required": ["name", "layouts"]
     });
-    json!([
+    let mut list = json!([
         {
             "name": "widget_spec",
             "description": "The Fondation widget format (JSON nodes, bindings, sources, actions, sizes). Read it before writing a widget.",
@@ -91,7 +91,17 @@ pub fn tool_list() -> Value {
             "description": "Deletes a saved widget. Only when the user asks.",
             "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }
         }
-    ])
+    ]);
+    fondation_providers::session_mcp::declare_reads(
+        &mut list,
+        &[
+            "widget_spec",
+            "widget_templates",
+            "widget_list",
+            "widget_get",
+        ],
+    );
+    list
 }
 
 fn text_result(v: &Value, is_error: bool) -> Value {

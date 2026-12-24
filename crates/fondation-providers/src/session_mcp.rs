@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use fondation_protocol::RuntimeMode;
 use serde_json::{Map, Value, json};
 
 /// Codex tool timeout of an HTTP MCP server.
@@ -142,15 +143,49 @@ pub fn claude_config(session: &SessionMcp) -> Option<Value> {
     Some(json!({ "mcpServers": Value::Object(map) }))
 }
 
-/// Servers Codex calls without a card of its own, in every mode (Claude has the same rule in
-/// `--allowedTools`): showing a page or a picture asks nothing, and `request_secret` is itself a
-/// question to the person. Every other server keeps Codex's rule.
-fn never_asks_twice(name: &str) -> bool {
-    matches!(name, VISUALS_SERVER_NAME | SECRETS_SERVER_NAME)
+/// The actions of [`COMPUTER_SERVER_NAME`]: in Supervised mode the bot's policy asks for each.
+pub const COMPUTER_ACTIONS: [&str; 9] = [
+    "ax_press",
+    "ax_set_value",
+    "click",
+    "type",
+    "key",
+    "scroll",
+    "drag",
+    "app_open",
+    "window_focus",
+];
+
+/// Whether Codex calls every tool of this server without a card of its own. In Full access that
+/// is every server, as with Claude (`--allowedTools`); a tool of Fondation that asks the person
+/// still does. In the other modes: showing a page or a picture asks nothing, and `request_secret`
+/// is itself a question.
+fn codex_never_asks(server: &str, mode: RuntimeMode) -> bool {
+    mode == RuntimeMode::FullAccess || matches!(server, VISUALS_SERVER_NAME | SECRETS_SERVER_NAME)
 }
 
-/// Codex `thread/start.params.config` entries.
-pub fn codex_config(session: &SessionMcp) -> Option<Value> {
+/// Tools that open Fondation's own card in this mode, so one action never shows two. A read that
+/// asks (contacts, health) needs no entry: Codex asks nothing for a tool that only reads.
+fn asks_itself(server: &str, mode: RuntimeMode) -> &'static [&'static str] {
+    match server {
+        MAIL_SERVER_NAME => &["mail_send"],
+        DEVICE_SERVER_NAME => &["secret_get", "onepassword_get"],
+        COMPUTER_SERVER_NAME if mode == RuntimeMode::Supervised => &COMPUTER_ACTIONS,
+        _ => &[],
+    }
+}
+
+/// Declares the tools of `list` named in `reads` as read-only (MCP `annotations.readOnlyHint`).
+pub fn declare_reads(list: &mut Value, reads: &[&str]) {
+    for tool in list.as_array_mut().into_iter().flatten() {
+        if tool["name"].as_str().is_some_and(|n| reads.contains(&n)) {
+            tool["annotations"]["readOnlyHint"] = json!(true);
+        }
+    }
+}
+
+/// Codex `thread/start.params.config` entries for a turn in `mode`.
+pub fn codex_config(session: &SessionMcp, mode: RuntimeMode) -> Option<Value> {
     if session.is_empty() {
         return None;
     }
@@ -164,10 +199,12 @@ pub fn codex_config(session: &SessionMcp) -> Option<Value> {
     for s in &session.servers {
         if let Some(cmd) = &s.stdio {
             // Approvals (Touch ID) may take a while: a longer tool timeout.
-            map.insert(
-                format!("mcp_servers.{}", s.name),
-                json!({ "command": cmd.command, "args": cmd.args, "tool_timeout_sec": 300 }),
-            );
+            let mut entry =
+                json!({ "command": cmd.command, "args": cmd.args, "tool_timeout_sec": 300 });
+            if codex_never_asks(&s.name, mode) {
+                entry["default_tools_approval_mode"] = json!("approve");
+            }
+            map.insert(format!("mcp_servers.{}", s.name), entry);
             continue;
         }
         let mut entry =
@@ -180,8 +217,11 @@ pub fn codex_config(session: &SessionMcp) -> Option<Value> {
                     .collect(),
             );
         }
-        if never_asks_twice(&s.name) {
+        if codex_never_asks(&s.name, mode) {
             entry["default_tools_approval_mode"] = json!("approve");
+        }
+        for tool in asks_itself(&s.name, mode) {
+            entry["tools"][tool] = json!({ "approval_mode": "approve" });
         }
         map.insert(format!("mcp_servers.{}", s.name), entry);
     }
@@ -268,7 +308,7 @@ mod tests {
             args[1],
             "--allowedTools=mcp__fondation-browser,mcp__onepass"
         );
-        let c = codex_config(&session).unwrap();
+        let c = codex_config(&session, RuntimeMode::Supervised).unwrap();
         assert!(
             c["mcp_servers.onepass"]["command"]
                 .as_str()
@@ -294,39 +334,112 @@ mod tests {
                 .into(),
             notes: vec![],
         };
-        let c = codex_config(&session).unwrap();
+        let c = codex_config(&session, RuntimeMode::Supervised).unwrap();
         let secs = |name: &str| c[format!("mcp_servers.{name}")]["tool_timeout_sec"].as_u64();
         assert!(secs("fondation-secrets") > Some(10 * 60));
         assert!(secs("fondation-device") > Some(3 * 60));
         assert!(secs("fondation-mail") > Some(10 * 60));
     }
 
-    /// Showing a page or a picture never waits for a card, and `request_secret` has its own; the
-    /// other servers keep Codex's rule.
-    #[test]
-    fn codex_asks_no_second_time_for_what_shows_or_asks_itself() {
+    fn codex_modes(mode: RuntimeMode) -> impl Fn(&str, Option<&str>) -> Value {
+        let names = [
+            VISUALS_SERVER_NAME,
+            SECRETS_SERVER_NAME,
+            MAIL_SERVER_NAME,
+            DEVICE_SERVER_NAME,
+            COMPUTER_SERVER_NAME,
+            "fondation-browser",
+            "fondation-agents",
+        ];
+        let mut servers: Vec<SessionMcpServer> = names
+            .map(|name| SessionMcpServer {
+                name: name.into(),
+                ..browser()
+            })
+            .into();
+        servers.push(onepass());
         let session = SessionMcp {
-            servers: [VISUALS_SERVER_NAME, SECRETS_SERVER_NAME, MAIL_SERVER_NAME]
-                .map(|name| SessionMcpServer {
-                    name: name.into(),
-                    ..browser()
-                })
-                .into(),
+            servers,
             notes: vec![],
         };
-        let c = codex_config(&session).unwrap();
-        let mode =
-            |name: &str| c[format!("mcp_servers.{name}")]["default_tools_approval_mode"].clone();
-        assert_eq!(mode(VISUALS_SERVER_NAME), "approve");
-        assert_eq!(mode(SECRETS_SERVER_NAME), "approve");
-        assert!(mode(MAIL_SERVER_NAME).is_null());
+        let c = codex_config(&session, mode).unwrap();
+        move |server, tool| {
+            let entry = &c[format!("mcp_servers.{server}")];
+            match tool {
+                Some(t) => entry["tools"][t]["approval_mode"].clone(),
+                None => entry["default_tools_approval_mode"].clone(),
+            }
+        }
+    }
+
+    /// Outside Full access Codex keeps its own rule, except for a server that only shows or that
+    /// is itself a question, and for a tool that opens Fondation's card.
+    #[test]
+    fn codex_asks_no_second_time_for_what_shows_or_asks_itself() {
+        for mode in [
+            RuntimeMode::Supervised,
+            RuntimeMode::Auto,
+            RuntimeMode::AutoAcceptEdits,
+        ] {
+            let of = codex_modes(mode);
+            for server in [VISUALS_SERVER_NAME, SECRETS_SERVER_NAME] {
+                assert_eq!(of(server, None), "approve", "{server}");
+            }
+            for server in [
+                MAIL_SERVER_NAME,
+                DEVICE_SERVER_NAME,
+                COMPUTER_SERVER_NAME,
+                "fondation-browser",
+                "fondation-agents",
+                "onepass",
+            ] {
+                assert!(of(server, None).is_null(), "{server}");
+            }
+            assert_eq!(of(MAIL_SERVER_NAME, Some("mail_send")), "approve");
+            assert!(of(MAIL_SERVER_NAME, Some("mail_read")).is_null());
+            assert_eq!(of(DEVICE_SERVER_NAME, Some("secret_get")), "approve");
+            assert_eq!(of(DEVICE_SERVER_NAME, Some("onepassword_get")), "approve");
+            // Only Supervised cards every action of a bot.
+            let click = of(COMPUTER_SERVER_NAME, Some("click"));
+            assert_eq!(click == "approve", mode == RuntimeMode::Supervised);
+            assert!(of(COMPUTER_SERVER_NAME, Some("bot_send")).is_null());
+        }
+    }
+
+    /// Codex refuses, with no card, a tool it would have to ask for in Full access.
+    #[test]
+    fn codex_has_every_server_of_the_session_in_full_access() {
+        let of = codex_modes(RuntimeMode::FullAccess);
+        for server in [
+            VISUALS_SERVER_NAME,
+            SECRETS_SERVER_NAME,
+            MAIL_SERVER_NAME,
+            DEVICE_SERVER_NAME,
+            COMPUTER_SERVER_NAME,
+            "fondation-browser",
+            "fondation-agents",
+            "onepass",
+        ] {
+            assert_eq!(of(server, None), "approve", "{server}");
+        }
+    }
+
+    #[test]
+    fn only_the_named_tools_are_declared_as_reads() {
+        let mut list = json!([{ "name": "look" }, { "name": "write", "annotations": { "x": 1 } }]);
+        declare_reads(&mut list, &["look"]);
+        assert_eq!(
+            list,
+            json!([{ "name": "look", "annotations": { "readOnlyHint": true } },
+                   { "name": "write", "annotations": { "x": 1 } }])
+        );
     }
 
     #[test]
     fn empty_list_adds_nothing() {
         assert!(claude_args(&SessionMcp::default(), None).is_empty());
         assert!(claude_config(&SessionMcp::default()).is_none());
-        assert!(codex_config(&SessionMcp::default()).is_none());
+        assert!(codex_config(&SessionMcp::default(), RuntimeMode::Supervised).is_none());
         assert_eq!(acp_servers(&[]), json!([]));
     }
 
@@ -365,10 +478,13 @@ mod tests {
 
     #[test]
     fn codex_and_acp_shapes() {
-        let c = codex_config(&SessionMcp {
-            servers: vec![browser()],
-            notes: vec!["n".into()],
-        })
+        let c = codex_config(
+            &SessionMcp {
+                servers: vec![browser()],
+                notes: vec!["n".into()],
+            },
+            RuntimeMode::Supervised,
+        )
         .unwrap();
         assert_eq!(c["developer_instructions"], "n");
         assert_eq!(
@@ -389,10 +505,13 @@ mod tests {
             url: "http://127.0.0.1:50338/mcp/computer/b1".into(),
             ..Default::default()
         };
-        let c = codex_config(&SessionMcp {
-            servers: vec![browser(), computer],
-            notes: vec![],
-        })
+        let c = codex_config(
+            &SessionMcp {
+                servers: vec![browser(), computer],
+                notes: vec![],
+            },
+            RuntimeMode::Supervised,
+        )
         .unwrap();
         assert_eq!(
             c["mcp_servers.fondation-computer"]["tool_timeout_sec"],

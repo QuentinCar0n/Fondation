@@ -422,7 +422,7 @@ pub fn codex_thread_open(req: &TurnRequest, model: &str, resume: bool) -> Value 
             RuntimeMode::Supervised => "untrusted",
         }
     });
-    if let Some(cfg) = session_mcp::codex_config(&req.session_mcp) {
+    if let Some(cfg) = session_mcp::codex_config(&req.session_mcp, req.runtime_mode) {
         params["config"] = cfg;
     }
     let method = match (resume, req.provider_session_id.as_deref()) {

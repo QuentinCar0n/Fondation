@@ -54,6 +54,10 @@ struct Rig {
 
 impl Rig {
     fn new(thread: &str) -> Self {
+        Self::in_mode(thread, RuntimeMode::Auto)
+    }
+
+    fn in_mode(thread: &str, runtime_mode: RuntimeMode) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
         let store = Arc::new(FondationStore::open(&dir.path().join("db")).unwrap());
@@ -90,7 +94,7 @@ impl Rig {
             title: "Mail".into(),
             provider_instance_id: "replay".into(),
             model_id: None,
-            runtime_mode: RuntimeMode::Auto,
+            runtime_mode,
             interaction_mode: InteractionMode::Default,
             use_worktree: false,
             base_branch: None,
@@ -204,6 +208,20 @@ async fn a_yes_after_a_minute_is_sent_and_reported() {
     let (answer, ()) = tokio::join!(text(response), async {
         let card = rig.card().await;
         tokio::time::sleep(Duration::from_secs(180)).await;
+        rig.allow(&card).unwrap();
+    });
+    assert_eq!(answer, SENT);
+    assert_eq!(rig.sent(), 1);
+}
+
+/// Full access changes nothing here: a message leaves only after the person's yes.
+#[tokio::test(start_paused = true)]
+async fn a_message_asks_in_full_access_too() {
+    let rig = Rig::in_mode("thr_mail_full", RuntimeMode::FullAccess);
+    let call = rig.call("Thursday");
+    let (answer, ()) = tokio::join!(async { text(call.await).await }, async {
+        let card = rig.card().await;
+        assert_eq!(rig.sent(), 0);
         rig.allow(&card).unwrap();
     });
     assert_eq!(answer, SENT);

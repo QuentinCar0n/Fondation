@@ -198,6 +198,23 @@ pub fn computer_tool_specs() -> Vec<ToolSpec> {
     ]
 }
 
+/// The specs as `tools/list` gives them; the reads of the screen say that they only read.
+pub(crate) fn listed(specs: impl Iterator<Item = ToolSpec>) -> Vec<Value> {
+    specs
+        .map(|s| {
+            let mut tool = json!({
+                "name": s.name,
+                "description": s.description,
+                "inputSchema": s.input_schema,
+            });
+            if !crate::policy::is_action(tool["name"].as_str().unwrap_or_default()) {
+                tool["annotations"] = json!({ "readOnlyHint": true });
+            }
+            tool
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,5 +310,34 @@ mod tests {
             spec("click").input_schema["properties"]["button"]["enum"],
             serde_json::json!(["left", "right"])
         );
+    }
+
+    /// Codex adds no card of its own for these tools in Supervised mode: the policy must ask for
+    /// each, and know no other action.
+    #[test]
+    fn supervised_asks_for_every_action_codex_leaves_to_the_policy() {
+        use crate::{BotMode, ComputerCall, ComputerState, Decision, decide, is_action};
+        use fondation_providers::session_mcp::COMPUTER_ACTIONS;
+        let mut supervised = crate::test_support::test_bot("b1", "t1");
+        supervised.mode = BotMode::Supervised;
+        for tool in COMPUTER_ACTIONS {
+            let call = ComputerCall {
+                tool: tool.into(),
+                args: json!({ "keys": "a" }),
+                target_app: Some("com.apple.Notes".into()),
+                ..Default::default()
+            };
+            let decision = decide(&supervised, &call, &ComputerState::default());
+            assert_eq!(decision, Decision::AskCard, "{tool}");
+        }
+        let mut specs: Vec<String> = computer_tool_specs()
+            .iter()
+            .map(|s| s.name.to_string())
+            .filter(|n| is_action(n))
+            .collect();
+        specs.sort();
+        let mut named = COMPUTER_ACTIONS.map(String::from).to_vec();
+        named.sort();
+        assert_eq!(specs, named);
     }
 }

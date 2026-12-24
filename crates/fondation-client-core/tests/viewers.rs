@@ -249,6 +249,9 @@ async fn a_device_shows_pictures_until_the_video_runs() {
                 if !first {
                     let off = r#"{"type":"unavailable","reason":"asleep"}"#;
                     let _ = ws.send(Message::Text(off.into())).await;
+                    // Closed once it was read: a cut at once may take the last words with it.
+                    let left = async { while ws.recv().await.is_some_and(|m| m.is_ok()) {} };
+                    let _ = tokio::time::timeout(std::time::Duration::from_millis(500), left).await;
                     return;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(300)).await;

@@ -396,7 +396,8 @@ mod tests {
     /// Every field name the daemon can send in a kind is a field here, or listed as raw only.
     #[test]
     fn no_field_of_the_protocol_is_forgotten() {
-        let source = include_str!("../../fondation-protocol/src/lib.rs");
+        // A checkout on Windows may have "\r\n" at the end of the lines.
+        let source = include_str!("../../fondation-protocol/src/lib.rs").replace("\r\n", "\n");
         let start = source.find("pub enum TurnItemKind {").unwrap();
         let body = &source[start..start + source[start..].find("\n}\n").unwrap()];
         let known = include_str!("item_details.rs");

@@ -189,6 +189,10 @@ public sealed class SurfacesTests : IDisposable
         Assert.Single(app.Core.Made);
         Assert.Equal("thr_new1", app.Core.Turns[^1].threadId);
 
+        // What comes in the side chat shows by itself.
+        app.Core.Give("thr_new1", new Core.TimelineEntry("m1", 1, TimelineRole.User, "why this library?", false));
+        await Until(() => model.HasMessages);
+
         app.Core.TurnFailure = "The model is gone";
         model.SetText("again");
         await model.SendAsync();

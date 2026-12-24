@@ -17,6 +17,7 @@ namespace Fondation.App.Shell;
 internal sealed partial class PanelTabStrip : UserControl
 {
     private const string Blank = "";
+    private const double ArrowsWidth = 46;
     private readonly AppServices services;
     private readonly ShellViewModel shell;
     private readonly StackPanel tabs = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
@@ -25,6 +26,7 @@ internal sealed partial class PanelTabStrip : UserControl
     private readonly SoftButton left, right, add;
     private readonly Dictionary<string, SoftButton> chips = [];
     private bool renaming;
+    private string drawn = "";
     private int target;
 
     public PanelTabStrip(AppServices services)
@@ -58,8 +60,11 @@ internal sealed partial class PanelTabStrip : UserControl
 
     private void Overflow()
     {
-        var over = tabs.ActualWidth > scroller.ActualWidth + 1 && scroller.ActualWidth > 0;
+        // The last tab must come out from under the arrows: room for them at the end.
+        var over = tabs.ActualWidth - tabs.Padding.Right > scroller.MaxWidth + 1 && scroller.MaxWidth > 0;
         arrows.Shown(over);
+        var room = over ? ArrowsWidth : 0;
+        if (tabs.Padding.Right != room) tabs.Padding = new Thickness(0, 0, room, 0);
         if (!over) return;
         left.IsEnabled = scroller.HorizontalOffset > 1;
         right.IsEnabled = scroller.HorizontalOffset < scroller.ScrollableWidth - 1;
@@ -76,7 +81,7 @@ internal sealed partial class PanelTabStrip : UserControl
     private void Reveal(FrameworkElement tab, int side)
     {
         var start = tab.TransformToVisual(tabs).TransformPoint(default).X;
-        var end = start + tab.ActualWidth + (arrows.Visibility == Visibility.Visible ? arrows.ActualWidth : 0);
+        var end = start + tab.ActualWidth + tabs.Padding.Right;
         double at = scroller.HorizontalOffset, width = scroller.ActualWidth;
         if (side < 0 || (side == 0 && start < at)) at = start;
         else if (side > 0 || end > at + width) at = Math.Max(0, end - width);
@@ -89,6 +94,10 @@ internal sealed partial class PanelTabStrip : UserControl
     {
         var panel = shell.Panel;
         add.Tip(services.Keys.WithHint(Texts.Panel_NewTab, "rightPanel.new"));
+        // The chips are made again only when one of them says something else.
+        var state = $"{string.Join('|', panel.Tabs.Select(LabelOf))} {string.Join('|', panel.Tabs)} {panel.Active} {panel.BlankShown} {panel.BlankActive} {renaming}";
+        if (state == drawn) return;
+        drawn = state;
         var focused = chips.Values.Any(c => c.FocusState != FocusState.Unfocused);
         chips.Clear();
         tabs.Children.Clear();
@@ -101,11 +110,13 @@ internal sealed partial class PanelTabStrip : UserControl
         var active = panel.BlankActive ? Blank : panel.Active;
         if (!chips.TryGetValue(active, out var now)) return;
         target = tabs.Children.IndexOf((UIElement)now.Parent);
-        DispatcherQueue.TryEnqueue(() =>
+        now.Loaded += (_, _) =>
         {
-            if (now.IsLoaded) Reveal((FrameworkElement)now.Parent, 0);
-            if (focused && now.IsLoaded) now.Focus(FocusState.Programmatic);
-        });
+            Overflow();
+            scroller.UpdateLayout();
+            Reveal((FrameworkElement)now.Parent, 0);
+            if (focused) now.Focus(FocusState.Programmatic);
+        };
     }
 
     private Grid Surface(SurfaceSpec s, int index, PanelTabs panel)
@@ -151,7 +162,7 @@ internal sealed partial class PanelTabStrip : UserControl
         {
             MinHeight = 28, CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 0, 26, 0), ContextFlyout = menu,
             Content = Kit.Row(4, new Border { Width = 16, Height = 16, Child = Kit.Icon(icon, 12, ink) }, field is null ? Kit.Text(title, 12, ink) : null),
-        }.Colors(active ? "FgActiveTab" : null, active ? "FgActiveTab" : "Fg04").Does(choose).Named(title, "fd.panel.tab." + id).State(active ? Texts.Question_Selected : "");
+        }.Colors(active ? "FgActiveTab" : null, active ? "FgActiveTab" : "Fg04").Does(choose).Named(title, "fd.panel.tab." + id).State(active ? Texts.Question_Selected : "").Chosen(active);
         chips[key] = tab;
         var name = Texts.Panel_CloseTab.Fill(("title", title));
         var cross = SoftButton.OfIcon(AppIcon.CloseTab, name, close, 16, 9).Named(name, "fd.panel.tabClose." + id)

@@ -24,17 +24,11 @@ internal sealed partial class DetailsButton : UserControl
             button.Background = model.Shown ? Tokens.Brush("FgActive") : Tokens.Clear;
             button.State(model.Shown ? Texts.Question_Selected : "");
         }
-        this.While(() => { model.Changed += Draw; Draw(); }, () => model.Changed -= Draw);
+        this.While(() => { Current = this; model.Changed += Draw; Draw(); }, () => model.Changed -= Draw);
     }
 
     /// <summary>Where the card hangs while the panel is open.</summary>
     public static FrameworkElement? Current { get; private set; }
-
-    protected override void OnApplyTemplate()
-    {
-        base.OnApplyTemplate();
-        Current = this;
-    }
 }
 
 /// <summary>

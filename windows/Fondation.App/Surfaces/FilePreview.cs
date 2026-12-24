@@ -38,7 +38,7 @@ internal sealed partial class FilePreview : UserControl
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
         find = new TextBox { PlaceholderText = Texts.Files_Find, FontSize = 12.5, BorderThickness = new Thickness(0), Background = Tokens.Clear, MinHeight = 0, Padding = new Thickness(0, 5, 0, 5), VerticalAlignment = VerticalAlignment.Center }.Named(Texts.Files_Find, "fd.files.find");
-        foreach (var key in new[] { "TextControlBackgroundPointerOver", "TextControlBackgroundFocused" }) find.Resources[key] = Tokens.Clear;
+        find.Bare();
         find.TextChanged += (_, _) => Search(0);
         find.PreviewKeyDown += (_, e) =>
         {
@@ -63,7 +63,7 @@ internal sealed partial class FilePreview : UserControl
             else return;
             e.Handled = true;
         };
-        this.While(() => { model.FileChanged += Draw; model.PlaceAsked += Go; Draw(); }, () => { model.FileChanged -= Draw; model.PlaceAsked -= Go; });
+        this.While(() => { model.FileChanged += Draw; Draw(); }, () => model.FileChanged -= Draw);
     }
 
     private void Draw()
@@ -78,7 +78,12 @@ internal sealed partial class FilePreview : UserControl
         head.Content = Head(f, state);
         if (!state.canFind) bar.Shown(false);
         var now = (f, state.pane, model.Wrap);
-        if (drawn == now) return;
+        if (drawn != now) Body(f, state, now);
+        if (model.TakePlace() is { } place) Go(place.Text, place.Line);
+    }
+
+    private void Body(OpenFile f, FilePreviewState state, (OpenFile, FilePane, bool) now)
+    {
         if (drawn.File?.Text != f.Text || drawn.File?.Path != f.Path) source = null;
         drawn = now;
         (lines, editor) = (null, null);
@@ -189,7 +194,7 @@ internal sealed partial class FilePreview : UserControl
                 return Kit.Column(6, Kit.Icon(AppIcon.File, 20, "TextMuted"), what, Center(state.binaryNote)).With(c => c.VerticalAlignment = VerticalAlignment.Center).Id("fd.files.binary");
             case FilePane.Editor: return editor = Editor(f);
             case FilePane.Mermaid: return Scroll(new MermaidView(f.Text, context, 13));
-            case FilePane.Html: return ClosedWebView.Of(f.Text, services).Named(f.Path, "fd.files.page");
+            case FilePane.Html: return ClosedWebView.Of(f.Text, services).With(w => w.DefaultBackgroundColor = Microsoft.UI.Colors.White).Named(f.Path, "fd.files.page");
             case FilePane.Csv: return Table(f.Text);
             case FilePane.Markdown: return Scroll(new MarkdownView(context, services.Theme.TextSize(14)).With(m => m.Set(f.Text))).Id("fd.files.markdown");
             default:
@@ -208,7 +213,7 @@ internal sealed partial class FilePreview : UserControl
             Text = f.Text, AcceptsReturn = true, IsSpellCheckEnabled = false, TextWrapping = TextWrapping.NoWrap, FontFamily = Families.Mono, FontSize = 12, BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(0), Background = Tokens.Clear, Padding = new Thickness(12, 8, 12, 8), VerticalAlignment = VerticalAlignment.Stretch,
         }.Named(f.Path, "fd.files.editor");
-        foreach (var key in new[] { "TextControlBackgroundPointerOver", "TextControlBackgroundFocused" }) box.Resources[key] = Tokens.Clear;
+        box.Bare();
         ScrollViewer.SetHorizontalScrollBarVisibility(box, ScrollBarVisibility.Auto);
         ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
         box.Loaded += (_, _) => box.Focus(FocusState.Programmatic);

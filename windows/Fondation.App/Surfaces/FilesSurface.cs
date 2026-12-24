@@ -29,7 +29,7 @@ internal sealed partial class FilesSurface : GroupView
     private readonly Border foot = new() { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 14), IsHitTestVisible = false };
     private readonly FilePreview preview;
     private List<FileTreeRow> rows = [];
-    private string? said;
+    private string? said, shown;
     private bool writing;
 
     public FilesSurface(AppServices services, FilesModel model)
@@ -40,7 +40,7 @@ internal sealed partial class FilesSurface : GroupView
         VerticalContentAlignment = VerticalAlignment.Stretch;
         preview = new FilePreview(services, model, HostMenu);
         field = new TextBox { FontSize = 13, BorderThickness = new Thickness(0), Background = Tokens.Clear, MinHeight = 0, Padding = new Thickness(0, 6, 0, 6), VerticalAlignment = VerticalAlignment.Center };
-        foreach (var key in new[] { "TextControlBackgroundPointerOver", "TextControlBackgroundFocused" }) field.Resources[key] = Tokens.Clear;
+        field.Bare();
         field.TextChanged += (_, _) => { if (!writing) _ = model.SetQueryAsync(field.Text); };
         field.PreviewKeyDown += (_, e) =>
         {
@@ -88,6 +88,11 @@ internal sealed partial class FilesSurface : GroupView
         note.Content = view.message is not { } message || model.ProjectId is null ? null
             : Kit.Row(8, view.loading ? new ProgressRing { Width = 14, Height = 14, MinWidth = 0, MinHeight = 0 } : null, Kit.Text(message, 13, "TextMuted")).With(r => r.HorizontalAlignment = HorizontalAlignment.Center);
 
+        if (model.File is null && model.Searches) results.Content = Results();
+        Foot();
+        var now = model.File is not null ? model.Beside ? "beside" : "file" : model.Searches ? "results" : "tree";
+        if (now == shown) return;
+        shown = now;
         body.Children.Clear();
         body.ColumnDefinitions.Clear();
         Grid.SetColumn(preview, 0);
@@ -104,9 +109,7 @@ internal sealed partial class FilesSurface : GroupView
             }
             body.Children.Add(preview);
         }
-        else if (model.Searches) { results.Content = Results(); body.Children.Add(results); }
-        else body.Children.Add(treeHost);
-        Foot();
+        else body.Children.Add(model.Searches ? results : treeHost);
     }
 
     /// <summary>"Could not read file" for a moment, or "Checking file access..." while a file does not come.</summary>
@@ -135,7 +138,7 @@ internal sealed partial class FilesSurface : GroupView
         var mark = r.icon is { } icon ? IconOf(icon) : Kit.Icon(r.open ? AppIcon.FolderOpen : AppIcon.FolderClosed, 11, "TextMuted");
         var line = Kit.Line(6, ("14", mark.With(m => m.HorizontalAlignment = HorizontalAlignment.Center)), ("*", Kit.Text(r.name, 13, r.dimmed ? "TextMuted" : "Text"))).With(g => g.Padding = new Thickness(left, 0, 12, 0));
         var row = SoftButton.OfRow(line, () => { if (r.isDir) model.Toggle(r.path); else _ = model.OpenAsync(r.path); }, RowHeight, 0).Named(r.name, "fd.files.row").State(r.isDir ? r.open ? Texts.Setting_Expanded : Texts.Setting_Collapsed : r.selected ? Texts.Question_Selected : "");
-        if (r.selected) row.Background = Tokens.Brush("Pill");
+        if (r.selected) row.Chosen(true).Background = Tokens.Brush("Pill");
         row.Height = RowHeight;
         AutomationProperties.SetLevel(row, (int)r.depth + 1);
         Menu(row, r.path, r.isDir);

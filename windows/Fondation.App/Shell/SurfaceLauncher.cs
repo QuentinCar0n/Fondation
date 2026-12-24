@@ -1,5 +1,6 @@
 using Fondation.App.Controls;
 using Fondation.App.Navigation;
+using Fondation.App.Surfaces;
 using Fondation.App.Theme;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -91,7 +92,7 @@ internal sealed partial class SurfaceLauncher : GroupView
 
     private void Light()
     {
-        foreach (var (id, row) in rows) row.Background = id == highlight ? Tokens.Brush("Fg", 0.07) : Tokens.Clear;
+        foreach (var (id, row) in rows) row.Chosen(id == highlight).Background = id == highlight ? Tokens.Brush("Fg", 0.07) : Tokens.Clear;
     }
 
     private void Open(string id)

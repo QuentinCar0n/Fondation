@@ -37,7 +37,7 @@ internal sealed partial class SideChatSurface : GroupView
         {
             FontSize = 14, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(0), Background = Tokens.Clear, MinHeight = 24, MaxHeight = 126, Padding = new Thickness(0, 2, 0, 2),
         };
-        foreach (var key in new[] { "TextControlBackgroundPointerOver", "TextControlBackgroundFocused" }) field.Resources[key] = Tokens.Clear;
+        field.Bare();
         field.TextChanged += (_, _) => { var text = field.Text.Replace("\r\n", "\n").Replace('\r', '\n'); if (text != model.Text) model.SetText(text); };
         field.PreviewKeyDown += (_, e) =>
         {
@@ -47,7 +47,7 @@ internal sealed partial class SideChatSurface : GroupView
         };
         var attach = SoftButton.OfIcon(AppIcon.Attach, Texts.Side_Attach, () => _ = AttachAsync(), 24, 14, "TextMuted").Id("fd.side.attach");
         send = new SoftButton { Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Content = Kit.Icon(AppIcon.Send, 14, "TextStrong") }.Colors("Pill", "Fg06").Does(() => _ = model.SendAsync()).Tip(Texts.Side_Send).Named(Texts.Side_Send, "fd.side.send");
-        var composer = Kit.Box(Kit.Column(8, field, new AttachmentChips(services, model.Files), Kit.Line(6, ("Auto", attach), ("Auto", ring), ("*", null), ("Auto", send))), "ComposerBg", "ComposerBorder", 14, new Thickness(12));
+        var composer = Kit.Box(Kit.Column(8, field, new AttachmentChips(services, model.Files), Kit.Line(6, ("Auto", attach), ("Auto", ring), ("*", new Border()), ("Auto", send))), "ComposerBg", "ComposerBorder", 14, new Thickness(12));
 
         var timeline = new TimelineView(services, model.Page) { BottomInset = 0 };
         timeline.SizeChanged += (_, e) => { timeline.ColumnLeft = 16; timeline.ColumnWidth = Math.Max(0, e.NewSize.Width - 32); };

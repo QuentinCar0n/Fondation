@@ -293,5 +293,5 @@ public sealed class DetailsModel
     internal IReadOnlyList<ThreadView> SideChats => [.. Children.Where(t => t.isSideChat)];
 
     /// <summary>The last list of steps the agent wrote.</summary>
-    internal IReadOnlyList<PlanStep> Tasks => app.Shell.ThreadId is { } id && app.Core.Timeline(id).LastOrDefault(i => i.Type == "todo_list")?.Card is TimelineCard.Plan p ? p.plan.steps : [];
+    internal IReadOnlyList<PlanStep> Tasks => app.Shell.Thread.Rows.LastOrDefault(r => r.Item?.Card is TimelineCard.Plan)?.Item?.Card is TimelineCard.Plan p ? p.plan.steps : [];
 }

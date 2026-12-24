@@ -26,6 +26,8 @@ internal sealed partial class TerminalSurface : UserControl
     private readonly TerminalsModel model;
     private readonly Dictionary<string, TerminalPane> panes = [];
     private readonly Grid host = new();
+    private readonly Border side = new();
+    private string laid = "";
 
     public TerminalSurface(AppServices services, TerminalsModel model)
     {
@@ -75,8 +77,18 @@ internal sealed partial class TerminalSurface : UserControl
     private void Draw()
     {
         var group = model.Group;
+        // The panes stay where they are, with their keyboard, while only the active one changes.
+        var now = $"{group.stacked && group.ids.Count > 1} {string.Join(' ', group.ids)}";
+        if (now == laid && group.ids.Count > 0)
+        {
+            if (group.ids.Count == 1) return;
+            foreach (var id in group.ids) panes[id].Frame(group.active == id);
+            side.Child = List(group, model.View);
+            return;
+        }
+        laid = now;
         foreach (var gone in panes.Keys.Except(group.ids).ToList()) panes.Remove(gone);
-        foreach (var p in panes.Values) (p.Parent as Panel)?.Children.Remove(p);
+        foreach (var p in panes.Values.Cast<FrameworkElement>().Append(side)) (p.Parent as Panel)?.Children.Remove(p);
         host.Children.Clear();
         host.RowDefinitions.Clear();
         host.ColumnDefinitions.Clear();
@@ -90,7 +102,7 @@ internal sealed partial class TerminalSurface : UserControl
             host.Children.Add(Kit.Box(Cluster(), "Canvas", "Border", 6).With(b => { b.HorizontalAlignment = HorizontalAlignment.Right; b.VerticalAlignment = VerticalAlignment.Top; b.Margin = new Thickness(8); }));
             return;
         }
-        var view = model.View;
+        side.Child = List(group, model.View);
         var layout = new Grid();
         for (var i = 0; i < group.ids.Count; i++)
         {
@@ -100,7 +112,7 @@ internal sealed partial class TerminalSurface : UserControl
             else { layout.ColumnDefinitions.Add(new()); Grid.SetColumn(pane, i); Grid.SetRow(pane, 0); }
             layout.Children.Add(pane);
         }
-        host.Children.Add(Kit.Line(6, ("*", layout), ("144", List(group, view))).With(g => g.Padding = new Thickness(6)));
+        host.Children.Add(Kit.Line(6, ("*", layout), ("144", side)).With(g => g.Padding = new Thickness(6)));
     }
 
     private StackPanel Empty()
@@ -135,7 +147,7 @@ internal sealed partial class TerminalSurface : UserControl
             var (id, on) = (group.ids[i], group.active == group.ids[i]);
             var row = SoftButton.OfRow(Kit.Row(6, Kit.Icon(AppIcon.Terminal, 12, on ? "TextStrong" : "TextMuted"), Kit.Text(view.names[i], 12, on ? "TextStrong" : "TextMuted")).With(r => r.Padding = new Thickness(6, 0, 6, 0)), () => { model.Activate(id); TakeFocus(); }, 24, 6)
                 .Named(view.names[i], "fd.terminal.row").State(on ? Texts.Question_Selected : "");
-            if (on) row.Background = Tokens.Brush("Pill");
+            if (on) row.Chosen(true).Background = Tokens.Brush("Pill");
             var menu = new MenuFlyout
             {
                 Items =
@@ -150,7 +162,7 @@ internal sealed partial class TerminalSurface : UserControl
         {
             Background = Tokens.Brush("Fg", 0.03), BorderBrush = Tokens.Brush("Border", 0.7), BorderThickness = new Thickness(1),
             Child = Kit.Column(0, Cluster().With(c => { c.HorizontalAlignment = HorizontalAlignment.Right; c.Height = 22; }), Kit.Rule("Border"),
-                Kit.Row(6, Rows.Symbol(group.stacked ? "rectangle.split.1x2" : "rectangle.split.2x1", 12, "TextMuted"), Kit.Text(view.layout, 11, "TextMuted")).Pad(10, 6, 10, 0).Id("fd.terminal.layout"), rows.Pad(4, 4, 4, 4)),
+                Kit.Row(6, Rows.Symbol(group.stacked ? "rectangle.split.1x2" : "rectangle.split.2x1", 12, "TextMuted"), Kit.Text(view.layout, 11, "TextMuted").Id("fd.terminal.layout")).Pad(10, 6, 10, 0), rows.Pad(4, 4, 4, 4)),
         };
     }
 
@@ -189,7 +201,10 @@ internal sealed partial class TerminalPane : UserControl
     private readonly TextBlock count = Kit.Text("", 11, "TextMuted").Id("fd.terminal.find.count");
     private readonly Grid bar;
     private readonly List<Paragraph> lines = [];
-    private readonly TextHighlighter found = new(), all = new(), cursor = new();
+    // Behind the rows: those that match, those that are selected. Over them: the cursor.
+    private readonly Canvas marks = new() { IsHitTestVisible = false };
+    private readonly TextBlock under = new();
+    private readonly Border cursor;
     private List<TerminalRow> drawn = [];
     private (double Width, double Height) cell;
     private bool selectedAll;
@@ -200,9 +215,10 @@ internal sealed partial class TerminalPane : UserControl
         IsTabStop = false;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
-        scroll = new ScrollViewer { Content = text, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, IsTabStop = false };
+        cursor = new Border { Child = under, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+        scroll = new ScrollViewer { Content = new Grid { Children = { marks, text, new Canvas { IsHitTestVisible = false, Children = { cursor } } } }, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, IsTabStop = false };
         find = new TextBox { PlaceholderText = Texts.Terminal_Find, FontSize = 12, BorderThickness = new Thickness(0), Background = Tokens.Clear, MinHeight = 0, Height = 26, Padding = new Thickness(0, 4, 0, 0) }.Named(Texts.Terminal_Find, "fd.terminal.find");
-        foreach (var key in new[] { "TextControlBackgroundPointerOver", "TextControlBackgroundFocused" }) find.Resources[key] = Tokens.Clear;
+        find.Bare();
         find.TextChanged += (_, _) => Search(true);
         find.KeyDown += (_, e) => { if (e.Key == VirtualKey.Escape) { e.Handled = true; Find(false); } };
         bar = Kit.Line(6, ("Auto", Kit.Icon(AppIcon.Search, 12, "TextMuted")), ("*", find), ("Auto", count), ("Auto", SoftButton.OfIcon(AppIcon.Close, Texts.Find_Close, () => Find(false), 22, 10, "TextMuted")))
@@ -211,11 +227,6 @@ internal sealed partial class TerminalPane : UserControl
         keys.Named(Texts.Terminal_Input, "fd.terminal.input");
         frame = new Border { Background = Tokens.Brush("Canvas"), Child = Kit.Stack(0, ("Auto", bar), ("*", new Grid { Children = { keys, scroll } })) };
         Content = frame;
-        text.TextHighlighters.Add(all);
-        text.TextHighlighters.Add(found);
-        text.TextHighlighters.Add(cursor);
-        found.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(56, 255, 214, 10));
-        all.Background = Tokens.Brush("Working", 0.22);
 
         scroll.SizeChanged += (_, _) => Fit();
         scroll.AddHandler(PointerPressedEvent, new PointerEventHandler((_, e) =>
@@ -275,21 +286,33 @@ internal sealed partial class TerminalPane : UserControl
         var grew = view.lines.Count != lines.Count;
         while (lines.Count > view.lines.Count) { text.Blocks.RemoveAt(lines.Count - 1); lines.RemoveAt(lines.Count - 1); }
         while (lines.Count < view.lines.Count) { var p = new Paragraph(); lines.Add(p); text.Blocks.Add(p); }
-        cursor.Ranges.Clear();
-        (cursor.Background, cursor.Foreground) = (Tokens.Brush("Text"), Tokens.Brush("Canvas"));
-        var at = 0;
+        cursor.Shown(false);
         for (var i = 0; i < view.lines.Count; i++)
         {
             var row = view.lines[i];
             if (i >= drawn.Count || !Same(drawn[i], row)) Fill(lines[i], row);
-            if (row.cursorStart is { } start) cursor.Ranges.Add(new(at + (int)start, (int)row.cursorLength));
-            // A paragraph counts one more for its end.
-            at += row.text.Length + 1;
+            if (row.cursorStart is { } start) Cursor(i, row.text, (int)start, (int)row.cursorLength);
         }
         drawn = view.lines;
         AutomationProperties.SetName(text, string.Join('\n', view.lines.Select(l => l.text.TrimEnd())).TrimEnd());
         Search(false);
         if (grew && bar.Visibility == Visibility.Collapsed) DispatcherQueue.TryEnqueue(ToEnd);
+    }
+
+    /// <summary>A full block with the character under it, where the text before it ends.</summary>
+    private void Cursor(int row, string line, int start, int length)
+    {
+        cursor.Background = Tokens.Brush("Text");
+        (under.FontFamily, under.FontSize, under.Foreground) = (text.FontFamily, text.FontSize, Tokens.Brush("Canvas"));
+        // Its place is measured: some characters are two cells wide.
+        under.Text = line[..start] + "|";
+        under.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+        var left = under.DesiredSize.Width - cell.Width;
+        under.Text = line.Substring(start, length);
+        (cursor.MinWidth, cursor.Height) = (cell.Width, cell.Height);
+        Canvas.SetLeft(cursor, text.Padding.Left + left);
+        Canvas.SetTop(cursor, text.Padding.Top + row * cell.Height);
+        cursor.Shown(true);
     }
 
     private static bool Same(TerminalRow a, TerminalRow b) => a.text == b.text && a.links.SequenceEqual(b.links);
@@ -329,21 +352,24 @@ internal sealed partial class TerminalPane : UserControl
 
     private void Search(bool jump)
     {
-        found.Ranges.Clear();
-        all.Ranges.Clear();
+        marks.Children.Clear();
+        void Mark(int row, Microsoft.UI.Xaml.Media.Brush fill)
+        {
+            var box = new Border { Background = fill, Width = Math.Max(0, scroll.ActualWidth), Height = cell.Height };
+            Canvas.SetTop(box, text.Padding.Top + row * cell.Height);
+            marks.Children.Add(box);
+        }
         var needle = find.Text.Trim();
-        var (at, rows, first) = (0, 0, -1);
+        var (rows, first) = (0, -1);
         for (var i = 0; i < drawn.Count; i++)
         {
-            var length = drawn[i].text.Length;
-            if (selectedAll) all.Ranges.Add(new(at, length));
+            if (selectedAll) Mark(i, Tokens.Brush("Selection"));
             if (needle.Length > 0 && drawn[i].text.Contains(needle, StringComparison.CurrentCultureIgnoreCase))
             {
                 rows++;
                 if (first < 0) first = i;
-                found.Ranges.Add(new(at, length));
+                Mark(i, new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(56, 255, 214, 10)));
             }
-            at += length + 1;
         }
         count.Text = needle.Length == 0 ? "" : rows == 0 ? Texts.Terminal_NoResults : Texts.Terminal_Matches.Fill(("n", rows));
         if (jump && first >= 0) scroll.ChangeView(null, Math.Max(0, first * cell.Height - scroll.ActualHeight / 2), null, false);
@@ -433,7 +459,10 @@ internal sealed partial class TerminalPane : UserControl
             UseSystemFocusVisuals = false;
             HorizontalAlignment = HorizontalAlignment.Stretch;
             VerticalAlignment = VerticalAlignment.Stretch;
-            Background = Tokens.Clear;
+            HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            VerticalContentAlignment = VerticalAlignment.Stretch;
+            // Without a content it has no size for a screen reader.
+            Content = new Border { Background = Tokens.Clear };
         }
 
         protected override Microsoft.UI.Xaml.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new Peer(this);

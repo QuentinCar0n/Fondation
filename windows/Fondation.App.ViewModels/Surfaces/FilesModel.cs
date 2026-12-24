@@ -55,8 +55,15 @@ public sealed class FilesModel
     /// <summary>The file, how it is shown.</summary>
     public event Action? FileChanged;
 
-    /// <summary>A place in the open file is asked for: its text, or its line from 1.</summary>
-    public event Action<string, int>? PlaceAsked;
+    /// <summary>A place in the open file is asked for: its text, or its line from 1. The view that shows the file takes it.</summary>
+    public (string Text, int Line)? Place { get; private set; }
+
+    public (string Text, int Line)? TakePlace()
+    {
+        var place = Place;
+        Place = null;
+        return place;
+    }
 
     public string? ProjectId => project;
     public string ProjectName => app.Shell.ActiveProject?.Name ?? "workspace";
@@ -226,8 +233,8 @@ public sealed class FilesModel
         path = path.Replace('\\', '/');
         (Editing, Rendered, Reading) = (false, line == 0 && find.Length == 0, path);
         Changed?.Invoke();
-        if (!await ReadAsync(path)) return;
-        if (line > 0 || find.Length > 0) PlaceAsked?.Invoke(find, line);
+        Place = line > 0 || find.Length > 0 ? (find, line) : null;
+        if (!await ReadAsync(path)) Place = null;
     }
 
     private async Task<bool> ReadAsync(string path)

@@ -153,11 +153,15 @@ public static class Kit
         return element;
     }
 
-    /// <summary>Runs while the element is on screen: subscribes on Loaded, and undoes it on Unloaded.</summary>
+    /// <summary>
+    /// Runs while the element is on screen: subscribes on Loaded, and undoes it on Unloaded. An element that is moved to
+    /// another place at once gets both events in any order: it stays subscribed, once.
+    /// </summary>
     public static T While<T>(this T element, Action subscribe, Action unsubscribe) where T : FrameworkElement
     {
-        element.Loaded += (_, _) => subscribe();
-        element.Unloaded += (_, _) => unsubscribe();
+        var on = false;
+        element.Loaded += (_, _) => { if (on) return; on = true; subscribe(); };
+        element.Unloaded += (_, _) => { if (!on || element.IsLoaded) return; on = false; unsubscribe(); };
         return element;
     }
 }

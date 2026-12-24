@@ -207,7 +207,8 @@ public sealed class TerminalsModel
         waiting = 0;
         var now = dirty.ToList();
         dirty.Clear();
-        foreach (var id in now) sessions.GetValueOrDefault(id)?.Tell();
+        try { foreach (var id in now) sessions.GetValueOrDefault(id)?.Tell(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { app.Log($"terminal not drawn: {e}"); }
     }
 
     /// <summary>Events were missed: the screens are read whole. One the daemon no longer has is opened again.</summary>

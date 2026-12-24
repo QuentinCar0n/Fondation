@@ -261,7 +261,10 @@ public sealed class ApprovalsUiTest(ITestOutputHelper output)
 
             app.Click("fd.plan.expand");
             Thread.Sleep(400);
+            app.ScrollTo("fd.thread.scroll", 45);
+            Thread.Sleep(500);
             AppDriver.Shot("plan-open", app.Window);
+            app.ScrollTo("fd.thread.scroll", 100);
             app.Click("fd.plan.expand");
             app.Click("fd.plan.actions");
             Thread.Sleep(400);

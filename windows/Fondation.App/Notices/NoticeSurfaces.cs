@@ -24,7 +24,7 @@ internal sealed partial class Bell : UserControl
     {
         IsTabStop = false;
         var icon = Kit.Icon(AppIcon.Bell, 16, "Fg");
-        var count = Kit.Text("", 10, "Fg", FontWeights.Bold).Digits().With(t => { t.Foreground = Tokens.Fixed(0xFFFFFF); t.HorizontalAlignment = HorizontalAlignment.Center; });
+        var count = Kit.Text("", 10, "Fg", FontWeights.Bold).Digits().With(t => { t.Foreground = Tokens.Fixed(0xFFFFFF); t.IsTextScaleFactorEnabled = false; t.HorizontalAlignment = HorizontalAlignment.Center; });
         var badge = new Border
         {
             MinWidth = 16, Height = 16, CornerRadius = new CornerRadius(8), Padding = new Thickness(4, 0, 4, 0), Background = Tokens.Fixed(Red), Child = count, IsHitTestVisible = false,

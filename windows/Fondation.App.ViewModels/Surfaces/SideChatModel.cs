@@ -28,6 +28,7 @@ public sealed class SideChatModel
         Page.Updated += Tell;
         Questions.Changed += Tell;
         app.Shell.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ShellViewModel.ThreadId)) _ = RestoreAsync(); };
+        app.Core.Event += e => { if (e is CoreEvent.TimelineChanged t) app.Post(() => Page.Refresh(t.ThreadId)); };
         app.Facts.Changed += () => { if (Page.ThreadId is not null) Tell(); };
         app.Conversation.SideChatAsked += id => { round++; _ = Page.OpenAsync(id); Tell(); };
         _ = RestoreAsync();

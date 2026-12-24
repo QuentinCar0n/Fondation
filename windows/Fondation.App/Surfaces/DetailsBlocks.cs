@@ -378,7 +378,7 @@ internal sealed class DetailsBlocks(AppServices services, DetailsModel model, Ac
                     Height = 3, ColumnDefinitions = { new() { Width = new GridLength(part, GridUnitType.Star) }, new() { Width = new GridLength(1 - part, GridUnitType.Star) } },
                     Children = { new Border { CornerRadius = new CornerRadius(1.5), Background = Tokens.Brush("Fg", 0.08) }.With(b => Grid.SetColumnSpan(b, 2)), new Border { CornerRadius = new CornerRadius(1.5), Background = m.hot ? Tokens.Brush("NeedsYou") : Tokens.Brush("Fg", 0.45) } },
                 };
-                var head = Kit.Line(6, ("Auto", Kit.Text(m.label, 12, "ControlFg", FontWeights.Medium)), ("*", Kit.Text(m.value, 11, m.hot ? "NeedsYou" : "FgMuted").Digits().With(t => t.HorizontalAlignment = HorizontalAlignment.Right)));
+                var head = Kit.Line(6, ("Auto", Kit.Text(m.label, 12, "ControlFg", FontWeights.Medium)), ("*", Kit.Text(m.value, 11, m.hot ? "NeedsYou" : "FgMuted", wrap: true).Digits().With(t => { t.HorizontalAlignment = HorizontalAlignment.Right; t.TextAlignment = TextAlignment.Right; })));
                 var column = Kit.Column(3, head, bar, m.note is { } note ? Kit.Text(note, 11, m.hot ? "NeedsYou" : "FgMuted", wrap: true) : null);
                 meters.Children.Add(column.Pad(10, 4, 10, 4));
                 AutomationProperties.SetName(column, $"{m.label}, {m.value}");

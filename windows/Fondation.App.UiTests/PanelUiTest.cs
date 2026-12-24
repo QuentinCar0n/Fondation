@@ -96,6 +96,7 @@ public sealed class PanelUiTest(ITestOutputHelper output)
         app.Window.Patterns.Window.Pattern.SetWindowVisualState(FlaUI.Core.Definitions.WindowVisualState.Maximized);
         await AppDriver.Dispatch(new { type = "create_project", project_id = "prj_shop", name = "web-shop", root_path = Folder });
         await AppDriver.CreateThread(Main, "prj_shop", "Read the cart", "replay");
+        await AppDriver.Api(HttpMethod.Put, "/api/settings", new { default_provider_instance_id = "replay" });
         await AppDriver.Dispatch(new
         {
             type = "create_thread", thread_id = Child, project_id = "prj_shop", title = "[tester] Run the suite", provider_instance_id = "replay", model_id = (string?)null, runtime_mode = "auto", interaction_mode = "default",
@@ -154,6 +155,7 @@ public sealed class PanelUiTest(ITestOutputHelper output)
             app.Click("fd.files.beside");
             Note("source, search, markdown");
 
+            Thread.Sleep(500);
             app.Click("fd.files.actions");
             Thread.Sleep(400);
             AppDriver.ShotHere("files-actions", app.Window);
@@ -182,7 +184,9 @@ public sealed class PanelUiTest(ITestOutputHelper output)
             // A real shell.
             AppDriver.Keys(Ctrl, VirtualKeyShort.KEY_J);
             app.Find("fd.terminal.input");
-            Thread.Sleep(2500);
+            Thread.Sleep(4000);
+            var said = AppDriver.Api(HttpMethod.Get, "/api/terminals/term_prj_shop/snapshot").GetAwaiter().GetResult().GetRawText();
+            Note(said[..Math.Min(400, said.Length)]);
             Keyboard.Type("echo hello-from-the-pty");
             Keyboard.Type(VirtualKeyShort.ENTER);
             AppDriver.Until("the echo", () => app.Window.FindAllDescendants().Count(e => e.Properties.Name.ValueOrDefault?.Contains("hello-from-the-pty") == true) > 0, 20);
@@ -234,7 +238,7 @@ public sealed class PanelUiTest(ITestOutputHelper output)
                 Thread.Sleep(400);
             }
             app.Click("fd.envcard.tasks");
-            app.Find("fd.envcard.task");
+            AppDriver.Until("the tasks", () => app.Window.FindFirstDescendant(c => c.ByName("Completed")) is not null, 20);
             Thread.Sleep(2500);
             AppDriver.Shot("details-all", app.Window);
             app.Click("fd.envcard.runOn");
@@ -277,6 +281,9 @@ public sealed class PanelUiTest(ITestOutputHelper output)
             app.Find("fd.side.field").AsTextBox().Text = "The fast one";
             app.Click("fd.side.send");
             AppDriver.Until("the question answered", () => app.Find("fd.side").FindFirstDescendant("fd.question.card") is null, 40);
+            AppDriver.Until("the answer in the side chat", () => app.Find("fd.side").FindAllDescendants().Any(e => e.Properties.Name.ValueOrDefault?.Contains("The fast one") == true), 40);
+            Thread.Sleep(800);
+            AppDriver.Shot("side-chat-answered", app.Window);
             app.Click("fd.side.add");
             AppDriver.Until("the mention", () => app.Find("fd.composer.field").AsTextBox().Text.Contains("@side-chat:"));
             app.Click("fd.side.delete");
@@ -287,5 +294,54 @@ public sealed class PanelUiTest(ITestOutputHelper output)
             Note("the side chat");
         });
         app.Quit();
+    }
+
+    /// <summary>Text at 150 percent and a contrast theme: nothing is cut off, nothing loses its edges.</summary>
+    [UiFact]
+    public async Task The_panel_and_the_requests_with_large_text_and_a_contrast_theme()
+    {
+        using (var app = await StartAsync()) app.Quit();
+        AppDriver.Until("the end of the daemon", () => Process.GetProcessesByName("fondationd").Length == 0, 20);
+        SightUiTest.Each((app, name) => Guard(app, () =>
+        {
+            app.Window.Patterns.Window.Pattern.SetWindowVisualState(FlaUI.Core.Definitions.WindowVisualState.Maximized);
+            app.Click(Main);
+            Thread.Sleep(1500);
+            Send(Child, "/question form").GetAwaiter().GetResult();
+            AppDriver.ToFront(app.Window);
+            app.MouseClick("fd.panel.hide");
+            app.Find("fd.envcard");
+            Thread.Sleep(1500);
+            AppDriver.Shot(name + "-details-and-child", app.Window);
+            app.Click(Child);
+            app.Find("fd.question.section");
+            Thread.Sleep(600);
+            AppDriver.Shot(name + "-form", app.Window);
+            app.MouseClick("fd.bell");
+            app.Find("fd.inbox");
+            AppDriver.Shot(name + "-inbox", app.Window);
+            Keyboard.Type(VirtualKeyShort.ESCAPE);
+            app.Click("fd.question.dismiss");
+            AppDriver.Until("the form gone", () => app.Window.FindFirstDescendant("fd.question.section") is null);
+            Send(Child, "/approve").GetAwaiter().GetResult();
+            app.Find("fd.approval.card");
+            AppDriver.Keys(Alt, VirtualKeyShort.KEY_B);
+            app.Find("fd.panel.hide");
+            AppDriver.Keys(Alt, VirtualKeyShort.KEY_F);
+            Row(app, "fd.files.row", "README.md").AsButton().Invoke();
+            app.Find("fd.files.markdown");
+            app.Click("fd.files.rendered");
+            app.Find("fd.files.source");
+            app.Click("fd.files.beside");
+            Thread.Sleep(600);
+            AppDriver.Shot(name + "-files-and-approval", app.Window);
+            AppDriver.Keys(Ctrl, VirtualKeyShort.KEY_J);
+            app.Find("fd.terminal.input");
+            Thread.Sleep(3000);
+            AppDriver.Shot(name + "-terminal", app.Window);
+            app.Click("fd.approval.approve");
+            AppDriver.Until("the approval gone", () => app.Window.FindFirstDescendant("fd.approval.card") is null);
+            Note(name);
+        }));
     }
 }

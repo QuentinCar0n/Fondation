@@ -140,9 +140,17 @@ private struct MainChatRequestPanel: View {
         .holdsPullDown { folded = ask.id } // as its button does; it never closes the chat
         #endif
         .environment(\.timelineStore, store)
+        // The pill of the chat stays for a request that is folded, or behind this one.
+        .onChange(of: open ? ask.id : nil, initial: true) { _, seen in tellPill(seen) }
+        .onChange(of: MainChatCenter.shared.asks.map(\.id)) { _, _ in tellPill(open ? ask.id : nil) }
+        .onDisappear { ChildRequestsInline.shared.set(MainChat.threadId, []) }
         .task(id: ask.id) {
             try? await Task.sleep(for: .milliseconds(400))
             if !Task.isCancelled { ready = ask.id }
         }
+    }
+
+    private func tellPill(_ seen: String?) {
+        ChildRequestsInline.shared.set(MainChat.threadId, MainChatCenter.shared.asks.map { ($0.id, $0.threadId) }, seen: Set([seen].compactMap { $0 }))
     }
 }

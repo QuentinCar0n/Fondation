@@ -42,3 +42,30 @@ struct ChildWaitingWordsTests {
         #expect(!child(kind: nil, pending: 0).waitsOnAnswer)
     }
 }
+
+/// The pill of the iPhone and iPad, and the banner of the Mac, leave out a sub-agent whose request is on screen (#12).
+@MainActor
+struct ChildRequestsInlineTests {
+    @Test func aRequestOutOfSightKeepsItsPill() {
+        let inline = ChildRequestsInline()
+        let requests = [(id: "q1", child: "a"), (id: "q2", child: "b"), (id: "q3", child: "b")]
+        inline.set("parent", requests, seen: ["q1", "q2"])
+        #expect(inline.isShown("a", in: "parent"))
+        #expect(!inline.isShown("b", in: "parent"), "its second question is under the edge of the list")
+        #expect(!inline.isShown("a", in: "other"))
+        inline.set("parent", requests, seen: ["q1", "q2", "q3"])
+        #expect(inline.isShown("b", in: "parent"))
+        // The card is folded, or its question was answered.
+        inline.set("parent", requests, seen: [])
+        #expect(!inline.isShown("a", in: "parent"))
+        inline.set("parent", [], seen: ["q1"])
+        #expect(!inline.isShown("a", in: "parent"))
+    }
+
+    @Test func aCardIsSeenWhenEnoughOfItIsOnScreen() {
+        #expect(ChildRequestsInline.isSeen(height: 240, visible: 240))
+        #expect(!ChildRequestsInline.isSeen(height: 240, visible: 70))
+        #expect(ChildRequestsInline.isSeen(height: 900, visible: 320), "taller than the list")
+        #expect(!ChildRequestsInline.isSeen(height: 0, visible: 0))
+    }
+}

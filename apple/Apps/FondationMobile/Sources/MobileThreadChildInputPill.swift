@@ -4,7 +4,8 @@ import FondationKit
 /// ThreadDetailScreen floating status "child-input": a side chat or subagent of this thread waits
 /// for an approval or an answer. The pill names it ("Side chat needs approval", "Subagent has a
 /// question", ChildWaitingWords.swift), adds "Open approval from <title>" / "Open question from
-/// <title>" for VoiceOver and opens the first waiting child thread.
+/// <title>" for VoiceOver and opens the first waiting child thread. It is not there while the card of
+/// that same request is on screen, as the banner of the Mac.
 struct MobileThreadChildInputPill: View {
     @Environment(\.colorScheme) private var scheme
     let store: FondationStoreViewModel
@@ -16,6 +17,7 @@ struct MobileThreadChildInputPill: View {
 
     var body: some View {
         let children = Self.waiting(store.shell?.activeThreads ?? [], parent: threadId)
+            .filter { !ChildRequestsInline.shared.isShown($0.id, in: threadId) }
         if let first = children.first {
             Button {
                 MobileSubagents.openWaiting(first.id)

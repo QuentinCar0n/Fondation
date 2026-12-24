@@ -13,6 +13,8 @@ public struct MobileThreadAChildApprovals: View {
     let threadId: String
     @State private var approvals: [MobileThreadAChildApproval] = []
     @State private var contentHeight: CGFloat = 1
+    /// The cards on screen now: the list scrolls past its maximum height.
+    @State private var seen: Set<String> = []
 
     public init(store: FondationStoreViewModel, threadId: String) {
         self.store = store
@@ -33,11 +35,21 @@ public struct MobileThreadAChildApprovals: View {
                     VStack(spacing: 0) {
                         ForEach(approvals) { entry in
                             // #12: a sub-agent's question is answered here too (CoordinatorChildQuestions.swift).
-                            if entry.item.kind.type == "user_input_request" {
-                                ChildQuestionView(store: store, entry: entry) { await refresh() }
-                            } else {
-                                MobileThreadAChildApprovalRow(store: store, entry: entry) { await refresh() }
+                            Group {
+                                if entry.item.kind.type == "user_input_request" {
+                                    ChildQuestionView(store: store, entry: entry) { await refresh() }
+                                } else {
+                                    MobileThreadAChildApprovalRow(store: store, entry: entry) { await refresh() }
+                                }
                             }
+                            .onGeometryChange(for: Bool.self) { card in
+                                let own = CGRect(origin: .zero, size: card.size)
+                                let part = card.bounds(of: .scrollView)?.intersection(own).height ?? 0
+                                return ChildRequestsInline.isSeen(height: own.height, visible: part)
+                            } action: { on in
+                                if on { seen.insert(entry.id) } else { seen.remove(entry.id) }
+                            }
+                            .onDisappear { seen.remove(entry.id) }
                         }
                     }
                     .padding(.vertical, 6)
@@ -55,6 +67,15 @@ public struct MobileThreadAChildApprovals: View {
                 try? await Task.sleep(for: .seconds(3))
             }
         }
+        // The pill "Subagent has a question" says nothing the card on screen already says.
+        .onChange(of: seen) { _, _ in tellPill() }
+        .onChange(of: approvals) { _, _ in tellPill() }
+        .onChange(of: threadId) { old, _ in ChildRequestsInline.shared.set(old, []) }
+        .onDisappear { ChildRequestsInline.shared.set(threadId, []) }
+    }
+
+    private func tellPill() {
+        ChildRequestsInline.shared.set(threadId, approvals.map { ($0.id, $0.threadId) }, seen: seen)
     }
 
     private func refresh() async {

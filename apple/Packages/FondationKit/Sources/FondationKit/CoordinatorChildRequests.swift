@@ -46,13 +46,24 @@ enum ChildRequestsAPI {
     }
 }
 
-/// Sub-agents whose requests show inline, by parent chat: the Mac banner leaves them out.
+/// Sub-agents whose requests show inline, by parent chat: the Mac banner and the pill of the iPhone and
+/// iPad leave them out.
 @MainActor @Observable
 public final class ChildRequestsInline {
     public static let shared = ChildRequestsInline()
     public private(set) var shown: [String: Set<String>] = [:]
     func set(_ parent: String, _ children: Set<String>) {
         if shown[parent] != children { shown[parent] = children }
+    }
+    /// `seen`: the requests whose card is on screen now. A sub-agent counts as shown when none of its
+    /// requests is out of sight, so the pill still tells of a card that is scrolled away or folded.
+    func set(_ parent: String, _ requests: [(id: String, child: String)], seen: Set<String>) {
+        let hidden = Set(requests.filter { !seen.contains($0.id) }.map(\.child))
+        set(parent, Set(requests.map(\.child)).subtracting(hidden))
+    }
+    /// Half of a card is on screen, or as much of a tall one as a person needs to know it is there.
+    nonisolated static func isSeen(height: CGFloat, visible: CGFloat) -> Bool {
+        height > 0 && visible >= min(height / 2, 120)
     }
     /// `child` has a request answered inline in `parent`.
     public func isShown(_ child: String, in parent: String) -> Bool { shown[parent]?.contains(child) == true }

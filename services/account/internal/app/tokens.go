@@ -25,13 +25,14 @@ type accessClaims struct {
 
 // Session is what a sign-in or a refresh returns to the app.
 type Session struct {
-	AccessToken  string `json:"access_token"`
-	RefreshToken string `json:"refresh_token"`
-	ExpiresIn    int    `json:"expires_in"`
-	AccountID    string `json:"account_id"`
-	DeviceID     string `json:"device_id"`
-	DeviceStatus string `json:"device_status"`
-	ApprovalCode string `json:"approval_code,omitempty"`
+	AccessToken    string `json:"access_token"`
+	RefreshToken   string `json:"refresh_token"`
+	ExpiresIn      int    `json:"expires_in"`
+	AccountID      string `json:"account_id"`
+	DeviceID       string `json:"device_id"`
+	DeviceStatus   string `json:"device_status"`
+	ApprovalCode   string `json:"approval_code,omitempty"`
+	ApprovalCodeV2 string `json:"approval_code_v2,omitempty"`
 }
 
 func (s *Server) signAccess(accountID, deviceID, sessionID string) (string, error) {

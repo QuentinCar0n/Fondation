@@ -219,7 +219,7 @@ Migrations : `services/account/internal/db/migrations/`.
 - `sessions` : compte, appareil, famille, hachage du jeton de rafraîchissement, expiration, rotation, révocation.
 - `hosts` : id dérivé, compte, nom, OS, architecture, clés publiques, statut (`pending`, `approved`, `rejected`, `revoked`), hachage du jeton d'hôte, émetteur et signature du certificat, IP de la demande, dates.
 - `audit_log` : compte, acteur, action, cible, IP, métadonnées, date.
-- `host_links` (0002) : code, machine, clés, hachage du jeton d'hôte, IP, expiration (10 min).
+- `host_links` (0002) : code de 8 caractères, machine, clés, hachage du jeton d'hôte, IP, expiration (10 min) ; `code_key` (0008) : clé du code de 13 caractères, calculée par Postgres à partir des clés.
 - `webhook_queue` (0002) : id croissant, machine (suppression en cascade), scellé, taille, création, expiration.
 - `devices.push_token`, `devices.push_sandbox` (0002) : jeton APNs facultatif de l'appareil ; `devices.push_updated_at` (0005).
 - `live_activity_tokens` (0005) : appareil (suppression en cascade), fil, jeton, passerelle, expiration (12 h).
@@ -252,12 +252,12 @@ Préfixe `/v1`, JSON. Authentification `Authorization: Bearer <jeton d'accès>` 
 | `GET /host-requests` | Machines en attente |
 | `POST /host-requests/{id}/approve` | `{cert_sig}` (signature du certificat d'hôte) |
 | `POST /host-requests/{id}/reject` | Refus |
-| `POST /hosts/requests` | (machine, sans compte) demande d'hôte `{address, name, os, arch, version, noise_pub, sign_pub, pop}` → `{request_id, host_token, code}` |
+| `POST /hosts/requests` | (machine, sans compte) demande d'hôte `{address, name, os, arch, version, noise_pub, sign_pub, pop}` → `{request_id, host_token, code, code_v2}` |
 | `POST /hosts/enroll` | (machine, jeton d'accès d'un appareil approuvé transmis localement par le Mac) enrôlement direct |
 | `GET /hosts/me` | (jeton d'hôte) statut, certificat, appareils du compte |
 | `GET /relay/host`, `GET /relay/connect` | WebSockets du relais |
-| `POST /hosts/link` | (machine, sans compte) code de liaison pour `fondationd connect link` → `{host_id, host_token, code, expires_at}` |
-| `GET /host-links/{code}` | Machine qui attend avec ce code (clés, `host_limit`, `hosts_used`) |
+| `POST /hosts/link` | (machine, sans compte) code de liaison pour `fondationd connect link` → `{host_id, host_token, code, code_v2, expires_at}` |
+| `GET /host-links/{code}` | Machine qui attend avec ce code, de 13 ou de 8 caractères (clés, `host_limit`, `hosts_used`) |
 | `POST /host-links/{code}/approve` | `{cert_sig}` : ajoute la machine dans une place libre |
 | `DELETE /hosts/me` | (jeton d'hôte) `fondationd connect unlink` : révoque et libère la place |
 | `GET /hosts/me/connect` | (jeton d'hôte) base webhook, file, limites, places, `push_configured` |
@@ -270,6 +270,8 @@ Préfixe `/v1`, JSON. Authentification `Authorization: Bearer <jeton d'accès>` 
 | `GET /auth/providers` | (sans authentification) méthodes offertes `{email, apple, github, passkey}` ; les apps masquent GitHub tant que `github` est faux (client id vide ou secret `not-configured`) |
 | `GET /test/mailbox?email=` | Mode test explicite seulement (`MAIL_TEST_DOMAIN` et `MAIL_TEST_KEY`, sinon 404) : dernier message gardé pour une adresse du domaine de test, avec `Authorization: Bearer <mail-test-key>`. Ces adresses ne passent jamais par ACS |
 | `GET /updates/{channel}/{file}` | (sans authentification) redirection 302 vers le conteneur Blob `updates` : emplacement réservé au manifeste signé de version de fondationd et à ses artefacts ; 404 `not_configured` tant que `UPDATES_BASE_URL` est vide ; noms limités à `[A-Za-z0-9._-]` |
+
+Codes d'approbation : `approval_code_v2` (appareils, session, compte) et `code_v2` (machines) portent le code de 13 caractères. `approval_code` et `code` gardent le code de 8 caractères que lisent les apps installées. Les apps calculent le code à partir des clés et ne lisent aucun de ces champs.
 
 Côté démon (local, non exposé par le relais) : `GET /api/cloud/status` (avec `webhooks` et `account`), `POST /api/cloud/enabled`, `POST /api/cloud/request`, `POST /api/cloud/enroll`, `POST /api/cloud/forget`, `POST /api/cloud/link-code`, `POST /api/cloud/unlink`.
 

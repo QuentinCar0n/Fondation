@@ -1,0 +1,160 @@
+{
+  "note": "Approval code vectors read by the Go, Rust and Swift tests. Fixed test bytes, no real key.",
+  "alphabet": "0123456789ABCDEFGHJKMNPQRSTVWXYZ",
+  "versions": [
+    {
+      "version": 1,
+      "label": "fondation-code/1",
+      "characters": 8,
+      "vectors": [
+        {
+          "name": "V1_baseline",
+          "sign_pub_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "noise_pub_hex": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+          "sign_pub_b64url": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+          "noise_pub_b64url": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA",
+          "device_id": "dev_630dcd2966c4336691125448",
+          "code": "QYBE-BVNM",
+          "note": "sign = 0..31, noise = 255..224"
+        },
+        {
+          "name": "V2_noise_one_bit",
+          "sign_pub_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "noise_pub_hex": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e1",
+          "sign_pub_b64url": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+          "noise_pub_b64url": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eE",
+          "device_id": "dev_630dcd2966c4336691125448",
+          "code": "F029-CVF6",
+          "note": "V1 with the last bit of the noise key flipped"
+        },
+        {
+          "name": "V3_sign_one_bit",
+          "sign_pub_hex": "800102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "noise_pub_hex": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+          "sign_pub_b64url": "gAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+          "noise_pub_b64url": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA",
+          "device_id": "dev_bb15bb72651e9ba3c8821b00",
+          "code": "5BS2-R56A",
+          "note": "V1 with the first bit of the sign key flipped"
+        },
+        {
+          "name": "V4_leading_zeros",
+          "sign_pub_hex": "0000000000000000000000000000000000000000000000000000000000000001",
+          "noise_pub_hex": "00000000ff000000000000000000000000000000000000000000000000000002",
+          "sign_pub_b64url": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE",
+          "noise_pub_b64url": "AAAAAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI",
+          "device_id": "dev_ec4916dd28fc4c10d78e287c",
+          "code": "0JFQ-5B0G",
+          "note": "both keys begin with zero bytes"
+        },
+        {
+          "name": "V5_swapped",
+          "sign_pub_hex": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+          "noise_pub_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "sign_pub_b64url": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA",
+          "noise_pub_b64url": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+          "device_id": "dev_1865c00831e73f7ee23fc13c",
+          "code": "Z7M8-2J5W",
+          "note": "V1 with the two keys swapped"
+        },
+        {
+          "name": "V6_all_zero",
+          "sign_pub_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "noise_pub_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "sign_pub_b64url": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "noise_pub_b64url": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "device_id": "dev_66687aadf862bd776c8fc18b",
+          "code": "099B-QKMY",
+          "note": "both keys all zero"
+        },
+        {
+          "name": "V7_fixed_pattern",
+          "sign_pub_hex": "abababababababababababababababababababababababababababababababab",
+          "noise_pub_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "sign_pub_b64url": "q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s",
+          "noise_pub_b64url": "zc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc0",
+          "device_id": "dev_9a2db2e23f1504cd05660655",
+          "code": "P4KZ-S0HG",
+          "note": "two repeated bytes"
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "label": "fondation-code/2",
+      "characters": 13,
+      "vectors": [
+        {
+          "name": "V1_baseline",
+          "sign_pub_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "noise_pub_hex": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+          "sign_pub_b64url": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+          "noise_pub_b64url": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA",
+          "device_id": "dev_630dcd2966c4336691125448",
+          "code": "783A-MRRV-TGP8-1",
+          "note": "sign = 0..31, noise = 255..224"
+        },
+        {
+          "name": "V2_noise_one_bit",
+          "sign_pub_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "noise_pub_hex": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e1",
+          "sign_pub_b64url": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+          "noise_pub_b64url": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eE",
+          "device_id": "dev_630dcd2966c4336691125448",
+          "code": "5G80-AVEY-46HX-0",
+          "note": "V1 with the last bit of the noise key flipped"
+        },
+        {
+          "name": "V3_sign_one_bit",
+          "sign_pub_hex": "800102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "noise_pub_hex": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+          "sign_pub_b64url": "gAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+          "noise_pub_b64url": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA",
+          "device_id": "dev_bb15bb72651e9ba3c8821b00",
+          "code": "6QW8-46AF-C9YV-P",
+          "note": "V1 with the first bit of the sign key flipped"
+        },
+        {
+          "name": "V4_leading_zeros",
+          "sign_pub_hex": "0000000000000000000000000000000000000000000000000000000000000001",
+          "noise_pub_hex": "00000000ff000000000000000000000000000000000000000000000000000002",
+          "sign_pub_b64url": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE",
+          "noise_pub_b64url": "AAAAAP8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI",
+          "device_id": "dev_ec4916dd28fc4c10d78e287c",
+          "code": "HV4Z-TZ5T-2V8J-8",
+          "note": "both keys begin with zero bytes"
+        },
+        {
+          "name": "V5_swapped",
+          "sign_pub_hex": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+          "noise_pub_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+          "sign_pub_b64url": "__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA",
+          "noise_pub_b64url": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+          "device_id": "dev_1865c00831e73f7ee23fc13c",
+          "code": "NJWP-MV51-C583-Z",
+          "note": "V1 with the two keys swapped"
+        },
+        {
+          "name": "V6_all_zero",
+          "sign_pub_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "noise_pub_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+          "sign_pub_b64url": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "noise_pub_b64url": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "device_id": "dev_66687aadf862bd776c8fc18b",
+          "code": "K1KG-0PAD-82BB-5",
+          "note": "both keys all zero"
+        },
+        {
+          "name": "V7_fixed_pattern",
+          "sign_pub_hex": "abababababababababababababababababababababababababababababababab",
+          "noise_pub_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+          "sign_pub_b64url": "q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6s",
+          "noise_pub_b64url": "zc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc0",
+          "device_id": "dev_9a2db2e23f1504cd05660655",
+          "code": "Q4K3-SR0F-GY0N-D",
+          "note": "two repeated bytes"
+        }
+      ]
+    }
+  ]
+}

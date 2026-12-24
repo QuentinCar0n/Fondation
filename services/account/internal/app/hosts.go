@@ -68,6 +68,7 @@ func (s *Server) createHostRequest(w http.ResponseWriter, r *http.Request) {
 		"request_id": id,
 		"host_token": token,
 		"code":       certs.ApprovalCode(sign, noise),
+		"code_v2":    certs.ApprovalCodeV2(sign, noise),
 		"expires_at": s.now().Add(hostRequestTTL),
 		"status":     "pending",
 	}
@@ -162,7 +163,8 @@ type hostView struct {
 	SignPub     string     `json:"sign_pub"`
 	Issuer      string     `json:"issuer,omitempty"`
 	CertSig     string     `json:"cert_sig,omitempty"`
-	Code        string     `json:"code"`
+	Code        string     `json:"code"`    // 8 characters, read by apps before CodeV2
+	CodeV2      string     `json:"code_v2"` // 13 characters; the apps compute it from the keys
 	Online      bool       `json:"online"`
 	RequestedIP string     `json:"requested_ip,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
@@ -185,7 +187,7 @@ func (s *Server) hostsWhere(ctx context.Context, accountID, where string, args .
 			return nil, err
 		}
 		h.NoisePub, h.SignPub, h.CertSig = b64(noise), b64(sign), b64(sig)
-		h.Code = certs.ApprovalCode(sign, noise)
+		h.Code, h.CodeV2 = certs.ApprovalCode(sign, noise), certs.ApprovalCodeV2(sign, noise)
 		h.Online = s.relay.HostOnline(h.ID)
 		out = append(out, h)
 	}

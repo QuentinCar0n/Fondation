@@ -5,8 +5,8 @@ package app
 //
 // - CLI link codes: a machine without an account asks for a code (`POST /v1/hosts/link`),
 //   prints it, and an approved device types it, checks the keys behind it and signs the
-//   machine certificate. The code is the approval code of the machine keys, so a cloud that
-//   swaps keys changes the code.
+//   machine certificate. The code is the approval code of the machine keys: 13 characters, or
+//   the 8 that apps and machines before them use. Either form finds the machine.
 // - Host spaces: an account links at most `MAX_HOSTS_PER_ACCOUNT` machines at once.
 //   Deregistering a machine (from a device or from the machine itself) frees its space,
 //   closes its relay socket and drops its held webhook requests.
@@ -140,17 +140,6 @@ func (s *Server) hostRemoved(ctx context.Context, hostID string) {
 
 // ── `fondationd connect link` ──
 
-var codeChars = regexp.MustCompile(`[^0-9A-Z]`)
-
-// normalizeCode accepts "abcd efgh", "ABCD-EFGH" and "abcdefgh".
-func normalizeCode(raw string) string {
-	c := codeChars.ReplaceAllString(strings.ToUpper(raw), "")
-	if len(c) != 8 {
-		return ""
-	}
-	return c[:4] + "-" + c[4:]
-}
-
 func (s *Server) createHostLink(w http.ResponseWriter, r *http.Request) {
 	var body hostKeys
 	if err := readJSON(r, &body); err != nil {
@@ -176,7 +165,7 @@ func (s *Server) createHostLink(w http.ResponseWriter, r *http.Request) {
 		s.internalErr(w, r, err, "host_link_failed")
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"host_id": id, "host_token": token, "code": code, "expires_at": expires, "status": "pending"})
+	writeJSON(w, http.StatusAccepted, map[string]any{"host_id": id, "host_token": token, "code": code, "code_v2": certs.ApprovalCodeV2(sign, noise), "expires_at": expires, "status": "pending"})
 }
 
 type hostLinkRow struct {
@@ -185,12 +174,35 @@ type hostLinkRow struct {
 	Created, Expires                    time.Time
 }
 
-func (s *Server) loadHostLink(ctx context.Context, code string) (hostLinkRow, error) {
-	var l hostLinkRow
-	err := s.db.QueryRow(ctx, `SELECT host_id, name, os, arch, version, requested_ip, noise_pub, sign_pub, host_token_hash, created_at, expires_at
-		FROM host_links WHERE code = $1 AND expires_at > $2`, code, s.now()).
-		Scan(&l.HostID, &l.Name, &l.OS, &l.Arch, &l.Version, &l.IP, &l.Noise, &l.Sign, &l.TokenHash, &l.Created, &l.Expires)
-	return l, err
+// loadHostLink finds the machine that waits with a typed code, in either form (certs.ParseCode).
+func (s *Server) loadHostLink(ctx context.Context, typed string) (hostLinkRow, error) {
+	code := certs.ParseCode(typed)
+	if code == "" {
+		return hostLinkRow{}, pgx.ErrNoRows
+	}
+	where, arg, codeOf := "code = $1", any(code), certs.ApprovalCode
+	if key, ok := certs.CodeKey(code); ok {
+		where, arg, codeOf = "code_key = $1", key, certs.ApprovalCodeV2
+	}
+	rows, err := s.db.Query(ctx, `SELECT host_id, name, os, arch, version, requested_ip, noise_pub, sign_pub, host_token_hash, created_at, expires_at
+		FROM host_links WHERE `+where+` AND expires_at > $2`, arg, s.now())
+	if err != nil {
+		return hostLinkRow{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var l hostLinkRow
+		if err := rows.Scan(&l.HostID, &l.Name, &l.OS, &l.Arch, &l.Version, &l.IP, &l.Noise, &l.Sign, &l.TokenHash, &l.Created, &l.Expires); err != nil {
+			return hostLinkRow{}, err
+		}
+		if codeOf(l.Sign, l.Noise) == code {
+			return l, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return hostLinkRow{}, err
+	}
+	return hostLinkRow{}, pgx.ErrNoRows
 }
 
 func (s *Server) getHostLink(w http.ResponseWriter, r *http.Request) {
@@ -199,9 +211,8 @@ func (s *Server) getHostLink(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusTooManyRequests, "rate_limited", "Too many codes tried. Try again in a minute.")
 		return
 	}
-	code := normalizeCode(r.PathValue("code"))
-	l, err := s.loadHostLink(r.Context(), code)
-	if code == "" || errors.Is(err, pgx.ErrNoRows) {
+	l, err := s.loadHostLink(r.Context(), r.PathValue("code"))
+	if errors.Is(err, pgx.ErrNoRows) {
 		writeErr(w, http.StatusNotFound, "not_found", "No machine is waiting with this code. Run `fondationd connect link` again on it.")
 		return
 	}
@@ -212,7 +223,7 @@ func (s *Server) getHostLink(w http.ResponseWriter, r *http.Request) {
 	used, _ := s.hostsUsed(r.Context(), p.AccountID, l.HostID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": l.HostID, "name": l.Name, "os": l.OS, "arch": l.Arch, "version": l.Version,
-		"noise_pub": b64(l.Noise), "sign_pub": b64(l.Sign), "code": code, "requested_ip": l.IP,
+		"noise_pub": b64(l.Noise), "sign_pub": b64(l.Sign), "code": certs.ApprovalCode(l.Sign, l.Noise), "code_v2": certs.ApprovalCodeV2(l.Sign, l.Noise), "requested_ip": l.IP,
 		"created_at": l.Created, "expires_at": l.Expires, "host_limit": s.cfg.HostLimit(), "hosts_used": used,
 	})
 }
@@ -232,9 +243,8 @@ func (s *Server) approveHostLink(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "not_authorized", "Only an approved device can add a machine.")
 		return
 	}
-	code := normalizeCode(r.PathValue("code"))
-	l, err := s.loadHostLink(ctx, code)
-	if code == "" || errors.Is(err, pgx.ErrNoRows) {
+	l, err := s.loadHostLink(ctx, r.PathValue("code"))
+	if errors.Is(err, pgx.ErrNoRows) {
 		writeErr(w, http.StatusNotFound, "not_found", "This code expired. Run `fondationd connect link` again on the machine.")
 		return
 	}
@@ -271,7 +281,7 @@ func (s *Server) approveHostLink(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "already_registered", "This machine is linked to another account. Run `fondationd connect unlink` on it first.")
 		return
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM host_links WHERE code = $1`, code); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM host_links WHERE host_id = $1`, l.HostID); err != nil {
 		s.internalErr(w, r, err, "approve_host_link_failed")
 		return
 	}

@@ -34,7 +34,7 @@ struct MobileUserInputFormCard: View {
 
     var body: some View {
         if item.kind.answer != nil {
-            history
+            history.onAppear { AnswerDraftStore.shared.drop(item.kind.requestId) }
         } else if collapsed {
             collapsedBar
         } else {
@@ -42,6 +42,9 @@ struct MobileUserInputFormCard: View {
                 // E2E contract (scripts/e2e-user/CONTRACT.md): pending question card.
                 .accessibilityElement(children: .contain)
                 .e2eMarker("fd.question.card", value: item.kind.requestId ?? "")
+                // Half-written answers survive leaving the chat and a kill (#16).
+                .onAppear { if drafts.isEmpty { drafts = AnswerDraftStore.shared.answers(item.kind.requestId) } }
+                .onChange(of: drafts) { _, now in AnswerDraftStore.shared.keep(item.kind.requestId, now) }
         }
     }
 

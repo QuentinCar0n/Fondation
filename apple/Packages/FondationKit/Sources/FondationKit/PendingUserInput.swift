@@ -95,6 +95,15 @@ public enum UserInputAnswerDTO: Codable, Sendable, Equatable, Hashable {
         }
     }
 
+    /// The same, with the words of the options: a value can be a number the person never saw.
+    func display(_ options: [UserInputOptionDTO]) -> String {
+        func words(_ value: String) -> String { options.first { $0.value == value }?.label ?? value }
+        switch self {
+        case .text(let s): return words(s)
+        case .choices(let v): return v.isEmpty ? display : v.map(words).joined(separator: ", ")
+        }
+    }
+
     var jsonValue: Any {
         switch self {
         case .text(let s): return s
@@ -104,7 +113,7 @@ public enum UserInputAnswerDTO: Codable, Sendable, Equatable, Hashable {
 }
 
 /// Brouillon d'une question.
-public struct PendingUserInputDraft: Sendable, Equatable {
+public struct PendingUserInputDraft: Codable, Sendable, Equatable {
     public var selectedOptionValues: [String] = []
     public var customAnswer: String?
     public init(selectedOptionValues: [String] = [], customAnswer: String? = nil) {

@@ -94,8 +94,7 @@ public struct ApprovalActions: View {
             TextField(ApprovalWords.notePlaceholder, text: $note)
             Button(ApprovalWords.cancel, role: .cancel) { note = "" }
             Button(ApprovalWords.noteSend) {
-                answer(.declineWithNote, feedback: note)
-                note = ""
+                answer(.declineWithNote, feedback: note) // kept in the field: the card stays when it did not leave (#16)
             }
         } message: {
             Text(ApprovalWords.notePrompt)

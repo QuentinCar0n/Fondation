@@ -1882,7 +1882,8 @@ final class PendingQuestionModel {
     var picked: Set<String> = []
     /// Demande à plusieurs questions : question affichée et brouillons.
     var index = 0
-    var drafts: [String: PendingUserInputDraft] = [:]
+    /// Kept on this Mac per question: they survive another chat and a quit (#16).
+    var drafts: [String: PendingUserInputDraft] = [:] { didSet { AnswerDraftStore.shared.keep(requestId, drafts) } }
     /// Refus du daemon (réponse incomplète, demande close).
     var error: String?
 
@@ -1911,7 +1912,7 @@ final class PendingQuestionModel {
         selected = nil
         picked = []
         index = 0
-        drafts = [:]
+        drafts = AnswerDraftStore.shared.answers(rid)
         error = nil
         collapsed = false
         responding = false
@@ -1925,7 +1926,7 @@ final class PendingQuestionModel {
         error = nil
         Task {
             let err = await store.respondUserInput(threadId: item.threadId, requestId: rid, answers: answers)
-            if let err { self.error = err; self.responding = false }
+            if let err { self.error = err; self.responding = false } else { AnswerDraftStore.shared.drop(rid) }
         }
     }
 

@@ -419,16 +419,28 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             }
         case Action.reply:
             guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            let working = store.shell?.activeThreads.first { $0.id == threadId }?.runState.isWorking == true
-            let sent: Bool
-            switch await MSNotificationActions.answerQuestion(base: store.baseURL, threadId: threadId, text: text) {
-            case .some(let ok): sent = ok
-            case .none:
-                if working { await store.queueTurn(threadId: threadId, text: text); sent = true } else {
-                    sent = await MSNotificationActions.sendTurn(base: store.baseURL, threadId: threadId, text: text)
+            let waits = store.shell?.activeThreads.first { $0.id == threadId }?.runState.isAwaitingInput == true
+            let page = await MSNotificationActions.page(base: store.baseURL, threadId: threadId)
+            switch NotificationReply.of(page: page, awaitsInput: waits) {
+            case .message:
+                // Written on this device first (#16): what does not leave now leaves when the app is back.
+                markRead(key: key, threadId: threadId)
+                await store.sendThroughOutbox(text, to: threadId)?.value
+                await store.refreshShell() // a phone that slept counts as offline until the Mac answers
+                await MessageOutbox.shared.run(threadId, host: store)
+                if MessageOutbox.shared.holdsUnsent(threadId) { MSNotificationActions.postWaiting() }
+            case .answer(let rid):
+                if await MSNotificationActions.answer(base: store.baseURL, threadId: threadId, requestId: rid, text: text) {
+                    markRead(key: key, threadId: threadId)
+                } else {
+                    MessageOutbox.shared.reject(threadId, RejectedMessage(text: text, reason: ""))
+                    MSNotificationActions.postFailure()
                 }
+            case .draft:
+                MessageOutbox.shared.reject(threadId, RejectedMessage(text: text, reason: ""))
+                MSNotificationActions.postFailure()
+            case .refused: MSNotificationActions.postFailure()
             }
-            if sent { markRead(key: key, threadId: threadId) } else { MSNotificationActions.postFailure() }
         default: break
         }
         await store.refreshShell()
@@ -468,16 +480,7 @@ enum MSNotificationActions {
         return rid.isEmpty ? [:] : [requestIdKey: rid]
     }
 
-    /// Dernière demande ouverte d'un type (`approval_request`, `user_input_request`) dans la page du fil.
-    static func openRequest(base: URL, threadId: String, type: String) async -> TurnItem? {
-        guard let page = await page(base: base, threadId: threadId) else { return nil }
-        return page.items.last { item in
-            guard item.kind.type == type, item.kind.requestId != nil else { return false }
-            return type == "approval_request" ? item.kind.decision == nil : (item.kind.answer == nil && item.kind.answers == nil)
-        }
-    }
-
-    private static func page(base: URL, threadId: String) async -> TimelinePage? {
+    static func page(base: URL, threadId: String) async -> TimelinePage? {
         guard let (data, resp) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)")),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(TimelinePage.self, from: data)
@@ -488,25 +491,9 @@ enum MSNotificationActions {
         postFeedback("Open Fondation to answer", "This notification is not tied to one \(bot ? "card" : "request"), so nothing was sent.")
     }
 
-    /// Réponse à une question simple (une seule question, sans choix multiples) : nil s'il n'y en a pas,
-    /// sinon si la réponse est partie.
-    static func answerQuestion(base: URL, threadId: String, text: String) async -> Bool? {
-        guard let item = await openRequest(base: base, threadId: threadId, type: "user_input_request"),
-              let rid = item.kind.requestId, (item.kind.questions ?? []).count <= 1, item.kind.multiSelect != true else { return nil }
-        // A question that takes no free text (which saved password to use, #2): the typed text goes
-        // nowhere, a password written there would stay in the chat.
-        guard item.kind.questions?.first?.allowCustomAnswer != false else { return false }
-        return await dispatch(base: base, ["type": "respond_user_input", "thread_id": threadId, "request_id": rid, "answer": text])
-    }
-
-    static func sendTurn(base: URL, threadId: String, text: String) async -> Bool {
-        await dispatch(base: base, [
-            "type": "send_turn", "thread_id": threadId,
-            "run_id": "run_\(UUID().uuidString.prefix(8).lowercased())",
-            "text": text, "attachments": [] as [Any],
-            "model_id": NSNull(), "provider_instance_id": NSNull(), "runtime_mode": NSNull(),
-            "interaction_mode": NSNull(), "model_options": NSNull(),
-        ])
+    /// The answer to one open question (NotificationReply): true when the Mac took it.
+    static func answer(base: URL, threadId: String, requestId: String, text: String) async -> Bool {
+        await dispatch(base: base, ["type": "respond_user_input", "thread_id": threadId, "request_id": requestId, "answer": text])
     }
 
     /// Vrai seulement sur une réponse 2xx du démon.
@@ -532,6 +519,11 @@ enum MSNotificationActions {
     /// L'action n'a pas abouti : une notification le dit, au lieu de faire comme si c'était fait.
     static func postFailure() {
         postFeedback("Action failed, open the app", "Your answer was not sent. Open Fondation to answer.")
+    }
+
+    /// The reply waits on this device: it leaves when the app is open and connected.
+    static func postWaiting() {
+        postFeedback("Reply not sent yet", "Open Fondation to send it.")
     }
 
     private static func postFeedback(_ title: String, _ body: String) {

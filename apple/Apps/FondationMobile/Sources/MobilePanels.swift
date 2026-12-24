@@ -339,7 +339,7 @@ struct MobileRightPanel: View {
             Group {
                 switch surface {
                 case .diff:
-                    DiffInspectorView(store: store) { comment in Task { await store.sendTurn(text: comment) } }
+                    DiffInspectorView(store: store) { store.sendThroughOutbox($0) } // kept until the Mac has it (#16)
                 case .files:
                     // [ios-misc] Variante iOS ThreadFilesRouteScreen (le Mac garde FilesExplorerView).
                     MobileThreadFilesScreen(store: store, onQuote: onQuote, onReturnToChat: onClose)

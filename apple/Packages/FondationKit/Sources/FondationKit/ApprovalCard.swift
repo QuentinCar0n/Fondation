@@ -168,6 +168,7 @@ public struct ApprovalCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             ApprovalActions(subject: subject, appName: appName, allowsNote: allowsNote, disabled: disabled, onAnswer: onAnswer)
+                .id(requestId) // a note belongs to its request
                 .padding(.top, 2)
             if let footnote {
                 Text(footnote).textFont(ApprovalMetrics.small).foregroundStyle(FStyle.fgMuted(scheme))

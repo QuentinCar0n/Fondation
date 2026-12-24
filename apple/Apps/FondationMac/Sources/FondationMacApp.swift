@@ -130,15 +130,11 @@ struct FondationMacApp: App {
                 Divider()
                 switch surface {
                 case .diff:
-                    DiffInspectorView(store: store) { comment in
-                        Task { await store.sendTurn(text: comment) }
-                    }
+                    DiffInspectorView(store: store) { store.sendThroughOutbox($0) } // kept until the host has it (#16)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("fd.diff.view")
                 case .files:
-                    FilesExplorerView(store: store) { quote in
-                        Task { await store.sendTurn(text: quote) }
-                    }
+                    FilesExplorerView(store: store) { store.sendThroughOutbox($0) }
                 case .terminal:
                     LiveTerminalView(store: store)
                 case .pullRequest, .linkedItems:
@@ -3159,7 +3155,7 @@ struct FondationMacRootView: View {
                 case .linkedItems:
                     PullRequestsSurfaceView(store: store, linkedOnly: true) { _ in }
                 case .diff:
-                    DiffInspectorView(store: store) { comment in Task { await store.sendTurn(text: comment) } }
+                    DiffInspectorView(store: store) { store.sendThroughOutbox($0) }
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("fd.diff.view")
                 case .files:

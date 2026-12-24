@@ -273,6 +273,9 @@ struct MobileTimelineCollection: UIViewRepresentable {
         /// Offset that puts the held row at its place under the top of the screen, within the content.
         private func heldOffset(_ sv: UIScrollView) -> CGFloat? {
             guard let a = heldAnchor, let i = index[a.id], i < ys.count else { return nil }
+            // Nothing above the first message (the header row is empty, 1 pt): the chat rests at its top. Held
+            // 8 pt under the bar, it went up and came back down with the reply (#26).
+            if a.offset == nil, ys[i] <= top + 2 { return -sv.adjustedContentInset.top }
             return min(max(-sv.adjustedContentInset.top, ys[i] - sv.adjustedContentInset.top + (a.offset ?? -8)), endOffset(sv))
         }
 
@@ -400,7 +403,11 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 index = Dictionary(uniqueKeysWithValues: newIds.enumerated().map { ($1, $0) })
                 changed = true
             }
-            if changed && sv.bounds.width > 0 && !pendingEnd { relayout(anchor: .some(preAnchor)) }
+            if changed && sv.bounds.width > 0 && !pendingEnd {
+                relayout(anchor: .some(preAnchor))
+                measureBeforeDraw = true
+                sv.setNeedsLayout()
+            }
             // Nouveaux éléments (ou premier affichage) : rester collé à la fin, comme le fil SwiftUI.
             if first || (appended && wasAtEnd) {
                 if sv.bounds.width > 0 && !pendingEnd {
@@ -792,6 +799,10 @@ struct MobileTimelineCollection: UIViewRepresentable {
             }
         }
 
+        /// The rows changed: the ones on screen are measured in the layout pass before the next frame. At an
+        /// estimated height the view centers its content, and the text jumps when the real height lands (#26).
+        private var measureBeforeDraw = false
+
         private func scrollWillLayout() {
             guard let sv = scroll, sv.bounds.width > 0, !adjusting else { return }
             if abs(sv.contentInset.bottom - max(0, floatingInset)) > 0.5 { setBottomInset(floatingInset) }
@@ -817,6 +828,10 @@ struct MobileTimelineCollection: UIViewRepresentable {
                         self?.ensureMeasured(margin: 0, budget: 0)
                     }
                 }
+            }
+            if measureBeforeDraw {
+                measureBeforeDraw = false
+                if !pendingEnd { ensureMeasured(margin: 0, budget: 0) }
             }
             guard pendingEnd, !ids.isEmpty else { return }
             pendingEnd = false

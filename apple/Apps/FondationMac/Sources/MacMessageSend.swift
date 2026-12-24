@@ -11,7 +11,10 @@ enum MacMessageSend {
         var m = message
         m.environment = store.outboxEnvironment
         outbox.add(m, from: draft, connected: store.isConnected, prepare: prepare)
-        if m.create != nil { store.beginThread(for: m, select: select) }
+        if m.create != nil {
+            if select { FirstMessageFlight.shared.arm(runId: m.runId, from: FirstMessageFlight.shared.composer) }
+            store.beginThread(for: m, select: select)
+        }
         Task { await outbox.run(m.threadId, host: store) }
     }
 

@@ -1420,6 +1420,7 @@ struct MobileShellView: View {
             }
             return
         }
+        MobileFrameProbe.shared.sendTapped() // Debug probe, "home>first message" (issue #26)
         // [threads-B1] Contrôles du brouillon avant tout envoi.
         if openThreadId == nil,
            let f = MobileThreadB1Draft.sendBlock(attachments: pendingAttachments.count, context: contextRefs,
@@ -2208,6 +2209,7 @@ struct MobileShellView: View {
                     // dessous ; replié ou non, le champ est directement saisissable.
                     fullComposer(newThread: false)
                         .modifier(MobileThreadB1ViewOnly(store: store)) // [threads-B1]
+                        .firstMessageComposer()
                         .background { if embedded && !isPad { MobileComposerZoomAnchor(role: .chat).accessibilityHidden(true) } } // [motion]
                 }
             }

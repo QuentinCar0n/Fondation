@@ -99,6 +99,34 @@ extension FondationStoreViewModel {
                             totalItems: max(page.totalItems, UInt64(items.count)))
     }
 
+    /// The first message of this chat is rising from the composer (FirstMessageFlight).
+    func firstMessageFlies(_ threadId: String) -> Bool {
+        creating[threadId].map { FirstMessageFlight.shared.isFlying($0.first.id) } ?? false
+    }
+
+    /// Returns once the first message on screen, if one moves, is at its place.
+    func firstMessageLanded() async {
+        guard let id = selectedThreadId, let c = creating[id] else { return }
+        await FirstMessageFlight.shared.landed(c.first.id)
+    }
+
+    /// Like postDispatch, but keeps the daemon's refusal (HTTP 400 body) in `sendTurnFailure`.
+    func postDispatchReportingRefusal(_ command: [String: Any], idempotencyKey: String? = nil) async -> OutboxReply {
+        let envelope: [String: Any] = ["idempotency_key": idempotencyKey ?? "k_\(UUID().uuidString)", "command": command]
+        var (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
+        // Relais instable : même clé d'idempotence, le daemon ignore un doublon déjà reçu.
+        var tries = 0
+        while (status == 0 || status >= 500), tries < 2 {
+            tries += 1
+            try? await Task.sleep(for: .milliseconds(800 * tries))
+            (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
+        }
+        lastSendTurnStatus = status
+        let failure = Self.dispatchFailureMessage(status: status, body: data)
+        if let failure { sendTurnFailure = failure }
+        return OutboxReply(status: status, failure: failure)
+    }
+
     nonisolated static func localMessageId(_ runId: String) -> String { "local_\(runId)" }
 
     private static func localSummary(_ m: OutboxMessage, _ c: OutboxMessage.Create) -> ThreadSummary? {

@@ -28,6 +28,27 @@ final class TimelineRowRecyclingTests: XCTestCase {
         XCTAssertEqual(heights(scroll), [40, 194, 90, 40])
     }
 
+    /// The host's row takes the place of the message shown at the send (#26). Drawn once at an estimated
+    /// height, its text sat 17 pt too high for a few frames. The first layout pass must have the real height.
+    func testARowThatReplacesAnotherIsMeasuredBeforeItIsDrawn() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let scroll = MobileTimelineScrollView(frame: window.bounds)
+        let coordinator = MobileTimelineCollection.Coordinator()
+        scroll.delegate = coordinator
+        coordinator.attach(scroll)
+        window.addSubview(scroll)
+        window.isHidden = false
+        defer { coordinator.teardown(); window.isHidden = true }
+
+        coordinator.apply(rows([("top", 1), ("local_message", 68)]))
+        settle(scroll)
+        XCTAssertEqual(heights(scroll), [1, 68])
+
+        coordinator.apply(rows([("top", 1), ("message", 68)]))
+        scroll.layoutIfNeeded() // the pass that comes before the next frame, no report has landed yet
+        XCTAssertEqual(heights(scroll), [1, 68])
+    }
+
     private func rows(_ list: [(id: String, height: CGFloat)]) -> MobileTimelineRows {
         MobileTimelineRows(rows: list.enumerated().map { .block($1.id, index: $0) },
                            content: { i in AnyView(Color.gray.frame(height: list[i].height)) })

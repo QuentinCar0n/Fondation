@@ -35,6 +35,8 @@ final class MacFrameProbeRecorder: NSObject {
     private var frames: [Double] = []
     private var period: Double = 1000.0 / 60.0
     private var token = 0
+    /// First message from the home (issue #26): when the chat took the window, after the Return.
+    private var chatMs: Double?
 
     private init(path: String) {
         url = URL(fileURLWithPath: path)
@@ -42,8 +44,15 @@ final class MacFrameProbeRecorder: NSObject {
     }
 
     func mark(_ name: String) {
+        // The chat arrives during the first message's own window: same transition, 700 ms more.
+        if self.name == "home-first-message", name == "home-to-chat" {
+            chatMs = (CACurrentMediaTime() - started) * 1000
+            closeLater()
+            return
+        }
         if self.name != nil { finish() }
         self.name = name
+        chatMs = nil
         started = CACurrentMediaTime()
         // The first interval runs from the action itself: the body work it starts is part of it.
         last = started
@@ -54,6 +63,10 @@ final class MacFrameProbeRecorder: NSObject {
             link = l
         }
         link?.isPaused = false
+        closeLater()
+    }
+
+    private func closeLater() {
         token += 1
         let mine = token
         DispatchQueue.main.asyncAfter(deadline: .now() + windowMs / 1000) { [weak self] in
@@ -87,6 +100,7 @@ final class MacFrameProbeRecorder: NSObject {
             "max_frame_ms": ((sorted.last ?? 0) * 10).rounded() / 10,
             "p95_frame_ms": (p95 * 10).rounded() / 10,
             "window_ms": windowMs,
+            "chat_ms": chatMs.map { (($0 * 10).rounded() / 10) as Any } ?? NSNull(),
             "at": (started * 1000).rounded() / 1000,
         ])
         self.name = nil

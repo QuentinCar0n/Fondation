@@ -25,6 +25,7 @@ extension FondationStoreViewModel {
         live.retain(threads: shownLiveThreads)
         // Another thread: nothing shown changes (its row in the sidebar follows `thread_upserted`).
         guard onMain || onSide else { return threadId != selectedThreadId && threadId != sideChatThreadId }
+        if firstMessageFlies(threadId) { return false } // the page that follows waits for its landing (#26)
         // A newer snapshot of a reply that is still streaming: only its row changes (`TimelineLiveStream`),
         // the page and every other row stay as they are. Read straight from the event: no JSON round trip
         // of the whole reply per chunk.
@@ -111,7 +112,7 @@ extension FondationStoreViewModel {
             TimelineLiveStream.shared.flush()
         }
         guard !ChatPerfFlags.legacy, let id = event["id"] as? String,
-              currentPage?.thread.id == id || sideChatPage?.thread.id == id,
+              currentPage?.thread.id == id || sideChatPage?.thread.id == id, !firstMessageFlies(id),
               let data = try? JSONSerialization.data(withJSONObject: event),
               let thread = try? JSONDecoder().decode(ThreadSummary.self, from: data) else { return }
         if let p = currentPage, p.thread.id == id, p.thread != thread {

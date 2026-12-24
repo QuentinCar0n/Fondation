@@ -504,6 +504,7 @@ struct MobileNativeRoot: View {
         // Premier message envoyé depuis l'accueil : le fil s'ouvre par-dessus (l'accueil reste dessous).
         if instant, path.isEmpty {
             guard tab == .chats else { return }
+            MobileFrameProbe.shared.reached("chat_ms")
             homeSent = true
             path = [.thread(id)] // grows out of the home composer that sent it (MobileComposerZoom)
             return
@@ -574,7 +575,7 @@ extension MobileNativeRoot {
     /// or more): the app walks its own transitions while MobileFrameProbe counts frames, with no UI test
     /// driver on the main thread. Each round: home > chat (the first recent chat, composer zoom), chat >
     /// home, home > list, list > chat (the second recent chat), chat > chat (the first one over it),
-    /// chat > list, list > home, then the PR / Issues, Usage and Chats tabs. Each transition gets 1.1 s,
+    /// chat > list, list > home, home > first message (typed and sent for real), then the PR / Issues, Usage and Chats tabs. Each transition gets 1.1 s,
     /// then 0.5 s of rest that counts for none. Documents/frame-probe.json holds the frames, hitches
     /// and longest frame of each transition, all rounds together.
     /// Run: `-FONDATION_OPEN_ON_LAUNCH new-chat -FONDATION_NAV_LOOP 5`. With `-FONDATION_NAV_STEPS pager`
@@ -610,6 +611,23 @@ extension MobileNativeRoot {
             probe.mark(nil)
             try? await Task.sleep(for: .milliseconds(500))
         }
+        // Issue #26: a real first message, typed and sent by the home composer. The step starts at the tap.
+        func firstMessage() async {
+            probe.arm("home>first message")
+            MobileComposerInbox.deliver("/echo first message \(UUID().uuidString.prefix(4))", threadId: nil,
+                                        projectId: homeProjectId, action: .send)
+            for _ in 0..<625 {
+                try? await Task.sleep(for: .milliseconds(16))
+                let shown = store.currentPage?.items.contains { $0.kind.type == "user_message" } ?? false
+                if !path.isEmpty, shown || MobileThreadOutbox.shared.messages.contains(where: { path.last == .thread($0.threadId) }) { break }
+            }
+            probe.reached("message_ms")
+            try? await Task.sleep(for: .milliseconds(1100))
+            probe.mark(nil)
+            try? await Task.sleep(for: .milliseconds(1500))
+            path = []
+            try? await Task.sleep(for: .milliseconds(1500))
+        }
         for _ in 0..<rounds {
             await step("home>chat") { path = [.thread(a)] }
             await step("chat>home") { path = [] }
@@ -618,6 +636,7 @@ extension MobileNativeRoot {
             await step("chat>chat") { path = [.chatsList, .thread(b), .thread(a)] }
             await step("chat>list") { path = [.chatsList] }
             await step("list>home") { path = [] }
+            await firstMessage()
             await step("tab>prs") { tab = .pullRequests }
             await step("tab>usage") { tab = .usage }
             await step("tab>chats") { tab = .chats }

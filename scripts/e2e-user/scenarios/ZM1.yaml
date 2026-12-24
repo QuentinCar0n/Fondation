@@ -121,10 +121,12 @@ steps:
   - ios: { tap: "#BackButton" }
   - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
   - sleep: 1200
-  # Fluidity probe: the app walks home, chat, home, list, chat, chat, list, home and the tabs by
-  # itself, 3 rounds, and writes Documents/frame-probe.json (hitches per transition).
+  # Fluidity probe: the app walks home, chat, home, list, chat, chat, list, home, sends a first message
+  # from the home composer (issue #26: "home>first message" starts at the tap, "after_tap" says when the
+  # chat and its message showed), then the tabs, by itself, 3 rounds, and writes
+  # Documents/frame-probe.json (hitches per transition).
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-FONDATION_NAV_LOOP", "3", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
-  - sleep: 60000
+  - sleep: 85000
 teardown:
   - simulator: { appearance: "light" }

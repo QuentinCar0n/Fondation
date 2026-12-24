@@ -2332,7 +2332,7 @@ struct ComposerSubmitAnswerButton: View {
 }
 
 /// The composer's light zoom while it travels between the home (middle) and a chat (bottom), in
-/// FondationMacApp's conversationStage: it dips to 97 % and springs back, so the move reads as one object
+/// FondationMacApp's conversationStage: it dips to 97 % and comes back, so the move reads as one object
 /// changing place. Restarted from its current value when the trigger flips mid-way. Reduce Motion: the
 /// composer neither moves nor zooms, it fades in at its new place.
 struct ComposerTravel: ViewModifier {
@@ -2352,7 +2352,7 @@ struct ComposerTravel: ViewModifier {
             } keyframes: { _ in
                 KeyframeTrack(\.scale) {
                     CubicKeyframe(reduceMotion ? 1 : 0.97, duration: 0.12)
-                    SpringKeyframe(1, duration: 0.24, spring: .snappy)
+                    CubicKeyframe(1, duration: 0.2) // never past its size (#26)
                 }
                 KeyframeTrack(\.opacity) {
                     MoveKeyframe(reduceMotion ? 0 : 1)

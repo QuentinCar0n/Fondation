@@ -14,6 +14,7 @@ enum MobileMessageSend {
         m.environment = store.outboxEnvironment
         outbox.add(m, from: draft, connected: store.isConnected, prepare: prepare)
         if m.create != nil {
+            FirstMessageFlight.shared.arm(runId: m.runId)
             store.beginThread(for: m)
             if !inPlace { NotificationCenter.default.post(name: .mobileReplaceThread, object: m.threadId, userInfo: ["instant": true]) }
         }

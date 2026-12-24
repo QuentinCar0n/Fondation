@@ -414,6 +414,7 @@ public struct TurnItemRow: View {
         case "user_message":
             // E2E bench ids (scripts/e2e-user/CONTRACT.md): one element per message, value = item id.
             TimelineUserMessageRow(item: item, callbacks: callbacks)
+                .firstMessageFlight(item.id) // a new chat: it rises from the composer (#26)
                 .accessibilityElement(children: .contain)
                 .e2eMarker("fd.message.user", value: item.id)
 

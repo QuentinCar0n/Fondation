@@ -2611,6 +2611,7 @@ struct FondationMacRootView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
                         if abs(h - stageComposerHeight) > 0.5 { stageComposerHeight = h }
                     }
+                    .firstMessageComposer()
                     .modifier(ComposerTravel(trigger: home, reduceMotion: reduceMotion))
             }
             if home {
@@ -4328,6 +4329,7 @@ struct FondationMacRootView: View {
             return
         }
 
+        if store.selectedThreadId == nil { MacFrameProbe.mark("home-first-message") } // the step starts at the Return (issue #26)
         guard let tid = store.selectedThreadId else { submitNewChat(cx.applyReply(promptText)); return }
         // Le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread.
         let send = ComposerSendTarget.resolve(

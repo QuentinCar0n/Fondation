@@ -140,7 +140,7 @@ public final class FondationStoreViewModel {
     // Connection state
     public var isConnected: Bool = false
     /// [threads-B1] HTTP status of the last send_turn dispatch (0: the host did not answer).
-    public private(set) var lastSendTurnStatus: Int = 0
+    public internal(set) var lastSendTurnStatus: Int = 0
     /// HTTP status of the last create_thread dispatch (0: the host did not answer).
     public private(set) var lastCreateThreadStatus: Int = 0
     public var isRealtimeStreaming: Bool = false
@@ -846,6 +846,7 @@ public final class FondationStoreViewModel {
         let base = baseURL
         do {
             let (data, resp) = try await session.data(from: base.appendingPathComponent("api/shell"))
+            await firstMessageLanded() // the lists are redrawn once it is at its place (#26)
             // The environment was switched meanwhile (another paired Mac): the answer of the one
             // left is neither shown nor written to the new one's shell cache.
             guard base == baseURL else { return }
@@ -959,6 +960,7 @@ public final class FondationStoreViewModel {
                 return
             }
             let page = try await Self.decodePage(data)
+            await firstMessageLanded()
             // The user opened another thread while this page was on its way.
             guard selectedThreadId == threadId else { return }
             if beforeOrdinal != nil, let existing = currentPage, existing.thread.id == threadId {
@@ -1881,23 +1883,6 @@ public final class FondationStoreViewModel {
     }
 
     // ── Low-Level HTTP Helpers ──
-
-    /// Like postDispatch, but keeps the daemon's refusal (HTTP 400 body) in `sendTurnFailure`.
-    private func postDispatchReportingRefusal(_ command: [String: Any], idempotencyKey: String? = nil) async -> OutboxReply {
-        let envelope: [String: Any] = ["idempotency_key": idempotencyKey ?? "k_\(UUID().uuidString)", "command": command]
-        var (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
-        // Relais instable : même clé d'idempotence, le daemon ignore un doublon déjà reçu.
-        var tries = 0
-        while (status == 0 || status >= 500), tries < 2 {
-            tries += 1
-            try? await Task.sleep(for: .milliseconds(800 * tries))
-            (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
-        }
-        lastSendTurnStatus = status
-        let failure = Self.dispatchFailureMessage(status: status, body: data)
-        if let failure { sendTurnFailure = failure }
-        return OutboxReply(status: status, failure: failure)
-    }
 
     private func postJSON(_ path: String, body: [String: Any]) async -> Data {
         await postJSONWithStatus(path, body: body).1

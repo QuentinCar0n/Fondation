@@ -133,7 +133,8 @@ public struct ThreadStatusLine: Equatable, Sendable {
     /// Composer placeholder while the thread waits for the user ([THR-1]). Nil: keep the usual one.
     public static func composerPlaceholder(_ thread: ThreadSummary?) -> String? {
         guard let t = thread else { return nil }
-        if isQuestion(t) { return "Type your answer" }
+        // A question asked outside any turn is answered on its card: text typed here is a new message.
+        if isQuestion(t) { return t.runState.isAwaitingInput ? "Type your answer" : nil }
         if t.pendingApprovals > 0 || t.pendingRequestKind == "approval" { return "Answer above, or type to redirect" }
         if t.runState.isAwaitingInput { return "Type your answer" }
         return nil

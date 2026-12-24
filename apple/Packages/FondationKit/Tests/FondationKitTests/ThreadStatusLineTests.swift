@@ -87,6 +87,8 @@ struct ThreadStatusLineTests {
         let q = Self.thread(run: ["kind": "awaiting_input"], requestKind: "user_input")
         #expect(ThreadStatusLine.of(thread: q, items: [])?.title == "Question for you")
         #expect(ThreadStatusLine.composerPlaceholder(q) == "Type your answer")
+        let outsideATurn = Self.thread(run: ["kind": "idle"], pending: 1, requestKind: "user_input")
+        #expect(ThreadStatusLine.composerPlaceholder(outsideATurn) == nil)
         let a = Self.thread(run: ["kind": "awaiting_input"], pending: 1)
         #expect(ThreadStatusLine.composerPlaceholder(a) == "Answer above, or type to redirect")
         #expect(ThreadStatusLine.composerPlaceholder(Self.thread(run: ["kind": "running"])) == nil)

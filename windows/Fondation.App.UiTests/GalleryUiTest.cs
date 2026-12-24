@@ -78,19 +78,25 @@ public sealed class SightUiTest
     public void The_window_holds_with_a_contrast_theme_and_with_large_text()
     {
         AppDriver.StartFresh();
+        Each(Picture);
+    }
+
+    /// <summary>The app with text at 150 percent, then with a contrast theme.</summary>
+    internal static void Each(Action<AppDriver, string> look)
+    {
         var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Accessibility");
         try
         {
             key.SetValue("TextScaleFactor", 150, Microsoft.Win32.RegistryValueKind.DWord);
             using (var large = new AppDriver())
             {
-                Picture(large, "large-text");
+                look(large, "large-text");
                 large.Quit();
             }
             key.DeleteValue("TextScaleFactor");
             Contrast(true);
             using var app = new AppDriver();
-            Picture(app, "contrast");
+            look(app, "contrast");
             app.Quit();
         }
         finally

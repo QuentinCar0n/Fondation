@@ -387,6 +387,33 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
     }
 
     [UiFact]
+    public async Task The_thread_holds_with_a_contrast_theme_and_with_large_text()
+    {
+        await PrepareAsync(60);
+        SightUiTest.Each((app, name) =>
+        {
+            app.Window.Patterns.Window.Pattern.SetWindowVisualState(FlaUI.Core.Definitions.WindowVisualState.Maximized);
+            Guard(app, () =>
+            {
+                app.Click(Rich);
+                app.MouseClick("fd.panel.hide");
+                app.Find("timeline-failure-row");
+                Thread.Sleep(1500);
+                AppDriver.Shot($"thread-end-{name}", app.Window);
+                foreach (var (part, where) in new[] { (50.0, "middle"), (0, "top") })
+                {
+                    app.ScrollTo("fd.thread.scroll", part);
+                    Thread.Sleep(700);
+                    AppDriver.Shot($"thread-{where}-{name}", app.Window);
+                }
+                app.Click(Text);
+                Thread.Sleep(1200);
+                AppDriver.Shot($"markdown-{name}", app.Window);
+            });
+        });
+    }
+
+    [UiFact]
     public async Task Text_is_read_selected_and_copied()
     {
         await PrepareAsync(60);

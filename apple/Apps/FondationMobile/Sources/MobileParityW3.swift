@@ -87,7 +87,7 @@ struct MobilePRAppAccessNotice: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) { // not a Group: an empty one never runs its .task
             if notCovered, let s = status, let install = s.installUrl.flatMap(URL.init(string:)) {
                 let owner = repository.split(separator: "/").first.map(String.init) ?? repository
                 VStack(alignment: .leading, spacing: 4) {
@@ -103,6 +103,7 @@ struct MobilePRAppAccessNotice: View {
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+                .padding(.top, 20) // its own gap: hidden, it takes no room on the page
             }
         }
         .task(id: repository) { await load() }

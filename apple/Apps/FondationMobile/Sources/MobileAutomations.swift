@@ -16,7 +16,7 @@ struct MobileAutomationsEntry: View {
     @State private var selection = MobileAutomationsSelection.shared
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) { // not a Group: an empty one never runs its .task
             if automations.available {
                 if sidebar { sidebarSection } else { phoneRow }
             }

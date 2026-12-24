@@ -43,7 +43,7 @@ struct ProjectWorktreeLayoutSection: View {
     @State private var cannotApprove = false
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) { // not a Group: an empty one never runs its .task
             if let loadError, commands.isEmpty {
                 SSection("Worktree layout") {
                     SRow("Could not load the worktree layout commands", loadError) {

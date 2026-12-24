@@ -926,7 +926,7 @@ struct MobileWorkflowRunsAbout: View {
     @State private var all: [MobileWfRun] = []
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) { // not a Group: an empty one never runs its .task
             if !runs.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Workflow runs").textFont(13, weight: .semibold).foregroundStyle(MStyle.muted)
@@ -952,6 +952,7 @@ struct MobileWorkflowRunsAbout: View {
                         .accessibilityLabel("\(r.workflow), \(st.word)")
                     }
                 }
+                .padding(.bottom, 20) // its own gap: hidden, it takes no room on the page
             }
         }
         .navigationDestination(for: MobileWorkflowRoute.self) { r in MobileWorkflowRunScreen(store: store, runId: r.id) }

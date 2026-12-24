@@ -127,7 +127,6 @@ struct MSManagedSupportRow: View {
                 }
             }
         }
-        .task { await managed.load(store) }
     }
 }
 
@@ -142,6 +141,5 @@ struct MSManagedByLine: View {
                 Text("Managed by \(p.organization)").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
             }
         }
-        .task { await managed.load(store) }
     }
 }

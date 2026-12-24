@@ -260,6 +260,7 @@ struct MSEnvVersionSection: View {
             }
             .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad).frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            .task { await MSManagedPolicy.shared.load(store) } // the two rows on the policy are empty until then
             MSManagedSupportRow(store: store)
             MSActionRow(icon: "arrow.clockwise", label: updater.checking ? "Checking…" : "Check for updates", separated: true, disabled: updater.checking || updater.running || !store.isConnected, chevron: false) {
                 Task { await updater.check(store) }

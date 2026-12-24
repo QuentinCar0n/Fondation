@@ -232,19 +232,21 @@ struct MobilePRDetailScreen: View {
     private func overview(_ d: MobilePullRequestDetail) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             stackCard(d.stack)
-            MobilePRCardGroup {
-                checksRow(d)
-                Divider().overlay(MStyle.borderSubtle).padding(.leading, 48)
-                reviewersRow(d)
-                Divider().overlay(MStyle.borderSubtle).padding(.leading, 48)
-                branchRow(d)
-                Divider().overlay(MStyle.borderSubtle)
-                MobilePRMergeControls(detail: d, method: $mergeMethod, busy: busy, connected: store.isConnected,
-                                      onStatus: { statusAction($0) }, onConfirm: { confirm = $0 }, run: { await run($0, failure: "Couldn't complete the merge action") },
-                                      dequeue: { await dequeue() }, retryStack: { await load() },
-                                      merge: { method, head in await merge(method, shownHead: head) })
+            VStack(alignment: .leading, spacing: 0) {
+                MobilePRCardGroup {
+                    checksRow(d)
+                    Divider().overlay(MStyle.borderSubtle).padding(.leading, 48)
+                    reviewersRow(d)
+                    Divider().overlay(MStyle.borderSubtle).padding(.leading, 48)
+                    branchRow(d)
+                    Divider().overlay(MStyle.borderSubtle)
+                    MobilePRMergeControls(detail: d, method: $mergeMethod, busy: busy, connected: store.isConnected,
+                                          onStatus: { statusAction($0) }, onConfirm: { confirm = $0 }, run: { await run($0, failure: "Couldn't complete the merge action") },
+                                          dequeue: { await dequeue() }, retryStack: { await load() },
+                                          merge: { method, head in await merge(method, shownHead: head) })
+                }
+                MobilePRAppAccessNotice(store: store, host: d.host, repository: d.repository)
             }
-            MobilePRAppAccessNotice(store: store, host: d.host, repository: d.repository)
             if !d.labels.isEmpty || store.isConnected { labelWrap(d.labels, editable: store.isConnected && d.state == "open") }
             MobilePRDescription(markdown: d.base.body, expanded: $descriptionExpanded) {
                 MobilePRReactions(counts: meta?.reactions ?? [:]) { reaction in await react(reaction) }

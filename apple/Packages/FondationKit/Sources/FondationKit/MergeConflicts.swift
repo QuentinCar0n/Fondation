@@ -194,7 +194,7 @@ public struct MergeConflictBanner: View {
     }
 
     public var body: some View {
-        Group {
+        VStack(spacing: 0) { // not a Group: an empty one never runs its .task
             if let state, state.inProgress {
                 HStack(spacing: 8) {
                     Image(systemName: state.unresolved > 0 ? "exclamationmark.triangle" : "checkmark.circle")

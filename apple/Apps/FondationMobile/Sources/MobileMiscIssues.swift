@@ -663,8 +663,10 @@ struct MobileIssueDetailScreen: View {
             linkedThreadsSection
         }
         // [ios-misc] WorkflowRunsAbout : runs dont cette issue est le sujet ; cachée sans run.
-        MobileWorkflowRunsAbout(store: store, subject: "issue:\(item.issue.number)")
-        activitySection(d)
+        VStack(alignment: .leading, spacing: 0) {
+            MobileWorkflowRunsAbout(store: store, subject: "issue:\(item.issue.number)")
+            activitySection(d)
+        }
     }
 
     private func descriptionText(_ d: IssueFullDetail) -> AttributedString {

@@ -29,8 +29,10 @@ struct ThreadsSettingsPage: View {
     private var snooze: [SnoozeOption] { PrefJSON.decode(snoozeJSON, as: [SnoozeOption].self) ?? SnoozeOption.defaults }
 
     var body: some View {
-        SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
+        // On its own view: the scope bar is hidden under Providers, and a hidden view never runs its .task.
+        Color.clear.frame(height: 0)
             .task(id: scopeProject) { await autoSettle.load(store, scopeProject) }
+        SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         // [ui-mode] Simple: Default model and Permissions. Everything else is advanced.
         SDeviceScopeNote(scopeProject: scopeProject).advancedOnly()
         SSection("New projects") {

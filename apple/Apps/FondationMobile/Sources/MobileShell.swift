@@ -317,7 +317,7 @@ struct MobileShellView: View {
         .modifier(MobileDraftKeeper(key: voiceKey, text: promptText, attachments: pendingAttachments, paused: queuedEdit != nil)) // #16
         // [threads-A] Brouillon d'un nouveau fil gardé sur l'appareil (ligne « Draft » de la liste).
         .onChange(of: promptText) { _, text in
-            if embedded && embeddedThreadId == nil && store.selectedThreadId == nil {
+            if embedded && embeddedThreadId == nil && openThreadId == nil { // the home keeps its draft under a chat too (#16)
                 MobilePendingTasks.shared.saveDraft(projectId: draftProjectId ?? embeddedProjectId, text: text)
             }
         }

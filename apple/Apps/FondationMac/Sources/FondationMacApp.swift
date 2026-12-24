@@ -4364,8 +4364,8 @@ struct FondationMacRootView: View {
         let title = String(msg.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
         // "Choose models" : un thread par modèle, chacun dans son worktree.
         if cx.multiModels.count > 1, let project {
-            MultiModelSend.run(store: store, cx: cx, projectId: project.id, title: title, from: draftKey, fallbackProvider: draftProvider(for: project)) { outboxMessage(threadId: MessageOutbox.newThreadId(), text: msg, send: $0) }
-            promptText = ""; pendingAttachments = []
+            let sent = MultiModelSend.run(store: store, cx: cx, projectId: project.id, title: title, from: draftKey, fallbackProvider: draftProvider(for: project)) { outboxMessage(threadId: MessageOutbox.newThreadId(), text: msg, send: $0) }
+            if sent { promptText = ""; pendingAttachments = [] }
             return
         }
         // Approbation des commandes de worktree du projet, avant que le champ se vide ; Cancel garde le message.

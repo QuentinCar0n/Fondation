@@ -68,6 +68,8 @@ steps:
   - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
   - sleep: 1500
   - ios: { screenshot: "ZM1-home-after-send" }
+  # The sent words must not be back in the field: a second tap on Send would send them twice (#16).
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 2000 }
   # The long chat back on top of the recent rows (the two chats just sent pushed it down).
   - daemon: { send: "/echo bump" }
   - daemon: { settle: true }
@@ -78,6 +80,8 @@ steps:
   - ios: { tap: "#BackButton", timeout_ms: 8000 }
   - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
   - sleep: 1500
+  - ios: { screenshot: "ZM1-home-after-quick-send" }
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 2000 }
   # A second tap on the row while the zoom runs: one chat, no double push.
   - ios: { tap: "fd.home.recent.${thread}" }
   - ios: { tap: "fd.home.recent.${thread}", optional: true, timeout_ms: 300 }

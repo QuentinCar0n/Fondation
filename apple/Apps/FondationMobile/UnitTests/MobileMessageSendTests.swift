@@ -36,6 +36,17 @@ final class MobileMessageSendTests: XCTestCase {
         XCTAssertTrue(store.isCreating(m.threadId))
     }
 
+    /// The chat opens inside the send. The draft it came from must be gone by then, words and files: they
+    /// came back in the composer of the new chat, one tap away from a second send.
+    func testTheDraftOfASentFirstMessageDoesNotComeBack() throws {
+        let file = try JSONDecoder().decode(AssetRef.self, from: Data(#"{"hash_blake3":"h","filename":"a.txt","mime":"text/plain","size_bytes":1}"#.utf8))
+        MobilePendingTasks.shared.saveDraft(projectId: project, text: "Sent words")
+        ComposerDraftStore.shared.save(draft, .init(text: "", attachments: [file]))
+        MobileMessageSend.send(firstMessage("Sent words"), store: store, from: draft, inPlace: true)
+        XCTAssertNil(MobilePendingTasks.shared.draftText(projectId: project))
+        XCTAssertEqual(ComposerDraftStore.shared.draft(draft)?.attachments ?? [], [])
+    }
+
     func testEditingItGivesItsWordsBackToTheNewChat() throws {
         let m = firstMessage("Words to keep")
         MobileMessageSend.send(m, store: store, from: draft, inPlace: true)

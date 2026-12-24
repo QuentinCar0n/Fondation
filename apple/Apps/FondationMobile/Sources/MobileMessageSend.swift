@@ -16,6 +16,10 @@ enum MobileMessageSend {
         if m.create != nil {
             FirstMessageFlight.shared.arm(runId: m.runId)
             store.beginThread(for: m)
+            // The kept draft goes here, not when the field empties: the store shows the new chat by then, and
+            // a composer that saves under the open chat left it, words and files, for its next visit (#16).
+            ComposerDraftStore.shared.save(draft, .init(text: ""))
+            if draft.hasPrefix("draft:") { MobilePendingTasks.shared.saveDraft(projectId: MobileVoiceKey.projectId(ofDraft: draft), text: "") }
             if !inPlace { NotificationCenter.default.post(name: .mobileReplaceThread, object: m.threadId, userInfo: ["instant": true]) }
         }
         Task { await outbox.run(m.threadId, host: store) }

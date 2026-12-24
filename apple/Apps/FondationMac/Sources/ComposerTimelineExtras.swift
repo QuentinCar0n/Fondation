@@ -1288,9 +1288,10 @@ enum MultiModelLabel {
 /// Envoi "Choose models" : un thread par modèle (worktree dédié), même message, même titre.
 @MainActor enum MultiModelSend {
     static func run(store: FondationStoreViewModel, cx: ComposerExtras, projectId: String, title: String, from draft: String,
-                    fallbackProvider: String, message: (ComposerSendTarget.Target) -> OutboxMessage) {
+                    fallbackProvider: String, message: (ComposerSendTarget.Target) -> OutboxMessage) -> Bool {
         let ids = cx.multiModels
         cx.multiModels = []
+        var sent = false // none left: the message stays in the composer (#16)
         let models = ModelOption.merged(with: store.providers)
         for id in ids {
             let name = models.first(where: { $0.id == id })?.shortLabel ?? id
@@ -1304,7 +1305,9 @@ enum MultiModelLabel {
             var m = message(.init(provider: provider, model: id))
             m.create = .init(projectId: projectId, title: title.isEmpty ? name : "\(title) (\(name))", provider: provider, model: id, useWorktree: true)
             MacMessageSend.send(m, store: store, from: draft, select: id == ids.last)
+            sent = true
         }
+        return sent
     }
 }
 

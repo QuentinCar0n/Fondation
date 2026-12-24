@@ -56,6 +56,7 @@ struct FondationMacApp: App {
                 .modifier(AppFontsRoot()) // Settings > Appearance: text size and fonts (AppFontsRoot.swift)
                 .frame(minWidth: 1120, minHeight: 700)
                 .deviceConnectorsHost(baseURL: store.baseURL) // [connectors] canal fondation-device et invites d'approbation
+                .benchReduceMotion() // FONDATION_REDUCE_MOTION=1, Debug only (FondationKit Motion.swift)
                 .macWhatsNew() // release notes once per edition, Help > What's New (MacWhatsNew.swift)
                 .task {
                     MacQuitDelegate.store = store

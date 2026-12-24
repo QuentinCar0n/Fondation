@@ -1,0 +1,30 @@
+id: FM1
+title: iPhone first message, filmed (it rises from the composer to its place, then the same with Reduce Motion)
+persona: P2
+lane: [nightly]
+devices: [ios]
+# Issue #26. Alone and on a quiet Mac: --only FM1 --no-mac. The film (video/ios-run.mp4) is read frame by frame:
+#   python3 scripts/e2e-user/lib/first-line.py <film> --from <s> --to <s> --rect <x,y,w,h> [--fade]
+# The place of the message at rest is the value of the `min_size` step in run.jsonl, in points.
+steps:
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 20000 }
+  - sleep: 2500
+  - ios: { type: "fd.composer.field", text: "/echo FM1 one ${uid}" }
+  - sleep: 2000
+  - ios: { tap: "fd.composer.send" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - sleep: 4000
+  - ios: { min_size: "fd.message.user", size: 1 }
+  - ios: { screenshot: "FM1-first-message" }
+  # Reduce Motion: it fades in at its place, and nothing moves.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-FONDATION_REDUCE_MOTION", "1", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 20000 }
+  - sleep: 2500
+  - ios: { type: "fd.composer.field", text: "/echo FM1 two ${uid}" }
+  - sleep: 2000
+  - ios: { tap: "fd.composer.send" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - sleep: 4000
+  - ios: { min_size: "fd.message.user", size: 1 }
+  - ios: { screenshot: "FM1-first-message-reduce-motion" }

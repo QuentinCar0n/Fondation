@@ -30,15 +30,35 @@ public enum FMotion {
         reduceMotion ? fade : animation
     }
 
+    #if DEBUG
+    /// The bench asks for Reduce Motion for one launch: `-FONDATION_REDUCE_MOTION 1`, or the same name in the environment
+    /// (Mac). The setting of a shared simulator, or of this Mac, stays as it is.
+    static let bench = UserDefaults.standard.bool(forKey: "FONDATION_REDUCE_MOTION") || ProcessInfo.processInfo.environment["FONDATION_REDUCE_MOTION"] == "1"
+    #endif
+
     /// True when the system asks for reduced motion.
     public static var reduced: Bool {
+        #if DEBUG
+        if bench { return true }
+        #endif
         #if os(iOS)
         // Read on the main thread (UIKit); curves built elsewhere keep their motion.
-        Thread.isMainThread ? MainActor.assumeIsolated { UIAccessibility.isReduceMotionEnabled } : false
+        return Thread.isMainThread ? MainActor.assumeIsolated { UIAccessibility.isReduceMotionEnabled } : false
         #elseif os(macOS)
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         #else
-        false
+        return false
+        #endif
+    }
+}
+
+extension View {
+    /// At the root of each app: the views that read Reduce Motion from their environment follow the bench too. Nothing in Release.
+    @ViewBuilder public func benchReduceMotion() -> some View {
+        #if DEBUG
+        if FMotion.bench { environment(\._accessibilityReduceMotion, true) } else { self }
+        #else
+        self
         #endif
     }
 }

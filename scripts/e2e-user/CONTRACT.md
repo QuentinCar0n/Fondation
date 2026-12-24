@@ -345,6 +345,12 @@ chat is drawn over the next one by more than 2 pt (`lib/rows.mjs`). Rows that op
 **A host that says no** (net step). `net: { refuse: "/api/dispatch" }` answers 500 (or `status`) to every POST on that path, in
 the daemon's place, until `net: { allow: true }`, which fails when nothing was refused (DR3, DR4).
 
+**Reduce Motion** for one launch, in a Debug build: the argument `-FONDATION_REDUCE_MOTION 1` on iOS, `FONDATION_REDUCE_MOTION: "1"`
+in the `env` of the Mac app. The setting of the simulator or of the Mac does not change.
+
+**The first message, frame by frame** (FM1, FM2). `lib/first-line.py` follows its first line in the run's film and fails on a blank
+frame, a jump, a move after it came to rest, or a hole in the film while it moves. With `--fade` nothing may move at all.
+
 **A press and its result.** `press: <target>` with `then: { value: "Expanded" }`, `{ visible: <target> }` or
 `{ gone: <target> }` presses once and waits for that result (`timeout_ms`, default 3 s). It fails when the result does not come,
 when it was there before the press, and for every AXPress error but -25200: that one also comes when the press worked and

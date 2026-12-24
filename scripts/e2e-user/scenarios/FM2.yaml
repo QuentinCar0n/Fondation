@@ -1,0 +1,31 @@
+id: FM2
+title: Mac first message, filmed (it rises from the composer to its place, then the same with Reduce Motion)
+persona: P1
+lane: [nightly]
+devices: [mac]
+# Issue #26, the Mac side of FM1. Alone and on a quiet Mac: --only FM2 --no-ios. Each launch has its own film
+# (video/mac-run-*.mov), read with lib/first-line.py --scale 2. The value of the `place` step is on the screen, whose
+# window starts at 0,30.
+steps:
+  - mac: { launch: true, env: {} }
+  - mac: { tap: "fd.sidebar.newThread" }
+  - mac: { visible: "fd.composer.field", timeout_ms: 8000 }
+  - sleep: 2500
+  - mac: { type: "fd.composer.field", text: "/echo FM2 one ${uid}" }
+  - sleep: 2000
+  - mac: { key: "return" }
+  - mac: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - sleep: 4000
+  - mac: { place: "fd.message.user", as: rest }
+  - mac: { screenshot: "FM2-first-message" }
+  - mac: { launch: true, env: { FONDATION_REDUCE_MOTION: "1" } }
+  - mac: { tap: "fd.sidebar.newThread" }
+  - mac: { visible: "fd.composer.field", timeout_ms: 8000 }
+  - sleep: 2500
+  - mac: { type: "fd.composer.field", text: "/echo FM2 two ${uid}" }
+  - sleep: 2000
+  - mac: { key: "return" }
+  - mac: { visible: "fd.thread.view", timeout_ms: 10000 }
+  - sleep: 4000
+  - mac: { place: "fd.message.user", as: still }
+  - mac: { screenshot: "FM2-first-message-reduce-motion" }

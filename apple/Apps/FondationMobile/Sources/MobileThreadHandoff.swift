@@ -70,8 +70,7 @@ struct MobileThreadHandoffSheet: View {
                 .padding(.horizontal, 20).padding(.top, 12)
             }
             .msPageInfo()
-            .navigationTitle("Continue on another machine")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle("Continue on another machine")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
             .task {
                 switch await MobileThreadBMoveModel.shared.options(store.baseURL, threadId: thread.id) {

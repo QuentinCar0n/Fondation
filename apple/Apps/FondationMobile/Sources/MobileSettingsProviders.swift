@@ -312,8 +312,7 @@ struct MobileSettingsClaudeAccountForm: View {
                     .padding(16)
                 }
             }
-            .navigationTitle(existing == nil ? "Add Claude account" : existing!.label)
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle(existing == nil ? "Add Claude account" : existing!.label)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

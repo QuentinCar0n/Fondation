@@ -737,8 +737,7 @@ struct MobileBotFolderPicker: View {
                 .padding(.vertical, 12).padding(.horizontal, 16)
             }
             .background(MStyle.screen.ignoresSafeArea())
-            .navigationTitle("Choose a folder")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle("Choose a folder")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

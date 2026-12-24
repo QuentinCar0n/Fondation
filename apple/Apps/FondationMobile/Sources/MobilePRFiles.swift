@@ -404,7 +404,7 @@ struct MobilePRInlineCommentScreen: View {
                 Spacer()
             }
             .padding(16).background(MStyle.screen)
-            .navigationTitle(isNew ? "Review comment" : "Edit review comment").navigationBarTitleDisplayMode(.inline)
+            .sheetTitle(isNew ? "Review comment" : "Edit review comment")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {

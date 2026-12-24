@@ -473,8 +473,7 @@ struct MobileScreensLinkSeveralSheet: View {
             }
             .msPageInfo()
             .background(MStyle.screen.ignoresSafeArea())
-            .navigationTitle("Link several environments")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle("Link several environments")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }

@@ -1119,8 +1119,7 @@ struct MobileIssueEditScreen: View {
             }
             .padding(16)
             .background(MStyle.screen.ignoresSafeArea())
-            .navigationTitle(field == "title" ? "Edit title" : "Edit description")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle(field == "title" ? "Edit title" : "Edit description")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

@@ -93,8 +93,7 @@ struct MobileThreadB2QuoteSourceSheet: View {
                         .textCase(nil)
                 }
             }
-            .navigationTitle("Choose quote source")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle("Choose quote source")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }

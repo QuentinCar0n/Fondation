@@ -239,8 +239,7 @@ struct MobileLinkRequestSheet: View {
                     PageInfoToolbarItem(pageTitle: "About this page", notes: infoNotes)
                 }
             }
-            .navigationTitle(pickMachine || targetName == nil ? "Link a machine" : "Link \(targetName!)")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle(pickMachine || targetName == nil ? "Link a machine" : "Link \(targetName!)")
         }
         .presentationDetents([.large])
         .task {

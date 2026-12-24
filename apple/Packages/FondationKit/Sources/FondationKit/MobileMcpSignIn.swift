@@ -181,8 +181,7 @@ struct MobileMcpSignInSheet: View {
                 .padding(20)
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Sign in to \(server)")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle("Sign in to \(server)")
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

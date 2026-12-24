@@ -186,8 +186,7 @@ struct MobileThreadWorkspaceSheet: View {
                 }
                 .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 16)
             }
-            .navigationTitle(mode == .scratch ? "Continue without project" : "Move chat to project")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle(mode == .scratch ? "Continue without project" : "Move chat to project")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")

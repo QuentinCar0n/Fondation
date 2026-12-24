@@ -99,8 +99,7 @@ struct MobileNewBotSheet: View {
                 .accessibilityAddTraits(t == template ? [.isButton, .isSelected] : .isButton)
             }
         }
-        .navigationTitle(BotCreationText.startTitle)
-        .navigationBarTitleDisplayMode(.inline)
+        .sheetTitle(BotCreationText.startTitle)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
@@ -207,8 +206,7 @@ struct MobileNewBotSheet: View {
                     .accessibilityLabel("Could not create the bot: \(failure)")
             }
         }
-        .navigationTitle(BotCreationText.personalizeTitle)
-        .navigationBarTitleDisplayMode(.inline)
+        .sheetTitle(BotCreationText.personalizeTitle)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if creating {
@@ -334,7 +332,7 @@ struct MobileNewBotSheet: View {
                     .frame(maxWidth: .infinity)
                     .background(MobileBotSurface.page)
                 }
-                .navigationTitle(BotCreationText.channelsTitle)
+                .sheetTitle(BotCreationText.channelsTitle)
                 .navigationBarBackButtonHidden(true)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {

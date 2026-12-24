@@ -33,8 +33,7 @@ struct MobileConnectOnboardingSheet: View {
             }
             .refreshable { await refresh() }
             .background(MStyle.screen.ignoresSafeArea())
-            .navigationTitle("Set up Fondation Connect")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle("Set up Fondation Connect")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")

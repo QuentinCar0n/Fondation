@@ -395,8 +395,7 @@ struct MobileBotVMCreateSheet: View {
                         .padding(.horizontal, 16)
                 }
             }
-            .navigationTitle(vm?.name ?? "New virtual machine")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle(vm?.name ?? "New virtual machine")
             .toolbar {
                 if vm == nil {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { onDone() } }

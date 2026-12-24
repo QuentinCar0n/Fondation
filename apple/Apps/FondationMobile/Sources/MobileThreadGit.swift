@@ -780,8 +780,7 @@ struct MobileGitBranchesSheet: View {
                     }
                 }
             }
-            .navigationTitle("Branches & worktrees")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle("Branches & worktrees")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")

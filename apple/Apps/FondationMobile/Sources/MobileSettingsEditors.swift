@@ -506,8 +506,7 @@ struct MobileScheduledTaskEditor: View {
                 MSChoiceGroup(options: Self.intervals.map { ($0.0, $0.1, nil) }, selection: interval) { interval = $0 }
             }
         }
-        .navigationTitle(task == nil ? "New scheduled task" : "Edit scheduled task")
-        .navigationBarTitleDisplayMode(.inline)
+        .sheetTitle(task == nil ? "New scheduled task" : "Edit scheduled task")
         .navigationBarBackButtonHidden(hasChanges)
         .toolbar {
             if hasChanges {

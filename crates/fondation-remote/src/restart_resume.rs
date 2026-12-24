@@ -81,6 +81,11 @@ pub const RESTARTING_MESSAGE: &str = "Fondation is restarting. Send the message 
 /// Error of any command sent after the freeze.
 pub const FROZEN_MESSAGE: &str = "Fondation is restarting.";
 
+/// `error` is one of the two refusals of a restart: the same request can go again after it.
+pub fn is_refusal(error: &str) -> bool {
+    error == RESTARTING_MESSAGE || error == FROZEN_MESSAGE
+}
+
 /// Why `command` is refused at this stage of the shutdown, or `None`.
 pub fn refusal(lifecycle: &Lifecycle, command: &OrchestrationCommand) -> Option<&'static str> {
     if lifecycle.is_frozen() {
@@ -508,6 +513,17 @@ mod tests {
         // Never goes back.
         l.set(DRAINING);
         assert!(l.is_frozen());
+    }
+
+    /// #16: 503 tells the outbox of a device to keep the message and send it after the restart.
+    #[test]
+    fn a_refusal_of_the_restart_answers_503() {
+        for m in [RESTARTING_MESSAGE, FROZEN_MESSAGE] {
+            assert_eq!(
+                crate::bots_glue::dispatch_error_status(m),
+                axum::http::StatusCode::SERVICE_UNAVAILABLE
+            );
+        }
     }
 
     #[test]

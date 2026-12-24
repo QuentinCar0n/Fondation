@@ -356,6 +356,55 @@ struct FollowUpBody {
     choices: TurnChoices,
 }
 
+/// A send the orchestrator refused: 409, or 503 while the daemon restarts (the device tries again).
+fn refused(error: String) -> ApiError {
+    match crate::bots_glue::dispatch_error_status(&error) {
+        s @ StatusCode::SERVICE_UNAVAILABLE => (s, error),
+        _ => (StatusCode::CONFLICT, error),
+    }
+}
+
+/// The first answer to message `id`, when it was already taken (#16): the device lost that answer
+/// and sends the message again. Its key depends on the state of the thread at the first call, so
+/// each one is read. Without a saved decision the message started its own turn.
+fn already_taken(
+    rt: &FondationRuntime,
+    thread_id: &str,
+    id: &str,
+    text: &str,
+) -> Result<Option<FollowUpRecord>, ApiError> {
+    if let Some(rec) = load_records(rt, thread_id)
+        .into_iter()
+        .find(|r| r.client_msg_id == id)
+    {
+        return Ok(Some(rec));
+    }
+    for key in [
+        format!("followup_{id}"),
+        format!("followup_q_{id}"),
+        crate::turn_effects::queued_send_key(id),
+    ] {
+        if rt.store.get_receipt(&key).map_err(internal)?.is_some() {
+            return Ok(Some(FollowUpRecord {
+                client_msg_id: id.into(),
+                routing: FollowUpRouting {
+                    mode: RoutedMode::Queue,
+                    decided_by: DecidedBy::Rule,
+                    reason: "already received".into(),
+                },
+                text: text.into(),
+                at_ms: now_ms(),
+                also_queued: false,
+                started_turn: !key.starts_with("followup_q_"),
+                choices: Default::default(),
+                undelivered: false,
+                held: None,
+            }));
+        }
+    }
+    Ok(None)
+}
+
 async fn api_follow_up(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
@@ -370,6 +419,9 @@ async fn api_follow_up(
     }
     let state = thread_state(&rt, &thread_id)?;
     let id = body.client_msg_id.clone();
+    if let Some(rec) = already_taken(&rt, &thread_id, &id, &body.text)? {
+        return Ok(Json(rec));
+    }
     // "/goal pause" is for the goal of the chat, not for its agent.
     let files = body.attachments.len();
     if let Some(done) = crate::thread_goals::apply_text_command(&rt, &thread_id, &body.text, files)
@@ -408,7 +460,7 @@ async fn api_follow_up(
                 body.choices.clone(),
             ),
         )
-        .map_err(|e| (StatusCode::CONFLICT, e))?;
+        .map_err(refused)?;
         // A sub-agent whose task did not start yet keeps it behind the task (#12).
         let waits = rt
             .store
@@ -500,7 +552,7 @@ async fn api_follow_up(
                 body.choices.clone(),
             ),
         )
-        .map_err(|e| (StatusCode::CONFLICT, e))?;
+        .map_err(refused)?;
         if let Some(corrected) = &corrected
             && routing.reason == REASON_CORRECTS_WAITING
         {

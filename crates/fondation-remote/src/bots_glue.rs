@@ -1420,21 +1420,21 @@ pub(crate) fn command_needs_local_token(
     }
 }
 
-/// Status of a dispatch error for `/api/dispatch`: the bot rules' policy refusals answer 409
-/// (M16, like the shell move and the handoff), a bot action without the API token 401, any
-/// other error 400.
+/// Status of a dispatch error for `/api/dispatch`: a bot rule 409 (M16, like the shell move), a bot
+/// action without the API token 401, a restart 503 (the outbox sends it again, #16), the rest 400.
 pub fn dispatch_error_status(error: &str) -> StatusCode {
     use fondation_orchestrator::OrchestratorError as E;
     let policy = [
         E::BotHomeThreadMove,
         E::MoveIntoBotProject,
         E::BotProjectReserved,
-    ]
-    .map(|e| e.to_string());
-    if policy.iter().any(|m| m == error) {
+    ];
+    if policy.iter().any(|e| e.to_string() == error) {
         StatusCode::CONFLICT
     } else if error == LOCAL_TOKEN_REFUSED {
         StatusCode::UNAUTHORIZED
+    } else if crate::restart_resume::is_refusal(error) {
+        StatusCode::SERVICE_UNAVAILABLE
     } else {
         StatusCode::BAD_REQUEST
     }

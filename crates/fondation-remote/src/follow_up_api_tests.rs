@@ -291,3 +291,93 @@ async fn a_provider_that_cannot_steer_always_queues() {
     assert_eq!(v["reason"], crate::follow_up::REASON_CANNOT_STEER);
     assert_eq!(queued_ids(&rt), ["m1"]);
 }
+
+fn send_m1() -> Option<&'static str> {
+    Some(r#"{"client_msg_id":"m1","text":"another idea"}"#)
+}
+
+fn end_run(rt: &FondationRuntime, run_id: &str) {
+    commit(
+        rt,
+        &format!("cancel_{run_id}"),
+        OrchestrationCommand::CancelRun {
+            thread_id: "t1".into(),
+            reason: "user".into(),
+        },
+    );
+}
+
+fn start_turn(rt: &FondationRuntime, key: &str, run_id: &str) {
+    commit(
+        rt,
+        key,
+        OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: "t1".into(),
+            run_id: run_id.into(),
+            text: "another idea".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        },
+    );
+}
+
+/// #16: the answer to a follow-up was lost and the phone sends it again. While it waits, after it
+/// ran and after another turn ran, the answer is the first one and nothing runs a second time.
+#[tokio::test]
+async fn a_queued_follow_up_sent_again_runs_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    seed(&rt, "replay", true);
+    let (s, first) = call(&rt, "POST", POST, send_m1()).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(queued_ids(&rt), ["m1"]);
+    assert_eq!(
+        call(&rt, "POST", POST, send_m1()).await,
+        (StatusCode::OK, first.clone())
+    );
+    assert_eq!(queued_ids(&rt), ["m1"]);
+
+    // The queue sends it, and its turn ends.
+    end_run(&rt, "r1");
+    start_turn(&rt, &crate::turn_effects::queued_send_key("m1"), "m1");
+    rt.store.take_queued_turn("t1", "m1").unwrap();
+    end_run(&rt, "m1");
+    assert_eq!(
+        call(&rt, "POST", POST, send_m1()).await,
+        (StatusCode::OK, first.clone())
+    );
+
+    // Another turn ran in between: the thread no longer knows the id.
+    start_turn(&rt, "k_r2", "r2");
+    end_run(&rt, "r2");
+    assert_eq!(
+        call(&rt, "POST", POST, send_m1()).await,
+        (StatusCode::OK, first)
+    );
+    let state = rt.store.load_orchestrator_state().unwrap();
+    assert_eq!(
+        state.threads["t1"].run_state,
+        RunState::Cancelled {
+            run_id: "r2".into()
+        }
+    );
+    assert!(queued_ids(&rt).is_empty());
+}
+
+/// #16: a follow-up that started its turn at once, sent again while that turn runs, is not queued.
+#[tokio::test]
+async fn a_follow_up_that_started_its_turn_is_not_queued_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    seed(&rt, "replay", false);
+    start_turn(&rt, "followup_m1", "m1");
+    let (s, v) = call(&rt, "POST", POST, send_m1()).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["started_turn"], true);
+    assert!(queued_ids(&rt).is_empty());
+}

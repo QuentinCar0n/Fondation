@@ -308,6 +308,7 @@ async fn api_edit(
             body.attachments.as_deref(),
         )
     {
+        rt.publish_queue_change(&thread_id); // the other devices show the new text (#16)
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err((StatusCode::NOT_FOUND, "queued message not found".into()))
@@ -329,6 +330,7 @@ async fn api_move(
         .move_queued_turn(&thread_id, &run_id, body.before_run_id.as_deref())
         .map_err(internal)?
     {
+        rt.publish_queue_change(&thread_id);
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err((
@@ -640,6 +642,33 @@ mod tests {
             rt.store.load_orchestrator_state().unwrap().threads["t1"].queued_turns,
             3
         );
+    }
+
+    /// #16: the other devices read the queue again after an edit and after a move.
+    #[tokio::test]
+    async fn an_edit_and_a_move_are_told_to_every_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        seed(&rt);
+        let mut events = rt.events_tx.subscribe();
+        for (method, uri, body) in [
+            (
+                "PATCH",
+                "/api/threads/t1/queue/q1",
+                r#"{"text":"one, edited"}"#,
+            ),
+            (
+                "POST",
+                "/api/threads/t1/queue/q3/move",
+                r#"{"before_run_id":"q2"}"#,
+            ),
+        ] {
+            assert_eq!(
+                call(&rt, method, uri, Some(body)).await.0,
+                StatusCode::NO_CONTENT
+            );
+            assert!(events.try_recv().is_ok(), "{method} {uri} told nobody");
+        }
     }
 
     #[tokio::test]

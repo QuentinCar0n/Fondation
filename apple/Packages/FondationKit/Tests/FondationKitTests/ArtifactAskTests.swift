@@ -33,7 +33,7 @@ struct ArtifactAskTests {
         #expect(model.draft.isEmpty)
         #expect(model.status == .waiting("Will send when connected"))
         // Taken back in the chat: the viewer has nothing to wait for.
-        outbox.take(outbox.messages[0].id)
+        outbox.take(try #require(outbox.messages.first).id)
         #expect(model.status == .none)
     }
 

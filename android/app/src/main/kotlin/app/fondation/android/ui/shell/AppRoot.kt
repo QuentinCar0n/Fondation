@@ -45,12 +45,15 @@ fun AppRoot(viewModel: ShellViewModel, graph: AppGraph, settings: SettingsStore,
     LaunchedEffect(request, gate) {
         val r = request ?: return@LaunchedEffect
         if (gate == Gate.Loading) return@LaunchedEffect
+        // The end of a sign-in this app started, before the first pairing too.
+        if (r is AppRequest.Link && r.link == AppLink.SignIn) { graph.account.handleLink(r.raw); return@LaunchedEffect onRequestDone() }
         if (r is AppRequest.Link && r.link == AppLink.Pair) {
             if (gate == Gate.Open) shell.openFromOutside(Route.Pairing(r.raw)) else pairLink = r.raw
         } else if (gate == Gate.Open) handle(r, graph, viewModel) { missing = it } else if (r is AppRequest.Share) graph.share.put(r.share)
         onRequestDone()
     }
     Notices(viewModel, graph, settings)
+    app.fondation.android.ui.pairing.FollowAccount(graph)
     when (val g = gate) {
         Gate.Loading -> Box(Modifier.fillMaxSize().background(Fondation.colors.screen))
         Gate.Open -> CompositionLocalProvider(LocalIncompatibility provides incompatibility(graph)) { AppShell(shell, graph, areas, viewModel.toasts) }
@@ -119,8 +122,7 @@ private suspend fun handle(request: AppRequest, graph: AppGraph, viewModel: Shel
                 if (link.repository != null && project == null) onMissingRepository(link)
                 else openPrompt(link, project, viewModel, links.notice(link, project))
             }
-            AppLink.SignIn -> Unit // Only the end of a sign-in this app started counts, and none starts with a link yet.
-            is AppLink.Share, AppLink.Pair -> Unit // Handled before.
+            is AppLink.Share, AppLink.Pair, AppLink.SignIn -> Unit // Handled before.
         }
     }
 }

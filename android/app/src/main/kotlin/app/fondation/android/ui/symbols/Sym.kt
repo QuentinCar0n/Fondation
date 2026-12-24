@@ -232,6 +232,13 @@ enum class Sym(@param:DrawableRes val res: Int, val sf: String) {
     Pointer(R.drawable.sym_ads_click, "cursorarrow.rays"),
     UnknownKind(R.drawable.sym_indeterminate_question_box, "questionmark.square.dashed"),
     Compact(R.drawable.sym_compress, "arrow.down.right.and.arrow.up.left.circle"),
+    Health(R.drawable.sym_ecg_heart, "heart.text.square"),
+    Timer(R.drawable.sym_timer, "timer"),
+    Backup(R.drawable.sym_cloud_upload, "externaldrive.badge.plus"),
+    BackupOff(R.drawable.sym_cloud_off, "externaldrive.badge.xmark"),
+    Move(R.drawable.sym_drive_file_move, "folder.badge.gearshape"),
+    GroupIndent(R.drawable.sym_format_indent_increase, "list.bullet.indent"),
+    Power(R.drawable.sym_power_settings_new, "power"),
     ;
 
     companion object {

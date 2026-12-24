@@ -33,18 +33,21 @@ fun pairingMessage(state: ConnectionState?): String? = when (state) {
     ConnectionState.OFFLINE, ConnectionState.CONNECTING, ConnectionState.ONLINE, null -> null
 }
 
-class MachineGate(private val repo: FondationRepository, scope: CoroutineScope) {
+/** [others]: the phone knows other machines. The app then stays open on a removed one, with an alert, so they can be chosen. */
+class MachineGate(private val repo: FondationRepository, scope: CoroutineScope, private val others: () -> Boolean = { false }) {
     private val _state = MutableStateFlow<Gate>(Gate.Loading)
     val state: StateFlow<Gate> = _state.asStateFlow()
 
     init {
         scope.launch {
             _state.value = if (repo.hasRegisteredMachine()) Gate.Open else Gate.Welcome
-            repo.connection.collect { if (needsPairing(it)) _state.value = Gate.Pairing(it) }
+            repo.connection.collect { if (needsPairing(it) && !others()) _state.value = Gate.Pairing(it) }
         }
     }
 
     fun paired() { _state.value = Gate.Open }
     /** The user left the machine on purpose (sign-out, or adding another one). */
+    /** No machine is left. */
+    fun leave() { _state.value = Gate.Welcome }
     fun pairAgain() { _state.value = Gate.Pairing(null) }
 }

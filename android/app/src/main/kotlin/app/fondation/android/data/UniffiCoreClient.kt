@@ -11,6 +11,11 @@ class UniffiCoreClient(private val client: FondationClient) : CoreClient, Thread
     override fun start() = client.start()
     override fun stop() = client.stop()
     override suspend fun pair(link: String) = client.pair(link)
+    override suspend fun pairWithCode(address: String, code: String) = client.pairWithCode(address, code)
+    override fun pairedMachines() = client.pairedMachines()
+    override fun usePairedMachine(endpoint: String) = client.usePairedMachine(endpoint)
+    override fun movePairedMachine(from: String, to: String) = client.movePairedMachine(from, to)
+    override fun forgetPairedMachine(endpoint: String) = client.forgetPairedMachine(endpoint)
     override suspend fun resumePairing(requestId: String) = client.resumePairing(requestId)
     override suspend fun openThread(threadId: String) = client.openThread(threadId)
     override fun timeline(threadId: String) = client.timeline(threadId)
@@ -40,9 +45,32 @@ class UniffiCoreClient(private val client: FondationClient) : CoreClient, Thread
     override suspend fun registerPushToken(platform: PushPlatform, token: String, sandbox: Boolean) =
         client.registerPushToken(platform, token, sandbox)
     override fun accountDeviceId() = client.accountDeviceId()
+    override fun accountSignedIn() = client.accountSignedIn()
+    override suspend fun accountProviders(serviceUrl: String) = client.accountProviders(serviceUrl)
+    override suspend fun accountSignInWithLink(serviceUrl: String, token: String, deviceName: String?) = client.accountSignInWithLink(serviceUrl, token, deviceName)
+    override suspend fun accountSignInWithGithub(serviceUrl: String, code: String, deviceName: String?) = client.accountSignInWithGithub(serviceUrl, code, deviceName)
+    override suspend fun accountOverview(deviceName: String?) = client.accountOverview(deviceName)
+    override fun accountSnapshot() = client.accountSnapshot()
+    override suspend fun accountChange(change: AccountChange) = when (change) {
+        is AccountChange.ApproveDevice -> client.accountApproveDevice(change.id, change.code)
+        is AccountChange.DenyDevice -> client.accountDenyDevice(change.id)
+        is AccountChange.RevokeDevice -> client.accountRevokeDevice(change.id)
+        is AccountChange.ApproveRequest -> client.accountApproveRequest(change.hostId, change.code)
+        is AccountChange.RejectRequest -> client.accountRejectRequest(change.hostId)
+        is AccountChange.LinkMachine -> client.accountLinkMachine(change.code)
+        is AccountChange.Deregister -> client.accountDeregister(change.hostId)
+    }
+    override suspend fun accountFindLink(code: String) = client.accountFindLink(code)
+    override suspend fun accountRequestBytes(method: RequestMethod, path: String, query: List<QueryItem>, body: RequestBody?, options: BytesOptions) =
+        client.accountRequestBytes(method, path, query, body, options, null)
+    override suspend fun launchHostApp(onStep: (HostLaunchStep, Int) -> Unit) = client.launchHostApp(object : HostLaunchObserver {
+        override fun onStep(step: HostLaunchStep, elapsedS: UInt) = onStep(step, elapsedS.toInt())
+    })
     override fun accountDevicePending() = client.accountDevicePending()
     override fun accountApprovalCode() = client.accountApprovalCode()
     override suspend fun putKv(key: String, valueJson: String) = client.putKv(key, valueJson)
+    override fun markThreadVisited(threadId: String) = client.markThreadVisited(threadId)
+    override fun markThreadUnread(threadId: String) = client.markThreadUnread(threadId)
     override suspend fun request(method: RequestMethod, path: String, query: List<QueryItem>, bodyJson: String?, options: RequestOptions) =
         client.request(method, path, query, bodyJson, options)
 }

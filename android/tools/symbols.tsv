@@ -226,3 +226,10 @@ Wand	wand_shine	0	wand.and.stars
 Pointer	ads_click	0	cursorarrow.rays
 UnknownKind	indeterminate_question_box	0	questionmark.square.dashed
 Compact	compress	0	arrow.down.right.and.arrow.up.left.circle
+Health	ecg_heart	0	heart.text.square
+Timer	timer	0	timer
+Backup	cloud_upload	0	externaldrive.badge.plus
+BackupOff	cloud_off	0	externaldrive.badge.xmark
+Move	drive_file_move	0	folder.badge.gearshape
+GroupIndent	format_indent_increase	0	list.bullet.indent
+Power	power_settings_new	0	power

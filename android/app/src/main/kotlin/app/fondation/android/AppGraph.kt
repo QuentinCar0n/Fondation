@@ -3,13 +3,19 @@ package app.fondation.android
 import android.content.Context
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import app.fondation.android.data.AccountRepository
+import app.fondation.android.data.AccountVault
 import app.fondation.android.data.CoreClient
 import app.fondation.android.data.CoreDaemonApi
 import app.fondation.android.data.DaemonApi
 import app.fondation.android.data.FondationRepository
+import app.fondation.android.data.HostControl
 import app.fondation.android.data.KeystoreSecureStore
+import app.fondation.android.data.MachineBook
 import app.fondation.android.data.MachineSync
 import app.fondation.android.data.MessageQueue
+import app.fondation.android.data.Presence
+import app.fondation.android.data.SavedMachine
 import app.fondation.android.data.SettingsStore
 import app.fondation.android.data.MediaLoader
 import app.fondation.android.data.ReadAloud
@@ -20,6 +26,8 @@ import app.fondation.android.push.ApprovalNotifications
 import app.fondation.android.push.PushRegistrar
 import app.fondation.android.ui.composer.DraftStore
 import app.fondation.android.ui.composer.MachineCatalog
+import app.fondation.android.data.networkPath
+import app.fondation.android.ui.projects.AppAccessSuggestion
 import app.fondation.android.ui.shell.AppShortcuts
 import app.fondation.android.ui.thread.list.ScrollMemory
 import app.fondation.android.ui.shell.MachineGate
@@ -33,6 +41,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import uniffi.fondation_client_core.ClientObserver
@@ -92,7 +101,48 @@ class AppGraph(
     fun scrollMemory(settings: SettingsStore): ScrollMemory =
         places ?: ScrollMemory(settings, scope).also { places = it; if (ScrollMemory.wasInterrupted(appContext)) it.afterInterruption() }
 
-    val gate = MachineGate(repository, scope)
+    val gate = MachineGate(repository, scope) { machines.state.value.saved.size > 1 }
+
+    /** The Fondation account of this phone, for every screen that shows it. */
+    val account = AccountRepository(repository, settings, scope, BuildConfig.ACCOUNT_URL, File(appContext.cacheDir, "account-avatars-$folder"), secureStore as? AccountVault)
+
+    /** The computers this phone knows, and the one it works with. */
+    val machines = MachineBook(repository, settings, scope)
+
+    /** The connection as every screen says it. */
+    val presence = Presence(
+        repository, machines.state, networkPath(appContext),
+        if (appContext.resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone", scope,
+    )
+
+    /** The app and the service of the machine in use. */
+    val host = HostControl(repository, daemon, scope)
+
+    /** Work that goes on when the screen that started it is left. */
+    fun launch(block: suspend AppGraph.() -> Unit) { scope.launch { block() } }
+
+    /** Works with another saved computer. False: the phone has to be paired there first. */
+    suspend fun useMachine(machine: SavedMachine): Boolean = machines.use(machine).also { if (it) gate.paired() }
+
+    /** Machines of the account the user removed from this phone: they do not open by themselves again. */
+    val removedHosts = mutableSetOf<String>()
+
+    /** A machine of the account, through Fondation Connect. */
+    suspend fun useHost(id: String, name: String) {
+        removedHosts -= id
+        val url = FondationRepository.CONNECT_PREFIX + id
+        machines.add(url, name)
+        if (repository.chosen.value == url) repository.retryNow() else repository.use(url)
+        gate.paired()
+    }
+
+    /** Forgets a computer. When it was the one in use, the next saved one takes its place, else the welcome. */
+    suspend fun removeMachine(machine: SavedMachine) {
+        val current = machines.state.value.isCurrent(machine)
+        machine.hostId?.let(removedHosts::add)
+        machines.remove(machine)
+        if (current && machines.state.value.saved.none { useMachine(it) }) gate.leave()
+    }
 
     /** The unsent messages, the messages that wait, and what the machine offers to write one. */
     val drafts by lazy { DraftStore(repository, scope, settings::await, appContext) }
@@ -106,6 +156,9 @@ class AppGraph(
     val share = ShareInbox()
 
     val shortcuts = AppShortcuts(appContext)
+
+    /** After a clone: the GitHub app of the machine does not reach its owner. Shown over the app, once. */
+    val appAccess = MutableStateFlow<AppAccessSuggestion?>(null)
 
     /**
      * Registers the FCM token with the account service, and this phone with the attached machine,
@@ -123,6 +176,7 @@ class AppGraph(
     init {
         outbox.start()
         approvalAnswering.start()
+        scope.launch { ConnectFollower(this@AppGraph).run() }
         scope.launch { MachineSync(repository, daemon, settings.await()).run() }
         if (BuildConfig.PUSH_ENABLED) {
             scope.launch {

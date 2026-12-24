@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the computers of this phone. -->
+<resources>
+    <string name="env_pinned">Pinned</string>
+    <string name="env_others">Other environments</string>
+    <string name="env_empty">Connect your Mac to start coding from here.</string>
+    <string name="env_refresh">Refresh cloud environments</string>
+    <string name="env_expand">Expand details for %1$s</string>
+    <string name="env_collapse">Collapse details for %1$s</string>
+    <string name="env_off">Off</string>
+    <string name="env_connected">Connected</string>
+    <string name="env_connecting">Connecting…</string>
+    <string name="env_offline">Offline</string>
+    <string name="env_sign_in_to_connect">Sign in to Fondation Connect to connect this environment.</string>
+    <string name="env_managed">Managed by Fondation Connect.</string>
+    <string name="env_url">URL</string>
+    <string name="env_address_hint" translatable="false">192.168.1.100:7433</string>
+    <string name="env_save">Save</string>
+    <string name="env_reconnect">Reconnect</string>
+    <string name="env_reconnect_spoken">Reconnect environment</string>
+    <string name="env_use">Use</string>
+    <string name="env_use_spoken">Enable %1$s</string>
+    <string name="env_use_menu">Use this environment</string>
+    <string name="env_pin">Pin</string>
+    <string name="env_unpin">Unpin</string>
+    <string name="env_remove">Remove</string>
+    <string name="env_remove_title">Remove from this device?</string>
+    <string name="env_remove_detail">Forget %1$s and its cached threads on this device. Switch it off instead to keep it saved. This doesn\'t change your Fondation Connect account.</string>
+    <string name="env_remove_action">Remove environment</string>
+    <string name="env_not_saved_title">Could not update environment</string>
+    <string name="env_not_saved_detail">The environment could not be updated.</string>
+    <string name="env_retrying">Retrying · attempt %1$d</string>
+    <string name="env_trace">Trace ID:</string>
+    <string name="env_copy_trace">Copy trace ID %1$s</string>
+    <string name="env_what_to_try">What to try</string>
+    <string name="env_copy_diagnostics">Copy diagnostics</string>
+    <string name="env_linked_from">Linked from %1$s</string>
+    <string name="env_link_expired">Expired. Link it again with a new pairing code.</string>
+    <string name="env_link_silent">Not answering right now.</string>
+    <string name="env_link_reachable">Reachable</string>
+
+    <string name="env_connect" translatable="false">Fondation Connect</string>
+    <string name="env_connect_sign_in">Sign in to Fondation Connect</string>
+    <string name="env_connect_failed">Could not load Fondation Connect environments</string>
+    <string name="env_connect_loading">Loading linked cloud environments.</string>
+    <string name="env_connect_none">No additional linked cloud environments.</string>
+    <string name="env_manage">Manage %1$s</string>
+    <string name="env_host_online">Connected · Relay online</string>
+    <string name="env_host_checking">Available · Checking relay status...</string>
+    <string name="env_host_available">Available · Relay online</string>
+    <string name="env_host_failed">%1$s On %2$s, check Settings &gt; Fondation Connect or run `fondationd connect status`.</string>
+    <string name="env_host_offline">Relay is offline: other devices cannot reach this environment. On %1$s, check Settings &gt; Fondation Connect or run `fondationd connect status`. It stays on your Fondation Connect account and keeps its host space. Deregister it under Fondation Account → Registered servers to free it.</string>
+    <string name="env_removed_from_account">Removed from your account</string>
+    <string name="env_open_account">Open Fondation Account</string>
+    <string name="env_remove_from_device">Remove from this device</string>
+    <string name="env_start">Start Fondation on %1$s</string>
+    <string name="env_start_hint">Wakes the connection and opens Fondation. Needs \"Keep reachable when Fondation is closed\" on the Mac.</string>
+    <string name="env_open">Open Fondation on %1$s</string>
+    <string name="env_open_hint">The Mac is reachable but the app is closed.</string>
+    <string name="env_reaching">Reaching %1$s…</string>
+    <string name="env_opening">Opening Fondation…</string>
+    <string name="env_waiting_app">Waiting for Fondation…</string>
+    <string name="env_is_open">Fondation is open on %1$s</string>
+    <string name="env_no_answer">%1$s does not answer</string>
+    <string name="env_no_answer_detail">Asleep or off. Turn on Keep reachable on the Mac.</string>
+    <string name="env_start_failed">Could not start Fondation</string>
+    <string name="env_seconds">%1$d s</string>
+
+    <string name="host_mac" translatable="false">Mac</string>
+    <string name="host_footer">Restarting the service pauses running agents. They resume after the restart.</string>
+    <string name="host_app">Fondation app</string>
+    <string name="host_running">Running</string>
+    <string name="host_not_running">Not running</string>
+    <string name="host_checking">Checking…</string>
+    <string name="host_unreachable">Not reachable</string>
+    <string name="host_app_closed_spoken">Mac app not running</string>
+    <string name="host_open">Open</string>
+    <string name="host_relaunch">Relaunch Mac app</string>
+    <string name="host_relaunch_detail">Quits Fondation on the Mac and opens it again.</string>
+    <string name="host_restart">Restart Fondation service</string>
+    <string name="host_restart_detail">Advanced. Use when the Mac stops answering.</string>
+    <string name="host_relaunch_title">Relaunch Fondation on %1$s?</string>
+    <string name="host_relaunch_message">Fondation quits on the Mac and opens again. If it does not quit within 10 seconds, it is force quit.</string>
+    <string name="host_relaunch_action">Relaunch</string>
+    <string name="host_restart_title">Restart the Fondation service?</string>
+    <string name="host_restart_message">The service on %1$s stops and starts again. Running agents pause, then resume. This device reconnects on its own.</string>
+    <string name="host_restart_action">Restart Service</string>
+    <string name="host_asking">Asking %1$s…</string>
+    <string name="host_quitting">Quitting Fondation…</string>
+    <string name="host_killing">Force quitting Fondation…</string>
+    <string name="host_killing_detail">It did not quit in time.</string>
+    <string name="host_restarting">Restarting the service…</string>
+    <string name="host_reconnecting">Reconnecting to %1$s…</string>
+    <string name="host_relaunched">Fondation relaunched on %1$s</string>
+    <string name="host_killed">It was force quit first.</string>
+    <string name="host_restarted">Service restarted</string>
+    <string name="host_restarted_detail">Connected to %1$s again.</string>
+    <string name="host_relaunch_failed">Could not relaunch Fondation</string>
+    <string name="host_restart_failed">Could not restart the service</string>
+    <string name="host_silent">%1$s is not answering. If the Mac is awake, relaunching Fondation or its service often brings it back.</string>
+
+    <string name="env_scan">Tap to scan</string>
+    <string name="env_scan_spoken">Scan QR code</string>
+    <string name="env_scan_detail">On desktop, open Sharing &amp; access or run fondationd pair.</string>
+    <string name="env_or_type">Or enter the address and code</string>
+    <string name="env_address">Address</string>
+    <string name="env_code">Code</string>
+    <string name="env_code_hint">Pairing code</string>
+    <string name="env_add_note">For machines on your local network or tailnet. The machine keeps its own provider credentials.</string>
+    <string name="env_add_linked_note">Create a pairing code on %1$s, in its Settings → Sharing &amp; access or with `fondationd pair`, and enter it here.</string>
+    <string name="env_add">Add</string>
+    <string name="env_connecting_spoken">Connecting</string>
+    <string name="env_connect_to">Connect to %1$s</string>
+    <string name="env_bad_address">Enter an address such as 192.168.1.100:7433.</string>
+    <string name="env_code_needed">Enter the pairing code this machine shows.</string>
+    <string name="env_connect_promise">Connect to all your computers automatically.</string>
+    <string name="env_or_relay">Or use the managed relay</string>
+
+    <string name="env_picker_title">Environment</string>
+    <string name="env_pin_named">Pin %1$s</string>
+    <string name="env_unpin_named">Unpin %1$s</string>
+    <string name="env_show_details">Show connection details for %1$s</string>
+    <string name="env_hide_details">Hide connection details for %1$s</string>
+    <string name="env_reconnect_now">Reconnect now</string>
+</resources>

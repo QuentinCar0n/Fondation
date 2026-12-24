@@ -61,7 +61,10 @@ sealed interface Route : NavKey {
     /** Screen of the first version of the app: name, state and sign-out of the machine. */
     @Serializable data object Machine : Route
     @Serializable data object Environments : Route
-    @Serializable data object AddComputer : FullSheet
+    /** [name], [address]: a machine linked to the one in use, to pair with. */
+    @Serializable data class AddComputer(val name: String? = null, val address: String? = null) : FullSheet
+    /** The app and the service of the machine in use, from the connection chip. */
+    @Serializable data object HostActions : MediumSheet
     @Serializable data class Environment(val environmentId: String) : Route
 
     // Projects
@@ -70,8 +73,9 @@ sealed interface Route : NavKey {
     @Serializable data class AddProjectMoved(val threadId: String) : Route
     @Serializable data object NewProject : Route
     @Serializable data class LocalFolder(val path: String? = null) : Route
-    @Serializable data object CloneRepository : Route
-    @Serializable data class CloneDestination(val source: String) : Route
+    /** [threadId]: a thread without a project that goes in the cloned one. */
+    @Serializable data class CloneRepository(val github: Boolean = false, val threadId: String? = null) : Route
+    @Serializable data class CloneDestination(val source: String, val title: String = source, val name: String = "repository", val threadId: String? = null) : Route
     @Serializable data class WorkspaceFolder(val threadId: String, val changeProject: Boolean = false) : Route
     @Serializable data class Project(val projectId: String) : Route
 

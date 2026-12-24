@@ -37,13 +37,13 @@ import app.fondation.android.R
 import app.fondation.android.data.UiError
 import app.fondation.android.data.userText
 import app.fondation.android.ui.components.AccountBubble
-import app.fondation.android.ui.components.CapsuleTone
 import app.fondation.android.ui.components.Chip
 import app.fondation.android.ui.components.FondationPage
 import app.fondation.android.ui.components.Greeting
-import app.fondation.android.ui.components.StatusCapsule
 import app.fondation.android.ui.components.glass
 import app.fondation.android.ui.components.pressable
+import app.fondation.android.ui.pairing.ConnectionChip
+import app.fondation.android.ui.shell.LocalGraph
 import app.fondation.android.ui.shell.LocalTablet
 import app.fondation.android.ui.shell.Navigator
 import app.fondation.android.ui.theme.Dimens
@@ -52,7 +52,6 @@ import app.fondation.android.ui.theme.Shapes
 import app.fondation.android.ui.theme.Type
 import app.fondation.android.ui.thread.Composer
 import java.time.LocalDateTime
-import uniffi.fondation_client_core.ConnectionState
 import uniffi.fondation_client_core.greetingFirstName
 import uniffi.fondation_client_core.newChatGreeting
 
@@ -63,7 +62,6 @@ import uniffi.fondation_client_core.newChatGreeting
 @Composable
 fun HomeScreen(viewModel: HomeViewModel, navigator: Navigator, modifier: Modifier = Modifier, root: Boolean = false, projectId: String? = null) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val connection by viewModel.connection.collectAsStateWithLifecycle()
     val shellState by navigator.shell.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val keyboard = LocalSoftwareKeyboardController.current
@@ -92,9 +90,9 @@ fun HomeScreen(viewModel: HomeViewModel, navigator: Navigator, modifier: Modifie
         leading = {
             if (root && !LocalTablet.current) AccountButton { navigator.shell.setListOpen(true) }
         },
+        underHeader = { ConnectionChip(LocalGraph.current, navigator) },
         bottom = {
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
-                connectionLine(connection)?.let { (tone, text) -> StatusCapsule(tone, text) }
                 state.notice?.let { Text(it, Modifier.padding(horizontal = 24.dp), style = Type.scaled(13), color = Fondation.colors.muted) }
                 if (state.projects.isEmpty()) {
                     Text(
@@ -125,15 +123,6 @@ fun HomeScreen(viewModel: HomeViewModel, navigator: Navigator, modifier: Modifie
 private fun AccountButton(onClick: () -> Unit) {
     val label = stringResource(R.string.tab_chats)
     Box(Modifier.size(Dimens.roundButton).pressable(onClick).glass(Shapes.capsule).semantics { contentDescription = label }, Alignment.Center) { AccountBubble() }
-}
-
-/** The connect area turns this into its own states; only a trouble shows here. */
-private fun connectionLine(c: ConnectionState): Pair<CapsuleTone, String>? = when (c) {
-    ConnectionState.ONLINE -> null
-    ConnectionState.CONNECTING -> CapsuleTone.Progress to "Connecting..."
-    ConnectionState.REVOKED -> CapsuleTone.Failure to "Device removed, pair again"
-    ConnectionState.SIGN_IN_REQUIRED -> CapsuleTone.Failure to "Sign-in required"
-    else -> CapsuleTone.Failure to "Offline"
 }
 
 private fun greeting(context: Context): String {

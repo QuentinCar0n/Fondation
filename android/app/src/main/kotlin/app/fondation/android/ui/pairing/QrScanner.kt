@@ -21,9 +21,9 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
 
-/** Camera preview that reports QR values that are pairing links (see [isPairLink]); others are dropped. */
+/** Camera preview that reports the QR codes it reads. [onlyPairing]: a value that is no pairing link (see [isPairLink]) is dropped. */
 @Composable
-fun QrScanner(onLink: (String) -> Unit, modifier: Modifier = Modifier) {
+fun QrScanner(onLink: (String) -> Unit, modifier: Modifier = Modifier, onlyPairing: Boolean = true) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val current by rememberUpdatedState(onLink)
@@ -45,7 +45,7 @@ fun QrScanner(onLink: (String) -> Unit, modifier: Modifier = Modifier) {
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
-            analysis.setAnalyzer(executor, scanAnalyzer(scanner) { value -> if (!disposed.get()) current(value) })
+            analysis.setAnalyzer(executor, scanAnalyzer(scanner, onlyPairing) { value -> if (!disposed.get()) current(value) })
             obtained.unbindAll()
             obtained.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
         }, ContextCompat.getMainExecutor(context))
@@ -62,6 +62,7 @@ fun QrScanner(onLink: (String) -> Unit, modifier: Modifier = Modifier) {
 @SuppressLint("UnsafeOptInUsageError")
 private fun scanAnalyzer(
     scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
+    onlyPairing: Boolean,
     onValue: (String) -> Unit,
 ) = ImageAnalysis.Analyzer { proxy ->
     val media = proxy.image
@@ -73,7 +74,7 @@ private fun scanAnalyzer(
     scanner.process(image)
         .addOnSuccessListener { codes ->
             codes.mapNotNull { it.rawValue }
-                .firstOrNull { isPairLink(it) }
+                .firstOrNull { !onlyPairing || isPairLink(it) }
                 ?.let(onValue)
         }
         .addOnCompleteListener { proxy.close() }

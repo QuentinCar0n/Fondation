@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What the app may hand to another one: the files it wrote in its cache to share or open. -->
+<!-- What the app may hand to another one: the files it wrote in its cache to share or open, and the photo taken for the profile. -->
 <paths>
     <cache-path name="shared" path="shared/" />
+    <cache-path name="photos" path="photos/" />
 </paths>

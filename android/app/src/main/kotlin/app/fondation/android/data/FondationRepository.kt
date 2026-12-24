@@ -4,6 +4,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +64,14 @@ class FondationRepository(
      */
     val attached: StateFlow<String?> = _attached.asStateFlow()
 
+    private val _chosen = MutableStateFlow<String?>(null)
+    /** The machine the app works with, attached or not yet: same values as [attached]. */
+    val chosen: StateFlow<String?> = _chosen.asStateFlow()
+
+    private val _trouble = MutableStateFlow<UiError?>(null)
+    /** Why the last attach failed; null once the machine answers. */
+    val trouble: StateFlow<UiError?> = _trouble.asStateFlow()
+
     @Volatile private var startJob: Job? = null
 
     /** One counter per thread on screen, grown at each change of the thread. */
@@ -87,6 +96,7 @@ class FondationRepository(
             when (event) {
                 is ClientEvent.ConnectionStateChanged -> {
                     _connection.value = event.state
+                    if (event.state == ConnectionState.ONLINE) _trouble.value = null
                     if (event.state in FORGET_PUSH_STATES) scope.launch(Dispatchers.IO) { forgetPushRegistration() }
                 }
                 ClientEvent.ShellChanged -> shellTrigger.trySend(Unit)
@@ -197,18 +207,57 @@ class FondationRepository(
         if (startJob?.isActive == true) return
         startJob = scope.launch(Dispatchers.IO) {
             try {
-                val connect = secureStore.get(CONNECT_MACHINE_KEY)
-                val endpoint = secureStore.get(CURRENT_ENDPOINT_KEY)
-                when {
-                    connect != null -> attachConnect(connect)
-                    endpoint != null -> attachLan(endpoint)
-                }
+                val machine = storedMachine() ?: return@launch
+                _chosen.value = machine
+                if (machine.startsWith(CONNECT_PREFIX)) attachConnect(machine.removePrefix(CONNECT_PREFIX))
+                else attachLan(machine.removePrefix(LAN_PREFIX))
             } catch (e: Throwable) {
                 e.rethrowIfCancelled()
                 log("core start failed: ${e.javaClass.simpleName}: ${e.message}")
                 notice("Could not start the connection")
             }
         }
+    }
+
+    private fun storedMachine(): String? =
+        secureStore.get(CONNECT_MACHINE_KEY)?.let { CONNECT_PREFIX + it } ?: secureStore.get(CURRENT_ENDPOINT_KEY)?.let { LAN_PREFIX + it }
+
+    /**
+     * Moves to another machine this phone already knows; the connection comes up by itself. False:
+     * the phone is not paired at this address, nothing changes.
+     */
+    suspend fun use(machine: String): Boolean {
+        val lan = machine.startsWith(LAN_PREFIX)
+        if (lan && call { usePairedMachine(machine.removePrefix(LAN_PREFIX)) }.getOrDefault(false) == false) return false
+        leave()
+        withContext(Dispatchers.IO) {
+            if (lan) secureStore.remove(CONNECT_MACHINE_KEY) else secureStore.set(CONNECT_MACHINE_KEY, machine.removePrefix(CONNECT_PREFIX))
+        }
+        ensureStarted()
+        return true
+    }
+
+    /** Again now, instead of at the next try of the loop. A Connect machine gets a new tunnel. */
+    suspend fun retryNow() {
+        startJob?.cancelAndJoin()
+        ensureStarted()
+    }
+
+    /** Works with no machine until the next [use]. What was on screen belonged to the old one. */
+    suspend fun leave() {
+        startJob?.cancelAndJoin()
+        call { stop() }
+        _attached.value = null
+        _chosen.value = null
+        _trouble.value = null
+        _shell.value = null
+    }
+
+    /** The phone no longer knows this machine. The current one is left. */
+    suspend fun forget(machine: String) {
+        if (_chosen.value == machine) leave()
+        if (machine.startsWith(LAN_PREFIX)) call { forgetPairedMachine(machine.removePrefix(LAN_PREFIX)) }
+        else withContext(Dispatchers.IO) { if (secureStore.get(CONNECT_MACHINE_KEY) == machine.removePrefix(CONNECT_PREFIX)) secureStore.remove(CONNECT_MACHINE_KEY) }
     }
 
     private suspend fun attachLan(endpoint: String) {
@@ -219,6 +268,7 @@ class FondationRepository(
             // Only the first shell load failed: the transport stays installed and start() retries.
             e.rethrowIfCancelled()
             log("attach failed, the stream retries: ${e.javaClass.simpleName}")
+            _trouble.value = e.toUiError()
         }
         _attached.value = LAN_PREFIX + endpoint
         c.start()
@@ -239,6 +289,7 @@ class FondationRepository(
             }
             if (failure == null) break
             log("connect attach failed: $failure")
+            _trouble.value = failure
             val retry = failure == UiError.Network || (failure is UiError.Server && failure.code >= 500)
             if (!retry) {
                 notice(
@@ -258,18 +309,21 @@ class FondationRepository(
     suspend fun rememberPairedMachine() = withContext(Dispatchers.IO) {
         secureStore.remove(CONNECT_MACHINE_KEY)
         _attached.value = secureStore.get(CURRENT_ENDPOINT_KEY)?.let { LAN_PREFIX + it }
+        _chosen.value = _attached.value
     }
 
     /** After a successful Connect attach: kept so the next launch attaches to it again. */
     suspend fun rememberConnectMachine(machineId: String) = withContext(Dispatchers.IO) {
         secureStore.set(CONNECT_MACHINE_KEY, machineId)
         _attached.value = CONNECT_PREFIX + machineId
+        _chosen.value = _attached.value
     }
 
     /** After a sign-out: the Connect machine and the push registration go with the account. */
     suspend fun forgetAccount() = withContext(Dispatchers.IO) {
         secureStore.remove(CONNECT_MACHINE_KEY)
         if (_attached.value?.startsWith(CONNECT_PREFIX) == true) _attached.value = null
+        if (_chosen.value?.startsWith(CONNECT_PREFIX) == true) _chosen.value = null
         forgetPushRegistration()
     }
 
@@ -319,20 +373,20 @@ class FondationRepository(
     suspend fun registerPushToken(platform: PushPlatform, token: String, sandbox: Boolean): Result<Unit> =
         call { registerPushToken(platform, token, sandbox) }
 
-    private companion object {
-        const val PUSH_REGISTERED_KEY = "push_registered"
-        const val ACCOUNT_SESSION_KEY = "account_session"
-        // Written by the core when pairing.
-        const val CURRENT_ENDPOINT_KEY = "current_endpoint"
-        // App-owned: the core does not persist the Connect machine.
-        const val CONNECT_MACHINE_KEY = "app_connect_machine"
-        const val INSTALL_ID_KEY = "app_install_id"
+    companion object {
         const val LAN_PREFIX = "lan:"
         const val CONNECT_PREFIX = "connect:"
-        const val NOTICE_DEDUPE_MS = 10_000L
-        const val CONNECT_RETRY_FIRST_MS = 2_000L
-        const val CONNECT_RETRY_MAX_MS = 60_000L
-        val FORGET_PUSH_STATES = setOf(
+        private const val PUSH_REGISTERED_KEY = "push_registered"
+        private const val ACCOUNT_SESSION_KEY = "account_session"
+        // Written by the core when pairing.
+        private const val CURRENT_ENDPOINT_KEY = "current_endpoint"
+        // App-owned: the core does not persist the Connect machine.
+        private const val CONNECT_MACHINE_KEY = "app_connect_machine"
+        private const val INSTALL_ID_KEY = "app_install_id"
+        private const val NOTICE_DEDUPE_MS = 10_000L
+        private const val CONNECT_RETRY_FIRST_MS = 2_000L
+        private const val CONNECT_RETRY_MAX_MS = 60_000L
+        private val FORGET_PUSH_STATES = setOf(
             ConnectionState.REVOKED,
             ConnectionState.SIGN_IN_REQUIRED,
             ConnectionState.ACCOUNT_ROOT_CHANGED,

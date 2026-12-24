@@ -56,6 +56,15 @@ class PairingViewModel(
         else _state.value = PairingState.Failed(UiError.Other("This is not a Fondation pairing link"))
     }
 
+    /** An address and the code the machine shows. */
+    fun onAddress(address: String, code: String) {
+        if (!canStartPairing()) return
+        launchWork { handle(repo.call { pairWithCode(address, code) }) }
+    }
+
+    /** Leaves a finished or failed try behind. */
+    fun reset() { job?.cancel(); _state.value = PairingState.Idle }
+
     fun onEmail(email: String) {
         val mail = email.trim()
         this.email = mail

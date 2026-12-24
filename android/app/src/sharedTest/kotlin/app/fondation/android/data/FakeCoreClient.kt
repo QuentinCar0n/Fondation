@@ -58,6 +58,23 @@ class FakeCoreClient private constructor(
     val resumeCalls = AtomicInteger()
     override suspend fun pair(link: String): PairOutcome { pairLinks.add(link); return pairImpl(link).also { if (it is PairOutcome.Paired) attached = true } }
     override suspend fun resumePairing(requestId: String): PairOutcome { resumeCalls.incrementAndGet(); return resumeImpl(requestId) }
+    data class CodeCall(val address: String, val code: String)
+    val codeCalls = CopyOnWriteArrayList<CodeCall>()
+    override suspend fun pairWithCode(address: String, code: String): PairOutcome { codeCalls.add(CodeCall(address, code)); return pairImpl(code).also { if (it is PairOutcome.Paired) attached = true } }
+    /** The machines this phone has a token for. */
+    val paired = CopyOnWriteArrayList<PairedMachine>()
+    override fun pairedMachines(): List<PairedMachine> = paired
+    override fun usePairedMachine(endpoint: String): Boolean = paired.any { it.endpoint == endpoint }.also { if (it) onUse(endpoint) }
+    /** The core writes the machine in use in the secure store. */
+    @Volatile var onUse: (String) -> Unit = {}
+    override fun movePairedMachine(from: String, to: String): Boolean {
+        val i = paired.indexOfFirst { it.endpoint == from }
+        if (i >= 0) paired[i] = paired[i].copy(endpoint = to)
+        return i >= 0
+    }
+    override fun forgetPairedMachine(endpoint: String) { paired.removeAll { it.endpoint == endpoint } }
+    @Volatile var launchImpl: suspend ((HostLaunchStep, Int) -> Unit) -> HostLaunchStep = { HostLaunchStep.Done }
+    override suspend fun launchHostApp(onStep: (HostLaunchStep, Int) -> Unit) = launchImpl(onStep).also { onStep(it, 0) }
     val openedThreads = CopyOnWriteArrayList<String>()
     @Volatile var openFailure: Throwable? = null
     override suspend fun openThread(threadId: String) {
@@ -111,13 +128,30 @@ class FakeCoreClient private constructor(
     @Volatile var machines: List<MachineView> = emptyList()
     override suspend fun accountRequestCode(serviceUrl: String, email: String) { accountCalls.add("code:$serviceUrl:$email") }
     override suspend fun accountSignInWithCode(serviceUrl: String, email: String, code: String, deviceName: String?) {
-        accountCalls.add("signin:$serviceUrl:$email:$code:$deviceName")
+        accountCalls.add("signin:$serviceUrl:$email:$code:$deviceName"); signedIn = true
     }
     @Volatile var machinesImpl: (suspend () -> List<MachineView>)? = null
     override suspend fun accountMachines(): List<MachineView> { accountCalls.add("machines"); return machinesImpl?.invoke() ?: machines }
     @Volatile var attachImpl: suspend (String) -> Unit = {}
     override suspend fun attachViaConnect(machineId: String) { accountCalls.add("attach:$machineId"); attachImpl(machineId); attached = true }
-    override suspend fun accountSignOut() { accountCalls.add("signout") }
+    override suspend fun accountSignOut() { accountCalls.add("signout"); signedIn = false }
+    @Volatile var signedIn = false
+    @Volatile var providers = AccountProviders(email = true, apple = false, github = true, passkey = false)
+    @Volatile var overviewImpl: suspend () -> AccountOverview = { throw AccountException.SignedOut() }
+    @Volatile var snapshot: AccountOverview? = null
+    @Volatile var changeImpl: suspend (AccountChange) -> Unit = {}
+    @Volatile var linkImpl: suspend (String) -> AccountHost = { throw AccountException.Unreachable() }
+    override fun accountSignedIn(): Boolean = signedIn
+    override suspend fun accountProviders(serviceUrl: String) = providers
+    override suspend fun accountSignInWithLink(serviceUrl: String, token: String, deviceName: String?) { accountCalls.add("link:$token"); signedIn = true }
+    override suspend fun accountSignInWithGithub(serviceUrl: String, code: String, deviceName: String?) { accountCalls.add("github:$code"); signedIn = true }
+    override suspend fun accountOverview(deviceName: String?): AccountOverview { accountCalls.add("overview"); return overviewImpl() }
+    override fun accountSnapshot(): AccountOverview? = snapshot
+    override suspend fun accountChange(change: AccountChange) { accountCalls.add("$change"); changeImpl(change) }
+    override suspend fun accountFindLink(code: String): AccountHost { accountCalls.add("find:$code"); return linkImpl(code) }
+    override suspend fun accountRequestBytes(method: RequestMethod, path: String, query: List<QueryItem>, body: RequestBody?, options: BytesOptions): BytesResponse {
+        accountCalls.add("$method $path"); return BytesResponse(404u, emptyList(), 0u, null, null)
+    }
     val pushCalls = CopyOnWriteArrayList<Triple<PushPlatform, String, Boolean>>()
     @Volatile var pushFailure: Throwable? = null
     override suspend fun registerPushToken(platform: PushPlatform, token: String, sandbox: Boolean) {
@@ -136,6 +170,9 @@ class FakeCoreClient private constructor(
         guard("putKv"); kvWrites.add(key to valueJson)
         kvFailure?.let { throw it }
     }
+    val visits = CopyOnWriteArrayList<String>()
+    override fun markThreadVisited(threadId: String) { visits.add("seen:$threadId") }
+    override fun markThreadUnread(threadId: String) { visits.add("unread:$threadId") }
     /** Routes asked through the generic call, as "GET /path?a=b", and what they answer. */
     val requests = CopyOnWriteArrayList<String>()
     @Volatile var requestImpl: (method: RequestMethod, path: String, body: String?) -> JsonResponse = { _, _, _ -> JsonResponse(404u, null, null, emptyList()) }

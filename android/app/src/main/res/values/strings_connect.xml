@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the connection, the account and pairing. -->
+<resources>
+    <string name="failure_unpaired">Connect your Mac</string>
+    <string name="failure_unpaired_detail">Pair this phone with the code on your Mac, or sign in to Fondation Connect.</string>
+    <string name="failure_unpaired_action">Pair a Mac</string>
+    <string name="failure_away">Can\'t reach your Mac</string>
+    <string name="failure_away_detail">Check that your Mac is awake and Fondation is open.</string>
+    <string name="failure_trying">Trying…</string>
+
+    <string name="account_headline">Sign in once to connect to all your computers.</string>
+    <string name="account_email">E-mail</string>
+    <string name="account_email_footer">End-to-end encrypted between this phone and your machines.</string>
+    <string name="account_email_hint" translatable="false">you\@example.com</string>
+    <string name="account_email_address">E-mail address</string>
+    <string name="account_continue_email">Continue with e-mail</string>
+    <string name="account_code_sent">Code sent to %1$s</string>
+    <string name="account_code">Code</string>
+    <string name="account_code_hint" translatable="false">12345678</string>
+    <string name="account_sign_in">Sign in</string>
+    <string name="account_another_address">Use another address</string>
+    <string name="account_other_methods">Other methods</string>
+    <string name="account_keys_footer">Your keys never leave this phone.</string>
+    <string name="account_github">Sign in with GitHub</string>
+    <string name="account_waiting">Waiting for approval</string>
+    <string name="account_waiting_footer">Approve this phone on a device already signed in.</string>
+    <string name="account_waiting_info">Open Settings &gt; Fondation Connect on your Mac, or Fondation Account on another device, and approve this phone. It shows this code.</string>
+    <string name="account_check_again">Check again</string>
+    <string name="account_sign_out">Sign out</string>
+    <string name="account_signed_in">Signed in</string>
+    <string name="account_root_key">Root key %1$s</string>
+    <string name="account_copies_root_key">Copies the root key</string>
+    <string name="account_methods">Sign-in methods</string>
+    <string name="account_method_apple" translatable="false">Apple</string>
+    <string name="account_method_github" translatable="false">GitHub</string>
+    <string name="account_method_passkey">Passkey</string>
+    <string name="account_hide_my_email">Hide My Email address</string>
+    <string name="account_spaces">%1$d of %2$d</string>
+    <string name="account_spaces_spoken">%1$d of %2$d host spaces used</string>
+    <string name="account_machines_failed">Could not load machines</string>
+    <string name="account_this_device">This device</string>
+    <string name="account_linked">Linked %1$s</string>
+    <string name="account_seen">Seen %1$s</string>
+    <string name="account_approved">Approved %1$s</string>
+    <string name="account_allow">Allow</string>
+    <string name="account_actions_for">Actions for %1$s</string>
+    <string name="account_connect">Connect</string>
+    <string name="account_deregister_server">Deregister server</string>
+    <string name="account_revoke_access">Revoke app access</string>
+    <string name="account_deregister_title">Deregister server?</string>
+    <string name="account_deregister_detail">%1$s will no longer be reachable through Fondation Connect. Its access will be revoked, any managed tunnel will be removed, and a host space will become available.</string>
+    <string name="account_deregister">Deregister</string>
+    <string name="account_revoke_title">Revoke this device?</string>
+    <string name="account_revoke_detail">%1$s has to be approved again before it can connect.</string>
+    <string name="account_revoke">Revoke</string>
+    <string name="account_link_machine">Link a machine…</string>
+    <string name="account_link_note">On the machine, run `fondationd connect link`, then type the code it shows. Link it only if the code matches.</string>
+    <string name="account_link_hint" translatable="false">XXXX-XXXX</string>
+    <string name="account_link_code">Link code</string>
+    <string name="account_find_machine">Find machine</string>
+    <string name="account_link_named">Link %1$s</string>
+    <string name="account_requests">Machines waiting to join</string>
+    <string name="account_request_waits">Waiting for the machine to connect</string>
+    <string name="account_request_reported">Reported: %1$s, Fondation %2$s</string>
+    <string name="account_request_ip">Seen from %1$s</string>
+    <string name="account_request_age">Requested %1$s</string>
+    <string name="account_request_compare">Add it only if the machine shows this code.</string>
+    <string name="account_request_reject">Reject</string>
+    <string name="account_request_add">Add machine</string>
+    <string name="account_photo_add">Add profile photo</string>
+    <string name="account_photo_change">Change profile photo</string>
+    <string name="account_photo_choose">Choose Photo…</string>
+    <string name="account_photo_remove">Remove Photo</string>
+    <string name="account_photo_move">Move and Scale</string>
+    <string name="account_photo_use">Use Photo</string>
+    <string name="account_photo_area">Photo crop area</string>
+    <string name="account_photo_zoom">Zoom</string>
+    <string name="account_photo_take">Take Photo…</string>
+    <string name="account_checking">Checking...</string>
+    <string name="account_start_over">Start over</string>
+    <string name="account_start_over_title">Start over on this phone?</string>
+    <string name="account_start_over_detail">This phone gets a new identity and you sign in again. It then needs approval from one of your other devices.</string>
+    <string name="account_dismiss_onboarding">Don\'t show this again</string>
+    <string name="account_refresh_environments">Refresh environments</string>
+
+    <string name="connection_none">No Mac connected</string>
+    <string name="connection_back">Connected to %1$s</string>
+    <string name="connection_last_seen">Last seen working</string>
+    <string name="connection_details">Show details</string>
+    <string name="connection_connect_mac">Connect a Mac</string>
+    <string name="connection_retrying">Retrying…</string>
+    <string name="connection_retrying_short">Retrying</string>
+    <string name="connection_opens_computers">Opens Computers</string>
+    <string name="connection_loads">The %1$s loads as soon as %2$s is back.</string>
+
+    <string name="pair_scan_title">Scan Mac QR code</string>
+    <string name="pair_camera_needed">Camera access needed</string>
+    <string name="pair_camera_detail">Allow camera access in Settings to scan the pairing code, or paste the link below.</string>
+    <string name="pair_open_settings">Open Settings</string>
+    <string name="pair_paste">Or paste the pairing link</string>
+    <string name="pair_paste_hint" translatable="false">fondation://pair?env=...#secret=...</string>
+    <string name="pair_now">Pair now</string>
+    <string name="pair_again_title">Pair this device again</string>
+    <string name="pair_again">Pair again</string>
+    <string name="pair_not_now">Not now</string>
+    <string name="pair_failed">Pairing failed</string>
+    <string name="pair_didnt_work">Pairing didn\'t work</string>
+    <string name="pair_no_answer">Your Mac did not answer. Check that it is awake, Fondation is open, and both devices are on the same network.</string>
+    <string name="pair_not_a_code">This code is not a Fondation pairing code. Scan the code from Settings &gt; About &gt; Mobile app on your Mac.</string>
+    <string name="pair_refused_title">Invalid QR code</string>
+    <string name="pair_refused_detail">Scanned QR code was not recognized.</string>
+    <string name="pair_intro">Agents run on your Mac. This app lets you follow and answer them from anywhere.</string>
+    <string name="pair_step1">On your Mac, open Fondation</string>
+    <string name="pair_step1_detail">No Mac app yet? Get it from the Fondation website first.</string>
+    <string name="pair_step2">Show the pairing code</string>
+    <string name="pair_step2_detail">Settings &gt; About &gt; Mobile app, or the Phone step of the welcome guide.</string>
+    <string name="pair_step3">Scan it with this phone</string>
+    <string name="pair_step3_detail">If the Mac asks, check that both screens show the same code.</string>
+    <string name="pair_step_spoken">Step %1$d, %2$s. %3$s</string>
+    <string name="pair_scan">Scan the code on your Mac</string>
+    <string name="pair_scan_again">Scan again</string>
+    <string name="pair_by_address">Enter an address instead</string>
+    <string name="pair_approve">Approve on your Mac</string>
+    <string name="pair_code_spoken">Code %1$s</string>
+    <string name="pair_same_code">The same code shows on your Mac.</string>
+    <string name="pair_connecting">Connecting to your Mac…</string>
+    <string name="pair_done">Paired</string>
+</resources>

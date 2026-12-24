@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Media files for MD1, MD2 and MD3 (issue #29), made at run time, never committed. From the repo root:
 #   media.sh make <folder>                six pictures, a film (12 s) and a sound (60 s)
-#   media.sh wide <folder>                a picture of about 1 MB and a film of 6 s, both 16:9
+#   media.sh wide <folder> [seconds]      a picture of about 1 MB and a film of 6 s or that long, both 16:9
 #   media.sh large <folder>               a film of 110 s and more than 200 MB, large.mp4
 #   media.sh drop-large <root> <folder>   that folder goes, and the copy that the daemon keeps of the film
 #   media.sh transcript <root> <hash>...  the daemon answers this text for those files, without a speech engine
@@ -38,7 +38,7 @@ wide)
   dir=$2
   mkdir -p "$dir"
   tag=$(printf '%06x' $(((RANDOM << 15 | RANDOM) & 0xffffff)))
-  f -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=6" -metadata comment="$tag" \
+  f -f lavfi -i "testsrc2=size=1280x720:rate=30:duration=${3:-6}" -metadata comment="$tag" \
     -c:v libx264 -preset veryfast -pix_fmt yuv420p -movflags +faststart "$dir/fd-bench-film.mp4"
   f -f lavfi -i "testsrc2=size=1280x720:duration=1:rate=1" -vf "noise=alls=24:allf=t,drawbox=x=0:y=0:w=2:h=2:color=0x${tag}:t=fill" \
     -frames:v 1 "$dir/fd-bench-picture.png"

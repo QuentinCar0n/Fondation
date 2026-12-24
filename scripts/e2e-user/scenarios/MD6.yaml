@@ -7,7 +7,7 @@ devices: [mac]
 # Nothing is saved here: the save panel opens on a folder of the person who owns this Mac. MediaExportTests compares
 # the bytes of a saved file.
 steps:
-  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "wide", "${root}/media-wide-${uid}"]
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "wide", "${root}/media-wide-${uid}", "30"]
   - daemon: { settings: { theme: "light" } }
   - daemon: { create_thread: { title: "MD6 picture" } }
   - daemon: { send: "/echo A picture comes." }
@@ -67,6 +67,16 @@ steps:
   - mac: { same_place: above }
   - mac: { same_place: below }
   - mac: { screenshot: "MD6-film-here" }
+  # A wide film has the full screen button of the system, on hover. The film is still running at the click, which can
+  # come eight seconds after the press on a busy Mac.
+  - mac: { press: "fd.media.video.play" }
+  - mac: { gone: "fd.media.video.play", timeout_ms: 8000 }
+  - mac: { hover: "play/pause" }
+  - mac: { tap: "toggle full screen" }
+  - mac: { full_screen: "MD6-film-full-screen", timeout_ms: 6000 }
+  - mac: { esc: true }
+  # It plays on in its card, and the still picture is back at the end.
+  - mac: { visible: "fd.media.video.play", timeout_ms: 45000 }
 teardown:
   - net: { rate: 0 }
   - daemon: { settings: { theme: "dark" } }

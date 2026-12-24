@@ -166,7 +166,7 @@ steps:
   - ios: { value: "fd.thread.view", equals: "thr_main_chat" }
   - ios: { inside: "fd.approval.approve", of: "fd.mainChat.request.panel" }
   - ios: { screenshot: "MC1-approval-higher-up-light" }
-  - ios: { tap: "fd.composer.field" }
+  - ios: { tap: "Message Main chat" } # by its label: the field of the new chat, under this page, has the same identifier
   - sleep: 1500
   # No room for the card over the keyboard: its line stays, whole, with the name of the chat.
   - ios: { gone: "fd.approval.card", timeout_ms: 3000 }
@@ -180,11 +180,11 @@ steps:
   # A press on the line shows the request again and puts the keyboard away. So does a pull.
   - ios: { tap: "fd.mainChat.request" }
   - ios: { visible: "fd.approval.card", timeout_ms: 5000 }
-  - ios: { gone: "Q", timeout_ms: 5000 }
+  - ios: { gone: { label: "Q", exact: true }, timeout_ms: 5000 }
   - ios: { value: "fd.thread.view", equals: "thr_main_chat" }
   - sleep: 800
   - ios: { screenshot: "MC1-approval-unfolded-light" }
-  - ios: { tap: "fd.composer.field" }
+  - ios: { tap: "Message Main chat" }
   - ios: { gone: "fd.approval.card", timeout_ms: 5000 }
   - sleep: 800
   - ios: { swipe: "pull", on: "fd.mainChat.request" }

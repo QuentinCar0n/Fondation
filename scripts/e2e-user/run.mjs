@@ -411,6 +411,8 @@ async function uiAction(name, drv, a, vars, mark) {
   else if (a.lines !== undefined) r = await linesOnScreen(name, drv, a, { timeoutMs: timeout, sleep });
   // `rows: "apart"`: no row of the chat is drawn over the next one (lib/rows.mjs).
   else if (a.rows !== undefined) r = name === "ios" ? await rowsApart(() => drv.tree(), { timeoutMs: timeout, sleep }) : { ok: false, error: "rows: iOS only" };
+  // `full_screen: <picture>`: a window of the app covers a display (MD2).
+  else if (a.full_screen !== undefined) r = name === "mac" ? await drv.fullScreen(path.join(SHOTS, `mac-${a.full_screen}.png`), timeout) : { ok: false, error: "full_screen: Mac only" };
   // `footprint: <name>`: the memory of the app, in MB (MD5).
   else if (a.footprint !== undefined) { r = name === "ios" ? await drv.footprint() : { ok: false, error: "footprint: iOS only" }; vars[a.footprint] = r.value; }
   else if (a.background) r = await drv.background?.() ?? { ok: false, error: "background: iOS only" };

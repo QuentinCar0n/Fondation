@@ -265,6 +265,14 @@ export class MacDriver {
     } catch (e) { return { ok: false, error: String(e.message) }; }
   }
 
+  /// A window that covers a whole display, and its picture: what the press answered proves nothing (MD2).
+  async fullScreen(file, ms) {
+    const w = await this.cmd("fullscreen", ms);
+    if (!w.ok) return { ok: false, error: `no window of the app covers a display after ${ms} ms` };
+    await sleep(1200); // the system's own motion
+    try { execFileSync("screencapture", ["-x", "-o", `-l${w.value}`, file]); return { ok: true, value: file }; } catch (e) { return { ok: false, error: String(e.message) }; }
+  }
+
   async tree() { return this.cmd("dump", 40); }
 
   startVideo(file) {

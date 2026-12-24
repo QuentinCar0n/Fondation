@@ -71,19 +71,24 @@ steps:
   - mac: { visible: "Pause Voice note" }
   - sleep: 1500
   - mac: { screenshot: "MD2-sound-playing-light" }
+  # Its own button stops it where it is, then goes on.
+  - mac: { press: "fd.media.audio.play" }
+  - mac: { visible: "Play Voice note", timeout_ms: 3000 }
+  - mac: { screenshot: "MD2-sound-paused-light" }
+  - sleep: 2500
+  - mac: { screenshot: "MD2-sound-paused-later-light" }
+  - mac: { press: "fd.media.audio.play" }
+  - mac: { visible: "Pause Voice note", timeout_ms: 5000 }
   # The video pauses the sound, and its still picture is back at the end.
   - mac: { press: "fd.media.video.play" }
   - mac: { gone: "fd.media.video.play", timeout_ms: 8000 }
   - mac: { visible: "Play Voice note", timeout_ms: 2000 }
   - mac: { screenshot: "MD2-video-playing-light" }
   - mac: { visible: "fd.media.video.play", timeout_ms: 20000 }
-  # The player's own button, "zoom", opens the film full screen. Escape comes back to the chat.
-  - mac: { press: "fd.media.video.play" }
-  - mac: { gone: "fd.media.video.play", timeout_ms: 8000 }
-  - mac: { press: "zoom" }
-  - sleep: 2000
-  - mac: { dump: "MD2-video-full-screen" }
-  - mac: { screenshot: "MD2-video-full-screen", optional: true }
+  # A tall film is narrow in its card, and the system leaves its full screen button out: "Full screen" is in the actions
+  # of the card. What the press answers is not what is checked: a window of the app covers a display.
+  - mac: { menu: "fd.media.video.play", choose: "Full screen" }
+  - mac: { full_screen: "MD2-video-full-screen", timeout_ms: 12000 }
   - mac: { esc: true }
   - mac: { visible: "fd.media.video.play", timeout_ms: 20000 }
   - mac: { count: "fd.media.retry", equals: 0 }

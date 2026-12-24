@@ -369,6 +369,7 @@ the daemon's place, until `net: { allow: true }`, which fails when nothing was r
 
 **What a press did, read from the system.** `ios: { footprint: <name> }` keeps the memory of the app in MB (MD5).
 `fixtures/ios-saved.sh photos|files|cache <file>` finds a file with the same bytes on the disk of the simulator (MD4, MD5).
+`mac: { full_screen: "<picture>" }` waits for a window of the app that covers a whole display and takes its picture (MD2).
 
 **Reduce Motion** for one launch, in a Debug build: the argument `-FONDATION_REDUCE_MOTION 1` on iOS, `FONDATION_REDUCE_MOTION: "1"`
 in the `env` of the Mac app. The setting of the simulator or of the Mac does not change.

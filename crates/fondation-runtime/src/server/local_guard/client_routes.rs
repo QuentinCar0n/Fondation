@@ -6,7 +6,7 @@
 //! - Reading (GET, HEAD, OPTIONS) is open to every client, apart from a few families: pairing
 //!   management (never with a client token), terminals (`terminal:read`), host files
 //!   (`filesystem:read`) and the admin surfaces (bots, secrets, device vault, MCP, remote desktop,
-//!   Health data), which need full access.
+//!   Health data, memories), which need full access.
 //! - A state-changing request needs the scope of its route family. An unknown state-changing
 //!   route needs full access: a new route is closed to scoped clients until it is mapped here.
 //! - `POST /api/dispatch` is checked per command (`connection_scopes::refusal`), and the
@@ -60,6 +60,7 @@ const FULL_ACCESS: &[&str] = &[
     "/api/cloud",
     "/api/presence",
     "/api/memory",
+    "/api/memories",
     "/api/observability",
     "/api/mcp-oauth",
     "/api/mcp-servers",
@@ -328,6 +329,16 @@ mod tests {
         assert_eq!(need(&g, "/api/bots"), Need::Full);
         assert_eq!(need(&p, "/api/bots/b/pause"), Need::Full);
         assert_eq!(need(&g, "/api/secret-providers"), Need::Full);
+        // The person's memories: every read, not only the export.
+        for path in [
+            "/api/memories",
+            "/api/memories/export",
+            "/api/memories/search",
+            "/api/memories/config",
+            "/api/memories/mem_1/history",
+        ] {
+            assert_eq!(need(&g, path), Need::Full, "{path}");
+        }
         assert_eq!(need(&p, "/mcp"), Need::Full);
         assert_eq!(need(&p, "/api/preview"), Need::Scope(PreviewOperate));
         assert_eq!(

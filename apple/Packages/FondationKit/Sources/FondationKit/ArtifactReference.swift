@@ -44,24 +44,53 @@ public struct ArtifactReference: Equatable, Hashable, Sendable {
         guard text.contains("[Artifact art_") else { return (nil, text) }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let start = trimmed.lastIndex(of: "\n").map { trimmed.index(after: $0) } ?? trimmed.startIndex
-        let last = trimmed[start...]
-        guard let m = last.wholeMatch(of: /\[Artifact (art_[A-Za-z0-9]+), version (\d{1,9}), "([^"]*)"(?:, block "([^"]*)" \(([^)]*)\))?\]/),
-              let version = Int(m.2) else { return (nil, text) }
+        guard let reference = parse(trimmed[start...]) else { return (nil, text) }
+        return (reference, trimmed[..<start].trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The same for a text that goes back to a composer, where messages may have been joined: every such
+    /// line leaves, wherever it is, and the last one is the artifact.
+    public static func takeOut(_ text: String) -> (reference: ArtifactReference?, words: String) {
+        guard text.contains("[Artifact art_") else { return (nil, text) }
+        var found: ArtifactReference?
+        var kept: [Substring] = []
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            guard let reference = parse(line) else { kept.append(line); continue }
+            found = reference
+            while let last = kept.last, last.allSatisfy(\.isWhitespace) { kept.removeLast() }
+        }
+        guard let found else { return (nil, text) }
+        return (found, kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private static func parse(_ line: Substring) -> ArtifactReference? {
+        guard let m = line.wholeMatch(of: /\[Artifact (art_[A-Za-z0-9]+), version (\d{1,9}), "([^"]*)"(?:, block "([^"]*)" \(([^)]*)\))?\]/),
+              let version = Int(m.2) else { return nil }
         let block = m.4.flatMap { label in m.5.map { Block(label: String(label), id: String($0)) } }
-        return (ArtifactReference(id: String(m.1), version: version, title: String(m.3), block: block),
-                trimmed[..<start].trimmingCharacters(in: .whitespacesAndNewlines))
+        return ArtifactReference(id: String(m.1), version: version, title: String(m.3), block: block)
     }
 }
 
-/// The artifact a sent message asks to change. A tap opens it when its card is loaded.
-struct ArtifactReferenceChip: View {
+/// The artifact a message asks to change. A tap opens it when its card is loaded.
+public struct ArtifactReferenceChip: View {
     let reference: ArtifactReference
-    @Environment(\.timelineStore) private var store
+    /// Outside a conversation: the store to look for the card in.
+    var given: FondationStoreViewModel?
+    /// Its own background. A place that draws one passes false.
+    var filled = true
+    @Environment(\.timelineStore) private var timeline
 
+    public init(reference: ArtifactReference, store: FondationStoreViewModel? = nil, filled: Bool = true) {
+        self.reference = reference
+        given = store
+        self.filled = filled
+    }
+
+    private var store: FondationStoreViewModel? { given ?? timeline }
     private var item: TurnItem? { store.flatMap { ArtifactLookup.item(artifactId: reference.id, in: $0) } }
     private var name: String { reference.block?.label ?? reference.title }
 
-    var body: some View {
+    public var body: some View {
         let item = item
         Button {
             if let item, let store { ArtifactViewerPresenter.open(item, store: store) }
@@ -72,7 +101,7 @@ struct ArtifactReferenceChip: View {
             }
             .foregroundStyle(.secondary)
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Color.primary.opacity(0.08), in: Capsule())
+            .background(Color.primary.opacity(filled ? 0.08 : 0), in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

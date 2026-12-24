@@ -130,9 +130,9 @@ public protocol OutboxHost: AnyObject {
 @MainActor @Observable
 public final class MessageOutbox {
     #if os(macOS)
-    public static let shared = MessageOutbox(storeKey: "fondation.threadOutbox", takes: .shared)
+    public static let shared = MessageOutbox(storeKey: "fondation.threadOutbox", takes: .shared, links: ComposerDraftStore.shared.artifacts)
     #else
-    public static let shared = MessageOutbox(storeKey: "fondation.mobile.threadOutbox", takes: .shared)
+    public static let shared = MessageOutbox(storeKey: "fondation.mobile.threadOutbox", takes: .shared, links: ComposerDraftStore.shared.artifacts)
     #endif
 
     public private(set) var messages: [OutboxMessage] = []
@@ -150,11 +150,14 @@ public final class MessageOutbox {
     @ObservationIgnored private let storeKey: String
     @ObservationIgnored private let disk: DeviceStore
     @ObservationIgnored private let takes: DictationDraftTakes?
+    /// The artifact of a draft leaves with its message, and comes back with it (#31).
+    @ObservationIgnored private let links: ArtifactDraftLinks?
 
-    public init(storeKey: String, disk: DeviceStore = DeviceStore(), takes: DictationDraftTakes? = nil) {
+    public init(storeKey: String, disk: DeviceStore = DeviceStore(), takes: DictationDraftTakes? = nil, links: ArtifactDraftLinks? = nil) {
         self.storeKey = storeKey
         self.disk = disk
         self.takes = takes
+        self.links = links
         if let list = disk.read(storeKey, as: [OutboxMessage].self) {
             // A send cut by the app quitting: queued again, with the same ids.
             messages = list.map { m in
@@ -190,6 +193,10 @@ public final class MessageOutbox {
                     prepare step: (@MainActor () async -> Void)? = nil) {
         var m = message
         m.state = connected ? .sending : .queued
+        if let draftKey, let links {
+            m.text = links.message(m.text, for: draftKey)
+            links.set(nil, for: draftKey)
+        }
         messages.append(m)
         persist()
         if connected { sendingSince[m.id] = Date() }
@@ -203,22 +210,25 @@ public final class MessageOutbox {
     }
 
     /// "Edit" and "Delete": the message leaves the outbox. With `draftKey` (Edit) its dictations go back to
-    /// that draft with the text; without it they are thrown away with the message.
+    /// that draft with the text; without it they are thrown away with the message. Use the text of the
+    /// result: the artifact of the message is a chip of that draft now.
     @discardableResult
     public func take(_ id: String, into draftKey: String? = nil) -> OutboxMessage? {
         guard let i = messages.firstIndex(where: { $0.id == id }) else { return nil }
-        let m = messages.remove(at: i)
+        var m = messages.remove(at: i)
         sendingSince[id] = nil; prepare[id] = nil
         persist()
         if let draftKey { takes?.move(from: m.takesKey, to: draftKey) } else { takes?.confirm(m.takesKey) }
+        if let draftKey, let links { m.text = links.take(m.text, for: draftKey) }
         return m
     }
 
     /// The composer of `threadId` takes the text of a refused message back, once.
     public func takeRejected(_ threadId: String, into draftKey: String? = nil) -> RejectedMessage? {
-        guard let r = rejected.removeValue(forKey: threadId) else { return nil }
+        guard var r = rejected.removeValue(forKey: threadId) else { return nil }
         persistRejected()
         if let draftKey { for k in r.takesKeys { takes?.move(from: k, to: draftKey) } }
+        if let draftKey, let links { r.text = links.take(r.text, for: draftKey) }
         return r
     }
 

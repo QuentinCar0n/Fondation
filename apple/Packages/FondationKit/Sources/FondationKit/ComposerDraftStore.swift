@@ -36,6 +36,8 @@ public final class ComposerDraftStore {
     public private(set) var drafts: [String: Draft]
     /// Chats with an unsent draft.
     public private(set) var unsent: Set<String>
+    /// The artifact each draft asks to change.
+    public let artifacts: ArtifactDraftLinks
     @ObservationIgnored private let disk: DeviceStore
     @ObservationIgnored private let writeDelay: Duration
     @ObservationIgnored private var pendingWrite: Task<Void, Never>?
@@ -44,6 +46,7 @@ public final class ComposerDraftStore {
     public init(disk: DeviceStore = DeviceStore(), writeDelay: Duration = .milliseconds(250)) {
         self.disk = disk
         self.writeDelay = writeDelay
+        artifacts = ArtifactDraftLinks(disk: disk)
         let saved = disk.read(Self.storageKey, as: [String: Draft].self) ?? [:]
         drafts = saved
         unsent = Set(saved.filter { $0.value.hasContent }.keys)

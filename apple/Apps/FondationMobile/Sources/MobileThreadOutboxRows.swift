@@ -21,7 +21,7 @@ struct MobileThreadOutboxRows: View {
         if !list.isEmpty {
             VStack(alignment: .trailing, spacing: 10) {
                 ForEach(list) { m in
-                    MobileOutboxBubble(message: m, showsText: !onPage(m), queueSending: outbox.isSending(m.id),
+                    MobileOutboxBubble(message: m, store: store, showsText: !onPage(m), queueSending: outbox.isSending(m.id),
                                        sendingSince: outbox.sendingSince[m.id],
                                        onRetry: store.map { s in { Task { await outbox.retry(m.id, host: s) } } },
                                        onEdit: { onEdit(m) },
@@ -46,6 +46,7 @@ struct MobileThreadOutboxRows: View {
 
 private struct MobileOutboxBubble: View {
     let message: MobileThreadOutboxMessage
+    let store: FondationStoreViewModel?
     let showsText: Bool
     /// The queue is sending it right now.
     let queueSending: Bool
@@ -56,9 +57,10 @@ private struct MobileOutboxBubble: View {
     /// A direct send stays invisible for its first 0.6 s, so a fast send never flickers.
     @State private var shown: Bool
 
-    init(message: MobileThreadOutboxMessage, showsText: Bool, queueSending: Bool, sendingSince: Date?, onRetry: (() -> Void)?,
+    init(message: MobileThreadOutboxMessage, store: FondationStoreViewModel?, showsText: Bool, queueSending: Bool, sendingSince: Date?, onRetry: (() -> Void)?,
          onEdit: @escaping () -> Void, onDelete: @escaping () -> Void) {
         self.message = message
+        self.store = store
         self.showsText = showsText
         self.queueSending = queueSending
         self.sendingSince = sendingSince
@@ -70,6 +72,8 @@ private struct MobileOutboxBubble: View {
     }
 
     private var state: MessageSendState { queueSending ? .sending : message.sendState }
+    /// The words, and the artifact they are about: never the line the agent reads (#31).
+    private var split: (reference: ArtifactReference?, rest: String) { ArtifactReference.extract(message.text) }
 
     var body: some View {
         Group {
@@ -91,12 +95,14 @@ private struct MobileOutboxBubble: View {
     // MARK: Bubble
 
     private func bubble(dashed: Bool, opacity: Double) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let split = split
+        return VStack(alignment: .leading, spacing: 6) {
             if let files = message.filesLine {
                 Label(files, systemImage: "paperclip")
                     .textFont(13).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
             }
-            if !message.text.isEmpty { Text(message.text).textFont(16).foregroundStyle(MStyle.fg) }
+            if !split.rest.isEmpty { Text(split.rest).textFont(16).foregroundStyle(MStyle.fg) }
+            if let artifact = split.reference { ArtifactReferenceChip(reference: artifact, store: store) }
         }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(MStyle.chipStrong, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -157,7 +163,7 @@ private struct MobileOutboxBubble: View {
         } label: {
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(alignment: .center, spacing: 8) {
-                    if showsText { bubble(dashed: false, opacity: 1) }
+                    if showsText { bubble(dashed: false, opacity: 1).allowsHitTesting(false) } // the tap is for the menu
                     Image(systemName: "exclamationmark.circle.fill")
                         .glyphFont(20).foregroundStyle(MStyle.danger)
                         .symbolRenderingMode(.hierarchical)
@@ -169,7 +175,7 @@ private struct MobileOutboxBubble: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Not sent: \(message.text.isEmpty ? message.filesLine ?? "" : message.text)")
+        .accessibilityLabel("Not sent: \(split.rest.isEmpty ? message.filesLine ?? split.reference?.title ?? "" : split.rest)")
         .accessibilityHint("Shows Retry, Edit and Delete")
     }
 }

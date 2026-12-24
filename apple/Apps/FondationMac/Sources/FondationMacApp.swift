@@ -2789,6 +2789,7 @@ struct FondationMacRootView: View {
                 if let r = MessageOutbox.shared.takeRejected(tid, into: draftKey) { restoreUnsent(r.text, r.attachments); MacThreadCommand.tell(r) }
             }
             DictationConnectionLine(dictation.session).padding(.horizontal, 16).padding(.top, 10)
+            ArtifactDraftChip(draftKey: composerKey, store: store)
             TextField(cx.visibleSuggestion(store: store, text: promptText) == nil ? PendingQuestion.placeholder(store, fallback: ThreadStatusLine.composerPlaceholder(store.selectedThread) ?? (UIMode.isAdvanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands")) : "", text: promptBinding, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(appFonts.prompt(ReadingMetrics.macMessage))
@@ -3832,7 +3833,7 @@ struct FondationMacRootView: View {
 
     private func loadDraft(_ key: String) {
         shownDraftKey = key
-        let edited = queued.editing.flatMap { ComposerDraftStore.editKey($0.id) == key ? ComposerDraftStore.Draft(text: $0.text, attachments: $0.attachments) : nil }
+        let edited = queued.editing.flatMap { ComposerDraftStore.editKey($0.id) == key ? ComposerDraftStore.Draft(text: ComposerDraftStore.shared.editText($0.id, original: $0.text), attachments: $0.attachments) : nil }
         let d = ComposerDraftStore.shared.draft(key) ?? edited
         promptText = d?.text ?? ""
         pendingAttachments = d?.attachments ?? []
@@ -4367,7 +4368,8 @@ struct FondationMacRootView: View {
     }
 
     /// A message the host did not take returns to the composer, before what was typed since.
-    private func restoreUnsent(_ msg: String, _ atts: [AssetRef]) {
+    private func restoreUnsent(_ message: String, _ atts: [AssetRef]) {
+        let msg = ComposerDraftStore.shared.artifacts.take(message, for: composerKey) // its artifact is a chip (#31)
         promptText = [msg, promptText].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n\n")
         pendingAttachments = atts + pendingAttachments.filter { !atts.contains($0) }
     }

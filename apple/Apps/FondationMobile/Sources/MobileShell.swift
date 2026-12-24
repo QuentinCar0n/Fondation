@@ -290,7 +290,7 @@ struct MobileShellView: View {
                         return
                     }
                     queuedEdit = MobileQueuedEdit(threadId: tid, runId: run.runId, originalText: run.text, attachments: run.attachments)
-                    promptText = ComposerDraftStore.shared.draft(ComposerDraftStore.editKey(run.runId))?.text ?? run.text // an edit cut by a kill (#16)
+                    promptText = ComposerDraftStore.shared.editText(run.runId, original: run.text) // or an edit cut by a kill (#16)
                     composerExpanded = true
                     composerFocused = true
                 }
@@ -1541,7 +1541,8 @@ struct MobileShellView: View {
             queuedEditSaving = true // [threads-B1] Garde le brouillon et montre « Saving… » jusqu'à la réponse
             Task {
                 if MobileThreadB1Test.on("FONDATION_TEST_QUEUED_EDIT_SLOW") { try? await Task.sleep(for: .seconds(4)) }
-                let saved = await store.editQueuedTurn(threadId: e.threadId, runId: e.runId, text: text, keepAttachments: e.keptAttachments)
+                let whole = ComposerDraftStore.shared.artifacts.message(text, for: ComposerDraftStore.editKey(e.runId)) // (#31)
+                let saved = await store.editQueuedTurn(threadId: e.threadId, runId: e.runId, text: whole, keepAttachments: e.keptAttachments)
                 queuedEditSaving = false
                 // [ios-parity2] Échec, alerte et brouillon gardé.
                 if !saved || MobileThreadB2Test.on("queued-edit-fail") {
@@ -2200,8 +2201,8 @@ struct MobileShellView: View {
             }
             MobileThreadOutboxRows(threadId: threadId, store: store) { m in // [threads-B1] Thread outbox (« Pending »)
                 if MobileMessageSend.closeUncreated(m, store: store, edit: true) { return }
-                if MobileThreadOutbox.shared.take(m.id, into: voiceKey) != nil {
-                    promptText = [m.text, promptText].filter { !$0.isEmpty }.joined(separator: "\n\n")
+                if let back = MobileThreadOutbox.shared.take(m.id, into: voiceKey) {
+                    promptText = [back.text, promptText].filter { !$0.isEmpty }.joined(separator: "\n\n")
                     pendingAttachments += (m.attachments ?? []).filter { !pendingAttachments.contains($0) }
                     composerExpanded = true
                 }
@@ -2209,6 +2210,7 @@ struct MobileShellView: View {
             .frame(width: colWidth)
             .onChange(of: MessageOutbox.shared.rejected[threadId], initial: true) { _, r in if r != nil { takeRefused(threadId) } }
             MobileThreadSideChatsRow(store: store, threadId: threadId).frame(width: colWidth) // [ios-threads] ThreadSideChatsRow
+            ArtifactDraftChip(draftKey: queuedEdit.map { ComposerDraftStore.editKey($0.runId) } ?? voiceKey, store: store).frame(width: colWidth) // #31
             MobileThreadBHandoffCard(store: store, threadId: threadId).frame(width: colWidth) // [threads-B] ThreadHandoffCard
             // Offline-first status pill (MobileThreadConnectionStatus) in place of the reconnect banners.
             MobileThreadConnectionStatus(store: store).mobileHostActionsHook(store: store) // MobileHostRelaunch.swift
@@ -2365,7 +2367,7 @@ struct MobileShellView: View {
                 onOpenDiffFile: { _ in openReview() },
                 onFetchCommandOutput: { cid in Task { await store.fetchCommandOutput(commandId: cid) } },
                 onSpeakText: { txt in voice.speak(txt) },
-                onEditFromHere: { req in promptText = [req.text, promptText].filter { !$0.isEmpty }.joined(separator: "\n\n"); Task { _ = await store.editFromHere(req) } },
+                onEditFromHere: { req in promptText = [ComposerDraftStore.shared.artifacts.take(req.text, for: queuedEdit.map { ComposerDraftStore.editKey($0.runId) } ?? voiceKey), promptText].filter { !$0.isEmpty }.joined(separator: "\n\n"); Task { _ = await store.editFromHere(req) } },
                 onFork: { id in
                     guard !MobileScrollTapGuard.shared.blocksTap else { return }
                     if let it = store.currentPage?.items.first(where: { $0.id == id }) {

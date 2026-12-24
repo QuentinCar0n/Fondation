@@ -96,7 +96,7 @@ struct MacOutboxLines: View {
         let tid = store.selectedThreadId ?? ""
         VStack(spacing: 6) {
             ForEach(outbox.messages(for: tid)) { m in
-                MacOutboxLine(message: m, since: outbox.sendingSince[m.id],
+                MacOutboxLine(message: m, store: store, since: outbox.sendingSince[m.id],
                               onRetry: { Task { await outbox.retry(m.id, host: store) } },
                               onEdit: {
                                   if MacMessageSend.closeUncreated(m, store: store, edit: true) { return }
@@ -112,6 +112,7 @@ struct MacOutboxLines: View {
 private struct MacOutboxLine: View {
     @Environment(\.colorScheme) private var scheme
     let message: OutboxMessage
+    let store: FondationStoreViewModel
     let since: Date?
     let onRetry: () -> Void
     let onEdit: () -> Void
@@ -120,6 +121,8 @@ private struct MacOutboxLine: View {
     @State private var late = false
 
     private var state: MessageSendState { since != nil ? .sending : message.sendState }
+    /// The words, and the artifact they are about: never the line the agent reads (#31).
+    private var split: (reference: ArtifactReference?, rest: String) { ArtifactReference.extract(message.text) }
 
     var body: some View {
         Group {
@@ -127,8 +130,12 @@ private struct MacOutboxLine: View {
                 HStack(spacing: 8) {
                     Image(systemName: state == .failed ? "exclamationmark.circle.fill" : "clock")
                         .glyphFont(12).foregroundStyle(state == .failed ? FStyle.stop : FStyle.fgMuted(scheme)).accessibilityHidden(true)
-                    Text(message.text.isEmpty ? "Files" : message.text)
-                        .textFont(13).foregroundStyle(FStyle.fg(scheme)).lineLimit(1).truncationMode(.tail)
+                    let split = split
+                    if !split.rest.isEmpty || split.reference == nil {
+                        Text(split.rest.isEmpty ? "Files" : split.rest)
+                            .textFont(13).foregroundStyle(FStyle.fg(scheme)).lineLimit(1).truncationMode(.tail)
+                    }
+                    if let artifact = split.reference { ArtifactReferenceChip(reference: artifact, store: store).frame(maxWidth: 200, alignment: .leading) }
                     Spacer(minLength: 8)
                     Text(Self.label(state)).textFont(13).lineLimit(1).fixedSize()
                         .foregroundStyle(state == .failed ? FStyle.stop : FStyle.fgMuted(scheme))

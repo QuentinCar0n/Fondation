@@ -1019,14 +1019,16 @@ final class QueuedMessagesStore {
         let keep = (attachments ?? e.attachments).filter { a in e.attachments.contains { $0.hashBlake3 == a.hashBlake3 } }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty && keep.isEmpty { remove(e.id); return }
+        let links = ComposerDraftStore.shared.artifacts, whole = links.message(text, for: ComposerDraftStore.editKey(e.id)) // (#31)
         if let i = queues[e.threadId]?.firstIndex(where: { $0.id == e.id }) {
-            queues[e.threadId]?[i].text = text
+            queues[e.threadId]?[i].text = whole
             queues[e.threadId]?[i].attachments = keep
         }
         guard let store, !ephemeral else { return }
         Task {
-            if !(await store.editQueuedTurn(threadId: e.threadId, runId: e.id, text: text, keepAttachments: keep)) {
-                giveBack(e.threadId) { [text, $0].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+            if !(await store.editQueuedTurn(threadId: e.threadId, runId: e.id, text: whole, keepAttachments: keep)) {
+                let words = links.take(whole, for: e.threadId)
+                giveBack(e.threadId) { [words, $0].filter { !$0.isEmpty }.joined(separator: "\n\n") }
                 ToastCenter.shared.show(.error, "Queued message not updated", description: "Your edit is in the composer.")
             }
             await refresh(threadId: e.threadId)

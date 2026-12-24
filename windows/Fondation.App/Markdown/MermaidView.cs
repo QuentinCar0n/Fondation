@@ -140,9 +140,12 @@ internal sealed partial class MermaidSheet : UserControl
         }
         Zoom(1);
         SoftButton Button(AppIcon icon, string words, Action run) => SoftButton.OfIcon(icon, words, run);
+        var close = Button(AppIcon.Close, Texts.Agents_Close, () => services.Shell.Overlays.Close(MermaidView.Zoom));
+        // The keys come here: Escape closes.
+        close.Loaded += (_, _) => close.Focus(FocusState.Programmatic);
         var bar = Kit.Line(4, ("*", Kit.Text(Texts.Markdown_Diagram, 13, "Fg", Microsoft.UI.Text.FontWeights.SemiBold).Heading(1)),
             ("Auto", Button(AppIcon.ZoomOut, Texts.Markdown_ZoomOut, () => Zoom(scale / 1.25))), ("Auto", Button(AppIcon.Reset, Texts.Markdown_ZoomReset, () => Zoom(1))),
-            ("Auto", Button(AppIcon.ZoomIn, Texts.Markdown_ZoomIn, () => Zoom(scale * 1.25))), ("Auto", Button(AppIcon.Close, Texts.Agents_Close, () => services.Shell.Overlays.Close(MermaidView.Zoom))));
+            ("Auto", Button(AppIcon.ZoomIn, Texts.Markdown_ZoomIn, () => Zoom(scale * 1.25))), ("Auto", close));
         bar.Margin = new Thickness(12);
         Content = Kit.Stack(0, ("Auto", bar), ("Auto", Kit.Rule()), ("*", new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Auto, Content = view }))
             .With(g => { (g.Background, g.Width, g.Height) = (Tokens.Brush("Popover"), 860, 620); });

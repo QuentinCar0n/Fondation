@@ -231,6 +231,9 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
         }
     }
 
+    /// <summary>A button by the words a screen reader says.</summary>
+    private static void Press(AppDriver app, string name) => AppDriver.Until(name, () => app.Window.FindFirstDescendant(c => c.ByName(name).And(c.ByControlType(FlaUI.Core.Definitions.ControlType.Button)))).AsButton().Invoke();
+
     private static string Log => Path.Combine(AppDriver.Home, "app", "app.log");
 
     private static string[] ReadLog()
@@ -313,6 +316,7 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
             // The sub-agent of the thread opens in the panel, read only.
             app.Click(Rich);
             app.Find("timeline-failure-row");
+            Thread.Sleep(1000);
             app.ScrollTo("fd.thread.scroll", 25);
             Thread.Sleep(600);
             app.Click("fd.thread.subagent");
@@ -337,7 +341,7 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
             AppDriver.ShotHere("message-menu", app.Window);
             Keyboard.Type(VirtualKeyShort.ESCAPE);
             Thread.Sleep(300);
-            app.Window.FindFirstDescendant(c => c.ByName("Edit from here")).AsButton().Invoke();
+            Press(app, "Edit from here");
             app.Text("Edit from here?");
             AppDriver.Shot("message-edit", app.Window);
             Keyboard.Type(VirtualKeyShort.ESCAPE);
@@ -350,20 +354,20 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
             // The diagram and the picture, alone.
             app.Click(Text);
             Thread.Sleep(1200);
-            app.Window.FindFirstDescendant(c => c.ByName("Expand diagram")).AsButton().Invoke();
+            Press(app, "Expand diagram");
             Thread.Sleep(600);
             AppDriver.Shot("diagram", app.Window);
             Keyboard.Type(VirtualKeyShort.ESCAPE);
             Thread.Sleep(400);
-            AppDriver.Until("the picture", () => app.Window.FindFirstDescendant(c => c.ByName("The cart after the merge, zoomable image"))).AsButton().Invoke();
+            Press(app, "The cart after the merge, zoomable image");
             Thread.Sleep(1200);
-            app.Window.FindFirstDescendant(c => c.ByName("Draw on image")).AsButton().Invoke();
+            Press(app, "Draw on image");
             Thread.Sleep(400);
             var stage = app.Window.BoundingRectangle;
             Keyboard.Type("a");
             AppDriver.DragTo(new(stage.Left + stage.Width / 2 - 200, stage.Top + 500), new(stage.Left + stage.Width / 2 + 60, stage.Top + 320));
             AppDriver.Shot("viewer-drawing", app.Window);
-            app.Window.FindFirstDescendant(c => c.ByName("Done")).AsButton().Invoke();
+            Press(app, "Done");
             Thread.Sleep(1000);
             AppDriver.Shot("viewer-done", app.Window);
             Keyboard.Type(VirtualKeyShort.ESCAPE);

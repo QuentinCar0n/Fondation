@@ -593,8 +593,8 @@ struct MobileChatsListScreen: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .mobileTransparentHeader()
-            // Scrolling the list puts the search keyboard away, as on the other screens (issue #24).
-            .scrollDismissesKeyboard(.interactively)
+            // Scrolling the list or tapping it puts the search keyboard away (issue #24).
+            .scrollDismissesKeyboard(.interactively).mobileKeyboardDismissOnPage()
             .toolbar { listToolbar }
             // The pencil returns to the draft; keep the native edge swipe for Back.
             .navigationBarBackButtonHidden(!sidebar)

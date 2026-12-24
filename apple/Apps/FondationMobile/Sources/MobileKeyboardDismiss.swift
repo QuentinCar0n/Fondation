@@ -10,16 +10,23 @@ import UIKit
 extension View {
     /// On the composer: touches outside its frame, on the same page, give the keyboard back.
     func mobileKeyboardDismissOutside() -> some View {
-        background { MobileKeyboardDismissAnchor().accessibilityHidden(true) }
+        background { MobileKeyboardDismissAnchor(wholePage: false).accessibilityHidden(true) }
+    }
+
+    /// On a page whose field is in its header (the full chats list): a tap anywhere on the page gives the
+    /// keyboard back, and the row under the finger still opens. Drags stay with `scrollDismissesKeyboard`.
+    func mobileKeyboardDismissOnPage() -> some View {
+        background { MobileKeyboardDismissAnchor(wholePage: true).accessibilityHidden(true) }
     }
 }
 
 private struct MobileKeyboardDismissAnchor: UIViewRepresentable {
-    func makeUIView(context: Context) -> MobileKeyboardDismissView { MobileKeyboardDismissView() }
+    let wholePage: Bool
+    func makeUIView(context: Context) -> MobileKeyboardDismissView { MobileKeyboardDismissView(wholePage: wholePage) }
     func updateUIView(_ view: MobileKeyboardDismissView, context: Context) {}
 }
 
-/// Sits behind the composer with its exact frame, and watches the page it is on.
+/// Sits behind the composer with its exact frame, or behind a whole page, and watches the page it is on.
 final class MobileKeyboardDismissView: UIView, UIGestureRecognizerDelegate {
     /// Whether the keyboard is up, and how to give it back (replaced by the tests).
     var keyboardUp: () -> Bool = { MobileKeyboard.shared.visible }
@@ -28,7 +35,11 @@ final class MobileKeyboardDismissView: UIView, UIGestureRecognizerDelegate {
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
     private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
 
-    init() {
+    private let wholePage: Bool
+    private var watchers: [UIGestureRecognizer] { wholePage ? [tap] : [tap, pan] }
+
+    init(wholePage: Bool = false) {
+        self.wholePage = wholePage
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         for g in [tap, pan] {
@@ -45,7 +56,7 @@ final class MobileKeyboardDismissView: UIView, UIGestureRecognizerDelegate {
         super.didMoveToWindow()
         for g in [tap, pan] { g.view?.removeGestureRecognizer(g) }
         guard window != nil, let page else { return }
-        for g in [tap, pan] { page.addGestureRecognizer(g) }
+        for g in watchers { page.addGestureRecognizer(g) }
     }
 
     /// The view of the page that holds the composer: its toolbar and the other pages are not in it.
@@ -61,8 +72,8 @@ final class MobileKeyboardDismissView: UIView, UIGestureRecognizerDelegate {
     /// A drag that goes down, and more down than sideways (the pager takes the sideways ones).
     static func isDownward(_ t: CGPoint) -> Bool { t.y > 16 && t.y > abs(t.x) * 1.5 }
 
-    /// True for a point outside the composer, given in its own coordinates.
-    func watches(_ point: CGPoint) -> Bool { keyboardUp() && !bounds.contains(point) }
+    /// True for a point outside the composer (anywhere on a whole page), given in its own coordinates.
+    func watches(_ point: CGPoint) -> Bool { keyboardUp() && (wholePage || !bounds.contains(point)) }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { watches(touch.location(in: self)) }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }

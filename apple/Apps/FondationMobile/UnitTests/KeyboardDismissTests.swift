@@ -22,6 +22,27 @@ final class KeyboardDismissTests: XCTestCase {
         XCTAssertFalse(composer(keyboardUp: false).watches(CGPoint(x: 100, y: -200)))
     }
 
+    /// The full chats list: its search field is in the header, so every tap on the page counts, and drags
+    /// stay with the list.
+    func testATapAnywhereOnTheListPageCounts() {
+        let page = UIViewController()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = page
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let before = page.view.gestureRecognizers?.count ?? 0
+        let v = MobileKeyboardDismissView(wholePage: true)
+        v.frame = page.view.bounds
+        v.keyboardUp = { true }
+        page.view.addSubview(v)
+        let added = (page.view.gestureRecognizers ?? []).suffix(from: before)
+        XCTAssertEqual(added.count, 1)
+        XCTAssertTrue(added.first is UITapGestureRecognizer && added.first?.cancelsTouchesInView == false)
+        XCTAssertTrue(v.watches(CGPoint(x: 200, y: 400)))
+        v.keyboardUp = { false }
+        XCTAssertFalse(v.watches(CGPoint(x: 200, y: 400)))
+    }
+
     func testOnlyADragDownDismisses() {
         XCTAssertTrue(MobileKeyboardDismissView.isDownward(CGPoint(x: 4, y: 40)))
         XCTAssertFalse(MobileKeyboardDismissView.isDownward(CGPoint(x: 0, y: 8)))

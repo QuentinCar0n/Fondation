@@ -190,7 +190,8 @@ steps:
   - sleep: 800
   - ios: { screenshot: "NAV1-settings-AX5-dark" }
   - ios: { tap: "fd.settings.close" }
-  - ios: { tap: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 8000 }
+  # At this size the tab bar floats over the middle of the row: touch its title, the part in view.
+  - ios: { tap: "fd.sidebar.thread.${seed.pinned}", edge: top, timeout_ms: 8000 }
   - ios: { visible: "fd.thread.view", timeout_ms: 10000 }
   - sleep: 800
   - ios: { screenshot: "NAV1-thread-AX5-dark" }
@@ -204,6 +205,15 @@ steps:
   - ios: { tap: "Usage" }
   - sleep: 1500
   - ios: { screenshot: "NAV1-usage-AX5-dark" }
+  # The last row of the list scrolls clear of the tab bar.
+  - ios: { tap: "Chats" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - sleep: 1500
+  - ios: { screenshot: "NAV1-list-end-AX5-dark" }
 teardown:
   - simulator: { content_size: "large" }
   - simulator: { appearance: "light" }

@@ -8,13 +8,12 @@ use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
 use super::broker::{Approver, Reply, SecretBroker, SecretCard};
+use super::files::SHORT_TTL;
 use super::site::Site;
 use super::types::{Ask, Destination, FieldKind, Outcome, Requester, SecretValue};
 use crate::ExtensionApprovals;
 use crate::thread::secret_requests::{self as typed, RefUse};
 
-/// A file made from a password manager lives just long enough for the command that reads it.
-pub const FILE_TTL: Duration = Duration::from_secs(10 * 60);
 /// Field name of a request for a single value.
 pub(crate) const SINGLE: &str = "secret";
 
@@ -74,7 +73,8 @@ pub(crate) fn deliver(
     let mut out = Map::new();
     if as_file {
         let id = format!("mgr_{}", uuid::Uuid::new_v4().simple());
-        let files = typed::write_files(&id, values, FILE_TTL)?;
+        let values = values.iter().map(|(name, v)| (name.as_str(), v.expose()));
+        let files = typed::write_files(&id, values, SHORT_TTL)?;
         if single {
             out.insert("file".into(), json!(files[SINGLE]));
         } else {

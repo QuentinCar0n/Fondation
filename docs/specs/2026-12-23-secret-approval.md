@@ -245,8 +245,18 @@ An agent reads these states. The apps do not have to show them, but a transcript
 `integration_off`, `setup`, `error`, and so on. A manager that is not installed counts as
 absent, not as unavailable: the search goes on without it.
 
-A reference from a manager is used once, on a secure page of its site. A file from a manager is
-readable by the user only and is deleted after 10 minutes.
+A reference from a manager is used once, on a secure page of its site.
+
+A file (`delivery: "file"`, `secret_get`, `onepassword_get`, extensions) is in
+`<temp dir>/fondation-secrets/d_<daemon>/<delivery>/`. The folders are `0700` and the file is
+`0600`; when the system refuses these permissions, or a link is in the way, nothing is written.
+The file goes away at the first of these:
+
+- its time is over: 10 minutes for a value from a manager or the vault, 24 hours for a typed one;
+- the daemon stops;
+- the daemon starts again after a crash. It empties its own folder (one per data directory, so it
+  never touches the files of another running daemon). Elsewhere under `fondation-secrets` it
+  removes only what is past its time.
 
 In the driven browser, `preview_status` and the other tab tools return
 `login: {state, note}`. `state` is `asking`, `filled`, `declined`, `timed_out`, `form_changed`,

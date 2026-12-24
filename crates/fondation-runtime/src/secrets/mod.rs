@@ -11,6 +11,7 @@
 mod broker;
 mod cards;
 mod delivery;
+mod files;
 mod grants;
 mod matching;
 mod site;
@@ -23,6 +24,8 @@ pub(crate) use cards::card_place;
 pub use cards::{ThreadApprover, requester_of, resolve_card, thread_ask};
 pub use delivery::ExtensionSecrets;
 pub(crate) use delivery::{SINGLE, deliver, stopped};
+pub(crate) use files::TYPED_TTL;
+pub use files::{SHORT_TTL, SecretFiles, claim_files, close_files, files};
 pub use grants::AlwaysGrant;
 pub use matching::single_value_field;
 pub use site::Site;

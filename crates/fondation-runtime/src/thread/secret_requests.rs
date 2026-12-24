@@ -8,7 +8,8 @@
 //! A saved value never reaches the timeline, the event log, or the logs:
 //! - `delivery: "secretRef"` (default): a one-use `secretRef` the agent passes to a tool that
 //!   accepts one (Fondation: `preview_act` `type`), never the value;
-//! - `delivery: "file"`: an owner-only file per value, deleted after 24 hours.
+//! - `delivery: "file"`: an owner-only file per value, deleted after 24 hours or when the daemon
+//!   stops ([`crate::secrets::SecretFiles`]).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -24,7 +25,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use crate::secrets::{
-    self, Ask, Destination, FieldKind, Outcome, SecretValue, Site, ThreadApprover, WantedField,
+    self, Ask, Destination, FieldKind, Outcome, Site, TYPED_TTL, ThreadApprover, WantedField,
 };
 use crate::{CoreRuntime, now_ms};
 
@@ -121,7 +122,6 @@ fn refs() -> &'static Mutex<HashMap<String, StoredRef>> {
 }
 
 const REF_TTL: Duration = Duration::from_secs(60 * 60);
-const FILE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub fn store_ref(value: String) -> String {
     store_ref_for(value, RefUse::Anywhere)
@@ -164,56 +164,16 @@ pub fn consume_ref(r: &str, page: Option<&str>) -> Result<String, &'static str> 
     Ok(stored.value)
 }
 
-fn secrets_dir() -> PathBuf {
-    std::env::temp_dir().join("fondation-secrets")
-}
-
-fn write_private(dir: &std::path::Path, name: &str, value: &str) -> Result<PathBuf, String> {
-    use std::io::Write;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-    }
-    let path = dir.join(name);
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(&path).map_err(|e| e.to_string())?;
-    f.write_all(value.as_bytes()).map_err(|e| e.to_string())?;
-    Ok(path)
-}
-
-/// Owner-only files of a password manager's values, by field name.
-pub(crate) fn write_files(
-    id: &str,
-    values: BTreeMap<String, SecretValue>,
+/// Owner-only files by field name, for `ttl` or until the daemon stops.
+pub(crate) fn write_files<'a>(
+    delivery: &str,
+    values: impl IntoIterator<Item = (&'a str, &'a str)>,
     ttl: Duration,
-) -> Result<BTreeMap<String, String>, String> {
-    let dir = secrets_dir().join(id);
-    schedule_delete(dir.clone(), ttl);
-    values
-        .into_iter()
-        .map(|(name, v)| {
-            let p = write_private(&dir, &name, v.expose())
-                .map_err(|_| failure_message("store_failed").to_string())?;
-            Ok((name, p.display().to_string()))
-        })
-        .collect()
-}
-
-fn schedule_delete(dir: PathBuf, ttl: Duration) {
-    if let Ok(h) = tokio::runtime::Handle::try_current() {
-        h.spawn(async move {
-            tokio::time::sleep(ttl).await;
-            let _ = std::fs::remove_dir_all(dir);
-        });
-    }
+) -> Result<BTreeMap<String, PathBuf>, String> {
+    secrets::files().write(delivery, values, ttl).map_err(|e| {
+        tracing::warn!(error = %e, "secret_file_write_failed");
+        failure_message("store_failed").to_string()
+    })
 }
 
 fn valid_field_name(n: &str) -> bool {
@@ -261,21 +221,12 @@ fn deliver(request_id: &str, delivery: &str, answer: Answer) -> Result<Value, St
     match (delivery, answer) {
         (_, Answer::Declined) => Ok(json!({ "status": "declined", "note": NOTE_DECLINED })),
         ("file", Answer::Secret(v)) => {
-            let dir = secrets_dir().join(request_id);
-            let p = write_private(&dir, "secret", &v)
-                .map_err(|_| failure_message("store_failed").to_string())?;
-            schedule_delete(dir, FILE_TTL);
-            Ok(json!({ "status": "saved", "file": p.display().to_string() }))
+            let files = write_files(request_id, [("secret", v.as_str())], TYPED_TTL)?;
+            Ok(json!({ "status": "saved", "file": files["secret"] }))
         }
         ("file", Answer::Values(vals)) => {
-            let dir = secrets_dir().join(request_id);
-            let mut files = serde_json::Map::new();
-            for (k, v) in vals {
-                let p = write_private(&dir, &k, &v)
-                    .map_err(|_| failure_message("store_failed").to_string())?;
-                files.insert(k, json!(p.display().to_string()));
-            }
-            schedule_delete(dir, FILE_TTL);
+            let vals = vals.iter().map(|(k, v)| (k.as_str(), v.as_str()));
+            let files = write_files(request_id, vals, TYPED_TTL)?;
             Ok(json!({ "status": "saved", "files": files }))
         }
         (_, Answer::Secret(v)) => Ok(json!({ "status": "saved", "secretRef": store_ref(v) })),
@@ -875,7 +826,7 @@ mod tests {
                 0o600
             );
         }
-        let _ = std::fs::remove_dir_all(secrets_dir().join(&rid));
+        let _ = std::fs::remove_dir_all(PathBuf::from(&p).parent().unwrap());
         assert_eq!(page_url("javascript:alert(1)"), None);
         assert!(page_url("https://accounts.example.com/login").is_some());
     }

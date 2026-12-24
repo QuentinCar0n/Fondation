@@ -24,7 +24,6 @@
 //!   field (`secret_sources`, `fondation_runtime::secrets`).
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -42,6 +41,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, oneshot};
 
 use crate::{FondationRuntime, now_ms};
+use fondation_runtime::secrets;
 
 pub mod password_sources;
 mod secret_sources;
@@ -80,8 +80,6 @@ const VAULT_LIST_UNREADABLE: &str =
     "The list of saved secrets can't be read. Restart Fondation, then try again.";
 /// A device that polled within this window counts as online.
 const ONLINE_WINDOW: Duration = Duration::from_secs(45);
-/// A vault file lives this long, then is deleted.
-const SECRET_FILE_TTL: Duration = Duration::from_secs(10 * 60);
 
 // ── Tools ──
 
@@ -1409,22 +1407,16 @@ fn deliver_secret(shown: &str, env: &str, value: String, delivery: &str) -> Resu
     }
     let name = env;
     {
-        let dir = std::env::temp_dir()
-            .join("fondation-secrets")
-            .join(format!("vault_{}", uuid::Uuid::new_v4().simple()));
-        let path = write_owner_only(&dir, name, &value)?;
-        if let Ok(h) = tokio::runtime::Handle::try_current() {
-            let d = dir.clone();
-            h.spawn(async move {
-                tokio::time::sleep(SECRET_FILE_TTL).await;
-                let _ = std::fs::remove_dir_all(d);
-            });
-        }
+        let delivery = format!("vault_{}", uuid::Uuid::new_v4().simple());
+        let files = secrets::files()
+            .write(&delivery, [(name, value.as_str())], secrets::SHORT_TTL)
+            .map_err(|e| e.to_string())?;
+        let path = &files[name];
         Ok(json!({
             "name": shown,
             "file": path.display().to_string(),
             "usage": format!("export {name}=\"$(cat '{}')\"", path.display()),
-            "expires_in_seconds": SECRET_FILE_TTL.as_secs(),
+            "expires_in_seconds": secrets::SHORT_TTL.as_secs(),
             "note": "Read the file only inside the command that needs it. Never print, echo or commit the value."
         }))
     }
@@ -1635,27 +1627,6 @@ fn sanitize_args(tool: &str, args: &Value) -> Value {
         "health_summary" => json!({ "days": n("days", 1, 30).unwrap_or(7) }),
         _ => json!({}),
     }
-}
-
-fn write_owner_only(dir: &std::path::Path, name: &str, value: &str) -> Result<PathBuf, String> {
-    use std::io::Write;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-    }
-    let path = dir.join(name);
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(&path).map_err(|e| e.to_string())?;
-    f.write_all(value.as_bytes()).map_err(|e| e.to_string())?;
-    Ok(path)
 }
 
 // ── MCP JSON-RPC ──

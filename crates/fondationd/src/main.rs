@@ -780,6 +780,8 @@ async fn async_main() {
         }
         Commands::Up { host, port, share } => {
             let bind_host = if share { "0.0.0.0".to_string() } else { host };
+            // First, whatever happens next: secret values a crashed daemon left in files.
+            fondation_remote::secrets::claim_files(&data_dir);
             let rt = match try_init_runtime(&data_dir, port) {
                 Ok(rt) => rt,
                 Err(reason) => {
@@ -897,6 +899,7 @@ async fn async_main() {
                         report.interrupted.len(),
                         report.elapsed_ms
                     );
+                    fondation_remote::secrets::close_files();
                     // Release the simulators this daemon's agent-device drove.
                     fondation_remote::stop_agent_device_daemon(&data_dir);
                     lock.remove_sidecar();

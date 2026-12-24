@@ -189,7 +189,7 @@ use crate::local_guard::keep_auth;
 pub(crate) use fondation_runtime::now_ms;
 pub use fondation_runtime::{
     CommandOutputHub, CoreRuntime, ONE_TIME_SCHEDULES_CAPABILITY, current_rss_kb,
-    detect_tailscale_ip_passive, environment_capabilities,
+    detect_tailscale_ip_passive, environment_capabilities, secrets,
 };
 
 /// fondationd shutdown: stop the detached `agent-device` daemon of this data dir. Left running,

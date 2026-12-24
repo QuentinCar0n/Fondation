@@ -25,6 +25,7 @@ import app.fondation.android.push.ApprovalAnswerJob
 import app.fondation.android.push.ApprovalAnswering
 import app.fondation.android.push.ApprovalNotifications
 import app.fondation.android.push.PushRegistrar
+import app.fondation.android.ui.composer.DraftKey
 import app.fondation.android.ui.composer.DraftStore
 import app.fondation.android.ui.composer.MachineCatalog
 import app.fondation.android.data.networkPath
@@ -53,6 +54,8 @@ import uniffi.fondation_client_core.DeviceState
 import uniffi.fondation_client_core.FondationClient
 import uniffi.fondation_client_core.LogLevel
 import uniffi.fondation_client_core.Logger
+import uniffi.fondation_client_core.MessageSendOutcome
+import uniffi.fondation_client_core.OutgoingTurn
 import uniffi.fondation_client_core.SecureStore
 import uniffi.fondation_client_core.migrateMobilePrefs
 
@@ -122,7 +125,15 @@ class AppGraph(
     val host = HostControl(repository, daemon, scope)
 
     /** New chats that wait for the machine, and unsent drafts. */
-    val tasks = TaskQueue(repository, settings, scope)
+    val tasks = TaskQueue(repository, settings, scope, ::deliver)
+
+    /** The first message of a chat that was just made. Refused: its text goes back in the composer of the chat, with the reason said. */
+    suspend fun deliver(turn: OutgoingTurn) {
+        val sent = outbox.send(turn, null)
+        if (sent.outcome != MessageSendOutcome.REFUSE) return
+        drafts.of(DraftKey(turn.threadId)).giveBack(turn.text, turn.attachments)
+        repository.tell(listOfNotNull(appContext.getString(R.string.message_not_sent), sent.result.failure).joinToString(". "))
+    }
 
     val triage = Triage(repository, daemon)
 

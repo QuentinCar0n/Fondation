@@ -181,14 +181,17 @@ private fun ThreadSettings(threadId: String?, graph: app.fondation.android.AppGr
     val prefs = rememberSetting { modelPrefs() }
     val choices by graph.machineCatalog.choices.collectAsStateWithLifecycle()
     val shell by graph.repository.shell.collectAsStateWithLifecycle()
-    val draft = remember(threadId) { graph.drafts.of(DraftKey(threadId)) }
+    // Without a thread: the new chat, in the project it is written for.
+    val place by graph.newChat.state.collectAsStateWithLifecycle()
+    val home = place.project?.id.takeIf { threadId == null }
+    val draft = remember(threadId, home) { graph.drafts.of(DraftKey(threadId, home)) }
     val thread = shell?.activeThreads?.firstOrNull { it.id == threadId }
-    val project = shell?.projects?.firstOrNull { it.id == thread?.projectId }
+    val project = shell?.projects?.firstOrNull { it.id == (thread?.projectId ?: home) }
     val picked by draft.picked.collectAsStateWithLifecycle()
     val plan = remember(choices, prefs, thread, picked) { modelPlan(choices, prefs, thread, threadId, picked, project?.defaultProviderInstanceId) }
     LaunchedEffect(Unit) { if (choices.models.isEmpty()) graph.machineCatalog.load(); RecentModels(graph.daemon, settings).sync() }
     val mode by draft.mode.collectAsStateWithLifecycle()
-    ModelSheetScreen(plan, choices, mode ?: thread?.runtimeMode ?: "auto", thread?.modelId ?: project?.defaultModelId, draft.text.collectAsStateWithLifecycle().value, { graph.machineCatalog.loadModels(refresh = true) }, onDone = { result ->
+    ModelSheetScreen(plan, choices, mode ?: thread?.runtimeMode ?: project?.defaultRuntimeMode?.ifBlank { null } ?: "auto", thread?.modelId ?: project?.defaultModelId, draft.text.collectAsStateWithLifecycle().value, { graph.machineCatalog.loadModels(refresh = true) }, onDone = { result ->
         result.model?.let { key ->
             if (key != plan.shown) { settings.set(ComposerKeys.MODEL, key); draft.picked.value = true }
             scope.launch { RecentModels(graph.daemon, settings).record(key) }

@@ -116,8 +116,9 @@ class FakeCoreClient private constructor(
         createFailure?.let { throw it }
         return CreatedThread("t", "r", options.idempotencyKey ?: "k")
     }
+    @Volatile var newThreadImpl: (suspend (NewThread) -> NewThreadResult)? = null
     val newThreads = CopyOnWriteArrayList<NewThread>()
-    override suspend fun createThreadWith(new: NewThread): NewThreadResult? { newThreads.add(new); return NewThreadResult("tw", new.idempotencyKey ?: "k", 200u, null) }
+    override suspend fun createThreadWith(new: NewThread): NewThreadResult? { newThreads.add(new); newThreadImpl?.let { return it(new) }; return NewThreadResult(new.threadId ?: "tw", new.idempotencyKey ?: "k", 200u, null) }
     @Volatile var approvalGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile var approvalFailure: Throwable? = null
     override suspend fun answerApproval(threadId: String, requestId: String, approve: Boolean) {

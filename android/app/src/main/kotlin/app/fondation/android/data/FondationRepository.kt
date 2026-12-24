@@ -149,6 +149,9 @@ class FondationRepository(
         notice("Could not refresh $what")
     }
 
+    /** Says something to the user, whatever screen is shown. */
+    fun tell(message: String) = notice(message)
+
     /** Posts [message] unless the same one was posted in the last [NOTICE_DEDUPE_MS]. */
     private fun notice(message: String, nowMs: Long = System.currentTimeMillis()) {
         synchronized(noticeLock) {

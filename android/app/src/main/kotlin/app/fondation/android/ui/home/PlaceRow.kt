@@ -31,9 +31,7 @@ import app.fondation.android.R
 import app.fondation.android.ui.chats.MenuItem
 import app.fondation.android.ui.chats.PagedMenu
 import app.fondation.android.ui.components.Symbol
-import app.fondation.android.ui.components.SymbolButton
 import app.fondation.android.ui.components.pressable
-import app.fondation.android.ui.shell.LocalTablet
 import app.fondation.android.ui.shell.Navigator
 import app.fondation.android.ui.shell.Route
 import app.fondation.android.ui.symbols.Sym
@@ -54,19 +52,6 @@ fun placeItems(graph: AppGraph, place: PlaceState, branch: String, navigator: Na
     return buildList {
         if (book.saved.size > 1) add(MenuItem(computer, Sym.Computer, detail = named) { navigator.open(Route.EnvironmentPicker) })
         if (project != null && place.hasBranches) add(MenuItem(title, if (tree) Sym.FolderAdd else Sym.Branch, detail = from) { navigator.open(Route.BranchPicker(project.id)) })
-    }
-}
-
-/** The "+" of a phone while the composer has no menu of its own. */
-@Composable
-fun PlaceMenu(graph: AppGraph, place: PlaceState, branch: String, navigator: Navigator) {
-    if (LocalTablet.current) return
-    val items = placeItems(graph, place, branch, navigator)
-    if (items.isEmpty()) return
-    var open by remember { mutableStateOf(false) }
-    Box {
-        SymbolButton(Sym.Add, stringResource(R.string.home_place), { open = true }, size = 18, box = 44)
-        PagedMenu(open, { open = false }) { items }
     }
 }
 

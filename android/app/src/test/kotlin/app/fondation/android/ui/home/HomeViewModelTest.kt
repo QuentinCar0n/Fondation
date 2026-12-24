@@ -17,22 +17,27 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import app.fondation.android.support.endViewModels
+import app.fondation.android.support.testDraft
+import app.fondation.android.ui.composer.MessageDraft
+import app.fondation.android.ui.composer.ModelPlan
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import uniffi.fondation_client_core.ClientEvent
-import uniffi.fondation_client_core.ClientException
 import uniffi.fondation_client_core.ClientObserver
 import uniffi.fondation_client_core.ConnectionState
 import uniffi.fondation_client_core.JsonResponse
+import uniffi.fondation_client_core.NewThreadResult
+import uniffi.fondation_client_core.OutgoingTurn
 import uniffi.fondation_client_core.ProjectView
+import uniffi.fondation_client_core.SendTarget
+import uniffi.fondation_client_core.TurnOptions
 import uniffi.fondation_client_core.SecureStore
 import uniffi.fondation_client_core.ShellView
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 private class MemStore : SecureStore {
@@ -54,6 +59,12 @@ class HomeViewModelTest {
     private lateinit var vm: HomeViewModel
     private lateinit var place: NewChatPlace
     private lateinit var tasks: TaskQueue
+    private val drafts = HashMap<String?, MessageDraft>()
+    private val sent = CopyOnWriteArrayList<OutgoingTurn>()
+    private val text get() = vm.draft.value.text.value
+
+    private fun plan(p: ProjectView?) = ModelPlan("m", null, emptyList(), SendTarget(p?.defaultProviderInstanceId?.ifEmpty { null } ?: "claude-default", "m"), TurnOptions("high", null, null, null, null))
+    private fun TestScope.write(t: String) { advanceUntilIdle(); vm.draft.value.set(t) }
     private val settings = testSettings()
     private lateinit var observer: ClientObserver
 
@@ -61,8 +72,10 @@ class HomeViewModelTest {
         Dispatchers.setMain(dispatcher)
         val api = CoreDaemonApi(repo)
         place = NewChatPlace(repo, api)
-        tasks = TaskQueue(repo, CompletableDeferred(settings), scope, retryMs = 50)
-        vm = HomeViewModel(repo, api, place, tasks)
+        val deliver: (OutgoingTurn) -> Unit = { sent.add(it) }
+        tasks = TaskQueue(repo, CompletableDeferred(settings), scope, { deliver(it) }, retryMs = 50)
+        val writing = ChatWriting({ id -> drafts.getOrPut(id) { testDraft(scope, null, "new:$id") } }, { project, _ -> plan(project) }, deliver)
+        vm = HomeViewModel(repo, api, place, tasks, writing)
     }
 
     @AfterTest fun tearDown() = endViewModels(dispatcher, scope, listOf(vm))
@@ -91,120 +104,88 @@ class HomeViewModelTest {
         return ids
     }
 
-    @Test fun sendCreatesThreadAndEmitsId() = runTest(dispatcher) {
+    @Test fun aMessageMakesItsChatThenLeaves() = runTest(dispatcher) {
         ready()
         val ids = collectIds()
         vm.onProject("p2")
-        vm.onDraft("hello")
+        write(" Fix it\nplease")
+        settle { vm.state.value.selectedProjectId == "p2" }
         vm.send()
         settle { ids.isNotEmpty() }
-        assertEquals(listOf("t"), ids)
-        val call = fake.createCalls.single()
-        assertEquals("p2", call.projectId)
-        assertEquals("claude-default", call.provider)
-        assertEquals("hello", call.text)
-        assertEquals(null, call.threadId)
-        assertNotNull(call.options.idempotencyKey)
-        assertEquals("", vm.state.value.draft)
+        val made = fake.newThreads.single()
+        assertEquals(listOf("p2", "Fix it", "auto"), listOf(made.projectId, made.title, made.runtimeMode))
+        assertEquals(false to null, made.useWorktree to made.baseBranch)
+        val turn = sent.single()
+        assertEquals(made.threadId to "Fix it\nplease", turn.threadId to turn.text)
+        assertEquals("high", turn.options.effort)
+        assertEquals(listOf(made.threadId), ids)
+        assertEquals("", text)
         assertTrue(!vm.state.value.sending)
     }
 
-    @Test fun partialCreateOpensThread() = runTest(dispatcher) {
+    @Test fun aRetryNeverMakesASecondChat() = runTest(dispatcher) {
         ready()
         val ids = collectIds()
-        fake.createFailure = ClientException.PartialCreate("tp", "rp", "kp", "send failed")
-        vm.onDraft("hello")
-        vm.send()
-        settle { ids.isNotEmpty() }
-        assertEquals(listOf("tp"), ids)
-        assertEquals("", vm.state.value.draft)
-        assertEquals(null, vm.state.value.error)
-    }
-
-    @Test fun retryAfterNetworkErrorReusesIdempotencyKey() = runTest(dispatcher) {
-        ready()
-        val ids = collectIds()
-        fake.createFailure = ClientException.Network("down")
-        vm.onDraft("hello")
+        fake.newThreadImpl = { NewThreadResult(it.threadId!!, it.idempotencyKey!!, 0u, "No answer") }
+        write("hello")
         vm.send()
         settle { vm.state.value.error != null && !vm.state.value.sending }
         assertEquals(UiError.Network, vm.state.value.error)
-        assertEquals("hello", vm.state.value.draft)
-        fake.createFailure = null
+        assertEquals("hello", text, "nothing is lost")
+        fake.newThreadImpl = null
         vm.send()
         settle { ids.isNotEmpty() }
-        val keys = fake.createCalls.map { it.options.idempotencyKey }
-        assertEquals(2, keys.size)
-        assertNotNull(keys[0])
-        assertEquals(keys[0], keys[1])
+        assertEquals(1, fake.newThreads.map { it.threadId to it.idempotencyKey }.distinct().size)
+        // Another text is another chat.
+        write("hello again")
+        vm.send()
+        settle { sent.size == 2 }
+        assertEquals(2, fake.newThreads.map { it.threadId }.distinct().size)
     }
 
-    @Test fun editingDraftRenewsIdempotencyKey() = runTest(dispatcher) {
+    @Test fun anEmptyDraftDoesNotSend() = runTest(dispatcher) {
         ready()
-        collectIds()
-        fake.createFailure = ClientException.Network("down")
-        vm.onDraft("hello")
-        vm.send()
-        settle { vm.state.value.error != null && !vm.state.value.sending }
-        vm.onDraft("hello again")
-        vm.send()
-        settle { fake.createCalls.size == 2 && !vm.state.value.sending }
-        val keys = fake.createCalls.map { it.options.idempotencyKey }
-        assertNotEquals(keys[0], keys[1])
-    }
-
-    @Test fun emptyDraftDoesNotSend() = runTest(dispatcher) {
-        ready()
-        vm.onDraft("   ")
+        write("   ")
         vm.send()
         advanceUntilIdle()
-        Thread.sleep(50)
-        advanceUntilIdle()
-        assertEquals(0, fake.createCalls.size)
-        assertTrue(!vm.state.value.sending)
+        assertTrue(fake.newThreads.isEmpty() && !vm.state.value.sending)
     }
 
-    @Test fun changingProjectRenewsIdempotencyKey() = runTest(dispatcher) {
+    @Test fun whatIsWrittenGoesToTheProjectChosenLast() = runTest(dispatcher) {
         ready()
-        collectIds()
-        fake.createFailure = ClientException.Network("down")
-        vm.onDraft("hello")
-        vm.send()
-        settle { vm.state.value.error != null && !vm.state.value.sending }
+        write("hello")
         vm.onProject("p2")
-        vm.send()
-        settle { fake.createCalls.size == 2 && !vm.state.value.sending }
-        val keys = fake.createCalls.map { it.options.idempotencyKey }
-        assertNotEquals(keys[0], keys[1])
-        assertEquals("p2", fake.createCalls[1].projectId)
-    }
-
-    @Test fun openThreadIsNotLostWithoutCollector() = runTest(dispatcher) {
-        ready()
-        vm.onDraft("hello")
-        vm.send()
-        settle { fake.createCalls.isNotEmpty() }
-        // Let the send finish with nobody collecting openThread.
-        Thread.sleep(200)
+        settle { vm.state.value.selectedProjectId == "p2" }
         advanceUntilIdle()
-        val id = kotlinx.coroutines.runBlocking(Dispatchers.Default) {
-            kotlinx.coroutines.withTimeout(5_000) { vm.openThread.first() }
-        }
-        assertEquals("t", id)
+        assertEquals("hello", text)
+        assertEquals("", drafts.getValue("p1").text.value)
+        // A fresh draft does not take the text away from its project.
+        vm.freshDraft("p1")
+        advanceUntilIdle()
+        assertEquals("p2", vm.state.value.selectedProjectId)
     }
 
-    @Test fun draftEditedDuringSendIsKept() = runTest(dispatcher) {
+    @Test fun aTextWrittenDuringTheSendStays() = runTest(dispatcher) {
         ready()
         collectIds()
-        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-        fake.gate = gate
-        vm.onDraft("hello")
+        val gate = CompletableDeferred<Unit>()
+        fake.newThreadImpl = { gate.await(); NewThreadResult(it.threadId!!, it.idempotencyKey!!, 200u, null) }
+        write("hello")
         vm.send()
-        settle { fake.createCalls.isNotEmpty() }
-        vm.onDraft("hello and more")
+        settle { fake.newThreads.isNotEmpty() }
+        write("hello and more")
         gate.complete(Unit)
         settle { !vm.state.value.sending }
-        assertEquals("hello and more", vm.state.value.draft)
+        assertEquals("hello and more", text)
+    }
+
+    @Test fun theChatOpensAlsoWhenNobodyListens() = runTest(dispatcher) {
+        ready()
+        write("hello")
+        vm.send()
+        settle { sent.isNotEmpty() }
+        val id = kotlinx.coroutines.runBlocking(Dispatchers.Default) { kotlinx.coroutines.withTimeout(5_000) { vm.openThread.first() } }
+        assertEquals(sent.single().threadId, id)
     }
 
     private fun answers(vararg routes: Pair<String, String>) {
@@ -216,15 +197,15 @@ class HomeViewModelTest {
         ready()
         val ids = collectIds()
         vm.onProject(null)
-        vm.onDraft("hello")
+        write("hello")
         vm.send()
         settle { vm.state.value.startFailure != null }
-        assertEquals("hello", vm.state.value.draft, "nothing is lost")
+        assertEquals("hello", text, "nothing is lost")
         vm.startFailureSeen()
         answers("/api/shell/no-project" to """{"project_id":"prj_no_project"}""")
         vm.send()
         settle { ids.isNotEmpty() }
-        assertEquals("prj_no_project", fake.createCalls.single().projectId)
+        assertEquals("prj_no_project", fake.newThreads.single().projectId)
     }
 
     @Test fun aWorktreeStartsFromTheBranchPicked() = runTest(dispatcher) {
@@ -238,16 +219,11 @@ class HomeViewModelTest {
         place.setWorktree(true)
         assertTrue(place.pick("origin/fix"))
         assertEquals("From fix (remote)", place.state.value.branches().label)
-        vm.onDraft("hello")
-        fake.sendFailure = ClientException.Network("down")
-        vm.send()
-        settle { vm.state.value.error != null && !vm.state.value.sending }
-        fake.sendFailure = null
+        write("hello")
         vm.send()
         settle { ids.isNotEmpty() }
         val made = fake.newThreads.single()
         assertEquals(true to "origin/fix", made.useWorktree to made.baseBranch)
-        assertEquals(listOf("tw", "tw"), fake.sendCalls.map { it.threadId }, "one thread, its message sent again")
     }
 
     @Test fun nothingIsSentWhileTheProjectIsCloned() = runTest(dispatcher) {
@@ -258,10 +234,10 @@ class HomeViewModelTest {
         answers("/api/projects/p1/clone" to """{"phase":"cloning","message":null}""", "/api/projects/p1/clone/retry" to "{}")
         place.act(CloneAct.Retry)
         assertEquals("Cloning One", place.state.value.clone?.title)
-        vm.onDraft("hello")
+        write("hello")
         vm.send()
         advanceUntilIdle()
-        assertTrue(fake.createCalls.isEmpty() && !vm.state.value.sending)
+        assertTrue(fake.newThreads.isEmpty() && !vm.state.value.sending)
     }
 
     @Test fun aBranchThatDoesNotSwitchSaysWhy() = runTest(dispatcher) {
@@ -280,21 +256,20 @@ class HomeViewModelTest {
         tasks.start()
         settle { repo.chosen.value != null }
         go(ConnectionState.OFFLINE)
-        vm.onDraft("hello\nagain")
+        write("hello\nagain")
         vm.send()
         settle { tasks.unsent.value.isNotEmpty() && !vm.state.value.sending }
         assertEquals("hello", tasks.unsent.value.single().title)
-        assertEquals("", vm.state.value.draft)
-        assertTrue(fake.newThreads.isEmpty() && fake.createCalls.isEmpty())
-        // Its create is answered, its message is lost: the same ids are used again.
-        fake.sendFailure = ClientException.Network("down")
+        assertEquals("", text)
+        assertTrue(fake.newThreads.isEmpty() && fake.newThreads.isEmpty())
+        // The machine is busy, then takes it: the same ids are used again.
+        fake.newThreadImpl = { NewThreadResult(it.threadId!!, it.idempotencyKey!!, 503u, "busy") }
         go(ConnectionState.ONLINE)
-        settle { fake.sendCalls.size == 1 }
-        fake.sendFailure = null
-        settle { fake.sendCalls.size == 2 && tasks.unsent.value.isEmpty() }
+        settle { fake.newThreads.size >= 2 }
+        fake.newThreadImpl = null
+        settle { sent.isNotEmpty() && tasks.unsent.value.isEmpty() }
         assertEquals(1, fake.newThreads.map { it.threadId to it.idempotencyKey }.distinct().size)
-        assertEquals(1, fake.sendCalls.map { it.options.idempotencyKey }.distinct().size)
-        assertEquals("hello\nagain", fake.sendCalls.last().text)
+        assertEquals("hello\nagain", sent.single().text)
     }
 
     @Test fun aChatThatWaitsCanBeTakenBack() = runTest(dispatcher) {
@@ -302,7 +277,7 @@ class HomeViewModelTest {
         repo.ensureStarted()
         settle { repo.chosen.value != null }
         go(ConnectionState.OFFLINE)
-        vm.onDraft("hello")
+        write("hello")
         vm.send()
         settle { tasks.unsent.value.isNotEmpty() }
         assertEquals("hello", tasks.takeBack(tasks.unsent.value.single().task!!))

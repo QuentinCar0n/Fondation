@@ -53,6 +53,7 @@ import app.fondation.android.ui.components.SheetSize
 import app.fondation.android.ui.components.ToastAction
 import app.fondation.android.ui.shell.LocalSelectedDetail
 import app.fondation.android.ui.shell.LocalTabBarHeight
+import app.fondation.android.ui.composer.DraftKey
 import app.fondation.android.ui.home.ListAccountButton
 import app.fondation.android.ui.pairing.ConnectionChip
 import app.fondation.android.ui.shell.LocalGraph
@@ -87,7 +88,7 @@ fun ChatsScreen(viewModel: ChatsViewModel, navigator: Navigator, modifier: Modif
     val unsent by graph.tasks.unsent.collectAsStateWithLifecycle()
     var discarding by remember { mutableStateOf<UnsentTask?>(null) }
     LaunchedEffect(shell.listOpen, shell.chats) { graph.tasks.refresh() }
-    discarding?.let { t -> DiscardAlert(t, { discarding = null }) { graph.launch { tasks.drop(t) } } }
+    discarding?.let { t -> DiscardAlert(t, { discarding = null }) { graph.launch { if (t.task == null) drafts.of(DraftKey(null, t.projectId)).let { it.clear(it.content()) }; tasks.drop(t) } } }
 
     LaunchedEffect(shell.projectFilter) { viewModel.filterProject(shell.projectFilter) }
     LaunchedEffect(viewModel) {

@@ -52,7 +52,6 @@ import app.fondation.android.ui.shell.Route
 import app.fondation.android.ui.theme.Dimens
 import app.fondation.android.ui.theme.Fondation
 import app.fondation.android.ui.theme.Type
-import app.fondation.android.ui.thread.Composer
 import java.time.LocalDateTime
 import kotlinx.coroutines.launch
 import uniffi.fondation_client_core.greetingFirstName
@@ -117,7 +116,8 @@ fun HomeScreen(viewModel: HomeViewModel, graph: AppGraph, navigator: Navigator, 
         bottom = {
             Column(Modifier.widthIn(max = if (tablet) 736.dp else Dp.Unspecified).fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
                 place.clone?.let { b -> CloneCard(b, { graph.launch { newChat.act(it) } }, Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) }
-                state.notice?.let { Text(it, Modifier.padding(horizontal = 24.dp), style = Type.scaled(13), color = Fondation.colors.muted) }
+                val notice = state.notice
+                if (notice != null) Text(notice, Modifier.padding(horizontal = 24.dp), style = Type.scaled(13), color = Fondation.colors.muted)
                 state.error?.let { Text(errorText(it), Modifier.padding(horizontal = 24.dp).semantics { liveRegion = LiveRegionMode.Assertive }, style = Type.scaled(13), color = Fondation.colors.danger) }
                 val few = LocalDensity.current.fontScale >= 1.6f
                 if (landing) AnimatedVisibility(!typing && state.recents.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
@@ -125,10 +125,7 @@ fun HomeScreen(viewModel: HomeViewModel, graph: AppGraph, navigator: Navigator, 
                 } else state.goOn?.let { ContinueLine(it, { navigator.openThread(it.threadId) }) }
                 if (state.queued) Text(stringResource(R.string.unsent_waits), Modifier.padding(horizontal = 24.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = Type.scaled(13), color = Fondation.colors.muted)
                 waits?.let { Text(stringResource(it), Modifier.padding(horizontal = 24.dp), style = Type.scaled(13), color = Fondation.colors.muted) }
-                Composer(
-                    state.draft, state.sending, running = false, viewModel::onDraft, viewModel::send, onStop = {}, canSend = waits == null, focus = focus,
-                    leading = { PlaceMenu(graph, place, branches.label, navigator) },
-                )
+                NewChatComposer(viewModel, graph, navigator, state, place, waits?.let { stringResource(it) }, branches.label, focus)
                 if (tablet) PlaceRow(graph, state, place, branches.label, navigator, pick)
             }
         },

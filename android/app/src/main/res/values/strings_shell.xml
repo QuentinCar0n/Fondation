@@ -136,7 +136,6 @@
     <string name="shortcut_new_task">New task</string>
     <string name="setting_not_saved">The setting could not be saved on this phone</string>
     <string name="approval_waits">A thread needs your approval</string>
-    <string name="files_not_taken">Files cannot be attached on this phone yet</string>
     <string name="open">Open</string>
     <string name="notification_other_computer">This notification is from another computer.</string>
 </resources>

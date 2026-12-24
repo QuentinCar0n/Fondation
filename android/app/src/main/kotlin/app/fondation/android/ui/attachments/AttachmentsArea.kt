@@ -12,7 +12,7 @@ import app.fondation.android.ui.shell.Route
 /** Files and pictures of a message (ATT). */
 val AttachmentsArea = Area("attachments") {
     screen<Route.AttachmentTray> { route ->
-        val draft = remember(route) { graph.drafts.of(DraftKey(route.threadId)) }
+        val draft = remember(route) { graph.drafts.of(DraftKey(route.threadId, graph.newChat.state.value.project?.id.takeIf { route.threadId == null })) }
         val state by draft.files.state.collectAsStateWithLifecycle()
         AttachmentTray(
             TrayActions(

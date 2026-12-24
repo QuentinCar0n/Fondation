@@ -68,9 +68,15 @@ class FullTurnTest {
         compose.onNode(hasText("Or paste the pairing link") and hasSetTextAction()).performTextInput(link!!)
         compose.onNodeWithText("Pair").performClick()
 
-        // Home: a phone starts a chat without a project, whatever the machine has.
-        compose.waitFor("home", PAIRING_TIMEOUT_MS) { hasContentDescription("Message") and hasSetTextAction() }
-        compose.onNode(hasContentDescription("Message") and hasSetTextAction()).performTextInput(PROMPT)
+        // Home: a first chat has no project, the one of the test daemon is chosen in the header.
+        compose.waitFor("home", PAIRING_TIMEOUT_MS) { hasTestTag("fd.composer.field") }
+        compose.waitFor("project button") { hasContentDescription("Project: No project") }
+        compose.onNodeWithContentDescription("Project: No project").performClick()
+        compose.waitFor("project in the menu") { hasText(PROJECT_NAME) }
+        compose.onNodeWithText(PROJECT_NAME).performClick()
+        compose.waitFor("project chosen") { hasContentDescription("Project: $PROJECT_NAME") }
+        compose.onNode(hasTestTag("fd.composer.field")).performTextInput(PROMPT)
+        compose.waitFor("send") { hasContentDescription("Send") and hasClickAction() and isEnabled() }
         compose.onNodeWithContentDescription("Send").performClick()
 
         // Thread: the reply streams in, then settles.
@@ -226,6 +232,7 @@ class FullTurnTest {
 
     companion object {
         /** Same values as scripts/android/e2e.sh (project and replay fixture). */
+        const val PROJECT_NAME = "android-e2e"
         private const val ATTACHED = "e2e.txt"
         const val PROMPT = "Réponds juste OK"
         const val REPLY_END = "rejoué en direct."

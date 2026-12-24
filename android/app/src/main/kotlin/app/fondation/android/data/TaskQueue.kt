@@ -14,7 +14,6 @@ import uniffi.fondation_client_core.ConnectionState
 import uniffi.fondation_client_core.NewThread
 import uniffi.fondation_client_core.OutgoingTurn
 import uniffi.fondation_client_core.QueuedTask
-import uniffi.fondation_client_core.SendOptions
 import uniffi.fondation_client_core.StateException
 import uniffi.fondation_client_core.ThreadDraft
 import uniffi.fondation_client_core.dropQueuedTask
@@ -23,6 +22,7 @@ import uniffi.fondation_client_core.pendingTaskTitle
 import uniffi.fondation_client_core.queueTask
 import uniffi.fondation_client_core.queuedTaskAnswered
 import uniffi.fondation_client_core.queuedTaskThread
+import uniffi.fondation_client_core.queuedTaskTurn
 import uniffi.fondation_client_core.queuedTasks
 import uniffi.fondation_client_core.saveThreadDraft
 import uniffi.fondation_client_core.threadDraft
@@ -34,7 +34,7 @@ data class UnsentTask(val title: String, val projectId: String?, val task: Queue
 }
 
 /** The new chats that are not on the machine: drafts, and those that leave when it answers. */
-class TaskQueue(private val repo: FondationRepository, private val settings: Deferred<SettingsStore>, private val scope: CoroutineScope, private val retryMs: Long = 5_000) {
+class TaskQueue(private val repo: FondationRepository, private val settings: Deferred<SettingsStore>, private val scope: CoroutineScope, private val deliver: suspend (OutgoingTurn) -> Unit, private val retryMs: Long = 5_000) {
     private val _unsent = MutableStateFlow<List<UnsentTask>>(emptyList())
     val unsent: StateFlow<List<UnsentTask>> = _unsent.asStateFlow()
 
@@ -85,10 +85,10 @@ class TaskQueue(private val repo: FondationRepository, private val settings: Def
         for (t in queuedTasks(state, machine).reversed().filter { it.refused == null }) {
             val made = repo.call { createThreadWith(queuedTaskThread(t)) }.getOrNull() ?: continue
             val there = runCatching { queuedTaskAnswered(state, t.id, made.status, made.failure) }.getOrDefault(false)
-            if (there && repo.call { sendMessage(t.threadId, t.text, SendOptions(t.runId, t.sendKey, t.model, t.runtimeMode)) }.isSuccess) {
-                runCatching { dropQueuedTask(state, t.id) }
-                repo.call { refreshShell() }
-            }
+            if (!there) continue
+            // From here the outbox of the messages has it: on the disk, sent once.
+            if (runCatching { deliver(queuedTaskTurn(t)) }.isSuccess) runCatching { dropQueuedTask(state, t.id) }
+            repo.call { refreshShell() }
         }
         refresh()
         return _unsent.value.any { it.task != null && it.task.refused == null }

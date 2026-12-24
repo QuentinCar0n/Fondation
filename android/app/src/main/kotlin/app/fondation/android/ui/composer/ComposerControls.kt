@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.fondation.android.R
+import app.fondation.android.ui.chats.MenuItem
 import app.fondation.android.ui.components.Symbol
 import app.fondation.android.ui.components.pressable
 import app.fondation.android.ui.symbols.Sym
@@ -53,6 +55,8 @@ import uniffi.fondation_client_core.phoneModelLabel
 /** What the "+" of the composer can add, in the order of its menu. */
 data class PlusActions(
     val room: Int, val canPaste: () -> Boolean, val onCamera: () -> Unit, val onPhotos: () -> Unit, val onFiles: () -> Unit, val onPaste: () -> Unit, val onConnectors: (() -> Unit)? = null, val onSkills: (() -> Unit)? = null,
+    /** Where a new chat starts: its computer, its branch. */
+    val place: List<MenuItem> = emptyList(),
 )
 
 /** The history that a summary would shorten before the next message. */
@@ -86,6 +90,13 @@ fun PlusButton(actions: PlusActions, tablet: Boolean, permission: PermissionChoi
             if (actions.onConnectors != null || actions.onSkills != null) HorizontalDivider(color = c.border)
             actions.onConnectors?.let { entry(stringResource(R.string.connectors), Sym.Link, true, it) }
             actions.onSkills?.let { entry(stringResource(R.string.skills), Sym.Wand, true, it) }
+            if (actions.place.isNotEmpty()) HorizontalDivider(color = c.border)
+            actions.place.forEach { item ->
+                DropdownMenuItem(
+                    { Column { Text(item.label, style = Type.dynamic(16), color = c.fg); item.detail?.let { Text(it, style = Type.dynamic(13), color = c.muted) } } }, { close(); item.run() },
+                    leadingIcon = { Symbol(item.symbol ?: Sym.Folder, 17, tint = c.fg) }, trailingIcon = { Symbol(Sym.Forward, 13, tint = c.muted) },
+                )
+            }
             if (permission != null) {
                 HorizontalDivider(color = c.border)
                 val mode = permissionMode(permission.mode)

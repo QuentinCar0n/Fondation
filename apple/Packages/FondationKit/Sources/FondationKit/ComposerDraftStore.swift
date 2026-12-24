@@ -16,7 +16,7 @@ import UIKit
 @MainActor @Observable
 public final class ComposerDraftStore {
     public static let shared: ComposerDraftStore = {
-        let store = ComposerDraftStore()
+        let store = ComposerDraftStore(outboxKey: MessageOutbox.sharedKey)
         store.flushWhenTheAppLeaves()
         return store
     }()
@@ -27,9 +27,13 @@ public final class ComposerDraftStore {
         public var attachments: [AssetRef]
         /// Project picked for a new chat.
         public var projectId: String?
+        /// The same from its first word until it is empty again. The message it becomes carries it
+        /// (`OutboxMessage.draftIds`), so an app killed between the two writes does not show it again.
+        var id: String?
         public init(text: String, attachments: [AssetRef] = [], projectId: String? = nil) {
             self.text = text; self.attachments = attachments; self.projectId = projectId
         }
+        public static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.attachments == b.attachments && a.projectId == b.projectId }
         public var hasContent: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
     }
 
@@ -41,30 +45,50 @@ public final class ComposerDraftStore {
     @ObservationIgnored private let disk: DeviceStore
     @ObservationIgnored private let writeDelay: Duration
     @ObservationIgnored private(set) var pendingWrite: Task<Void, Never>?
+    /// A message gave its words back: they left the outbox, and the composer that takes them is not on the disk yet.
+    @ObservationIgnored var comesBack = false
     private static let storageKey = "fondation.threadDrafts.v1"
+    /// Drafts found on the disk whose message is in the outbox, by key: dropped, the message has their words.
+    @ObservationIgnored let left: [String: String]
 
-    public init(disk: DeviceStore = DeviceStore(), writeDelay: Duration = .milliseconds(250)) {
+    /// `outboxKey`: where the outbox of this app keeps its messages.
+    public init(disk: DeviceStore = DeviceStore(), writeDelay: Duration = .milliseconds(250), outboxKey: String? = nil) {
         self.disk = disk
         self.writeDelay = writeDelay
         artifacts = ArtifactDraftLinks(disk: disk)
-        let saved = disk.read(Self.storageKey, as: [String: Draft].self) ?? [:]
+        var saved = disk.read(Self.storageKey, as: [String: Draft].self) ?? [:]
+        let sent = outboxKey.map { MessageOutbox.draftIds(disk, $0) } ?? []
+        let left = saved.compactMapValues { d in d.id.flatMap { sent.contains($0) ? $0 : nil } }
+        for key in left.keys { saved[key] = nil; artifacts.set(nil, for: key) }
+        let unnamed = saved.filter { $0.value.id == nil }.keys // of the version before
+        for key in unnamed { saved[key]?.id = Self.newId() }
+        self.left = left
         drafts = saved
         unsent = Set(saved.filter { $0.value.hasContent }.keys)
+        if !left.isEmpty || !unnamed.isEmpty { disk.write(Self.storageKey, saved) }
     }
+
+    public nonisolated static func newId() -> String { "dft_\(UUID().uuidString.prefix(12))" }
 
     public func hasDraft(_ key: String) -> Bool { unsent.contains(key) }
     public func draft(_ key: String) -> Draft? { drafts[key] }
 
-    /// The composer of `key` now holds this. Empty: no draft any more.
+    /// The composer of `key` now holds this. Empty: no draft any more, on the disk too. Words that leave as a message are in
+    /// the outbox before that (`MessageOutbox.add` ends their draft itself).
     public func save(_ key: String, _ draft: Draft) {
         guard drafts[key] != draft else { return }
         if draft.hasContent {
-            drafts[key] = draft
+            var named = draft
+            named.id = drafts[key]?.id ?? Self.newId()
+            drafts[key] = named
             if !unsent.contains(key) { unsent.insert(key) }
         } else {
             guard drafts.removeValue(forKey: key) != nil else { return }
             unsent.remove(key)
+            flush() // at once: after a kill, words sent or thrown away would be in the composer again
+            return
         }
+        if comesBack { comesBack = false; flush(); return }
         guard pendingWrite == nil else { return }
         let delay = writeDelay
         pendingWrite = Task { [weak self] in

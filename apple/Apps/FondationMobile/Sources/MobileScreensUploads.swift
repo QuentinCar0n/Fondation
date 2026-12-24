@@ -278,8 +278,8 @@ final class MobileScreensUploadQueue {
         let sent = files
         files = []
         leftQuote = message.quote
+        message.send(sent) // in the outbox first, which ends the draft: never the other way (#16)
         ComposerDraftStore.shared.save(draft, ComposerDraftStore.Draft(text: ""))
-        message.send(sent)
         message.empty()
     }
 

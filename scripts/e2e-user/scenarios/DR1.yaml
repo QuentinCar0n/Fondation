@@ -1,11 +1,12 @@
 id: DR1
-title: iPhone text is never lost (draft kept across a kill, first message of a new chat sent offline then killed)
+title: iPhone text is never lost (draft kept across a kill, a message sent offline then killed, ten kills right after a send)
 persona: P3
 lane: [nightly]
 devices: [ios]
 simulators: [iPhone]
 # Issue #16. A draft survives leaving the chat and a relaunch. A message sent while the link is cut
 # shows at once and is still sent, once, by the next launch: every try uses ids made on the phone.
+# Killed right after a send, ten times: the words arrive once and are not in the composer again.
 steps:
   - simulator: { appearance: "dark" }
   - daemon: { create_thread: { title: "DR1 draft ${uid}" }, as: kept }
@@ -30,5 +31,79 @@ steps:
   - check: { daemon: "count(items where kind=='user_message') == 1", blocking: true }
   - ios: { count: "fd.message.user", equals: 1, timeout_ms: 8000 }
   - ios: { screenshot: "DR1-delivered-once" }
+  # Ten kills right after the tap: no pause between the two steps.
+  - ios: { type: "fd.composer.field", text: "/echo kill 1 ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { launch: ["-FONDATION_THREAD", "${kept}"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('kill 1 ')) == 1 && run.state == 'completed'", timeout_ms: 30000 }
+  - ios: { type: "fd.composer.field", text: "/echo kill 2 ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { launch: ["-FONDATION_THREAD", "${kept}"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('kill 2 ')) == 1 && run.state == 'completed'", timeout_ms: 30000 }
+  - ios: { type: "fd.composer.field", text: "/echo kill 3 ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { launch: ["-FONDATION_THREAD", "${kept}"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('kill 3 ')) == 1 && run.state == 'completed'", timeout_ms: 30000 }
+  - ios: { type: "fd.composer.field", text: "/echo kill 4 ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { launch: ["-FONDATION_THREAD", "${kept}"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('kill 4 ')) == 1 && run.state == 'completed'", timeout_ms: 30000 }
+  - ios: { type: "fd.composer.field", text: "/echo kill 5 ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { launch: ["-FONDATION_THREAD", "${kept}"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('kill 5 ')) == 1 && run.state == 'completed'", timeout_ms: 30000 }
+  - ios: { type: "fd.composer.field", text: "/echo kill 6 ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { launch: ["-FONDATION_THREAD", "${kept}"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('kill 6 ')) == 1 && run.state == 'completed'", timeout_ms: 30000 }
+  - ios: { type: "fd.composer.field", text: "/echo kill 7 ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { launch: ["-FONDATION_THREAD", "${kept}"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('kill 7 ')) == 1 && run.state == 'completed'", timeout_ms: 30000 }
+  - ios: { type: "fd.composer.field", text: "/echo kill 8 ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { launch: ["-FONDATION_THREAD", "${kept}"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('kill 8 ')) == 1 && run.state == 'completed'", timeout_ms: 30000 }
+  - ios: { type: "fd.composer.field", text: "/echo kill 9 ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { launch: ["-FONDATION_THREAD", "${kept}"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('kill 9 ')) == 1 && run.state == 'completed'", timeout_ms: 30000 }
+  - ios: { type: "fd.composer.field", text: "/echo kill 10 ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { launch: ["-FONDATION_THREAD", "${kept}"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('kill 10 ')) == 1 && run.state == 'completed'", timeout_ms: 30000 }
+  - sleep: 6000
+  - check: { daemon: "count(items where kind=='user_message' && text.includes('/echo kill')) == 10", blocking: true }
+  - ios: { screenshot: "DR1-after-ten-kills" }
 teardown:
   - simulator: { appearance: "dark" }

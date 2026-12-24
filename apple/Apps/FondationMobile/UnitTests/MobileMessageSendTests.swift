@@ -47,6 +47,29 @@ final class MobileMessageSendTests: XCTestCase {
         XCTAssertEqual(ComposerDraftStore.shared.draft(draft)?.attachments ?? [], [])
     }
 
+    /// An app killed between the message and the end of its draft (#16): the message names the drafts it took, words and
+    /// files, and the next launch drops them. A draft without a message stays.
+    func testADraftWhoseMessageIsInTheOutboxIsDroppedAtTheNextLaunch() throws {
+        let file = try JSONDecoder().decode(AssetRef.self, from: Data(#"{"hash_blake3":"h","filename":"a.txt","mime":"text/plain","size_bytes":1}"#.utf8))
+        MobilePendingTasks.shared.saveDraft(projectId: project, text: "Sent words")
+        ComposerDraftStore.shared.save(draft, .init(text: "", attachments: [file]))
+        let words = try XCTUnwrap(MobilePendingTasks.shared.draftId(projectId: project))
+        let m = firstMessage("Sent words")
+        MobileMessageSend.send(m, store: store, from: draft, inPlace: true)
+        let ids = MessageOutbox.shared.messages(for: m.threadId).first?.draftIds ?? []
+        XCTAssertEqual(ids.count, 2)
+        XCTAssertTrue(ids.contains(words))
+
+        let disk = DeviceStore(folder: FileManager.default.temporaryDirectory.appendingPathComponent("pending-\(UUID().uuidString)"), earlier: nil)
+        let killed = MobilePendingTasks(disk: disk, sent: [])
+        killed.saveDraft(projectId: "sent", text: "Sent words")
+        killed.saveDraft(projectId: "kept", text: "Kept words")
+        let next = MobilePendingTasks(disk: disk, sent: [try XCTUnwrap(killed.draftId(projectId: "sent"))])
+        XCTAssertNil(next.draftText(projectId: "sent"))
+        XCTAssertEqual(next.draftText(projectId: "kept"), "Kept words")
+        XCTAssertNil(MobilePendingTasks(disk: disk, sent: []).draftText(projectId: "sent"))
+    }
+
     func testEditingItGivesItsWordsBackToTheNewChat() throws {
         let m = firstMessage("Words to keep")
         MobileMessageSend.send(m, store: store, from: draft, inPlace: true)

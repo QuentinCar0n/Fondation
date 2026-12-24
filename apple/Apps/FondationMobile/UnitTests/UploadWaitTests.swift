@@ -29,6 +29,16 @@ final class UploadWaitTests: XCTestCase {
         func passed() async { while !open { try? await Task.sleep(for: .milliseconds(2)) } }
     }
 
+    /// The message is in the outbox before its draft ends: an app killed between the two keeps the words (#16).
+    func testTheDraftIsStillThereWhenTheMessageLeaves() {
+        let key = draft(), queue = MobileScreensUploadQueue.of(key)
+        ComposerDraftStore.shared.save(key, .init(text: "words"))
+        var seen: String?
+        queue.send(words: "words", quote: [], needsFile: false, empty: {}) { _ in seen = ComposerDraftStore.shared.draft(key)?.text }
+        XCTAssertEqual(seen, "words")
+        XCTAssertNil(ComposerDraftStore.shared.draft(key))
+    }
+
     private func draft() -> String {
         let key = "thr_test_\(UUID().uuidString)"
         keys.append(key)

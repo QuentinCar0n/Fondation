@@ -44,6 +44,15 @@ struct ComposerDraftStoreTests {
         #expect(open().draft("A")?.text == "one two")
     }
 
+    /// Seen on the bench (DV1): the app was killed right after a send, and the sent words were back in the composer.
+    @Test func aMessageThatLeftDoesNotComeBackAsADraft() {
+        let s = open(.seconds(60))
+        s.save("A", .init(text: "sent"))
+        s.flush()
+        s.save("A", .init(text: ""))
+        #expect(open().draft("A") == nil)
+    }
+
     @Test func anEmptyComposerHasNoDraft() {
         let s = open()
         s.save("A", .init(text: "x"))

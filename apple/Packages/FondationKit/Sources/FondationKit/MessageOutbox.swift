@@ -46,6 +46,8 @@ public struct OutboxMessage: Codable, Identifiable, Equatable, Sendable {
     public var create: Create?
     /// Environment it was written for: never sent to another Mac.
     public var environment: String?
+    /// The drafts whose words and files it took. One still on the disk at the next launch is dropped.
+    public var draftIds: [String]?
 
     /// The chat a first message creates.
     public struct Create: Codable, Equatable, Sendable {
@@ -130,10 +132,11 @@ public protocol OutboxHost: AnyObject {
 @MainActor @Observable
 public final class MessageOutbox {
     #if os(macOS)
-    public static let shared = MessageOutbox(storeKey: "fondation.threadOutbox", takes: .shared, links: ComposerDraftStore.shared.artifacts)
+    nonisolated static let sharedKey = "fondation.threadOutbox"
     #else
-    public static let shared = MessageOutbox(storeKey: "fondation.mobile.threadOutbox", takes: .shared, links: ComposerDraftStore.shared.artifacts)
+    nonisolated static let sharedKey = "fondation.mobile.threadOutbox"
     #endif
+    public static let shared = MessageOutbox(storeKey: sharedKey, takes: .shared, drafts: .shared)
 
     public private(set) var messages: [OutboxMessage] = []
     /// Messages on their way right now, since when: "Sending…" shows after `MessageSendState.sendingLabelDelay`.
@@ -152,12 +155,18 @@ public final class MessageOutbox {
     @ObservationIgnored private let takes: DictationDraftTakes?
     /// The artifact of a draft leaves with its message, and comes back with it (#31).
     @ObservationIgnored private let links: ArtifactDraftLinks?
+    @ObservationIgnored private let drafts: ComposerDraftStore?
+    /// Drafts of the messages found on the disk at launch, for an app that keeps drafts of its own (new chats on iPhone).
+    @ObservationIgnored public let draftIdsAtLaunch: Set<String>
 
-    public init(storeKey: String, disk: DeviceStore = DeviceStore(), takes: DictationDraftTakes? = nil, links: ArtifactDraftLinks? = nil) {
+    public init(storeKey: String, disk: DeviceStore = DeviceStore(), takes: DictationDraftTakes? = nil, links: ArtifactDraftLinks? = nil,
+                drafts: ComposerDraftStore? = nil) {
         self.storeKey = storeKey
         self.disk = disk
         self.takes = takes
-        self.links = links
+        self.links = links ?? drafts?.artifacts
+        self.drafts = drafts
+        draftIdsAtLaunch = Self.draftIds(disk, storeKey)
         if let list = disk.read(storeKey, as: [OutboxMessage].self) {
             // A send cut by the app quitting: queued again, with the same ids.
             messages = list.map { m in
@@ -167,6 +176,13 @@ public final class MessageOutbox {
             }
         }
         rejected = disk.read(storeKey + ".rejected") ?? [:]
+        for (key, id) in drafts?.left ?? [:] { // killed between the message and the end of its draft
+            if let m = messages.first(where: { $0.draftIds?.contains(id) == true }) { takes?.move(from: key, to: m.takesKey) }
+        }
+    }
+
+    nonisolated static func draftIds(_ disk: DeviceStore, _ storeKey: String) -> Set<String> {
+        Set((disk.read(storeKey, as: [OutboxMessage].self) ?? []).flatMap { $0.draftIds ?? [] })
     }
 
     public nonisolated static func newRunId() -> String { "run_\(UUID().uuidString.prefix(8).lowercased())" }
@@ -187,7 +203,9 @@ public final class MessageOutbox {
 
     // MARK: Write
 
-    /// Writes the message on this device. The caller empties its composer right after, then calls `run`.
+    /// Writes the message on this device, then the end of its draft, in that order: killed before, the words are in the draft;
+    /// killed between the two, the next launch drops the draft (`draftIds`); after, only the message is left. The caller
+    /// empties its composer right after, then calls `run`: nothing goes to the host before the draft is over.
     /// `draftKey`: the draft it comes from, whose dictations now belong to the message.
     public func add(_ message: OutboxMessage, from draftKey: String? = nil, connected: Bool = true,
                     prepare step: (@MainActor () async -> Void)? = nil) {
@@ -195,10 +213,14 @@ public final class MessageOutbox {
         m.state = connected ? .sending : .queued
         if let draftKey, let links {
             m.text = links.message(m.text, for: draftKey)
-            links.set(nil, for: draftKey)
         }
+        if let draftKey, let id = drafts?.draft(draftKey)?.id { m.draftIds = (m.draftIds ?? []) + [id] }
         messages.append(m)
         persist()
+        if let draftKey {
+            links?.set(nil, for: draftKey)
+            drafts?.save(draftKey, .init(text: ""))
+        }
         if connected { sendingSince[m.id] = Date() }
         if let step { prepare[m.id] = step }
         if let draftKey { takes?.move(from: draftKey, to: m.takesKey) }
@@ -220,6 +242,7 @@ public final class MessageOutbox {
         persist()
         if let draftKey { takes?.move(from: m.takesKey, to: draftKey) } else { takes?.confirm(m.takesKey) }
         if let draftKey, let links { m.text = links.take(m.text, for: draftKey) }
+        if draftKey != nil { drafts?.comesBack = true }
         return m
     }
 
@@ -229,6 +252,7 @@ public final class MessageOutbox {
         persistRejected()
         if let draftKey { for k in r.takesKeys { takes?.move(from: k, to: draftKey) } }
         if let draftKey, let links { r.text = links.take(r.text, for: draftKey) }
+        if draftKey != nil { drafts?.comesBack = true }
         return r
     }
 
@@ -361,10 +385,11 @@ public final class MessageOutbox {
             takes?.confirm(m.takesKey)
             return .sent
         case .refused:
-            remove(id)
+            // Its words are with the composer before they leave the outbox: a kill between the two loses nothing.
             var r = RejectedMessage(text: m.text, reason: reply.failure ?? "An error occurred.", attachments: m.attachments ?? [])
             r.takesKeys = [m.takesKey]
             reject(m.threadId, r)
+            remove(id)
             return .gone
         case .retryLater:
             keep(id, reply, waited: waited)

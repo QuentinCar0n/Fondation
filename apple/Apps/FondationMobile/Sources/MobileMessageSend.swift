@@ -13,6 +13,8 @@ enum MobileMessageSend {
         let outbox = MessageOutbox.shared
         var m = message
         if m.environment == nil { m.environment = store.outboxEnvironment }
+        let project = draft.hasPrefix("draft:") ? MobileVoiceKey.projectId(ofDraft: draft) : nil
+        if draft.hasPrefix("draft:"), let id = MobilePendingTasks.shared.draftId(projectId: project) { m.draftIds = [id] }
         outbox.add(m, from: draft, connected: store.isConnected, prepare: prepare)
         if m.create != nil {
             FirstMessageFlight.shared.arm(runId: m.runId)
@@ -20,7 +22,7 @@ enum MobileMessageSend {
             // The kept draft goes here, not when the field empties: the store shows the new chat by then, and
             // a composer that saves under the open chat left it, words and files, for its next visit (#16).
             ComposerDraftStore.shared.save(draft, .init(text: ""))
-            if draft.hasPrefix("draft:") { MobilePendingTasks.shared.saveDraft(projectId: MobileVoiceKey.projectId(ofDraft: draft), text: "") }
+            if draft.hasPrefix("draft:") { MobilePendingTasks.shared.saveDraft(projectId: project, text: "") }
             if !inPlace { NotificationCenter.default.post(name: .mobileReplaceThread, object: m.threadId, userInfo: ["instant": true]) }
         }
         Task { await outbox.run(m.threadId, host: store) }

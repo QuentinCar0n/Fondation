@@ -21,6 +21,8 @@ struct MessageOutboxTests {
         var ran: [(thread: String, text: String, way: MessageRoute?)] = []
         var tries = 0
         var hang = false
+        /// Just before an answer goes back.
+        var onAnswer: (() -> Void)?
         private var keys: Set<String> = []
 
         func outboxRoute(_ m: OutboxMessage) -> MessageRoute { working.contains(m.threadId) ? .followUp(m.followUp ?? "auto") : .turn }
@@ -43,6 +45,7 @@ struct MessageOutboxTests {
             let status = answers.isEmpty ? 200 : answers.removeFirst()
             if (200..<300).contains(status) || (status == 0 && lost), keys.insert(key).inserted { take() }
             while hang { try? await Task.sleep(for: .milliseconds(5)) }
+            onAnswer?()
             return OutboxReply(status: status, failure: status == 200 ? nil : "No \(status)")
         }
     }

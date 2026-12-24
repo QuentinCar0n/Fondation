@@ -187,8 +187,8 @@ public final class MessageOutbox {
         if let draftKey { takes?.move(from: draftKey, to: m.takesKey) }
     }
 
-    /// A message for later: it leaves with the next `flush`.
-    public func enqueue(threadId: String, text: String, provider: String?, model: String?, runtimeMode: String) {
+    /// A message for later: it leaves with the next `flush`. Without `runtimeMode` the chat keeps its mode.
+    public func enqueue(threadId: String, text: String, provider: String?, model: String?, runtimeMode: String? = nil) {
         add(OutboxMessage(threadId: threadId, text: text, provider: provider, model: model, runtimeMode: runtimeMode), connected: false)
     }
 

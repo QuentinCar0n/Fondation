@@ -32,9 +32,10 @@ extension FondationStoreViewModel: OutboxHost {
         return reply
     }
 
+    /// Without a permission mode the chat keeps its own: a mode sent here replaces it for good.
     public func outboxSend(_ m: OutboxMessage) async -> OutboxReply {
         let reply = await sendTurn(text: m.text, threadId: m.threadId, attachments: m.attachments ?? [], provider: m.provider, modelId: m.model,
-                       runtimeMode: m.runtimeMode ?? "auto", interactionMode: m.interactionMode, effort: m.effort, thinking: m.thinking,
+                       runtimeMode: m.runtimeMode, interactionMode: m.interactionMode, effort: m.effort, thinking: m.thinking,
                        fastMode: m.fastMode, agent: m.agent, selects: m.selects, runId: m.runId, idempotencyKey: m.idempotencyKey,
                        route: m.route)
         switch OutboxSendOutcome.of(status: reply.status) {

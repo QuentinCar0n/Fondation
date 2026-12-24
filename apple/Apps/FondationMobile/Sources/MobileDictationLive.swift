@@ -81,7 +81,7 @@ final class MSDictationLive {
         issuesOffer = nil
         let thread = ((store.shell?.activeThreads ?? []) + store.settledThreads).first { $0.id == o.threadId }
         MobileThreadOutbox.shared.enqueue(threadId: o.threadId, text: DictationTimestamps.makeIssuesPrompt(o.marked),
-                                          provider: thread?.providerInstanceId, model: nil, runtimeMode: "auto")
+                                          provider: thread?.providerInstanceId, model: nil)
         lastMessage = store.isConnected ? "Sent to \(o.label): issue drafts come first" : "Will send to \(o.label) when connected"
         Task { await MobileThreadOutbox.shared.flush(host: store) }
     }

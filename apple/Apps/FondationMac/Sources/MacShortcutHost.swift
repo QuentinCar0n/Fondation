@@ -57,11 +57,11 @@ final class MacShortcutHost {
 
     func send(_ text: String, chatId: String) async throws {
         let store = try await connectedStore()
-        let mode = store.shell?.activeThreads.first { $0.id == chatId }?.runtimeMode
-        try await deliver(text, chatId: chatId, runtimeMode: mode ?? "auto", store: store)
+        // No mode: the chat keeps its own.
+        try await deliver(text, chatId: chatId, runtimeMode: nil, store: store)
     }
 
-    private func deliver(_ text: String, chatId: String, runtimeMode: String, store: FondationStoreViewModel) async throws {
+    private func deliver(_ text: String, chatId: String, runtimeMode: String?, store: FondationStoreViewModel) async throws {
         unanswered = unanswered.filter { Date().timeIntervalSince($0.value.at) < 600 }
         let same = chatId + "\n" + text
         let ids = unanswered[same] ?? ("run_\(UUID().uuidString.prefix(8).lowercased())", "k_\(UUID().uuidString)", Date())

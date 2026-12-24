@@ -158,6 +158,17 @@ import Testing
         #expect((Self.dispatched().first?["attachments"] as? [Any])?.count == 1, "the files go with the turn")
     }
 
+    /// "Make issues" and "Send Message" (Shortcuts) name no permission mode: a Supervised chat stays so.
+    @Test func aQueuedMessageWithoutAModeKeepsTheModeOfItsChat() async {
+        ChatReliabilityStub.reset { sent in sent.path == "/api/dispatch" ? (200, Data("{}".utf8)) : (404, Data()) }
+        let s = store()
+        _ = await s.outboxSend(OutboxMessage(threadId: "T", text: "no mode"))
+        _ = await s.outboxSend(OutboxMessage(threadId: "T", text: "chosen", runtimeMode: "full_access"))
+        let turns = Self.dispatched()
+        #expect(turns.map { $0["type"] as? String } == ["send_turn", "send_turn"])
+        #expect(turns.map { $0["runtime_mode"] as? String } == [nil, "full_access"])
+    }
+
     @Test func aSteerReportsItsOwnResultNotTheLastTurns() async {
         var refuse = true
         ChatReliabilityStub.reset { sent in

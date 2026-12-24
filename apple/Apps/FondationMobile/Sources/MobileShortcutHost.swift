@@ -75,8 +75,7 @@ final class MobileShortcutHost {
             outbox.messages.last { $0.threadId == chatId && $0.text == text && $0.sendState == .queued }
         }
         if waiting() == nil {
-            let mode = ShortcutDirectory.saved(for: baseURL)?.chats(ids: [chatId]).first?.runtimeMode
-            outbox.enqueue(threadId: chatId, text: text, provider: nil, model: nil, runtimeMode: mode ?? "auto")
+            outbox.enqueue(threadId: chatId, text: text, provider: nil, model: nil)
         }
         guard let id = waiting()?.id, let store = await connectedStore() else { throw ShortcutFailure.savedForLater }
         let refusedBefore = outbox.rejected[chatId]

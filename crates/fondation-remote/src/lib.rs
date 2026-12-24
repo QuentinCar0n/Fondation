@@ -1100,7 +1100,7 @@ impl FondationRuntime {
                     drop(req);
                     drop(tx);
                     let _ = feeder.await;
-                    drop(awake_guard);
+                    awake_guard.release();
                     return;
                 }
                 session_notes::restore(&self.store, &*adapter, &req);
@@ -1145,7 +1145,7 @@ impl FondationRuntime {
                     // Late rows of a stopped process close once it is gone (boot_recovery.rs).
                     boot_recovery::close_rows_after_process_end(&self, &thread_id, &run_id);
                 }
-                drop(awake_guard);
+                awake_guard.release();
             }
             OutboxEffect::DeliverSteer {
                 thread_id,

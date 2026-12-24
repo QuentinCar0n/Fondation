@@ -70,6 +70,7 @@ fn png(w: u32, h: u32) -> Vec<u8> {
 }
 
 /// `ms` of a tone as a 16-bit mono WAV at 8 kHz.
+#[cfg(target_os = "macos")]
 fn tone(ms: usize) -> Vec<u8> {
     let data: Vec<u8> = (0..ms * 8)
         .flat_map(|i| (((i % 40) as i16 - 20) * 500).to_le_bytes())

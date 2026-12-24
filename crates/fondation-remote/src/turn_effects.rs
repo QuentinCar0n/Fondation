@@ -348,6 +348,9 @@ impl KeepAwake {
             None
         })
     }
+
+    /// Ends the hold: the machine may sleep again.
+    pub fn release(self) {}
 }
 
 #[cfg(target_os = "macos")]
@@ -448,7 +451,7 @@ mod tests {
             .output()
             .unwrap();
         assert!(out.status.success());
-        drop(guard);
+        guard.release();
         assert!(KeepAwake::start(false).0.is_none());
     }
     use std::sync::atomic::{AtomicUsize, Ordering};

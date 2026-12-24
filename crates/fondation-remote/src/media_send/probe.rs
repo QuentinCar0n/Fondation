@@ -444,6 +444,7 @@ mod tests {
     }
 
     /// One second of a low tone, then one second of the same tone ten times louder.
+    #[cfg(target_os = "macos")]
     fn tone() -> Vec<u8> {
         let mut data = Vec::new();
         for i in 0..88_200u32 {

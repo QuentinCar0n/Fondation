@@ -20,7 +20,7 @@ steps:
   - mac: { dump: "RC3-before" }
   - both: { screenshot: "RC3-before" }
   - net: { cut_ms: 10000 }
-  - ios: { visible: "Reconnecting", timeout_ms: 8000 }
+  - ios: { visible: "fd.connection.banner", timeout_ms: 8000 }
   - ios: { visible: "fd.bots.card.${relay.json.id}" }
   - ios: { visible: "fd.bots.card.${scout.json.id}" }
   - ios: { count: "Loading bots", equals: 0 }

@@ -15,7 +15,7 @@ steps:
   - ios: { place: "Bench nights", as: list }
   - ios: { screenshot: "RC4-list-before" }
   - net: { cut_ms: 10000 }
-  - ios: { visible: "Reconnecting", timeout_ms: 8000 }
+  - ios: { visible: "fd.connection.banner", timeout_ms: 8000 }
   - ios: { visible: "Bench nights" }
   - ios: { count: "Couldn't load automations", equals: 0 }
   - ios: { screenshot: "RC4-list-cut" }
@@ -29,7 +29,7 @@ steps:
   - ios: { place: "Nothing to review", as: page }
   - ios: { screenshot: "RC4-page-before" }
   - net: { cut_ms: 10000 }
-  - ios: { visible: "Reconnecting", timeout_ms: 8000 }
+  - ios: { visible: "fd.connection.banner", timeout_ms: 8000 }
   - ios: { visible: "Nothing to review" }
   - ios: { screenshot: "RC4-page-cut" }
   - ios: { gone: "fd.connection.banner", timeout_ms: 25000 }

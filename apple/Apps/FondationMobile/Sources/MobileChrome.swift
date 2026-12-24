@@ -8,13 +8,15 @@ enum TimelineBlock: Identifiable {
     case work(runId: String, items: [TurnItem], durationMs: Int64, running: Bool)
     /// [threads-B] Consecutive subagent cards of a run, outside the fold.
     case agents(runId: String, items: [TurnItem])
+    /// Artifacts of one message, drawn together (#30).
+    case artifacts([TurnItem])
 
     /// Premier élément du bloc (ligne "skipped turns" placée avant lui).
     var firstItemId: String? {
         switch self {
         case .item(let i): return i.id
         case .work(_, let items, _, _): return items.first?.id
-        case .agents(_, let items): return items.first?.id
+        case .agents(_, let items), .artifacts(let items): return items.first?.id
         }
     }
 
@@ -23,6 +25,7 @@ enum TimelineBlock: Identifiable {
         case .item(let i): return i.id
         case .work(let r, let items, _, _): return "work_\(r)_\(items.first?.id ?? "")"
         case .agents(let r, let items): return "agents_\(r)_\(items.first?.id ?? "")"
+        case .artifacts(let items): return items.first?.id ?? "artifacts"
         }
     }
 
@@ -63,7 +66,7 @@ enum TimelineBlock: Identifiable {
     static func build(_ items: [TurnItem], workingRunId: String?, runningWork: TimelineRunningWork = .fold) -> [TimelineBlock] {
         // Identical failures in a row show once, with a count (TimelineFailureStreaks, FondationKit).
         // One plan per turn, its latest state, and an open one follows the last message (PlanCard.swift).
-        let items = TimelinePlanRows.arranged(TimelineFailureStreaks.visible(items), workingRunId: workingRunId)
+        let planned = TimelinePlanRows.arranged(TimelineFailureStreaks.visible(items), workingRunId: workingRunId)
         var out: [TimelineBlock] = []
         var i = 0
         // Run start = the user message that opened it: Claude may send its whole reply at once,
@@ -84,8 +87,17 @@ enum TimelineBlock: Identifiable {
             // #12: a sub-agent's result card in a coordinator chat.
             "subagent_report",
         ]
+        let items = ArtifactRows.arranged(planned) {
+            standalone.contains($0.kind.type) || $0.isMcpCard || $0.isFreshSessionDivider || ["assistant_message", "subagent"].contains($0.kind.type)
+        }
         while i < items.count {
             let it = items[i]
+            if ArtifactRows.isArtifact(it) {
+                let group = ArtifactRows.group(in: items, from: i)
+                out.append(.artifacts(group))
+                i += group.count
+                continue
+            }
             if it.kind.type == "subagent" {
                 var group: [TurnItem] = []
                 while i < items.count, items[i].kind.type == "subagent", items[i].runId == it.runId {

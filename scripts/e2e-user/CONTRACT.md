@@ -109,6 +109,15 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.extensions.toggle.<id>` | Its on/off switch (absent when this device may not flip it) | |
 | `fd.extensions.permissions.<id>` | Its permissions disclosure; label lists them in plain words | |
 | `fd.chats.extension.<surface>` | iOS chats list (iPad: sidebar): the row that opens an extension's screen, for example `vitals` | |
+| `fd.artifact.card` | Card of an artifact in a conversation (one per artifact, repeated) | `Version <n>` from the second version on. The label says the title, the type and the state |
+| `fd.artifact.retry` | Try again, on a card that failed or could not load | |
+| `fd.artifact.chip` | Under a message that asks for a change: the artifact it is about | |
+| `fd.artifact.viewer` | Full screen (iOS) or window (Mac) of an artifact | |
+| `fd.artifact.close` / `.share` / `.compare` / `.versions` | Its controls | |
+| `fd.artifact.version.<n>` | One version in the version strip | |
+| `fd.artifact.pane` | One page on screen (two while comparing) | |
+| `fd.artifact.ask` / `.send` | "Ask for a change" field and its send button | |
+| `fd.artifact.status` | Pill over the page while the agent updates it, or when it failed | |
 | `fd.jumpspace.entry` | iPhone chats More menu: "Mac screen", shown while Jumpspace is on and remote control allowed. A menu item keeps neither its id nor its label on iOS: scenarios find it by the title "Mac screen" | |
 | `fd.jumpspace.computers` | iOS Computers screen: the "Connect to <Mac>" row | |
 | `fd.jumpspace.view` | iOS full screen Mac viewer | |

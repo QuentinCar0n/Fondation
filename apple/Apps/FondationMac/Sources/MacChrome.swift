@@ -210,17 +210,20 @@ enum TrafficLights {
 enum TimelineBlock: Identifiable {
     case item(TurnItem)
     case work(runId: String, items: [TurnItem], durationMs: Int64, running: Bool)
+    /// Artifacts of one message, drawn together (#30).
+    case artifacts([TurnItem])
 
     var id: String {
         switch self {
         case .item(let i): return i.id
+        case .artifacts(let items): return items.first?.id ?? "artifacts"
         case .work(let r, let items, _, _): return "work_\(r)_\(items.first?.id ?? "")"
         }
     }
 
     static func build(_ items: [TurnItem], workingRunId: String?, runningWork: TimelineRunningWork = .fold) -> [TimelineBlock] {
         // Identical failures in a row show once, with a count (TimelineFailureStreaks, FondationKit).
-        let items = TimelinePlanRows.arranged(TimelineFailureStreaks.visible(items), workingRunId: workingRunId) // the plan's place
+        let planned = TimelinePlanRows.arranged(TimelineFailureStreaks.visible(items), workingRunId: workingRunId) // the plan's place
         var out: [TimelineBlock] = []
         var i = 0
         // Run start = the user message that opened it: Claude may send its whole reply at once,
@@ -245,8 +248,15 @@ enum TimelineBlock: Identifiable {
         let alone: (TurnItem) -> Bool = {
             standalone.contains($0.kind.type) || $0.isMcpCard || ($0.kind.type == "subagent" && $0.kind.childThreadId != nil)
         }
+        let items = ArtifactRows.arranged(planned) { alone($0) || $0.kind.type == "assistant_message" }
         while i < items.count {
             let it = items[i]
+            if ArtifactRows.isArtifact(it) {
+                let group = ArtifactRows.group(in: items, from: i)
+                out.append(.artifacts(group))
+                i += group.count
+                continue
+            }
             if alone(it) {
                 if it.kind.type != "thread_created" { out.append(.item(it)) }
                 if it.kind.type == "user_message", runStart[it.runId] == nil { runStart[it.runId] = it.createdAtMs }
@@ -1509,6 +1519,9 @@ struct TimelineMinimapOverlay: View {
                 let n = its.count
                 return TimelineMinimapEntry(id: block.id, kind: .work,
                                             preview: (running ? "Working" : "Worked") + " · \(n) step\(n == 1 ? "" : "s")\(label)")
+            case .artifacts(let its):
+                let titles = its.compactMap { $0.kind.title }.joined(separator: ", ")
+                return TimelineMinimapEntry(id: block.id, kind: .other, preview: titles.isEmpty ? "Artifact" : titles)
             }
         }
     }

@@ -76,6 +76,11 @@ final class TimelineRowInfo {
         case .item(let it):
             h.combine(it.id)
             h.combine(it.updatedAtMs)
+        case .artifacts(let its):
+            for it in its {
+                h.combine(it.id)
+                h.combine(it.updatedAtMs)
+            }
         case .work(_, let its, let dur, let running):
             for it in its {
                 h.combine(it.id)
@@ -183,13 +188,14 @@ extension TimelineBlock {
     var firstItem: TurnItem? {
         switch self {
         case .item(let item): return item
-        case .work(_, let items, _, _): return items.first
+        case .work(_, let items, _, _), .artifacts(let items): return items.first
         }
     }
 
     func holds(_ id: String) -> Bool {
         switch self {
         case .item(let item): return item.id == id
+        case .artifacts(let items): return items.contains { $0.id == id }
         case .work(_, let items, _, _): return self.id == id || items.contains { $0.id == id }
         }
     }

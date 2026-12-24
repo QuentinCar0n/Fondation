@@ -56,7 +56,7 @@ struct TimelineGapRow: View {
     private var firstItem: TurnItem? {
         switch block {
         case .item(let i): i
-        case .work(_, let its, _, _): its.first
+        case .work(_, let its, _, _), .artifacts(let its): its.first
         }
     }
 

@@ -2291,6 +2291,9 @@ struct FondationMacRootView: View {
                                 }
                                 .id(block.id)
                                 .minimapVisibility(minimapState, id: block.id)
+                            case .artifacts(let items):
+                                ArtifactCardGroup(items: items).id(block.id)
+                                    .minimapVisibility(minimapState, id: block.id)
                             }
                         }
                         TimelineCompactingFooter(thread: page.thread)
@@ -2466,6 +2469,8 @@ struct FondationMacRootView: View {
             case .work(_, let its, let dur, let running):
                 return MacTimelineToken(items: its, outputs: its.map { $0.kind.commandId.flatMap { store.commandOutputs[$0] } },
                                         running: running, durationMs: dur, previousOrdinal: info.previousOrdinal(b))
+            case .artifacts(let its):
+                return MacTimelineToken(items: its, outputs: [], previousOrdinal: info.previousOrdinal(b))
             }
         }
         model.ordinal = { info.firstOrdinal($0) }
@@ -2504,6 +2509,8 @@ struct FondationMacRootView: View {
             WorkedForRow(items: items, durationMs: dur, running: running) { it in
                 AnyView(row(it, threadId: threadId).id(it.id))
             }
+        case .artifacts(let items):
+            ArtifactCardGroup(items: items)
         }
     }
 

@@ -1684,6 +1684,8 @@ struct MobileShellView: View {
             // [threads-B] Thread-subagent-group (live status from the child threads).
             MobileThreadBSubagentGroup(store: store, items: items, embedded: embedded)
                 .id(block.id)
+        case .artifacts(let items):
+            ArtifactCardGroup(items: items).equatable().id(block.id)
         }
     }
 
@@ -1710,6 +1712,8 @@ struct MobileShellView: View {
             // Statut vivant lu dans les fils enfants : le jeton change avec eux.
             let live = MobileThreadBAgents.agents(of: items.first?.threadId ?? "", store: store).filter { a in items.contains { $0.id == a.id } }
             return MobileTimelineToken(items: items, outputs: live.map { "\($0.status)|\($0.title)" }, running: live.contains(where: \.live))
+        case .artifacts(let items):
+            return MobileTimelineToken(items: items, outputs: [], running: false)
         }
     }
 
@@ -1809,7 +1813,7 @@ struct MobileShellView: View {
         switch b {
         case .item(let i): return [i]
         case .work(_, let items, _, _): return items
-        case .agents(_, let items): return items
+        case .agents(_, let items), .artifacts(let items): return items
         }
     }
 

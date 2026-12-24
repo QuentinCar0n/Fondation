@@ -1,0 +1,169 @@
+import SwiftUI
+
+/// State of the artifact viewer (#31): the live card, its versions, and the change being written.
+@MainActor @Observable
+final class ArtifactViewerModel {
+    let store: FondationStoreViewModel
+    /// The card as it was last seen: it stays readable when its chat leaves the screen.
+    @ObservationIgnored private var known: TurnItem
+    private(set) var versions: [ArtifactDetailDTO.Version] = []
+    /// Pages read from the daemon, by version.
+    private(set) var pages: [Int: String] = [:]
+    /// The version strip is open.
+    var browsing = false { didSet { if !browsing { selected = nil; comparing = false } } }
+    /// An older version on screen, nil for the current one.
+    var selected: Int?
+    var comparing = false
+    /// A version that is no longer kept, or no answer.
+    private(set) var missing: Set<Int> = []
+
+    enum Sending: Equatable { case idle, sending, failed(String) }
+    private(set) var sending = Sending.idle
+    /// The person asked for a change here: the viewer says that the agent is on it.
+    private(set) var asked = false
+    @ObservationIgnored private var attempt: (message: String, runId: String, key: String)?
+    @ObservationIgnored private var lastForm: ArtifactFormDraft?
+
+    init(_ item: TurnItem, store: FondationStoreViewModel) {
+        known = item
+        self.store = store
+        draft = Self.drafts[item.id] ?? ""
+    }
+
+    // MARK: The card
+
+    var item: TurnItem {
+        if let live = ArtifactLookup.current(known, in: store) { known = live }
+        return known
+    }
+
+    var card: ArtifactCardDTO {
+        item.kind.artifact ?? ArtifactCardDTO(id: known.id, kind: "page", state: "ready", version: 1, versionCount: 1)
+    }
+    var title: String { item.kind.title.flatMap { $0.isEmpty ? nil : $0 } ?? card.contentKind.title }
+
+    /// The version on screen: the one picked in the strip, else the current one.
+    var shown: Int { selected ?? card.version }
+    var showsCurrent: Bool { shown == card.version }
+
+    func html(_ version: Int) -> String? { version == card.version ? item.kind.html : pages[version] }
+
+    /// What the shown version is compared with the current one: itself, or the one before.
+    var older: Int? {
+        if !showsCurrent { return shown }
+        return versions.last { $0.version < card.version }?.version
+    }
+
+    /// Changes when the versions must be read again.
+    var versionsKey: String { "\(card.id)#\(card.version)" }
+
+    func loadVersions() async {
+        guard card.versionCount > 1, let detail = await store.artifactDetail(card.id) else { return }
+        versions = detail.versions
+    }
+
+    func loadPage(_ version: Int) async {
+        guard version != card.version, pages[version] == nil else { return }
+        missing.remove(version)
+        if let page = await store.artifactVersion(card.id, version) {
+            pages[version] = page.html
+        } else if !Task.isCancelled {
+            missing.insert(version)
+        }
+    }
+
+    // MARK: Change
+
+    /// Drafts outlive the viewer, until the app quits.
+    private static var drafts: [String: String] = [:]
+    var draft: String {
+        didSet {
+            Self.drafts[known.id] = draft.isEmpty ? nil : draft
+            if case .failed = sending { sending = .idle }
+        }
+    }
+
+    var canSend: Bool { sending != .sending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// The answers of a form in the page: words in the field, that only the person can send.
+    func fill(_ form: ArtifactFormDraft) {
+        draft = form.merged(into: draft, replacing: lastForm)
+        lastForm = form
+    }
+
+    func send() async {
+        guard canSend else { return }
+        await ask(draft)
+    }
+
+    /// The agent stopped or gave up: ask again.
+    func retry() async { await ask("Try again.") }
+
+    private func ask(_ words: String) async {
+        let message = ArtifactReference(id: card.id, version: shown, title: title).message(words)
+        if attempt?.message != message { attempt = (message, MessageIds.run(), MessageIds.key()) }
+        guard let attempt else { return }
+        sending = .sending
+        if let reason = await store.askArtifactChange(message, threadId: item.threadId, runId: attempt.runId, key: attempt.key) {
+            sending = .failed(reason)
+            return
+        }
+        self.attempt = nil
+        lastForm = nil
+        sending = .idle
+        if draft == words { draft = "" }
+        asked = true
+        if browsing { browsing = false }
+    }
+
+    // MARK: Status
+
+    enum Status: Equatable {
+        case none
+        case working(String)
+        case problem(String, retry: Bool)
+    }
+
+    private var agentWorks: Bool {
+        for page in [store.currentPage, store.sideChatPage].compactMap({ $0 }) where page.thread.id == known.threadId {
+            return page.thread.runState.isWorking
+        }
+        return false
+    }
+
+    var status: Status {
+        if case .failed(let reason) = sending { return .problem(reason, retry: false) }
+        switch card.phase {
+        case .creating: return .working("Creating")
+        case .updating: return .working("Updating")
+        case .failed: return agentWorks && asked ? .working("Working") : .problem(card.error ?? "Not updated", retry: true)
+        case .ready: return asked && agentWorks ? .working("Working") : .none
+        }
+    }
+
+    /// A new version arrived: the request is done, and an older version on screen stays there.
+    func versionChanged() {
+        asked = false
+        if let selected, selected == card.version { self.selected = nil }
+    }
+}
+
+/// Names of versions, the same in the strip, over a page and for VoiceOver.
+enum ArtifactVersionText {
+    static func name(_ version: Int, current: Int) -> String { version == current ? "Current" : "Version \(version)" }
+
+    /// When it was made, and what changed when the agent said so.
+    static func detail(_ v: ArtifactDetailDTO.Version, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let date = Date(timeIntervalSince1970: Double(v.createdAtMs) / 1000)
+        let when: String
+        if calendar.isDate(date, inSameDayAs: now) {
+            when = date.formatted(date: .omitted, time: .shortened)
+        } else if let days = calendar.dateComponents([.day], from: date, to: now).day, (0..<6).contains(days) {
+            when = date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        } else {
+            when = date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+        }
+        guard let note = v.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty else { return when }
+        return "\(when), \(note)"
+    }
+}

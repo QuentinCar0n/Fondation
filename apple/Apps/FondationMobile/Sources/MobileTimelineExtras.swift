@@ -125,7 +125,7 @@ struct MobileTimelineGapRow: View {
         switch block {
         case .item(let i): i
         case .work(_, let its, _, _): its.first
-        case .agents(_, let its): its.first
+        case .agents(_, let its), .artifacts(let its): its.first
         }
     }
 

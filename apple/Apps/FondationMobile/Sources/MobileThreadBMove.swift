@@ -294,7 +294,7 @@ extension TimelineBlock {
     var lastOrdinalB: UInt64? {
         switch self {
         case .item(let i): return UInt64(i.ordinal)
-        case .work(_, let items, _, _), .agents(_, let items): return items.last.map { UInt64($0.ordinal) }
+        case .work(_, let items, _, _), .agents(_, let items), .artifacts(let items): return items.last.map { UInt64($0.ordinal) }
         }
     }
 }

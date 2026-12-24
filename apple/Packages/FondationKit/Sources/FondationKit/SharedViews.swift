@@ -676,6 +676,9 @@ public struct TurnItemRow: View {
                                      action: { if let src = item.kind.sourceThreadId { callbacks.onOpenChildThread(src) } })
             }
 
+        case "html_visual" where item.kind.artifact != nil:
+            ArtifactCardGroup(items: [item])
+
         case "html_visual":
             // Html-render : cadre sans en-tête, bouton "Open full screen" en haut à droite (survol).
             #if os(iOS)
@@ -870,8 +873,10 @@ struct TimelineUserMessageRow: View {
     /// A chat started from Health carries a `<health_summary>` block after the question: the
     /// bubble shows the question, the block is drawn as a chip under it.
     private var healthSplit: (summary: HealthSummaryAttachment?, rest: String) { HealthSummaryAttachment.extract(text) }
-    /// What the bubble shows: the message without the health summary.
-    private var shownText: String { healthSplit.rest }
+    /// A change asked for an artifact (#31): its last line names the artifact, drawn as a chip.
+    private var artifactSplit: (reference: ArtifactReference?, rest: String) { ArtifactReference.extract(healthSplit.rest) }
+    /// What the bubble shows: the message without the health summary and the artifact line.
+    private var shownText: String { artifactSplit.rest }
     /// Un message d'un autre agent ou d'une automatisation se replie sur une ligne.
     @State private var foldOpen = false
     private var senderFold: TimelineSenderFold? { TimelineSenderFold(sender: item.kind.sender) }
@@ -952,6 +957,7 @@ struct TimelineUserMessageRow: View {
                 if let health = healthSplit.summary {
                     HealthSummaryChip(summary: health, id: item.id)
                 }
+                if let artifact = artifactSplit.reference { ArtifactReferenceChip(reference: artifact) }
                 if let atts = item.kind.attachments, !atts.isEmpty {
                     TimelineMessageAttachments(attachments: atts)
                 }

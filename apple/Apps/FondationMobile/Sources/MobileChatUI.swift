@@ -97,7 +97,7 @@ enum MobileTimelineDay {
         switch block {
         case .item(let i): return i.createdAtMs
         case .work(_, let items, _, _): return items.first?.createdAtMs
-        case .agents(_, let items): return items.first?.createdAtMs
+        case .agents(_, let items), .artifacts(let items): return items.first?.createdAtMs
         }
     }
 

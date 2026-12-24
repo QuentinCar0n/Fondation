@@ -90,7 +90,7 @@ struct MobileShellView: View {
     @State private var triggers = ComposerTriggerController()
     @State private var dictation = MobileDictation.shared
     /// Brouillon de ce composer pour la dictée globale (MobileSettingsGlobalVoice.swift).
-    private var voiceKey: String { MobileVoiceKey.key(embeddedThreadId: embeddedThreadId, openThreadId: openThreadId, projectId: embeddedProjectId) }
+    private var voiceKey: String { MobileVoiceKey.key(embeddedThreadId: embeddedThreadId, openThreadId: openThreadId, projectId: draftProjectId ?? embeddedProjectId) }
     /// This composer owns the take in progress: only it shows the recording bar (issue #10).
     private var ownsTake: Bool { MobileVoiceKey.showsBar(key: voiceKey, owner: MSGlobalVoice.shared.ownerKey, recording: dictation.recording) }
     /// Account of the open thread, shown when its provider has more than one account and the
@@ -290,7 +290,7 @@ struct MobileShellView: View {
                         return
                     }
                     queuedEdit = MobileQueuedEdit(threadId: tid, runId: run.runId, originalText: run.text, attachments: run.attachments)
-                    promptText = run.text
+                    promptText = ComposerDraftStore.shared.draft(ComposerDraftStore.editKey(run.runId))?.text ?? run.text // an edit cut by a kill (#16)
                     composerExpanded = true
                     composerFocused = true
                 }
@@ -314,7 +314,8 @@ struct MobileShellView: View {
             applyDebugEnvironment()
         }
         .onReceive(NotificationCenter.default.publisher(for: MobileComposerInbox.changed)) { _ in takeComposerInbox() }
-        .modifier(MobileDraftKeeper(key: voiceKey, text: promptText, attachments: pendingAttachments, paused: queuedEdit != nil)) // #16
+        .modifier(MobileDraftKeeper(key: queuedEdit.map { ComposerDraftStore.editKey($0.runId) } ?? voiceKey, text: promptText, attachments: pendingAttachments, paused: false)) // #16
+        .modifier(MobileQuoteKeeper(key: voiceKey, text: $replyQuote, start: $replyQuoteStart, comment: $replyComment))
         // [threads-A] Brouillon d'un nouveau fil gardé sur l'appareil (ligne « Draft » de la liste).
         .onChange(of: promptText) { _, text in
             if embedded && embeddedThreadId == nil && openThreadId == nil { // the home keeps its draft under a chat too (#16)
@@ -1397,39 +1398,23 @@ struct MobileShellView: View {
 
     /// The reply quote and context chips are part of the sent text: cleared only once a send path
     /// takes it, never before an early return that keeps the draft (UI audit iOS #3).
+    /// Saved or cancelled: the field shows the draft of the chat again (#16).
+    private func closeQueuedEdit() {
+        guard let e = queuedEdit else { return }
+        ComposerDraftStore.shared.dropEdit(e.runId)
+        queuedEdit = nil
+        promptText = ComposerDraftStore.shared.draft(voiceKey)?.text ?? ""
+    }
+
     private func clearQuoteAndChips() {
         replyQuote = nil
         replyComment = ""
         contextRefs = []
     }
 
-    /// `followUp` : choix du menu "Choose how to send this message" ; nil = réglage Follow-up.
-    private func submit(_ followUp: MobileFollowUp?) {
-        // Sent while dictating or while the take is still being transcribed: the field only shows the live
-        // text. Stop, wait for the take to end (the slowest engine gives up after 20 s) and for its text to
-        // reach the field, then send that. Sending at once, or after a fixed 3 s, sent a field the final
-        // text then rewrote, or an empty one: the message was lost (issue #16).
-        if MSGlobalVoice.shared.ownerKey == voiceKey, dictation.recording || dictation.session.phase == .finishing {
-            dictation.stop()
-            Task {
-                for _ in 0..<250 where dictation.recording || dictation.preparing {
-                    try? await Task.sleep(for: .milliseconds(100))
-                }
-                try? await Task.sleep(for: .milliseconds(150)) // MSGlobalVoiceOwner writes it on the next update
-                submit(followUp)
-            }
-            return
-        }
-        MobileFrameProbe.shared.sendTapped() // Debug probe, "home>first message" (issue #26)
-        // [threads-B1] Contrôles du brouillon avant tout envoi.
-        if openThreadId == nil,
-           let f = MobileThreadB1Draft.sendBlock(attachments: pendingAttachments.count, context: contextRefs,
-                                                 environmentId: store.shell?.environment.environmentId,
-                                                 environmentLabel: { id in store.peers.first { $0.environmentId == id }?.name }) {
-            b1DraftFailure = f
-            return
-        }
-        var text = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// `text` with what goes in front of it: the quoted answer and the context links.
+    private func withQuoteAndLinks(_ message: String) -> String {
+        var text = message
         if let q = replyQuote, !text.isEmpty {
             // [ios-screens] Lien « Assistant quote » (ScreensAssistantCitation.swift).
             let src = quoteSourceItem(q)
@@ -1445,6 +1430,60 @@ struct MobileShellView: View {
             let links = contextRefs.map(MobileScreensContextPaste.serialize).joined(separator: "\n")
             text = text.isEmpty ? links : links + "\n\n" + text
         }
+        return text
+    }
+
+    /// The message with the choices of this composer.
+    private func outgoing(_ text: String, _ files: [AssetRef], _ followUp: MobileFollowUp?) -> OutboxMessage {
+        // Le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread (même règle que le Mac).
+        // Brouillon : provider du modèle choisi s'il est disponible, sinon celui du projet, jamais claude-default d'office.
+        let send = sendPlan(threadId: openThreadId, threadProvider: openThread?.providerInstanceId,
+                            projectId: openThreadId == nil ? draftProjectId ?? Project.noProjectId : nil)
+        let opts = turnOptions()
+        // SEC3: the picked mode as is ("Auto-accept edits" used to go out as `auto`).
+        var m = OutboxMessage(threadId: openThreadId ?? MessageOutbox.newThreadId(), text: text, attachments: files,
+                              provider: send.provider, model: send.model, runtimeMode: RuntimeModes.validated(permission))
+        (m.effort, m.thinking, m.fastMode, m.agent, m.selects) = (opts.effort, opts.thinking, opts.fastMode, opts.agent, opts.selects)
+        // Tour en cours, fichiers compris : le daemon choisit Queue ou Steer (#11) ; un choix du menu est envoyé tel quel.
+        if openThreadId != nil { m.followUp = followUp.map { $0 == .steer || $0 == .queue ? $0.rawValue : "auto" } ?? "auto" }
+        return m
+    }
+
+    /// The message of this chat if the person leaves before its dictated words are final (#16). nil: a new chat,
+    /// a queued edit or an answer to an approval, whose words stay in the draft.
+    private func messageWhileDictating(_ followUp: MobileFollowUp?) -> OutboxMessage? {
+        guard let t = openThread, queuedEdit == nil, !(t.pendingApprovals > 0 && t.runState.isAwaitingInput) else { return nil }
+        return outgoing(withQuoteAndLinks(MobileSendAfterDictation.words), [], followUp)
+    }
+
+    /// `followUp` : choix du menu "Choose how to send this message" ; nil = réglage Follow-up.
+    private func submit(_ followUp: MobileFollowUp?) {
+        // Sent while dictating or while the take is still being transcribed: the field only shows the live
+        // text. Stop, wait for the take to end (the slowest engine gives up after 20 s) and for its text to
+        // reach the field, then send that. Sending at once, or after a fixed 3 s, sent a field the final
+        // text then rewrote, or an empty one: the message was lost (issue #16).
+        if MSGlobalVoice.shared.ownerKey == voiceKey, dictation.recording || dictation.session.phase == .finishing {
+            let key = voiceKey, late = messageWhileDictating(followUp)
+            dictation.stop()
+            Task {
+                for _ in 0..<250 where dictation.recording || dictation.preparing {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                try? await Task.sleep(for: .milliseconds(150)) // MSGlobalVoiceOwner writes it on the next update
+                if voiceKey == key, !MobileSendAfterDictation.left(key) { submit(followUp) } else { MobileSendAfterDictation.finish(key, message: late, store: store) }
+            }
+            return
+        }
+        MobileFrameProbe.shared.sendTapped() // Debug probe, "home>first message" (issue #26)
+        // [threads-B1] Contrôles du brouillon avant tout envoi.
+        if openThreadId == nil,
+           let f = MobileThreadB1Draft.sendBlock(attachments: pendingAttachments.count, context: contextRefs,
+                                                 environmentId: store.shell?.environment.environmentId,
+                                                 environmentLabel: { id in store.peers.first { $0.environmentId == id }?.name }) {
+            b1DraftFailure = f
+            return
+        }
+        let text = withQuoteAndLinks(promptText.trimmingCharacters(in: .whitespacesAndNewlines))
         let files = pendingAttachments
         guard !text.isEmpty || !files.isEmpty || queuedEdit?.attachments.isEmpty == false else { return }
         // [w4] Use-thread-composer-state : un message en file reste dans son fil, `/side` ou `/btw` l'enverrait au principal.
@@ -1469,8 +1508,8 @@ struct MobileShellView: View {
             Task {
                 if let f = await MobileThreadBSideChat.start(store: store, parent: parent, question: parsed.argument, attachments: files,
                                                              runtimeMode: mode, provider: plan.provider, model: plan.model) {
-                    promptText = text
-                    pendingAttachments = files
+                    // Before what was typed since, in this chat even if another one is open (#16).
+                    MessageOutbox.shared.reject(parent.id, RejectedMessage(text: text, reason: "", attachments: files))
                     sideChatAlert = f
                 }
             }
@@ -1503,12 +1542,18 @@ struct MobileShellView: View {
                 queuedEditSaving = false
                 // [ios-parity2] Échec, alerte et brouillon gardé.
                 if !saved || MobileThreadB2Test.on("queued-edit-fail") {
+                    if let q = await store.loadTurnQueue(threadId: e.threadId), !q.queued.contains(where: { $0.runId == e.runId }) {
+                        // It left with its old text: the edit becomes the draft of the chat (#16).
+                        ComposerDraftStore.shared.giveBackEdit(e.runId, original: e.originalText, to: e.threadId)
+                        closeQueuedEdit()
+                        MobileThreadPRLinks.alert("This message already started", "Your edit is in the composer.")
+                        return
+                    }
                     MobileThreadPRLinks.alert("Could not edit message", "Please try again.")
                     return
                 }
-                queuedEdit = nil
+                closeQueuedEdit()
                 clearQuoteAndChips()
-                promptText = ""
                 composerExpanded = false
                 composerFocused = false
             }
@@ -1523,32 +1568,20 @@ struct MobileShellView: View {
             composerExpanded = false
             composerFocused = false
             Haptics.play(.send)
-            Task {
-                // Not taken by the host: the text comes back (the failure shows in the action banner).
-                if !(await store.steerRun(threadId: tid, text: text, declinePending: true)), promptText.isEmpty { promptText = text }
-            }
+            var m = OutboxMessage(threadId: tid, text: text)
+            m.route = .decline // kept on this device until the host has it (#16)
+            MobileMessageSend.send(m, store: store, from: voiceKey, inPlace: true)
             return
         }
-        // SEC3: the picked mode as is ("Auto-accept edits" used to go out as `auto`).
-        let mode = RuntimeModes.validated(permission)
         // The message is written on this device before the field empties and before any request (#16).
         let picked = draftProjectId
         if openThreadId == nil, MobileThreadB1Test.on("FONDATION_TEST_OUTBOX_SAVE_FAIL") { // [threads-B1] « Could not queue task »
             b1DraftFailure = .init(title: "Could not save chat", message: "The chat could not be saved to the outbox.")
             return
         }
-        // Le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread (même règle que le Mac).
-        // Brouillon : provider du modèle choisi s'il est disponible, sinon celui du projet, jamais claude-default d'office.
-        let send = sendPlan(threadId: openThreadId, threadProvider: openThread?.providerInstanceId,
-                            projectId: openThreadId == nil ? picked ?? Project.noProjectId : nil)
-        let opts = turnOptions()
-        var m = OutboxMessage(threadId: openThreadId ?? MessageOutbox.newThreadId(), text: text, attachments: files,
-                              provider: send.provider, model: send.model, runtimeMode: mode)
-        (m.effort, m.thinking, m.fastMode, m.agent, m.selects) = (opts.effort, opts.thinking, opts.fastMode, opts.agent, opts.selects)
+        var m = outgoing(text, files, followUp)
         var prepare: (@MainActor () async -> Void)?
         if let tid = openThreadId {
-            // Tour en cours, fichiers compris : le daemon choisit Queue ou Steer (#11) ; un choix du menu est envoyé tel quel.
-            m.followUp = followUp.map { $0 == .steer || $0 == .queue ? $0.rawValue : "auto" } ?? "auto"
             let fresh = freshSessionThreads.remove(tid) != nil, working = openThread?.runState.isWorking == true
             prepare = { [store] in
                 if working { await store.migrateFollowUpSettingIfNeeded(oldKey: MobileFollowUp.oldSettingKey) }
@@ -1560,7 +1593,7 @@ struct MobileShellView: View {
             // le premier projet de la liste (avant, un chat sans projet partait dans un projet au hasard).
             let draft = MobileDraftContext.shared
             m.create = .init(projectId: picked ?? Project.noProjectId, title: W4ThreadTitle.title(text: text, attachments: files.count),
-                             provider: send.provider, model: send.model, useWorktree: draft.worktree, baseBranch: draft.baseBranch)
+                             provider: m.provider ?? "claude-default", model: m.model, useWorktree: draft.worktree, baseBranch: draft.baseBranch)
             if let picked { MobileThreadB1ShareInbox.shared.consume(projectId: picked) } // [threads-B1]
         }
         // The kept draft of a new chat goes now: the send opens the chat, and a draft is no longer kept after that.
@@ -1580,7 +1613,7 @@ struct MobileShellView: View {
         guard let r = MessageOutbox.shared.takeRejected(threadId, into: voiceKey) else { return }
         promptText = [r.text, promptText].filter { !$0.isEmpty }.joined(separator: "\n\n")
         pendingAttachments = r.attachments + pendingAttachments.filter { !r.attachments.contains($0) }
-        sendRefusal = r.reason
+        if !r.reason.isEmpty { sendRefusal = r.reason }
     }
 
     /// Effort et Thinking du tour, même règle que le Mac (TurnModelOptionsPayload, ComposerTurnOptions).
@@ -2157,7 +2190,7 @@ struct MobileShellView: View {
             if let e = queuedEdit, e.threadId == threadId {
                 MobileQueuedEditBanner(saving: queuedEditSaving, attachments: e.attachments,
                                        assetURL: { store.assetURL(hash: $0) },
-                                       onRemoveAttachment: { f in queuedEdit?.attachments.removeAll { $0 == f } }) { queuedEdit = nil; promptText = "" }
+                                       onRemoveAttachment: { f in queuedEdit?.attachments.removeAll { $0 == f } }) { closeQueuedEdit() }
                     .frame(width: colWidth)
             }
             MobileThreadOutboxRows(threadId: threadId, store: store) { m in // [threads-B1] Thread outbox (« Pending »)
@@ -2203,7 +2236,8 @@ struct MobileShellView: View {
                           ThreadStatusLine.answerCard(thread: page.thread, items: page.items) != nil {
                     // Keep the message draft in the shell. Only the request card edits
                     // and submits an answer (including attachments and multi-part forms).
-                    EmptyView()
+                    // The recording bar goes with the composer: the take ends, its words in the draft (#16).
+                    Color.clear.frame(height: 0).onAppear { if MSGlobalVoice.shared.ownerKey == voiceKey, dictation.recording { dictation.stop() } }
                 } else {
                     // Composer iPhone à deux niveaux (style app Claude) : champ arrondi en haut, rangée d'accessoires
                     // dessous ; replié ou non, le champ est directement saisissable.
@@ -2264,10 +2298,7 @@ struct MobileShellView: View {
             MobileThreadB1ShareInbox.shared.failure = nil
             return
         }
-        if !promptText.isEmpty {
-            MobilePendingTasks.shared.saveDraft(projectId: old, text: "")
-            MobilePendingTasks.shared.saveDraft(projectId: pid, text: promptText)
-        }
+        MobileVoiceKey.moveDraft(from: old, to: pid ?? embeddedProjectId, text: promptText, files: pendingAttachments)
         draftProjectId = pid
         MobileLaunchRoute.recordProject(pid) // dernier projet utilisé (écran d'ouverture New chat)
     }
@@ -2330,7 +2361,7 @@ struct MobileShellView: View {
                 onOpenDiffFile: { _ in openReview() },
                 onFetchCommandOutput: { cid in Task { await store.fetchCommandOutput(commandId: cid) } },
                 onSpeakText: { txt in voice.speak(txt) },
-                onEditFromHere: { req in promptText = req.text; Task { _ = await store.editFromHere(req) } },
+                onEditFromHere: { req in promptText = [req.text, promptText].filter { !$0.isEmpty }.joined(separator: "\n\n"); Task { _ = await store.editFromHere(req) } },
                 onFork: { id in
                     guard !MobileScrollTapGuard.shared.blocksTap else { return }
                     if let it = store.currentPage?.items.first(where: { $0.id == id }) {

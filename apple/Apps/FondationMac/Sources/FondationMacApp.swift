@@ -47,27 +47,6 @@ struct FondationMacApp: App {
     /// The thread that was open when the previous run crashed or was killed (nil after a clean quit).
     private static let relaunchPlace = LaunchSession.shared.begin()
 
-    #if DEBUG
-    /// Design-check renders, inert without their variable. They draw offscreen, may spin the run
-    /// loop, then quit. They run once launching has finished: an App or @State initializer runs
-    /// inside a SwiftUI view update, where they abort the app (AttributeGraph "setting value
-    /// during update", crash of 2026-12-15). `scripts/check-debug-hooks.sh` enforces this.
-    private static func scheduleDebugLaunchHooks() {
-        _ = NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunchingNotification,
-                                                   object: nil, queue: nil) { _ in
-            MainActor.assumeIsolated {
-                SidebarAccountBarSnapshots.runIfRequested() // inert without FONDATION_RENDER_ACCOUNT_BAR
-                WordmarkHeroSnapshots.runIfRequested() // inert without FONDATION_RENDER_WORDMARK_HERO
-                HealthSnapshots.runIfRequested() // inert without FONDATION_RENDER_HEALTH
-                SettingsSnapshots.runIfRequested() // inert without FONDATION_RENDER_SETTINGS
-                WhatsNewSnapshots.runIfRequested() // inert without FONDATION_RENDER_WHATS_NEW
-                RemoteDesktopSetupSnapshots.runIfRequested() // inert without FONDATION_RENDER_RD_SETUP
-                AppleMailSnapshots.runIfRequested() // inert without FONDATION_RENDER_APPLE_MAIL
-            }
-        }
-    }
-    #endif
-
     var body: some Scene {
         // id "main": the menu bar extra and Settings open this window again once it is closed (BotsRouter).
         WindowGroup("Fondation", id: BotsRouter.mainWindowId) {
@@ -288,7 +267,7 @@ struct FondationMacRootView: View {
     @State private var ultracode = false
     @State private var useWorktree = false
     @State private var dictation = DictationController()
-    @State private var dictationBase = ""
+    @State private var dictationField = DictationField()
     /// Thread où la dictée a commencé (nil = nouveau chat) : le texte y reste même si on change de thread.
     @State private var dictationKey = ComposerDraftStore.newThreadKey
     /// The chat whose text the composer holds: the open chat can change a moment before the text does.
@@ -639,7 +618,7 @@ struct FondationMacRootView: View {
         // Settings > Diffs: a finished turn opens its pull request or Changes (ProactivePanelOpener.swift).
         .modifier(ProactivePanelOpener(store: store, panelOpen: showRightPanel) { open($0) })
         .modifier(ScreenReaderSupport(store: store)) // Settings > Chat > Screen reader
-        .modifier(MacOutboxFlush(store: store)) // messages leave whatever the window shows (#16)
+        .modifier(MacActionFailureToast(store: store)).modifier(MacOutboxFlush(store: store)) // messages leave whatever the window shows (#16)
         .onAppear { installShellKeys(); AgentBrowserWatcher.shared.start(store: store) } // [agent-browser] ServerBrowserPanel.swift
         .onChange(of: store.selectedThreadId) { old, new in
             if let old, old != new, !navigatingHistory { backStack.append(old); forwardStack.removeAll() }
@@ -2775,7 +2754,7 @@ struct FondationMacRootView: View {
                 onOpenDiffFile: { _ in open(.diff) },
                 onFetchCommandOutput: { cid in Task { await store.fetchCommandOutput(commandId: cid) } },
                 onSpeakText: { txt in voice.speak(txt) },
-                onEditFromHere: { req in promptText = req.text; Task { await store.editFromHere(req) } },
+                onEditFromHere: { req in restoreUnsent(req.text, []); Task { await store.editFromHere(req) } },
                 onFork: { id in
                     if let it = store.currentPage?.items.first(where: { $0.id == id }) { Task { await store.forkFromItem(it) } }
                 },
@@ -2818,7 +2797,7 @@ struct FondationMacRootView: View {
                     if let cmd = triggers.accept(item, text: &promptText) { runBuiltin(cmd) }
                 } onViewInstructions: { path in NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
                 QueuedMessagesView(queue: queued, threadId: store.selectedThreadId, isWorking: isWorking,
-                    onEdit: { m in promptText = m.text; pendingAttachments = m.attachments },
+                    onEdit: { _ in showQueuedEdit() },
                     onSendNow: { m in Task { await queued.sendNow(m.id, store: store, isWorking: isWorking) } })
                 // Rangée de puces : envois en cours et pièces prêtes (MacAttachmentTray.swift).
                 MacAttachmentChipRow(attachments: pendingAttachments, store: store) { a in
@@ -2830,7 +2809,7 @@ struct FondationMacRootView: View {
 
             SavedDictationLine(draftKey: draftKey)
             MacOutboxLines(store: store, onEdit: { m in if MessageOutbox.shared.take(m.id, into: draftKey) != nil { restoreUnsent(m.text, m.attachments ?? []) } }) { tid in
-                if let r = MessageOutbox.shared.takeRejected(tid, into: draftKey) { restoreUnsent(r.text, r.attachments) }
+                if let r = MessageOutbox.shared.takeRejected(tid, into: draftKey) { restoreUnsent(r.text, r.attachments); MacThreadCommand.tell(r) }
             }
             DictationConnectionLine(dictation.session).padding(.horizontal, 16).padding(.top, 10)
             TextField(cx.visibleSuggestion(store: store, text: promptText) == nil ? PendingQuestion.placeholder(store, fallback: ThreadStatusLine.composerPlaceholder(store.selectedThread) ?? (UIMode.isAdvanced ? "Ask anything. @ files, $ skills, / commands" : "Ask anything. @ files, / commands")) : "", text: promptBinding, axis: .vertical)
@@ -2843,7 +2822,7 @@ struct FondationMacRootView: View {
                     // The menu takes Return only when it has an entry to accept. With no match (an
                     // unknown "/echo hi"), Return used to do nothing at all: the message is sent as typed.
                     if triggers.isOpen && triggers.highlightedItem != nil { return }
-                    if PendingQuestion.submit(store, text: &promptText) { return }
+                    if submitAnswer() { return }
                     if sendShortcut == "cmdEnter" { ComposerCaret.insertNewline(into: promptBinding) } else { submitPrompt() }
                 }
                 .composerTriggerKeys(triggers, text: promptBinding, onBuiltin: runBuiltin)
@@ -2905,16 +2884,16 @@ struct FondationMacRootView: View {
                     DictationMicButton(controller: dictation, onWillStart: {
                         dictation.baseURL = store.baseURL // moteurs Whisper local et cloud du démon
                         dictation.projectId = store.shell?.activeThreads.first { $0.id == store.selectedThreadId }?.projectId ?? draftProject?.id
-                        dictationBase = promptText.isEmpty ? "" : promptText + " "
-                        dictationKey = draftKey; dictation.originKey = draftKey; dictation.originLabel = store.selectedThread?.title ?? "New chat"
+                        dictationField = DictationField(promptText)
+                        dictationKey = composerKey; dictation.originKey = draftKey; dictation.originLabel = store.selectedThread?.title ?? "New chat"
                         // "Esc discards" : le composer revient au texte d'avant la dictée.
-                        dictation.onDiscard = { writeDictation(dictationBase.hasSuffix(" ") ? String(dictationBase.dropLast()) : dictationBase) }
-                    }) { t in writeDictation(dictationBase + t) }
+                        dictation.onDiscard = { editDraft(dictationKey) { dictationField.discard(from: $0) } }
+                    }) { t in editDraft(dictationKey) { dictationField.write(t, over: $0) } } // what was typed since stays (#16)
                         .keyboardShortcut("d", modifiers: [.command, .shift])
 
                     if PendingQuestion.current(store) != nil {
                         if let title = PendingQuestion.submitTitle(store, text: promptText) {
-                            ComposerSubmitAnswerButton(title: title, enabled: PendingQuestion.canSubmit(store, text: promptText)) { PendingQuestion.submit(store, text: &promptText) }
+                            ComposerSubmitAnswerButton(title: title, enabled: PendingQuestion.canSubmit(store, text: promptText)) { submitAnswer() }
                         }
                     } else if isWorking || store.selectedThread?.waitsOnApproval == true, let tid = store.selectedThreadId, promptText.isEmpty {
                         Button { banners.stopRequestedAt[tid] = Date(); Task { await store.cancelRun(threadId: tid) } } label: {
@@ -2947,7 +2926,7 @@ struct FondationMacRootView: View {
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(!sendable)
                         .help(cx.sendHelp(store: store))
-                        .accessibilityLabel(cx.sendLabel(store: store, editingQueued: queued.editing != nil,
+                        .accessibilityLabel(cx.sendLabel(store: store, editingQueued: queued.editing(in: store.selectedThreadId) != nil,
                                                           followUp: store.followUpSetting == FollowUpSettingValue.ask ? followUp : store.followUpSetting))
                         .accessibilityIdentifier("fd.composer.send")
                         ComposerKeySendRegistrar(cx: cx) { opt in cx.routeSend(store: store, canSend: !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty), sendShortcut: sendShortcut, forceNewThread: opt, forceCommand: true, setText: { promptText = $0 }, submit: submitPrompt) }
@@ -2965,7 +2944,8 @@ struct FondationMacRootView: View {
             }
         }
         // File d'attente tenue par fondationd : relue au changement de thread, de compteur ou d'état du tour.
-        .task(id: "\(store.selectedThreadId ?? "")|\(store.selectedThread?.queuedTurns ?? 0)|\(isWorking)") {
+        .onChange(of: queued.editing?.id) { old, new in if let old, new == nil { queuedEditEnded(old) } }
+        .task(id: "\(store.selectedThreadId ?? "")|\(store.selectedThread?.queuedTurns ?? 0)|\(isWorking)|\(TurnQueueChanges.shared.revision(store.selectedThreadId))") {
             queued.attach(store)
             if let tid = store.selectedThreadId { await queued.refresh(threadId: tid) }
         }
@@ -2976,7 +2956,7 @@ struct FondationMacRootView: View {
             onSelect: { item in if let cmd = triggers.accept(item, text: &promptText) { runBuiltin(cmd) } },
             onViewInstructions: { path in NSWorkspace.shared.open(URL(fileURLWithPath: path)) },
             queue: queued, threadId: store.selectedThreadId, isWorking: isWorking,
-            onEditQueued: { m in promptText = m.text; pendingAttachments = m.attachments },
+            onEditQueued: { _ in showQueuedEdit() },
             onSendQueued: { m in Task { await queued.sendNow(m.id, store: store, isWorking: isWorking) } },
             stash: stash,
             onRestore: { s in
@@ -3840,8 +3820,8 @@ struct FondationMacRootView: View {
     private func shellThreadChanged(from old: String?, to new: String?) {
         // Chaque thread garde son texte et ses pièces jointes non envoyés.
         if old != new {
-            keepDraft(old ?? ComposerDraftStore.newThreadKey)
-            loadDraft(new ?? ComposerDraftStore.newThreadKey)
+            keepDraft(composerKey(old))
+            loadDraft(composerKey(new))
         }
         if let new, let b = store.shell?.activeThreads.first(where: { $0.id == new })?.branch, banners.threadBranch[new] == nil {
             banners.threadBranch[new] = b
@@ -3849,31 +3829,49 @@ struct FondationMacRootView: View {
         headerRenaming = false
     }
 
-    /// Texte dicté : dans le composer si le thread d'origine est toujours ouvert, sinon dans le
-    /// brouillon de ce thread (jamais dans le thread ouvert entre-temps).
-    private func writeDictation(_ text: String) { editDraft(dictationKey) { _ in text } }
     private var draftKey: String { store.selectedThreadId ?? ComposerDraftStore.newThreadKey }
+    private var composerKey: String { composerKey(store.selectedThreadId) }
+    /// What the field of this chat holds: its draft, or the queued message edited in it (#16).
+    private func composerKey(_ chat: String?) -> String {
+        ComposerDraftStore.composerKey(chat: chat ?? ComposerDraftStore.newThreadKey, editing: queued.editing.map { ($0.threadId, $0.id) })
+    }
 
+    /// Texte d'un brouillon : dans le composer si son chat est ouvert, sinon dans le brouillon gardé (jamais dans le chat ouvert entre-temps).
     private func editDraft(_ key: String, _ change: (String) -> String) {
-        if key == draftKey { promptText = change(promptText); return }
+        if key == composerKey { promptText = change(promptText); return }
         ComposerDraftStore.shared.edit(key, projectId: key == ComposerDraftStore.newThreadKey ? draftProjectId : nil, change)
     }
 
     /// The text and files not sent, kept on this Mac as they change (#16). Not while the person speaks: the
-    /// words still move, and the audio is in the journal. Not the text of a queued message being edited.
+    /// words still move, and the audio is in the journal.
     private func keepDraft(_ of: String? = nil) {
-        let key = of ?? draftKey
-        guard key == shownDraftKey, queued.editing == nil, of != nil || dictationKey != key || !(dictation.isRecording || dictation.isBusy) else { return }
+        let key = of ?? composerKey
+        guard key == shownDraftKey, of != nil || dictationKey != key || !(dictation.isRecording || dictation.isBusy) else { return }
         ComposerDraftStore.shared.save(key, .init(text: promptText, attachments: pendingAttachments,
                                                   projectId: key == ComposerDraftStore.newThreadKey ? draftProjectId : nil))
     }
 
     private func loadDraft(_ key: String) {
         shownDraftKey = key
-        let d = ComposerDraftStore.shared.draft(key)
+        let edited = queued.editing.flatMap { ComposerDraftStore.editKey($0.id) == key ? ComposerDraftStore.Draft(text: $0.text, attachments: $0.attachments) : nil }
+        let d = ComposerDraftStore.shared.draft(key) ?? edited
         promptText = d?.text ?? ""
         pendingAttachments = d?.attachments ?? []
         if key == ComposerDraftStore.newThreadKey, let p = d?.projectId { draftProjectId = p }
+    }
+
+    /// "Edit" on a queued message: the draft of the chat is kept first, the edit takes the field.
+    private func showQueuedEdit() {
+        if let shownDraftKey { keepDraft(shownDraftKey) }
+        loadDraft(composerKey)
+    }
+
+    /// Saved, cancelled, removed or started: the draft of the chat is back in the field.
+    private func queuedEditEnded(_ runId: String) {
+        let key = ComposerDraftStore.editKey(runId), shown = shownDraftKey == key
+        if shown { keepDraft(key) }
+        queued.closeEdit(runId)
+        if shown { loadDraft(composerKey) }
     }
 
     private func discardDraft() {
@@ -3934,7 +3932,7 @@ struct FondationMacRootView: View {
             Task { await queued.sendNow(first.id, store: store, isWorking: working) }
         case "thread.editQueuedMessage":
             guard promptText.isEmpty, let last = queued.messages(for: store.selectedThreadId).last, let e = queued.beginEdit(last.id) else { return false }
-            promptText = e.text; pendingAttachments = e.attachments
+            _ = e; showQueuedEdit()
         case "sidebar.toggle": showSidebar.toggle()
         case "rightPanel.toggle": setRightPanel(!showRightPanel)
         case "rightPanel.toggleMaximized":
@@ -4275,77 +4273,77 @@ struct FondationMacRootView: View {
         if let committed = ComposerCaret.committedComposerText() { promptText = committed } // only text the user committed
         let trimmed = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !pendingAttachments.isEmpty || !cx.citations.isEmpty else { return }
-        // Sent while dictating: the take ends first, its last words in the field, then the message leaves. The
-        // final text never comes back in an emptied field (#16).
-        if dictationKey == draftKey, dictation.isRecording || dictation.isBusy {
-            let key = draftKey
-            dictation.stop()
-            Task {
-                for _ in 0..<250 where dictation.isRecording || dictation.isBusy { try? await Task.sleep(for: .milliseconds(100)) }
-                if key == draftKey { submitPrompt() }
-            }
-            return
-        }
-        if cx.interceptSend(store: store, text: promptText, resume: { submitPrompt() }) { return }
+        let builtin = ComposerBuiltinCommand.parse(trimmed)?.0, edit = queued.editing(in: store.selectedThreadId)
+        let approval = store.selectedThread.map { ApprovalRedirect.applies(to: $0) } == true
+        let message = edit == nil && !approval ? store.selectedThreadId.map { threadMessage($0, text: "") } : nil
+        if afterDictation(message, { submitPrompt() }) { return }
+        // The outbox carries a message through a cut and a quit. Only what it does not carry waits here (#16).
+        if edit != nil || builtin == .side || builtin == .btw || MacThreadCommand.all.contains(trimmed),
+           cx.interceptSend(store: store, text: promptText, resume: { submitPrompt() }) { return }
 
-        if queued.editing != nil {
-            queued.commitEdit(text: promptText, attachments: pendingAttachments)
-            promptText = ""; pendingAttachments = []; return
+        if let edit {
+            queued.commitEdit(text: promptText, attachments: pendingAttachments) { editDraft($0, $1) }
+            queuedEditEnded(edit.id); return
         }
         if let (cmd, arg) = ComposerBuiltinCommand.parse(trimmed), cmd == .side || cmd == .btw {
-            promptText = ""
-            open(.sideChat)
-            if !arg.isEmpty, let pid = store.activeProject?.id, let parent = store.selectedThreadId {
-                Task {
-                    let tid = await store.createThread(projectId: pid, title: String(arg.prefix(48)), isSideChat: true, parentThreadId: parent)
-                    await store.sendTurn(text: arg, threadId: tid)
-                }
-            }
+            promptText = ""; open(.sideChat)
+            if !arg.isEmpty { MacThreadCommand.side(arg, typed: trimmed, store: store) }
             return
         }
-        if let t = store.selectedThread, ApprovalRedirect.applies(to: t) {
+        if approval, let tid = store.selectedThreadId {
             guard ApprovalRedirect.accepts(pendingAttachments) else { return }
-            let msg = cx.applyReply(promptText)
+            var m = OutboxMessage(threadId: tid, text: cx.applyReply(promptText))
+            m.route = .decline
+            MacMessageSend.send(m, store: store, from: draftKey)
             promptText = ""
-            Task { if !(await store.steerRun(threadId: t.id, text: msg, declinePending: true)) { restoreUnsent(msg, []) } }
             return
         }
         // Local slash shortcuts. During a turn they are text for the agent, as any follow-up.
         let working = store.selectedThread?.runState.isWorking == true, command = working ? "" : trimmed
-        if command == "/compact", let tid = store.selectedThreadId {
+        if MacThreadCommand.all.contains(command), let tid = store.selectedThreadId {
             promptText = ""
-            Task { await store.compactThread(tid) }
-            return
-        }
-        if command == "/fork", let tid = store.selectedThreadId {
-            promptText = ""
-            Task { await store.forkThread(tid) }
-            return
-        }
-        if command == "/settle", let tid = store.selectedThreadId {
-            promptText = ""
-            if isBotHomeThread(tid) { settle([tid]); return }
-            Task { await store.settleThread(tid, settled: true) }
+            if command == "/settle", isBotHomeThread(tid) { settle([tid]) } else { MacThreadCommand.run(command, on: tid, store: store) }
             return
         }
 
         if store.selectedThreadId == nil { MacFrameProbe.mark("home-first-message") } // the step starts at the Return (issue #26)
         guard let tid = store.selectedThreadId else { submitNewChat(cx.applyReply(promptText)); return }
-        // Le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread.
-        let send = ComposerSendTarget.resolve(
-            threadProvider: store.selectedThread?.providerInstanceId, pickedModel: modelId ?? selectedModel,
-            pickedExplicitly: modelPickedFor == tid, providers: store.providers, draftProvider: selectedProvider)
-        // Avec « ⌘ + Enter » pour envoyer, l'inverse pour un message est ⌘ + Shift + Enter.
-        let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
-        let alt = sendShortcut == "cmdEnter" ? flags.contains([.command, .shift]) : flags.contains(.command)
-        var m = outboxMessage(threadId: tid, text: cx.applyReply(promptText), send: send)
-        m.followUp = MacFollowUpMode.requested(setting: store.followUpSetting, localPref: followUp, alternate: working && alt)
+        let m = threadMessage(tid, text: cx.applyReply(promptText))
         // On this Mac first, then the field empties (#16).
         MacMessageSend.send(m, store: store, from: draftKey) { [store, cx] in
             if working { await store.migrateFollowUpSettingIfNeeded(oldKey: Pref.followUpBehavior) }
             else { await cx.compactFirstIfNeeded(store: store, threadId: tid) }
         }
         promptText = ""; pendingAttachments = []
+    }
+
+    /// Sent while dictating: the take ends first, then `next` runs. In a chat left meanwhile, `message` leaves (#16).
+    private func afterDictation(_ message: OutboxMessage?, _ next: @escaping () -> Void) -> Bool {
+        let key = composerKey
+        guard dictationKey == key, dictation.isRecording || dictation.isBusy else { return false }
+        Task {
+            await MacSendAfterDictation.end(dictation)
+            if key == composerKey { next() } else { MacSendAfterDictation.finish(key, message: message, store: store, cx: cx) }
+        }
+        return true
+    }
+
+    /// The text answers the question on screen, if there is one.
+    @discardableResult
+    private func submitAnswer() -> Bool {
+        guard PendingQuestion.current(store) != nil else { return false }
+        if afterDictation(nil, { submitAnswer() }) { return true }
+        return PendingQuestion.submit(store, text: &promptText)
+    }
+
+    private func threadMessage(_ tid: String, text: String) -> OutboxMessage {
+        // Le provider du thread gagne, sauf modèle choisi par l'utilisateur pour ce thread.
+        let send = ComposerSendTarget.resolve(
+            threadProvider: store.selectedThread?.providerInstanceId, pickedModel: modelId ?? selectedModel,
+            pickedExplicitly: modelPickedFor == tid, providers: store.providers, draftProvider: selectedProvider)
+        var m = outboxMessage(threadId: tid, text: text, send: send)
+        m.followUp = MacFollowUpMode.requested(setting: store.followUpSetting, localPref: followUp, alternate: store.selectedThread?.runState.isWorking == true && MacThreadCommand.alternate(sendShortcut))
+        return m
     }
 
     private func outboxMessage(threadId: String, text: String, send: ComposerSendTarget.Target) -> OutboxMessage {

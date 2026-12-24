@@ -22,3 +22,24 @@ steps:
   - sleep: 4000
   - check: { daemon: "count(items where kind=='user_message') == 1", blocking: true }
   - mac: { screenshot: "DR2-delivered-once" }
+  # The host does not answer: the message goes to the outbox, survives a change of chat, and leaves by itself.
+  - daemon: { create_thread: { title: "DR2 other ${uid}" }, as: other }
+  - set: { thread: "${kept}" }
+  - mac: { visible: "fd.sidebar.thread.${other}", timeout_ms: 10000 }
+  - daemon: { freeze: true }
+  - sleep: 15000
+  - mac: { type: "fd.composer.field", text: "/echo away ${uid}" }
+  - mac: { key: "return" }
+  - sleep: 1500
+  - mac: { screenshot: "DR2-sent-while-away" }
+  - mac: { value: "fd.composer.field", equals: "", timeout_ms: 2000 }
+  - mac: { tap: "fd.sidebar.thread.${other}" }
+  - sleep: 1500
+  - daemon: { freeze: false }
+  - wait: { daemon: "count(items where kind=='user_message') == 2", timeout_ms: 60000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 30000 }
+  - sleep: 4000
+  - check: { daemon: "count(items where kind=='user_message') == 2", blocking: true }
+  - mac: { tap: "fd.sidebar.thread.${kept}" }
+  - sleep: 1500
+  - mac: { screenshot: "DR2-away-delivered-once" }

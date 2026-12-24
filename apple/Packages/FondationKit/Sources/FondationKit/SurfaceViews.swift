@@ -4072,6 +4072,7 @@ public struct SideChatView: View {
     @State private var attachments: [AssetRef] = []
     @State private var pickingFile = false
     @State private var uploading = false
+    @State private var unsent: SideChatMessage? // not taken by the host: its text is back in the field (#16)
 
     public init(store: FondationStoreViewModel, onClose: @escaping () -> Void = {}, onAddToChat: ((String) -> Void)? = nil,
                 onOpenInMainView: ((ThreadSummary) -> Void)? = nil) {
@@ -4190,6 +4191,11 @@ public struct SideChatView: View {
                 .foregroundStyle(FStyle.textStrong(scheme))
                 .lineLimit(1...6)
                 .onSubmit { send() }
+            if let failure = unsent?.failure {
+                Label("Not sent. \(failure)", systemImage: "exclamationmark.circle.fill")
+                    .textFont(12).foregroundStyle(FStyle.stop).lineLimit(1).help(failure)
+                    .accessibilityIdentifier("fd.sidechat.failure")
+            }
             if !attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -4268,20 +4274,14 @@ public struct SideChatView: View {
         guard !msg.isEmpty || !files.isEmpty else { return }
         sidePrompt = ""
         attachments = []
+        let last = unsent, m = SideChatMessage(text: msg, files: files, parent: store.selectedThreadId, project: store.activeProject?.id,
+                                               provider: store.settings?.defaultProviderInstanceId ?? "claude-default")
+        unsent = nil
         Task {
-            var tid = store.sideChatThreadId
-            if tid == nil, let pid = store.activeProject?.id {
-                tid = await store.createThread(
-                    projectId: pid,
-                    title: String((msg.isEmpty ? files.first?.filename ?? "Side chat" : msg).prefix(48)),
-                    provider: store.settings?.defaultProviderInstanceId ?? "claude-default",
-                    isSideChat: true,
-                    parentThreadId: store.selectedThreadId
-                )
-            }
-            if let tid {
-                await store.sendTurn(text: msg, threadId: tid, attachments: files)
-            }
+            unsent = await store.sendSideChat(m, last: last)
+            guard unsent != nil else { return }
+            sidePrompt = [msg, sidePrompt].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            attachments = files + attachments.filter { !files.contains($0) }
         }
     }
 }

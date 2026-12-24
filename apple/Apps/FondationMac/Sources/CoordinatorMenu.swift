@@ -28,9 +28,6 @@ enum CoordinatorMenu {
         if let checking { toasts.dismiss(checking) }
         if ok {
             _ = toasts.show(.success, CoordinatorMode.confirmation(on))
-        } else if let failure = store.actionFailure {
-            _ = toasts.show(.error, failure.title, description: failure.message, duration: 10)
-            store.dismissActionFailure()
-        }
+        } // a failure shows in the window (MacActionFailureToast)
     }
 }

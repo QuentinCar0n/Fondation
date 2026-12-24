@@ -12,6 +12,8 @@ struct MessageOutboxTests {
         var isConnected = true
         var outboxEnvironment: String? = "mac-1"
         var working: Set<String> = []
+        /// Chats with a turn on the daemon, whatever the lists of the device say (`working`): a second turn is refused.
+        var busy: Set<String>?
         /// Statuses of the next answers. 0 with `lost`: the daemon took it, its answer did not come back.
         var answers: [Int] = []
         var lost = false
@@ -28,8 +30,12 @@ struct MessageOutboxTests {
         }
 
         func outboxSend(_ m: OutboxMessage) async -> OutboxReply {
+            if let b = busy, m.route == .turn {
+                if b.contains(m.threadId) { tries += 1; return OutboxReply(status: 400, failure: "thread is busy (state=running)", busy: true) }
+                busy?.insert(m.threadId)
+            }
             // A follow-up and a turn do not share their key on the daemon.
-            await answer("\(m.route.map { "\($0)" } ?? "")\(m.idempotencyKey ?? "")") { self.ran.append((m.threadId, m.text, m.route)) }
+            return await answer("\(m.route.map { "\($0)" } ?? "")\(m.idempotencyKey ?? "")") { self.ran.append((m.threadId, m.text, m.route)) }
         }
 
         private func answer(_ key: String, _ take: () -> Void) async -> OutboxReply {
@@ -66,6 +72,38 @@ struct MessageOutboxTests {
         await box.run("A", host: host)
         #expect(host.ran.map(\.text) == ["one", "two"])
         #expect(box.messages.isEmpty && open().messages.isEmpty)
+    }
+
+    /// Two messages wait in a chat that is not open: the first one starts a turn, and the lists of the device
+    /// still say that nothing runs there.
+    @Test func theSecondWaitingMessageGoesBehindTheFirst() async {
+        host.busy = []
+        let box = open()
+        box.enqueue(threadId: "A", text: "one", provider: nil, model: nil)
+        box.enqueue(threadId: "A", text: "two", provider: nil, model: nil)
+        await box.flush(host: host)
+        #expect(host.ran.map(\.text) == ["one", "two"])
+        #expect(host.ran.map(\.way) == [.turn, .followUp("auto")])
+        #expect(host.tries == 2 && box.messages.isEmpty && box.rejected.isEmpty)
+    }
+
+    /// The chat got a turn from another device, or stopped on a question, while the message waited.
+    @Test func aWaitingMessageGoesBehindATurnTheListsDoNotShow() async {
+        host.busy = ["A"]
+        let box = open()
+        box.enqueue(threadId: "A", text: "one", provider: nil, model: nil)
+        await box.flush(host: host)
+        #expect(host.ran.map(\.way) == [.followUp("auto")])
+        #expect(box.messages.isEmpty && box.rejected.isEmpty)
+    }
+
+    /// Another provider: the daemon holds the turn with its provider, a follow-up would refuse it.
+    @Test func aSecondMessageForAnotherProviderStaysATurn() async {
+        let box = open()
+        box.enqueue(threadId: "A", text: "one", provider: "claude", model: nil)
+        box.enqueue(threadId: "A", text: "two", provider: "codex", model: nil)
+        await box.flush(host: host)
+        #expect(host.ran.map(\.way) == [.turn, .turn])
     }
 
     @Test func killedBeforeTheSendItLeavesAtTheNextLaunch() async {
@@ -169,19 +207,59 @@ struct MessageOutboxTests {
         #expect(host.created == [m.threadId] && host.ran.map(\.text) == ["first", "second"])
     }
 
-    @Test func aHostErrorOnAFreshSendAsksForARetryAndAWaitingOneKeepsWaiting() async {
+    @Test func aHostErrorOnAFreshSendAsksForARetry() async {
+        let box = open()
+        box.add(OutboxMessage(threadId: "A", text: "x"))
+        host.answers = [500]
+        await box.run("A", host: host)
+        #expect(box.messages.map(\.sendState) == [.failed])
+        host.answers = [500]
+        await box.retry(box.messages[0].id, host: host)
+        #expect(box.messages.map(\.sendState) == [.failed])
+    }
+
+    /// "Will send when connected" is false once the host answers: after a few errors the message says why.
+    @Test func aWaitingMessageTheHostKeepsFailingSaysSo() async {
+        let box = open()
+        box.enqueue(threadId: "B", text: "y", provider: nil, model: nil, runtimeMode: "auto")
+        host.answers = [500, 429, 500]
+        await box.flush(host: host)
+        await box.flush(host: host)
+        #expect(box.messages.map(\.sendState) == [.queued])
+        await box.flush(host: host)
+        #expect(box.messages.map(\.sendState) == [.failed])
+        #expect(box.messages.first?.failure == "No 500")
+        await box.retry(box.messages[0].id, host: host)
+        #expect(box.messages.isEmpty && host.ran.count == 1)
+    }
+
+    /// The Mac shows the lines of the outbox, and the lists a mark, while a chat holds text that did not leave.
+    @Test func aChatHoldsUnsentTextUntilItLeavesOrIsTakenBack() async {
+        let box = open()
+        box.add(OutboxMessage(threadId: "A", text: "x"))
+        #expect(!box.holdsUnsent("A"), "on its way")
+        host.answers = [500]
+        await box.run("A", host: host)
+        #expect(box.holdsUnsent("A") && !box.holdsUnsent("B"))
+        await box.retry(box.messages[0].id, host: host)
+        #expect(!box.holdsUnsent("A"))
+        box.add(OutboxMessage(threadId: "A", text: "y"))
+        host.answers = [409]
+        await box.run("A", host: host)
+        #expect(box.holdsUnsent("A"))
+        _ = box.takeRejected("A")
+        #expect(!box.holdsUnsent("A"))
+    }
+
+    /// The host restarts (503): a message just sent waits and leaves by itself.
+    @Test func aMessageSentDuringARestartOfTheHostWaits() async {
         let box = open()
         box.add(OutboxMessage(threadId: "A", text: "x"))
         host.answers = [503]
         await box.run("A", host: host)
-        #expect(box.messages.map(\.sendState) == [.failed])
-        host.answers = [503]
-        await box.retry(box.messages[0].id, host: host)
-        #expect(box.messages.map(\.sendState) == [.failed])
-        box.enqueue(threadId: "B", text: "y", provider: nil, model: nil, runtimeMode: "auto")
-        host.answers = [503]
+        #expect(box.messages.map(\.sendState) == [.queued])
         await box.flush(host: host)
-        #expect(box.messages.last?.sendState == .queued)
+        #expect(box.messages.isEmpty && host.ran.count == 1)
     }
 
     /// Sent during a running turn, files included: the follow-up choice travels with the message (#11).

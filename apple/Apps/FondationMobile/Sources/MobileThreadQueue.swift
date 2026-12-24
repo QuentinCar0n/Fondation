@@ -211,7 +211,7 @@ struct MobileThreadQueueSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationBackground(MStyle.card)
-        .task { await reload() }
+        .task(id: TurnQueueChanges.shared.revision(threadId)) { await reload() } // edited or moved on another device (#16)
         .alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(failure?.message ?? "") }

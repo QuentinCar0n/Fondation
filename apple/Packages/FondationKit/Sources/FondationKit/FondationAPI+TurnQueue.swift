@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 // File d'attente des messages d'un thread, routes du module
 // crates/fondation-remote/src/turn_queue.rs : liste, retrait, édition, réordonnancement, "Send now".
@@ -112,6 +113,25 @@ public enum TurnQueueMoves {
             Move(id: "moveUp", title: "Move up", beforeRunId: up, enabled: index > 0),
             Move(id: "moveDown", title: "Move down", beforeRunId: down, enabled: index < queue.count - 1),
         ]
+    }
+}
+
+/// The daemon tells every device when the queue of a chat changed. An edit or a move leaves the number of
+/// messages as it was: the screens that show a queue read it again when this number goes up (#16).
+@MainActor
+@Observable
+public final class TurnQueueChanges {
+    public static let shared = TurnQueueChanges()
+    private var counts: [String: Int] = [:]
+
+    public init() {}
+
+    public func revision(_ threadId: String?) -> Int { threadId.flatMap { counts[$0] } ?? 0 }
+
+    /// `event`: a `thread_upserted`. A chat with nothing queued has nothing to read again.
+    func note(_ event: [String: Any]) {
+        guard let id = event["id"] as? String, let n = (event["queued_turns"] as? NSNumber)?.intValue, n > 0 else { return }
+        counts[id, default: 0] += 1
     }
 }
 

@@ -773,7 +773,7 @@ public final class FondationStoreViewModel {
                 let settled = eventTouchesSettled(evType, ev)
                 // Perf: another thread's run state change does not reload the open thread and its diff.
                 let shown = evType != "thread_upserted" || Self.eventShowsThread(ev, selectedThreadId, sideChatThreadId)
-                if evType == "thread_upserted" { applyStreamedThread(ev) }
+                if evType == "thread_upserted" { applyStreamedThread(ev); TurnQueueChanges.shared.note(ev) }
                 requestRefresh {
                     $0.shell = true
                     if shown {
@@ -1176,7 +1176,7 @@ public final class FondationStoreViewModel {
         // without the route keeps the paths below.
         var followUp: String?
         switch route {
-        case .turn: break
+        case .turn, .decline: break
         case .followUp(let mode): followUp = mode
         case nil: followUp = targetThread?.runState.isWorking == true && !switchesProvider ? "auto" : nil
         }

@@ -918,6 +918,8 @@ final class QueuedMessagesStore {
     private(set) var queues: [String: [QueuedMessage]] = [:]
     /// Message en cours d'édition dans le composer ("Editing in the composer" / "Cancel").
     private(set) var editing: QueuedMessage?
+    /// The message that left while it was edited: its edit goes to the draft of its chat (#16).
+    private(set) var startedWhileEdited: QueuedMessage?
     /// `isHeld` : file en pause après un arrêt, un échec ou une limite d'usage.
     private(set) var held: Set<String> = []
     /// Dernière erreur de "Resume queue".
@@ -944,6 +946,9 @@ final class QueuedMessagesStore {
         return queues[threadId] ?? []
     }
 
+    /// An edit belongs to the chat of its message: another chat opened meanwhile sends its own message (#16).
+    func editing(in threadId: String?) -> QueuedMessage? { editing?.threadId == threadId ? editing : nil }
+
     func isHeld(_ threadId: String?) -> Bool { threadId.map(held.contains) ?? false }
 
     /// Relit la file du thread dans le daemon (changement de thread, de compteur ou d'état du tour).
@@ -955,7 +960,7 @@ final class QueuedMessagesStore {
         }
         if queues[threadId] != list { queues[threadId] = list.isEmpty ? nil : list }
         if q.isHeld { held.insert(threadId) } else { held.remove(threadId) }
-        if let e = editing, e.threadId == threadId, !list.contains(where: { $0.id == e.id }) { editing = nil }
+        if let e = editing, e.threadId == threadId, !list.contains(where: { $0.id == e.id }) { startedWhileEdited = e; editing = nil }
     }
 
     func enqueue(threadId: String, text: String, attachments: [AssetRef] = []) {
@@ -1002,7 +1007,8 @@ final class QueuedMessagesStore {
 
     /// Valide l'édition (envoi du composer pendant l'édition) : le message garde sa place.
     /// Les pièces jointes ne peuvent qu'être retirées (le daemon garde celles qu'on lui renvoie).
-    func commitEdit(text: String, attachments: [AssetRef]? = nil) {
+    /// `giveBack` changes the draft of a chat: the host kept the old text, the edit goes back there (#16).
+    func commitEdit(text: String, attachments: [AssetRef]? = nil, giveBack: @escaping (String, (String) -> String) -> Void) {
         guard let e = editing else { return }
         editing = nil
         let keep = (attachments ?? e.attachments).filter { a in e.attachments.contains { $0.hashBlake3 == a.hashBlake3 } }
@@ -1014,12 +1020,24 @@ final class QueuedMessagesStore {
         }
         guard let store, !ephemeral else { return }
         Task {
-            _ = await store.editQueuedTurn(threadId: e.threadId, runId: e.id, text: text, keepAttachments: keep)
+            if !(await store.editQueuedTurn(threadId: e.threadId, runId: e.id, text: text, keepAttachments: keep)) {
+                giveBack(e.threadId) { [text, $0].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+                ToastCenter.shared.show(.error, "Queued message not updated", description: "Your edit is in the composer.")
+            }
             await refresh(threadId: e.threadId)
         }
     }
 
     func cancelEdit() { editing = nil }
+
+    /// The edit is over. Its message started meanwhile: the words go to the draft of the chat, else nothing stays.
+    func closeEdit(_ runId: String) {
+        guard let m = startedWhileEdited, m.id == runId else { ComposerDraftStore.shared.dropEdit(runId); return }
+        startedWhileEdited = nil
+        if ComposerDraftStore.shared.giveBackEdit(runId, original: m.text, to: m.threadId) {
+            ToastCenter.shared.show(.info, "This message already started", description: "Your edit is in the composer.")
+        }
+    }
 
     /// "Send now" : tour immédiat si le thread est au repos, sinon réorientation du tour en cours (daemon).
     func sendNow(_ id: String, store: FondationStoreViewModel, isWorking: Bool) async {

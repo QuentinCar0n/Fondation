@@ -91,6 +91,27 @@ final class ComposerExtras {
         return Self.quoted(q) + "\n\n" + out
     }
 
+    /// Quotes of the chats not on screen: a quote goes out with the next message of its own chat (#16).
+    @ObservationIgnored private var parkedQuotes: [String: (reply: String?, citations: [ComposerCitation])] = [:]
+    @ObservationIgnored private var quotesKey: String?
+
+    /// Another chat is on screen. Called by each composer of the window: the second call changes nothing.
+    func showQuotes(of key: String, leaving old: String) {
+        guard quotesKey ?? old != key else { return }
+        parkedQuotes[quotesKey ?? old] = (replyQuote, citations)
+        quotesKey = key
+        (replyQuote, citations) = parkedQuotes.removeValue(forKey: key) ?? (nil, [])
+    }
+
+    /// The quotes of a chat left before its message went out, in front of `text`.
+    func applyParkedQuotes(of key: String, to text: String) -> String {
+        guard let parked = parkedQuotes.removeValue(forKey: key) else { return text }
+        let shown = (replyQuote, citations, triage)
+        (replyQuote, citations, triage) = (parked.reply, parked.citations, false)
+        defer { (replyQuote, citations, triage) = shown }
+        return applyReply(text)
+    }
+
     /// Envoi du composer visible (⌘Entrée de l'éditeur de commentaire de citation).
     func sendNow() { keySend?(false) }
     /// "Start in background" : revenir au brouillon dès que le thread est créé.
@@ -252,7 +273,7 @@ final class ComposerExtras {
     /// Libellé accessible du bouton d'envoi.
     func sendLabel(store: FondationStoreViewModel, editingQueued: Bool, followUp: String) -> String {
         let working = store.selectedThread?.runState.isWorking == true
-        if !store.isConnected { return heldText != nil ? "Sending when ready" : "Environment disconnected" }
+        if heldText != nil { return "Sending when ready" }
         if isPaused(store) && !editingQueued { return "Resume chat" }
         if editingQueued { return "Update queued message" }
         if compactsBeforeSend(store) { return "Compact and send" }
@@ -377,10 +398,13 @@ struct ComposerShell<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @UIModeSetting private var uiMode
 
+    /// "Not sent" and its Retry are in the full field: a chat that holds such a message keeps it (#16).
+    private var holdsUnsent: Bool { store.selectedThreadId.map { MessageOutbox.shared.holdsUnsent($0) } ?? false }
+
     /// `max-sm` : 640 pt.
     private var collapsed: Bool {
         // A usage limit sits at the top of the full field: a paused chat keeps it.
-        width < 640 && !cx.expanded && !cx.isPaused(store) && !prompt.contains(" ") && !prompt.contains("\n") && cx.heldText == nil
+        width < 640 && !cx.expanded && !cx.isPaused(store) && !holdsUnsent && !prompt.contains(" ") && !prompt.contains("\n") && cx.heldText == nil
     }
 
     var body: some View {
@@ -398,7 +422,7 @@ struct ComposerShell<Content: View>: View {
                     onAskSide: {
                         guard let sel = cx.consumeSelection() else { return }
                         // "/side" ouvre la discussion latérale à l'envoi, avec la citation.
-                        prompt = "/side " + ComposerExtras.quoted(sel) + "\n\n"
+                        prompt = "/side " + ComposerExtras.quoted(sel) + "\n\n" + prompt // what was typed stays (#16)
                         cx.expanded = true
                     })
             }
@@ -438,7 +462,8 @@ struct ComposerShell<Content: View>: View {
             cx.cancelHeld()
             return .handled
         }
-        .onChange(of: store.selectedThreadId) { _, new in
+        .onChange(of: store.selectedThreadId) { old, new in
+            cx.showQuotes(of: new ?? ComposerDraftStore.newThreadKey, leaving: old ?? ComposerDraftStore.newThreadKey)
             if new != nil { cx.triage = false }
             cx.keepFullHistory = false
             if width < 640 { cx.expanded = false }
@@ -1960,20 +1985,22 @@ enum PendingQuestion {
         let value = typed.isEmpty ? (m.optionAnswer(q) ?? "") : typed
         guard !value.isEmpty, !m.responding else { return true }
         text = ""
-        answer(store, requestId: rid, threadId: q.threadId, value: value)
+        answer(store, requestId: rid, threadId: q.threadId, value: value, typed: !typed.isEmpty)
         return true
     }
 
     /// Sends the answer to the question's own thread (the chat shown may change during the 200 ms
     /// option delay). A refused or lost answer leaves the question open and usable again: the
-    /// action banner says why, the options and the close button come back for a retry.
-    static func answer(_ store: FondationStoreViewModel, requestId: String, threadId: String?, value: String) {
+    /// window says why (MacActionFailureToast), the options and the close button come back for a retry, and
+    /// typed words return to the field of that chat (#16).
+    static func answer(_ store: FondationStoreViewModel, requestId: String, threadId: String?, value: String, typed: Bool = false) {
         let m = PendingQuestionModel.shared
         guard !m.responding else { return }
         m.responding = true
         Task {
             let ok = await store.respondUserInput(threadId: threadId, requestId: requestId, answer: value)
             if !ok, m.requestId == requestId { m.responding = false }
+            if !ok, typed, let threadId { MessageOutbox.shared.reject(threadId, RejectedMessage(text: value, reason: "")) }
         }
     }
 

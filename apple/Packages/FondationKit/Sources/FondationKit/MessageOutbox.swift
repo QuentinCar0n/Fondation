@@ -92,13 +92,17 @@ public enum MessageRoute: Codable, Equatable, Sendable {
     case turn
     /// During a turn: the host queues it or steers with it (#11).
     case followUp(String)
+    /// While an approval waits: what the agent should do instead. The host declines the request with it.
+    case decline
 }
 
 public struct OutboxReply: Equatable, Sendable {
     /// HTTP status, 0 without an answer.
     public var status: Int
     public var failure: String?
-    public init(status: Int, failure: String? = nil) { self.status = status; self.failure = failure }
+    /// The chat has a turn: this message did not start one, and nothing of it was kept.
+    public var busy = false
+    public init(status: Int, failure: String? = nil, busy: Bool = false) { self.status = status; self.failure = failure; self.busy = busy }
 }
 
 /// Text of a message the host refused for good: it returns to the composer of its chat.
@@ -140,6 +144,8 @@ public final class MessageOutbox {
     @ObservationIgnored public var afterCreate: ((OutboxMessage) async -> Void)?
     /// Once per message, before its first try (compaction asked by the person...). Not kept after a kill.
     @ObservationIgnored private var prepare: [String: @MainActor () async -> Void] = [:]
+    /// Errors the host answered in a row, per waiting message.
+    @ObservationIgnored private var hostErrors: [String: Int] = [:]
     @ObservationIgnored private var runs: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private let storeKey: String
     @ObservationIgnored private let disk: DeviceStore
@@ -171,6 +177,10 @@ public final class MessageOutbox {
     /// True while a message waits for the connection (the app keeps trying then).
     public var hasQueued: Bool { messages.contains { $0.sendState == .queued } }
     public func isSending(_ id: String) -> Bool { sendingSince[id] != nil }
+    /// The chat holds text that did not leave: a message that waits or failed, or one the host refused.
+    public func holdsUnsent(_ threadId: String) -> Bool {
+        rejected[threadId] != nil || messages.contains { $0.threadId == threadId && $0.sendState != .sending }
+    }
 
     // MARK: Write
 
@@ -270,8 +280,12 @@ public final class MessageOutbox {
     }
 
     private func sendAll(_ threadId: String, host: any OutboxHost) async {
+        // The message that left just before in this pass: its turn runs, and the saved lists do not say so yet.
+        var before: OutboxMessage?
         while host.isConnected, !Self.held, let m = next(threadId, host) {
-            if await !deliver(m, host: host) { break }
+            let step = await deliver(m, after: before, host: host)
+            if step == .wait { break }
+            if step == .sent { before = m }
         }
         // No connection: what was about to leave waits, and says so.
         for m in messages where m.threadId == threadId && m.sendState == .sending {
@@ -289,57 +303,82 @@ public final class MessageOutbox {
         }
     }
 
-    /// False when the chat has to wait: no answer, or its creation failed.
-    private func deliver(_ message: OutboxMessage, host: any OutboxHost) async -> Bool {
+    /// `wait`: the chat has to wait, there was no answer or its creation failed. `gone`: refused, or taken back.
+    private enum Step { case sent, gone, wait }
+
+    private func deliver(_ message: OutboxMessage, after before: OutboxMessage?, host: any OutboxHost) async -> Step {
         let id = message.id
         let waited = message.sendState == .queued
         if sendingSince[id] == nil { sendingSince[id] = Date() }
         defer { sendingSince[id] = nil }
         if let step = prepare.removeValue(forKey: id) { await step() }
-        guard var m = messages.first(where: { $0.id == id }) else { return true } // taken back meanwhile
+        guard var m = messages.first(where: { $0.id == id }) else { return .gone } // taken back meanwhile
         if m.waitsForChat {
             await beforeCreate?(m)
             let reply = await host.outboxCreate(m)
             switch OutboxSendOutcome.of(status: reply.status) {
             case .sent: break
-            case .retryLater where reply.status == 0 || waited:
-                update(id) { $0.state = .queued }
-                return false
-            case .retryLater, .refused:
+            case .retryLater:
+                keep(id, reply, waited: waited)
+                return .wait
+            case .refused:
                 fail(id, reply)
-                return false
+                return .wait
             }
             m.create?.done = true
             update(id) { $0.create?.done = true }
             await afterCreate?(m)
         }
-        guard messages.contains(where: { $0.id == id }) else { return true }
+        guard messages.contains(where: { $0.id == id }) else { return .gone }
         if m.route == nil {
             m.route = host.outboxRoute(m)
+            // A message for another provider stays a turn: the daemon holds it with its provider.
+            if m.route == .turn, let before, before.provider == m.provider { m.route = .followUp(m.followUp ?? "auto") }
             let route = m.route
             update(id) { $0.route = route } // on disk before the call: a retry takes the same way
         }
-        let reply = await host.outboxSend(m)
+        var reply = await host.outboxSend(m)
+        if reply.busy, m.route == .turn {
+            // Another device, or an old list: a turn runs or waits for an answer there. The message goes behind it.
+            m.route = .followUp(m.followUp ?? "auto")
+            let route = m.route
+            update(id) { $0.route = route }
+            reply = await host.outboxSend(m)
+        }
         switch OutboxSendOutcome.of(status: reply.status) {
         case .sent:
             remove(id)
             takes?.confirm(m.takesKey)
-            return true
+            return .sent
         case .refused:
             remove(id)
             var r = RejectedMessage(text: m.text, reason: reply.failure ?? "An error occurred.", attachments: m.attachments ?? [])
             r.takesKeys = [m.takesKey]
             reject(m.threadId, r)
-            return true
+            return .gone
         case .retryLater:
-            // The host answered with an error to a message just sent: it says so, with Retry. A message that
-            // already waited keeps waiting, as one that got no answer.
-            if reply.status == 0 || waited { update(id) { $0.state = .queued } } else { fail(id, reply) }
-            return false
+            keep(id, reply, waited: waited)
+            return .wait
         }
     }
 
+    /// Errors in a row from a host that answers, before a waiting message says "Not sent" with the reason.
+    static let errorsBeforeFailure = 3
+
+    /// The message was not taken this time. No answer, or a host that restarts (503): it waits. An error on a
+    /// message just sent: it says so, with Retry. A message that already waited goes on a few times first.
+    private func keep(_ id: String, _ reply: OutboxReply, waited: Bool) {
+        if reply.status == 0 || reply.status == 503 {
+            hostErrors[id] = nil
+        } else {
+            hostErrors[id, default: 0] += 1
+            if !waited || hostErrors[id]! >= Self.errorsBeforeFailure { fail(id, reply); return }
+        }
+        update(id) { $0.state = .queued }
+    }
+
     private func fail(_ id: String, _ reply: OutboxReply) {
+        hostErrors[id] = nil
         update(id) { $0.state = .failed; $0.failure = reply.failure }
         #if os(iOS)
         if messages.contains(where: { $0.id == id }) { Haptics.play(.failure) }
@@ -347,6 +386,7 @@ public final class MessageOutbox {
     }
 
     private func remove(_ id: String) {
+        hostErrors[id] = nil
         withAnimation(.easeOut(duration: 0.18)) { messages.removeAll { $0.id == id } }
         persist()
     }

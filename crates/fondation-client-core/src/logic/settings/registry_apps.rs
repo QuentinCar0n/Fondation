@@ -285,4 +285,6 @@ pub(super) const APPS: &[Entry] = &[
     e("APP-318", "pref.project.archived.*", Kind::Bool, Bool(false), Preferences, Device, Desktop, "A project left out of the pickers, by its id"),
     e("APP-319", "pref.project.grouping.*", Kind::Text, Text(""), Preferences, Device, Desktop, "How a checkout joins the groups of the sidebar: repository, repository_path, separate; empty: the usual way"),
     e("APP-320", "pref.project.folders.*", Kind::Text, Text("[]"), Preferences, Device, Desktop, "JSON list of the folders added to a project, by its id"),
+    e("APP-340", "activity.usage.agentDefaultOn.v1", Kind::Bool, Bool(false), Preferences, Device, Desktop, "The usage of the agents was turned on once"),
+    e("APP-341", "providerAccountRevealed.*", Kind::Bool, Bool(false), Preferences, Device, Desktop, "The address of an account shows whole, by the driver of its provider"),
 ];

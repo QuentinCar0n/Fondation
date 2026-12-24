@@ -1,5 +1,17 @@
 //! USAGE: which limit matters, when the ring changes color, and the texts of the usage pages
-//! (`UsageRingMath.swift`, derived figures of `FondationAPI+Activity.swift`).
+//! (`UsageRingMath.swift`, derived figures of `FondationAPI+Activity.swift`). The page of the
+//! desktop app and its account bar are in the modules.
+
+mod figures;
+mod limits;
+mod prices;
+mod report;
+
+pub(crate) use figures::capitalized;
+pub use figures::*;
+pub use limits::*;
+pub use prices::*;
+pub use report::*;
 
 /// Color band of a used percent: accent, orange from 80 %, red from 95 %.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -178,6 +190,9 @@ pub fn usage_thread_title(title: String, deleted: Option<bool>) -> String {
         title
     }
 }
+
+#[cfg(test)]
+mod page_tests;
 
 #[cfg(test)]
 mod tests {

@@ -45,6 +45,7 @@ pub(crate) mod percent;
 pub mod plan;
 pub mod preview;
 mod private_file;
+pub mod providers;
 pub mod search;
 pub mod settings;
 pub mod shell;

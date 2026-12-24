@@ -9,7 +9,6 @@ import { Daemon, ownPlaces, placesOutside } from "./daemon.mjs";
 
 const REPO = path.resolve(import.meta.dirname, "../../..");
 const BIN = process.env.E2E_DAEMON_BIN ?? "/tmp/fd-e2e-build/fondationd";
-const temp = (t) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fd-places-"))); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 
 test("every folder that the daemon can be given is given by the bench, inside the data of its daemon", () => {
   const names = new Set();
@@ -38,13 +37,14 @@ test("a folder outside the run is refused, and the daemon does not start", async
 
 /// The daemon itself, with an empty home folder: whatever it writes there, it would write in the real one.
 test("a bench daemon with a bot, a workflow and a chat without a project writes nothing in the home folder", { skip: fs.existsSync(BIN) ? false : `no daemon at ${BIN}` }, async (t) => {
-  const root = temp(t), home = path.join(root, "home");
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fd-places-"))), home = path.join(root, "home");
   fs.mkdirSync(home);
   const free = http.createServer(); await new Promise((ok) => free.listen(0, "127.0.0.1", ok));
   const port = free.address().port; await new Promise((ok) => free.close(ok));
   const d = new Daemon({ bin: BIN, root: path.join(root, "run"), port: Math.max(port, 47900), env: { HOME: home } });
+  // The daemon stops before its folder goes, or it still writes there.
+  t.after(async () => { await d.stop(); fs.rmSync(root, { recursive: true, force: true }); });
   await d.start();
-  t.after(() => d.stop());
   const done = async (method, url, body) => { const r = await d.http(method, url, body); assert.ok(r.status < 300, `${method} ${url}: ${r.status} ${r.text}`); return r.json; };
   const bot = await done("POST", "/api/bots", { name: "Relay", avatar: "R", template: "empty", mode: "auto", engine: { kind: "provider", providerInstanceId: "replay", model: "replay" } });
   await done("PUT", "/api/labs/workflows/definitions/places.json", { content: "{}" });

@@ -171,7 +171,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         for key in change.resolved { nc.resolve(key: key) }
         nc.reconcile(threads.map(NoticeThreadState.init), archived: store.archivedThreadIds)
         // The thread on screen is read: clear its notices here and on the other devices.
-        if UIApplication.shared.applicationState == .active, let open = store.selectedThreadId {
+        if UIApplication.shared.applicationState == .active, let open = nc.threadOnScreen {
             nc.markThreadReadLocally(open)
         }
         if !change.drafts.isEmpty {
@@ -327,7 +327,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         guard info["noticeKey"] != nil else { return [.banner, .sound, .list] }
         let thread = info["threadId"] as? String
         let onScreen = await MainActor.run {
-            thread != nil && UIApplication.shared.applicationState == .active && self.store?.selectedThreadId == thread
+            thread != nil && UIApplication.shared.applicationState == .active && NoticeCenter.shared.threadOnScreen == thread
         }
         return onScreen ? [] : [.list]
     }

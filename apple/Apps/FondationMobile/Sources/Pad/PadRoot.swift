@@ -71,6 +71,9 @@ struct PadRoot: View {
                 screenSheet = nil; paletteSheet = nil; showPalette = false; showWelcome = false
                 MobileRootSheets.dismissPresented()
             })
+            .onChange(of: nav.tab != .chats || showWelcome || (nav.chatsPath.last ?? nav.chatsSelection)?.showsChat != true, initial: true) { _, covered in
+                NoticeCenter.shared.coverChat(covered)
+            }
             .modifier(PadLaunchRouteTracker(nav: nav, store: store)) // écran d'ouverture (dernier fil)
             .task(id: store.baseURL) { MobileScreensFavicons.shared.base = store.baseURL } // [ios-screens] favicons de projet
             .task {

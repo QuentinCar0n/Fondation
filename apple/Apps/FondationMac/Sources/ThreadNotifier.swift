@@ -141,12 +141,12 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func selectionChanged() {
-        if NSApp.isActive, let id = store?.selectedThreadId { NoticeCenter.shared.markThreadReadLocally(id) }
+        if NSApp.isActive, let id = NoticeCenter.shared.threadOnScreen { NoticeCenter.shared.markThreadReadLocally(id) }
         Task { await NoticePresenceSync.shared.report() }
     }
 
     private func appStateChanged() {
-        if NSApp.isActive, let id = store?.selectedThreadId { NoticeCenter.shared.markThreadReadLocally(id) }
+        if NSApp.isActive, let id = NoticeCenter.shared.threadOnScreen { NoticeCenter.shared.markThreadReadLocally(id) }
         Task { await NoticePresenceSync.shared.report() }
     }
 

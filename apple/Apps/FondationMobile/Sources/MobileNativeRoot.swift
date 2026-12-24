@@ -12,7 +12,17 @@ enum MobileTab: Hashable { case chats, pullRequests, usage, settings, compose }
 /// Écrans poussés dans la pile "Chats" (Stack.tsx : Thread, NewTask, NewTaskDraft).
 /// `home`: a new chat screen pushed over the stack (an unsent draft restored at launch).
 /// `chatsList`: iPhone, the full list (Bots, Health, Archived chats, Projects, Recent) pushed from the account button.
-enum MobileRoute: Hashable { case thread(String), chooseProject, draft(String?), home(String?), chatsList, screen(MobileScreensRoute) }
+enum MobileRoute: Hashable {
+    case thread(String), chooseProject, draft(String?), home(String?), chatsList, screen(MobileScreensRoute)
+
+    /// The page is a conversation, a bot's included. Any other hides the chat opened before it.
+    var showsChat: Bool {
+        switch self {
+        case .thread, .draft, .home, .screen(.bot): true
+        case .chooseProject, .chatsList, .screen: false
+        }
+    }
+}
 
 struct MobileNativeRoot: View {
     @Bindable var store: FondationStoreViewModel
@@ -53,6 +63,9 @@ struct MobileNativeRoot: View {
         tabs
         .onChange(of: path) { old, new in pathChanged(from: old, to: new) }
         .onChange(of: tab) { _, new in if new != .chats { focusHomeComposer = false } }
+        .onChange(of: tab != .chats || phoneSettingsOpen || showWelcome || path.last?.showsChat != true, initial: true) { _, covered in
+            NoticeCenter.shared.coverChat(covered)
+        }
         .tint(MStyle.primary)
         .mobileActionFailures(store)
         .modifier(MobileUsageBadgeRefresh(store: store, enabled: phone)) // keeps the Usage screen figures fresh

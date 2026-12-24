@@ -58,7 +58,9 @@ public final class NoticeCenter {
 
     /// App state read at decision time.
     @ObservationIgnored public var appActive: () -> Bool = { true }
+    /// The chat open in the app. `threadOnScreen` says whether the person sees it.
     @ObservationIgnored public var viewingThreadId: () -> String? = { nil }
+    @ObservationIgnored private var chatCovered = false
     @ObservationIgnored public var quiet: () -> Bool = { false }
     @ObservationIgnored public var preferences: () -> NoticePreferences = { .default }
     @ObservationIgnored public weak var deliverer: NoticeDeliverer?
@@ -89,8 +91,19 @@ public final class NoticeCenter {
     /// Banners in display order: the first is shown, the rest are "+N".
     public var banners: [NoticeBannerItem] { engine.orderedBanners }
 
+    /// The open chat, unless a page covers it: what happens in it is then told as for any other (#28).
+    public var threadOnScreen: String? { chatCovered ? nil : viewingThreadId() }
+
+    /// Set by each app: a page, a tab or Settings stands in front of the open chat.
+    public func coverChat(_ covered: Bool) {
+        guard covered != chatCovered else { return }
+        chatCovered = covered
+        if appActive(), let thread = threadOnScreen { markThreadReadLocally(thread) }
+        Task { await NoticePresenceSync.shared.report() }
+    }
+
     public func context() -> NoticeContext {
-        let thread = viewingThreadId()
+        let thread = threadOnScreen
         return NoticeContext(appActive: appActive(), viewingThreadId: thread,
                              viewingMainChat: thread == MainChat.threadId && MainChatCenter.shared.isOn, peers: peers, quiet: quiet())
     }

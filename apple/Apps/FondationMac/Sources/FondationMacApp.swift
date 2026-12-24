@@ -459,6 +459,7 @@ struct FondationMacRootView: View {
         .animation(PanelAnimation.curve(ms: panelAnimationMs), value: showRightPanel)
         .modifier(TransitionProbeMarks(threadId: store.selectedThreadId, page: page?.rawValue, settings: showSettings,
                                        sidebar: showSidebar, rightPanel: showRightPanel))
+        .onChange(of: chatCovered, initial: true) { _, covered in NoticeCenter.shared.coverChat(covered) }
         .ignoresSafeArea()
         .fPopoverHost()
         .blur(radius: showAddProject || showSearchSheet ? 2 : 0)
@@ -1195,6 +1196,11 @@ struct FondationMacRootView: View {
     // ── Données de la sidebar ──
 
     /// Page affichée dans la colonne centrale. Usage est une modale (overlay), pas une page de colonne.
+    /// Something stands in front of the open chat. A bot's page is its chat, on its first tab.
+    private var chatCovered: Bool {
+        showSettings || showWelcome || (page == .bot ? botTab != .conversation : page != nil)
+    }
+
     private var columnPage: MainPage? { page == .usage || page == .bot ? nil : page }
 
     private var visibleThreads: [ThreadSummary] {

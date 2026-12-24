@@ -421,6 +421,24 @@ struct NoticeCenterTests {
         #expect(again.history.map(\.key) == ["finished:t1"])
     }
 
+    /// A chat that ends behind Settings or another page is told, and read once it is on screen (#28).
+    @Test func aChatBehindAPageIsNotOnScreen() {
+        let (c, r, d) = makeCenter()
+        defer { d.removePersistentDomain(forName: Self.suite) }
+        c.appActive = { true }
+        c.viewingThreadId = { "t1" }
+        #expect(c.context().viewingThreadId == "t1")
+        c.coverChat(true)
+        #expect(c.threadOnScreen == nil)
+        #expect(c.context().viewingThreadId == nil)
+        c.submit(NoticeDraft(key: "finished:t1", occurrence: "1", category: .turnFinished, title: "T", threadId: "t1"))
+        #expect(c.unreadCount == 1)
+        c.coverChat(false)
+        #expect(c.threadOnScreen == "t1")
+        #expect(c.unreadCount == 0)
+        #expect(r.withdrawn == ["finished:t1"])
+    }
+
     /// The Dock badge counted every request answered elsewhere, for good: "answered" left them unread.
     @Test func anAnsweredRequestLeavesTheBadge() {
         let (c, r, d) = makeCenter()

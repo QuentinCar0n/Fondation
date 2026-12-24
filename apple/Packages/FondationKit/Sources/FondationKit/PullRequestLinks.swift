@@ -59,7 +59,7 @@ public enum ProactivePanels {
 
     /// The run `runId` has edited a file. Read from the end: the running turn is the last one.
     public static func edits(_ items: [TurnItem], runId: String) -> Bool {
-        for it in items.reversed() {
+        for it in items.reversed() where !it.hasToolRunId {
             if it.runId != runId { return false }
             if it.kind.type == "file_change" { return true }
         }

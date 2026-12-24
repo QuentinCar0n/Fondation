@@ -680,6 +680,11 @@ public struct TurnItemRow: View {
         case "html_visual" where item.kind.artifact != nil:
             ArtifactCardGroup(items: [item])
 
+        case "media": // #29
+            MediaItemCard(item: item)
+                .accessibilityElement(children: .contain)
+                .e2eMarker("fd.message.media", value: item.id)
+
         case "html_visual":
             // Html-render : cadre sans en-tête, bouton "Open full screen" en haut à droite (survol).
             #if os(iOS)

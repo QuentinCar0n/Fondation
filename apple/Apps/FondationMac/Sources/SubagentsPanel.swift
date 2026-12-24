@@ -76,6 +76,7 @@ struct SubagentsPanelView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(FStyle.canvas(scheme))
+        .environment(\.mediaHost, store.baseURL)
         // A subagent card clicked in the thread opens here (Settings > Chat > Open subagents in).
         .onChange(of: SubagentPanelRoute.shared.pendingId, initial: true) { _, id in
             guard let id else { return }

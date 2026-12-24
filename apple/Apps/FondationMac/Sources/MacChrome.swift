@@ -233,7 +233,7 @@ enum TimelineBlock: Identifiable {
             "user_message", "approval_request", "user_input_request", "secret_request",
             // EXTRA Fondation: browser intervention card (captcha, password, 2FA), its own row.
             "browser_intervention",
-            "proposed_plan", "error", "context_compaction", "html_visual", "thread_created",
+            "proposed_plan", "error", "context_compaction", "html_visual", "media", "thread_created",
             // Cartes de demande et lignes de cycle de vie, hors du pli "Worked for".
             "feedback_request", "handoff_request", "link_request", "compaction", "fork", "run_interrupt_result",
             // `thread_created` (lifecycle row) and `workflowOpening` (opening block).
@@ -938,6 +938,7 @@ enum SidebarAPI {
             switch i.kind.type {
             case "user_message": return i.kind.text.map { "User: \($0)" }
             case "assistant_message", "agent_message": return (i.kind.text ?? i.kind.markdown).map { "Assistant: \($0)" }
+            case "media": return i.kind.mediaLine.map { "Assistant: [\($0)]" }
             default: return nil
             }
         }.joined(separator: "\n\n")
@@ -1508,7 +1509,7 @@ struct TimelineMinimapOverlay: View {
                 case "error": .error
                 default: .other
                 }
-                let text = it.kind.text ?? it.kind.title ?? it.kind.message ?? it.kind.summary ?? it.kind.markdown
+                let text = it.kind.text ?? it.kind.title ?? it.kind.message ?? it.kind.summary ?? it.kind.markdown ?? it.kind.mediaLine
                 // Message utilisateur : son texte entier sur une ligne ; le reste : la première ligne.
                 var preview = kind == .user ? TimelineMinimapEntry.collapsed(text) : TimelineMinimapEntry.firstLine(text)
                 if preview.isEmpty { preview = t.replacingOccurrences(of: "_", with: " ").capitalized }

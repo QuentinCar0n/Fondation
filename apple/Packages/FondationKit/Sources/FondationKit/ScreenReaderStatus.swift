@@ -67,6 +67,8 @@ public enum ScreenReaderStatus {
                 if let text = it.kind.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
                     steps.append(String(text.prefix(400)))
                 }
+            case "media":
+                if let line = it.kind.mediaLine { steps.append(line) }
             case "command_execution" where mode == .everything:
                 steps.append("Ran \(it.kind.command ?? "a command")")
             case "file_change" where mode == .everything:

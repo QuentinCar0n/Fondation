@@ -336,9 +336,9 @@ struct MarkdownBlocksView: View, Equatable {
         .accessibilityRotor("Images") { ForEach(rotorEntries("i")) { e in AccessibilityRotorEntry(Text(e.label), id: e.id, in: rotorNS) } }
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .environment(\.markdownMediaGallery, MarkdownView.blocks(for: source).compactMap {
-            if case .image(_, let u) = $0 { return u } else { return nil }
-        })
+        .environment(\.markdownMediaGallery, MarkdownMediaGallery(message: rotorNS, entries: blocks.compactMap {
+            if case .image(let alt, let url) = $0 { .init(alt: alt, url: url) } else { nil }
+        }))
     }
 
     /// [threads-A] Chaque ligne du tableau est lue « Row {n}: {content} ».

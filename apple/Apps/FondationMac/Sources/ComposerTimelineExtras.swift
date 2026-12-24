@@ -1,7 +1,6 @@
 import AppKit
 import FondationKit
 import SwiftUI
-import AVFoundation
 import UniformTypeIdentifiers
 
 // Compléments du composer et de la timeline, branchés par de petites lignes dans
@@ -1224,7 +1223,7 @@ struct TimelineSelectionBar: View {
                 .disabled(tooLong)
                 .help(tooLong ? "Selection is too long to cite" : "Cite selection in composer")
             item("Ask in side chat", "bubble.left.and.text.bubble.right", onAskSide)
-            item("Read from here", "speaker.wave.2") { SelectionSpeaker.shared.speak(selection) }
+            item("Read from here", "speaker.wave.2") { VoiceController.active?.speak(selection) }
         }
         .padding(3)
         .background(RoundedRectangle(cornerRadius: 10).fill(FStyle.cardBg(scheme)))
@@ -1246,16 +1245,6 @@ struct TimelineSelectionBar: View {
         .buttonStyle(.plain)
         .foregroundStyle(FStyle.fg(scheme))
         .accessibilityLabel(title)
-    }
-}
-
-/// Lecture à voix haute de la sélection ("Read from here").
-@MainActor final class SelectionSpeaker {
-    static let shared = SelectionSpeaker()
-    private let synth = AVSpeechSynthesizer()
-    func speak(_ text: String) {
-        synth.stopSpeaking(at: .immediate)
-        synth.speak(AVSpeechUtterance(string: text))
     }
 }
 

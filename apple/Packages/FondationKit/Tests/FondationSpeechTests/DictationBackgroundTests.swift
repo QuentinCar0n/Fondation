@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import FondationSpeech
 
@@ -119,8 +120,27 @@ struct DictationBackgroundTests {
         #expect(arbiter.refusal(for: .pictureInPicture) != nil)
         #expect(arbiter.refusal(for: .readAloud) != nil)
         #expect(arbiter.refusal(for: .audioRecorder) != nil)
+        #expect(arbiter.refusal(for: .mediaPlayback) != nil)
         arbiter.release(token)
         #expect(arbiter.refusal(for: .readAloud) == nil)
+    }
+
+    /// The sounds and videos of a chat (#29) hear that a take begins, and leave its audio session alone.
+    @Test func aDictationTellsWhatPlaysAndKeepsTheSession() {
+        let arbiter = AudioSessionArbiter()
+        let told = OSAllocatedUnfairLock(initialState: 0)
+        let watch = NotificationCenter.default.addObserver(forName: AudioSessionArbiter.dictationBegan, object: arbiter, queue: nil) { _ in
+            told.withLock { $0 += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(watch) }
+        var changes = 0
+        #expect(arbiter.unlessDictating { changes += 1 })
+        let token = arbiter.acquireDictation()
+        #expect(told.withLock { $0 } == 1)
+        #expect(!arbiter.unlessDictating { changes += 1 })
+        arbiter.release(token)
+        #expect(arbiter.unlessDictating { changes += 1 })
+        #expect(changes == 2)
     }
 
     /// A take paused longer than `maxPauseSeconds` ends by itself; its audio stays in the journal and the

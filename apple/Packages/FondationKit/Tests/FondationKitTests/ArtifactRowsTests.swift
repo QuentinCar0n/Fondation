@@ -33,6 +33,15 @@ struct ArtifactRowsTests {
         #expect(try arranged([("A", "html_visual"), ("2", "dynamic_tool"), ("B", "html_visual")]) == "A2B")
     }
 
+    @Test func mediaOfSeveralCallsComeTogetherToo() throws {
+        #expect(try arranged([("1", "dynamic_tool"), ("M", "media"), ("2", "dynamic_tool"), ("N", "media"), ("z", "assistant_message")]) == "12MNz")
+        #expect(try arranged([("A", "art"), ("1", "dynamic_tool"), ("M", "media"), ("2", "dynamic_tool"), ("B", "art")]) == "12AMB")
+        #expect(try arranged([("M", "media"), ("x", "assistant_message"), ("1", "dynamic_tool"), ("N", "media")]) == "Mx1N")
+        // A media is not an artifact: it never joins their group.
+        let items = [try item("A", "html_visual", artifact: true), try item("M", "media")]
+        #expect(ArtifactRows.group(in: items, from: 0).map(\.id) == ["A"])
+    }
+
     @Test func aGroupEndsAtTheNextItem() throws {
         let items = [try item("A", "html_visual", artifact: true), try item("B", "html_visual", artifact: true), try item("x", "error")]
         #expect(ArtifactRows.group(in: items, from: 0).map(\.id) == ["A", "B"])

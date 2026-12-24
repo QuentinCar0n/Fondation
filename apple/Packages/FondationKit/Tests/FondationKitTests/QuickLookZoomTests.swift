@@ -21,6 +21,20 @@ import Testing
         #expect(zoom.sourceFrame(reduceMotion: false) == window.convertToScreen(NSRect(x: 20, y: 30, width: 64, height: 64)))
     }
 
+    /// Several pictures (#29): the panel closes into the thumbnail of the one it shows last.
+    @Test func eachPictureHasItsOwnThumbnail() {
+        let (window, first) = thumbnail()
+        let second = NSView(frame: NSRect(x: 120, y: 30, width: 64, height: 64))
+        window.contentView?.addSubview(second)
+        let zoom = QuickLookZoom()
+        zoom.register("a", first)
+        zoom.register("b", second)
+        for (id, view) in [("b", second), ("a", first)] {
+            _ = zoom.previewPanel(nil, sourceFrameOnScreenFor: QuickLookItem(url: nil, title: id, source: id))
+            #expect(zoom.sourceFrame(reduceMotion: false) == window.convertToScreen(view.frame))
+        }
+    }
+
     @Test func reduceMotionAndAMissingThumbnailFade() {
         let (window, view) = thumbnail()
         let zoom = QuickLookZoom()

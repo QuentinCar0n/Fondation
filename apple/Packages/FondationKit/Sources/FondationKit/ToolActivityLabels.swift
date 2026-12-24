@@ -82,6 +82,7 @@ public enum ToolActivity {
         "preview_recording_stop": f("Stopping recording the preview browser", "Stopped recording the preview browser", "stop recording the preview browser"),
         "fondation_preview_close": f("Closing a preview tab", "Closed a preview tab", "close a preview tab"),
         "html_preview": f("Previewing an HTML page", "Previewed an HTML page", "preview an HTML page"),
+        "media_send": f("Sending media", "Sent media", "send media"),
         // Devices.
         "device_list": f("Listing simulators and emulators", "Listed simulators and emulators", "list simulators and emulators"),
         // Scheduled tasks and workflows.

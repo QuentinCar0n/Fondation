@@ -6,7 +6,7 @@ name: E2E nightly
 # labels below. The schedule runs only when the repository variable FONDATION_E2E_RUNNER is
 # "true" (set it once the runner is registered); workflow_dispatch always queues the job.
 #
-# Runner setup (once): macOS with Xcode, XcodeGen, Rust, Node 20+, the "iPhone" simulator, the
+# Runner setup (once): macOS with Xcode, XcodeGen, Rust, Node 20+, ffmpeg, the "iPhone" simulator, the
 # Claude CLI signed in (the nightly lane scores the UI grid with it), and the labels
 # self-hosted, macOS, fondation-e2e. Never give this label to a runner shared with other work:
 # the bench stops any app it finds under the .e2e bundle ids.
@@ -46,6 +46,7 @@ jobs:
           node --version
           cargo --version
           command -v xcodegen
+          command -v ffmpeg
           command -v claude
       - name: Report directory
         # Ends in -nightly: run.mjs reads the earlier dirs with that suffix for its flaky tally.

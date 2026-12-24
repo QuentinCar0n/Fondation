@@ -76,7 +76,7 @@ enum TimelineBlock: Identifiable {
             "user_message", "approval_request", "user_input_request", "secret_request",
             // EXTRA Fondation: browser intervention card (captcha, password, 2FA), its own row.
             "browser_intervention",
-            "proposed_plan", "error", "context_compaction", "html_visual", "thread_created",
+            "proposed_plan", "error", "context_compaction", "html_visual", "media", "thread_created",
             // Cartes de demande et lignes de cycle de vie, hors du pli "Worked for".
             "feedback_request", "handoff_request", "link_request", "compaction", "fork", "run_interrupt_result",
             // Ouverture de workflow et thread créé

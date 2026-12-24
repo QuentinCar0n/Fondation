@@ -112,6 +112,9 @@ struct PullRequestLinksTests {
         #expect(ProactivePanels.edits([edit], runId: "r1"))
         #expect(!ProactivePanels.edits([edit, reply], runId: "r2")) // an earlier turn's edit
         #expect(!ProactivePanels.edits([], runId: "r1"))
+        // A media names its tool as its run (#29): it does not end the turn.
+        let sent = TimelineDisplayPrefsTests.item("m", run: "media_send", ["type": "media", "media": [[String: Any]]()])
+        #expect(ProactivePanels.edits([edit, sent], runId: "r1"))
     }
 
     @Test func countsTheRunsFileChanges() {

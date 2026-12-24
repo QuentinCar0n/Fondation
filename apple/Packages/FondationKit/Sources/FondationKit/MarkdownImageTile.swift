@@ -15,6 +15,7 @@ struct MarkdownImageTile: View {
     let onTap: () -> Void
 
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var meta: MarkdownMediaMeta?
     @State private var image: MarkdownDecodedImage?
@@ -96,9 +97,10 @@ struct MarkdownImageTile: View {
         .aspectRatio(ratio, contentMode: .fit)
         // Never wider than the image itself, `maxWidth`, or the column (a phone is narrower).
         .frame(maxWidth: width, alignment: .leading)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        // The corners and the border of the media cards (#29).
+        .clipShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous).strokeBorder(DataSurface.hairline(scheme), lineWidth: 0.5))
+        .contentShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
         .onTapGesture { if image != nil { onTap() } }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(image != nil ? [.isImage, .isButton] : [.isImage])
@@ -137,7 +139,7 @@ struct MarkdownImageTile: View {
         }
         .padding(8)
         .frame(maxWidth: Self.maxWidth, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.secondary.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous).fill(Color.secondary.opacity(0.08)))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(label), image unavailable. \(e.message)")
     }
@@ -229,6 +231,10 @@ struct MarkdownImageViewer: View {
     let entries: [(alt: String, source: MarkdownMediaSource)]
     @State var index: Int
     let host: MarkdownMediaHost?
+    /// The same pictures when an agent sent them (#29): they have the actions of their card.
+    var files: [MediaFile] = []
+    /// The picture on screen changed.
+    var onPage: (Int) -> Void = { _ in }
     let onClose: () -> Void
 
     @State private var loaded: [Int: MarkdownDecodedImage] = [:]
@@ -237,11 +243,12 @@ struct MarkdownImageViewer: View {
         NavigationStack {
             TabView(selection: $index) {
                 ForEach(entries.indices, id: \.self) { i in
-                    MarkdownZoomablePage(source: entries[i].source, host: host) { loaded[i] = $0 }
+                    MarkdownZoomablePage(source: entries[i].source, host: host, label: label(i)) { loaded[i] = $0 }
                         .tag(i)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: entries.count > 1 ? .automatic : .never))
+            .onChange(of: index) { onPage(index) }
             .background(Color.black.ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -249,7 +256,9 @@ struct MarkdownImageViewer: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { onClose() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
+                    Button { onClose() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel("Close")
+                        .accessibilityIdentifier("fd.media.viewer.close")
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Menu { actions } label: { Image(systemName: "ellipsis") }
@@ -257,6 +266,14 @@ struct MarkdownImageViewer: View {
                 }
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape, onClose)
+        .accessibilityIdentifier("fd.media.viewer")
+    }
+
+    private func label(_ i: Int) -> String {
+        if files.indices.contains(i) { return files[i].spoken }
+        return entries[i].alt.isEmpty ? entries[i].source.fileName : entries[i].alt
     }
 
     private var title: String {
@@ -267,7 +284,9 @@ struct MarkdownImageViewer: View {
     }
 
     @ViewBuilder private var actions: some View {
-        if entries.indices.contains(index) {
+        if files.indices.contains(index) {
+            MediaMenuItems(files: [files[index]], anchor: MediaAnchor())
+        } else if entries.indices.contains(index) {
             let entry = entries[index]
             let ui = loaded[index].map { UIImage(cgImage: $0.cgImage) }
             // A file name from the message can make an invalid URL: fall back to the index alone.
@@ -286,6 +305,8 @@ struct MarkdownImageViewer: View {
                 Button("Copy full path") { UIPasteboard.general.string = u.path }
             case .web(let u):
                 Button("Copy URL") { UIPasteboard.general.string = u.absoluteString }
+            case .media:
+                EmptyView()
             }
         }
     }
@@ -295,11 +316,13 @@ struct MarkdownImageViewer: View {
 struct MarkdownZoomablePage: View {
     let source: MarkdownMediaSource
     let host: MarkdownMediaHost?
+    var label = ""
     let onLoaded: (MarkdownDecodedImage) -> Void
 
     @State private var image: MarkdownDecodedImage?
     @State private var preview: MarkdownDecodedImage?
     @State private var failure: MarkdownMediaError?
+    @State private var tries = 0
     @State private var scale: CGFloat = 1
     @State private var base: CGFloat = 1
 
@@ -312,26 +335,26 @@ struct MarkdownZoomablePage: View {
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(width: geo.size.width * scale, height: geo.size.height * scale)
+                            .accessibilityElement()
+                            .accessibilityAddTraits(.isImage)
+                            .accessibilityLabel(label)
+                            .accessibilityZoomAction { setScale($0.direction == .zoomIn ? min(scale * 2, 8) : max(scale / 2, 1)) }
                     }
                     .scrollDisabled(scale <= 1)
                     .onTapGesture(count: 2) { withAnimation(.easeOut(duration: 0.2)) { setScale(scale > 1 ? 1 : 2.5) } }
                     .simultaneousGesture(MagnifyGesture()
                         .onChanged { v in scale = max(1, min(base * v.magnification, 8)) }
                         .onEnded { _ in base = scale })
-                    if image == nil { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 40) }
+                    if image == nil, failure == nil { ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).padding(.bottom, 40) }
                 } else if let failure {
-                    VStack(spacing: 8) {
-                        Image(systemName: "photo").glyphFont(28).foregroundStyle(.secondary)
-                        Text(failure.message).textFont(13).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    }
-                    .padding(24)
+                    MediaNote(text: failure.message, what: label, onBlack: true, retry: failure.isFinal ? nil : { tries += 1 })
                 } else {
                     ProgressView().tint(.white)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .task(id: source) { await load() }
+        .task(id: "\(source)#\(tries)") { await load() }
     }
 
     private func setScale(_ s: CGFloat) {
@@ -340,8 +363,9 @@ struct MarkdownZoomablePage: View {
     }
 
     private func load() async {
+        failure = nil
         // The thumbnail already on screen shows at once; the full image replaces it.
-        preview = MarkdownImageLoader.shared.cached(source, host: host, width: MarkdownImageTile.requestWidth)
+        preview = MarkdownImageLoader.shared.largestCached(source, host: host)
         if let p = preview { onLoaded(p) }
         do {
             let meta = try await MarkdownImageLoader.shared.meta(source, host: host)
@@ -350,7 +374,8 @@ struct MarkdownZoomablePage: View {
             onLoaded(full)
         } catch is CancellationError {
         } catch {
-            if preview == nil { failure = MarkdownMediaError.from(error) }
+            // Behind a thumbnail it only stops the wait: the picture is there, less sharp.
+            if !Task.isCancelled { failure = MarkdownMediaError.from(error) }
         }
     }
 }

@@ -135,7 +135,7 @@ struct MobileLinkedThreadView: View {
     static func isReadingRow(_ item: TurnItem) -> Bool {
         switch item.kind.type {
         case "user_message", "assistant_message": return !(item.kind.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case "command_execution", "file_change", "file_search", "web_search", "reasoning", "dynamic_tool", "mcp_tool_call": return true
+        case "command_execution", "file_change", "file_search", "web_search", "reasoning", "dynamic_tool", "mcp_tool_call", "media": return true
         default: return false
         }
     }
@@ -188,6 +188,7 @@ struct MobileLinkedThreadView: View {
         case "file_search": return "Searched \(k.query ?? "")"
         case "web_search": return "Searched the web for \(k.query ?? "")"
         case "reasoning": return "Thinking"
+        case "media": return k.mediaLine ?? "Media"
         default: return k.name ?? k.title ?? k.type
         }
     }

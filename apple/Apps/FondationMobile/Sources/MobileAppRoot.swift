@@ -52,6 +52,9 @@ struct MobileAppRoot: View {
             store.draftRequested = true
             store.startSync()
             MobileDictation.shared.bind(store) // [voice] moteurs Mac et cloud via l'environnement connecté
+            // A dictation goes first: what waits for it says so.
+            MediaPlayback.onRefused = { MobileToastCenter.shared.info($0) }
+            VoiceController.onError = { MobileToastCenter.shared.info($0) }
             MSNotifier.shared.start(store)
             // [notices] Device approvals, pairing requests, connection: one notice center.
             AppNoticeSources.start(store: store) { [store] in store.shell?.environment.name ?? "your Mac" }

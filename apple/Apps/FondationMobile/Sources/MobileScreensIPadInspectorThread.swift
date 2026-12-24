@@ -124,6 +124,8 @@ struct MobileScreensInspectorThreadView: View {
 
     @ViewBuilder private func row(_ item: TurnItem) -> some View {
         switch item.kind.type {
+        case "media":
+            MediaItemCard(item: item).environment(\.mediaHost, store.baseURL)
         case "user_message":
             HStack {
                 Spacer(minLength: 32)

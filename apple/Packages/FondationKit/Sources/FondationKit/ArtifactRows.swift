@@ -2,17 +2,20 @@ import Foundation
 
 // Artifacts of one message in the timeline (#30). An agent that makes three artifacts sends a tool
 // call before each: without this, three cards alternate with three "Worked for" folds. The cards
-// that only work separates come together, after that work, and are drawn as one group.
+// that only work separates come together, after that work, and are drawn as one group. The images,
+// videos and sounds of several calls (#29) come together in the same way, each on its own card.
 
 public enum ArtifactRows {
     public static func isArtifact(_ item: TurnItem) -> Bool {
         item.kind.type == "html_visual" && item.kind.artifact != nil
     }
 
+    private static func isCard(_ item: TurnItem) -> Bool { isArtifact(item) || item.kind.type == "media" }
+
     /// `breaks`: an item that ends a group (a reply, a message, a card of its own), as the timeline
     /// of each app sees it. Everything else between two artifacts is work.
     public static func arranged(_ items: [TurnItem], breaks: (TurnItem) -> Bool) -> [TurnItem] {
-        guard items.lazy.filter(isArtifact).prefix(2).count == 2 else { return items }
+        guard items.lazy.filter(isCard).prefix(2).count == 2 else { return items }
         var out: [TurnItem] = []
         out.reserveCapacity(items.count)
         var group: [TurnItem] = []
@@ -23,7 +26,7 @@ public enum ArtifactRows {
             after = []
         }
         for item in items {
-            if isArtifact(item) {
+            if isCard(item) {
                 out += after
                 after = []
                 group.append(item)

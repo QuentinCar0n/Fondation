@@ -515,10 +515,8 @@ struct MobileSettingsReadAloudSection: View {
                     }
                     MSSwitch(icon: "speaker.wave.2", label: "Background playback", isOn: Binding(get: { background }, set: { v in
                         background = v
-                        // During a dictation the session stays the dictation's (#19); the choice applies to the next reading.
-                        if AudioSessionArbiter.shared.refusal(for: .backgroundPlayback) == nil {
-                            try? AVAudioSession.sharedInstance().setCategory(v ? .playback : .ambient, mode: .spokenAudio)
-                        }
+                        // The reading that goes on follows at once, the next ones when they start.
+                        if !MediaPlayback.active { VoiceController.setCategory() }
                     }), separated: true)
                     MSSwitch(icon: "chevron.left.forwardslash.chevron.right", label: "Skip code blocks", isOn: $skipCode, separated: true)
                     MSActionRow(icon: playing ? "stop.fill" : "play.fill", label: playing ? "Stop preview" : "Play preview", separated: true, chevron: false) { preview() }
@@ -599,6 +597,7 @@ struct MobileSettingsReadAloudSection: View {
         let u = AVSpeechUtterance(string: "This is Fondation. Your agent’s response is ready to read aloud.")
         u.rate = Float(AVSpeechUtteranceDefaultSpeechRate) * Float(speed)
         if let v = AVSpeechSynthesisVoice(identifier: voiceId) { u.voice = v }
+        MediaPlayback.pauseAll()
         speaker.speak(u)
         playing = true
         Task { try? await Task.sleep(for: .seconds(5)); playing = false }

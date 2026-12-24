@@ -187,6 +187,7 @@ final class W4RawAudio {
     var error: String?
     @ObservationIgnored private var recorder: AVAudioRecorder?
     @ObservationIgnored private var fileURL: URL?
+    @ObservationIgnored private var lease: UUID?
 
     static var preference: String { UserDefaults.standard.string(forKey: key) ?? "" }
     static var enabled: Bool { preference == "on" }
@@ -231,6 +232,9 @@ final class W4RawAudio {
 
     private func begin() {
         if let reason = AudioSessionArbiter.shared.refusal(for: .audioRecorder) { error = reason; return } // dictation wins (#19)
+        // The recorder needs the session as much as a dictation: the sound of the conversations stops (#29).
+        lease = AudioSessionArbiter.shared.acquireDictation()
+        defer { if !recording { release() } }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.duckOthers, .allowBluetoothHFP, .defaultToSpeaker])
@@ -251,12 +255,18 @@ final class W4RawAudio {
         }
     }
 
+    private func release() {
+        AudioSessionArbiter.shared.release(lease)
+        lease = nil
+    }
+
     private func stop(existingCount: Int, onFile: (MobileIncomingFile) -> Void) {
         recorder?.stop()
         recorder = nil
         recording = false
         startedAt = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        release()
         guard let url = fileURL else { return }
         fileURL = nil
         defer { try? FileManager.default.removeItem(at: url) }

@@ -42,8 +42,11 @@ public final class VoiceController {
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var playerObserver: HostedPlayerObserver?
     @ObservationIgnored private var hostedTask: Task<Void, Never>?
+    @ObservationIgnored private let arbiter: AudioSessionArbiter
+    @ObservationIgnored private var dictation: (any NSObjectProtocol)?
 
-    public init() {
+    public init(arbiter: AudioSessionArbiter = .shared) {
+        self.arbiter = arbiter
         let obs = SpeechFinishObserver()
         synthesizer.delegate = obs
         finishObserver = obs
@@ -55,6 +58,18 @@ public final class VoiceController {
         }
         if let v = UserDefaults.standard.object(forKey: "pref.readAloud.speed") as? Double { speed = v }
         VoiceController.active = self
+        // Dictation wins (#19): the voice would end up in the recording.
+        dictation = NotificationCenter.default.addObserver(forName: AudioSessionArbiter.dictationBegan, object: arbiter, queue: .main) { @Sendable [weak self] _ in
+            MainActor.assumeIsolated { self?.pause() }
+        }
+    }
+
+    /// True when a dictation holds the microphone: the reason was shown.
+    private func refused() -> Bool {
+        guard let reason = arbiter.refusal(for: .readAloud) else { return false }
+        lastError = reason
+        VoiceController.onError?(reason)
+        return true
     }
 
     /// Un clic sur "Read aloud" lit le message, un second ("Stop reading") arrête.
@@ -64,12 +79,10 @@ public final class VoiceController {
             return
         }
         // Dictation wins (#19): reading aloud during a take would end up in the recording, or stop it.
-        if let reason = AudioSessionArbiter.shared.refusal(for: .readAloud) {
-            lastError = reason
-            VoiceController.onError?(reason)
-            return
-        }
+        if refused() { return }
+        MediaPlayback.pauseAll()
         synthesizer.stopSpeaking(at: .immediate)
+        Self.setCategory()
         if HostedSpeech.isSelected { speakHosted(text); return }
         // Settings > Voice > Read aloud : Skip code blocks, voix choisie.
         let d = UserDefaults.standard
@@ -99,6 +112,19 @@ public final class VoiceController {
         }
     }
 
+    /// The setting "Background playback", before each reading: a sound, a video or a dictation leaves its
+    /// own category behind, and the voice would go on behind the lock screen (#29). Off, it is the category
+    /// of an app that never chose one.
+    public static func setCategory() {
+        #if os(iOS)
+        let background = UserDefaults.standard.bool(forKey: "pref.readAloud.background")
+        // During a dictation the session stays the dictation's (#19).
+        _ = AudioSessionArbiter.shared.unlessDictating {
+            try? AVAudioSession.sharedInstance().setCategory(background ? .playback : .soloAmbient, mode: background ? .spokenAudio : .default)
+        }
+        #endif
+    }
+
     /// Fournisseur hébergé (Settings > Voice > Read aloud > OpenAI) : synthèse puis lecture du MP3.
     private func speakHosted(_ text: String) {
         stopHosted()
@@ -121,7 +147,7 @@ public final class VoiceController {
                 self.player = p
                 self.preparing = false
                 p.enableRate = true
-                p.play()
+                if !self.isPaused { p.play() } // paused while the voice was on its way
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.lastError = error.localizedDescription
@@ -153,13 +179,16 @@ public final class VoiceController {
             isPaused = true
             return
         }
+        if hostedTask != nil, preparing, !synthesizer.isSpeaking { isPaused = true; return }
         guard synthesizer.isSpeaking, !isPaused else { return }
         synthesizer.pauseSpeaking(at: .word)
         isPaused = true
     }
 
     public func resume() {
-        guard isPaused else { return }
+        guard isPaused, !refused() else { return }
+        MediaPlayback.pauseAll()
+        Self.setCategory()
         if let p = player { p.play(); isPaused = false; return }
         synthesizer.continueSpeaking()
         isPaused = false

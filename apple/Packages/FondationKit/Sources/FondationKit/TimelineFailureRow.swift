@@ -159,7 +159,7 @@ public struct TimelineFailureItemRow: View {
     nonisolated static func handledSince(_ item: TurnItem, in items: [TurnItem]) -> Bool {
         items.contains {
             $0.ordinal > item.ordinal
-                && ($0.kind.type == "user_message" || (!$0.runId.isEmpty && $0.runId != item.runId))
+                && ($0.kind.type == "user_message" || (!$0.runId.isEmpty && $0.runId != item.runId && !$0.hasToolRunId))
         }
     }
 

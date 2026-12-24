@@ -896,8 +896,8 @@ struct ThreadHoverCard: View {
         .accessibilityLabel("Chat preview: \(thread.title)")
         .task(id: thread.id) {
             guard let page = await SidebarAPI.page(base, thread.id) else { return }
-            let msgs = page.items.filter { $0.kind.type == "user_message" || $0.kind.type == "assistant_message" || $0.kind.type == "agent_message" }
-            preview = msgs.suffix(2).compactMap { i in (i.kind.text ?? i.kind.markdown).map { (i.kind.type == "user_message" ? "You: " : "") + $0.replacingOccurrences(of: "\n", with: " ") } }
+            let msgs = page.items.filter { ["user_message", "assistant_message", "agent_message", "media"].contains($0.kind.type) }
+            preview = msgs.suffix(2).compactMap { i in (i.kind.text ?? i.kind.markdown ?? i.kind.mediaLine).map { (i.kind.type == "user_message" ? "You: " : "") + $0.replacingOccurrences(of: "\n", with: " ") } }
         }
     }
 }

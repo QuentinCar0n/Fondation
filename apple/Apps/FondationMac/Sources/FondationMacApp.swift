@@ -80,6 +80,7 @@ struct FondationMacApp: App {
                 .task {
                     // Lecture à voix haute hébergée : un refus du fournisseur ou une clé absente devient un toast.
                     VoiceController.onError = { msg in ToastCenter.shared.show(.error, "Could not read aloud", description: msg) }
+                    MediaPlayback.onRefused = { ToastCenter.shared.show(.info, $0) }
                     ChatPerfProbe.startIfRequested(store: store) // perf bench, inert without FONDATION_PERF_PROBE
                     SettingsPerfProbe.startIfRequested() // Settings scroll bench, inert without FONDATION_PERF_SETTINGS
                     // Daemon relaunched after a crash, possibly on a new port: point the store at it.

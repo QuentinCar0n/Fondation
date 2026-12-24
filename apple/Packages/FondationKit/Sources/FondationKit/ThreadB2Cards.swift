@@ -64,17 +64,6 @@ struct ApprovalTextScrollBox: View {
     }
 }
 
-private struct TimelineCanReadHostFilesKey: EnvironmentKey {
-    static let defaultValue = true
-}
-
-public extension EnvironmentValues {
-    /// useEnvironmentScope(AuthFilesystemReadScope) : la connexion peut lire les fichiers de la machine.
-    var timelineCanReadHostFiles: Bool {
-        get { self[TimelineCanReadHostFilesKey.self] }
-        set { self[TimelineCanReadHostFilesKey.self] = newValue }
-    }
-}
 
 private struct TimelineCommandOutputErrorKey: EnvironmentKey {
     static let defaultValue: @MainActor (String) -> String? = { _ in nil }

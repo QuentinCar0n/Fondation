@@ -28,6 +28,22 @@ public enum MediaLibrarySaver {
         }
     }
 
+    /// Files already on this device, of any size: Photos reads them from the disk (#29).
+    @discardableResult
+    static func perform(files: [(url: URL, isVideo: Bool, filename: String)], failure: String) async -> Bool {
+        do {
+            try await allow()
+            try await PHPhotoLibrary.shared().performChanges(creation(files))
+            Haptics.success()
+            UIAccessibility.post(notification: .announcement, argument: "Saved to Photos")
+            toast("Saved to Photos")
+            return true
+        } catch {
+            alert(title: failure, message: (error as? LocalizedError)?.errorDescription ?? "Try again.")
+            return false
+        }
+    }
+
     public static func save(image: UIImage) {
         guard let data = image.pngData() else {
             alert(title: "Could not save image", message: "Try again.")
@@ -40,27 +56,33 @@ public enum MediaLibrarySaver {
         let errorDescription: String?
     }
 
-    private static func write(data: Data, isVideo: Bool, filename: String) async throws {
+    private static func allow() async throws {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
             throw Failure(errorDescription: "Allow Photos access in Settings to save media.")
         }
+    }
+
+    private static func write(data: Data, isVideo: Bool, filename: String) async throws {
+        try await allow()
         let ext = (filename as NSString).pathExtension
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension(ext.isEmpty ? (isVideo ? "mp4" : "png") : ext)
         try data.write(to: tmp)
         defer { try? FileManager.default.removeItem(at: tmp) }
-        try await PHPhotoLibrary.shared().performChanges(Self.creation(fileURL: tmp, isVideo: isVideo, filename: filename))
+        try await PHPhotoLibrary.shared().performChanges(creation([(url: tmp, isVideo: isVideo, filename: filename)]))
     }
 
     /// Bloc exécuté par Photos sur sa propre file : hors MainActor, sinon contrôle d'isolement fatal.
-    private nonisolated static func creation(fileURL: URL, isVideo: Bool, filename: String) -> @Sendable () -> Void {
+    private nonisolated static func creation(_ files: [(url: URL, isVideo: Bool, filename: String)]) -> @Sendable () -> Void {
         {
-            let req = PHAssetCreationRequest.forAsset()
-            let opts = PHAssetResourceCreationOptions()
-            opts.originalFilename = filename
-            req.addResource(with: isVideo ? .video : .photo, fileURL: fileURL, options: opts)
+            for file in files {
+                let req = PHAssetCreationRequest.forAsset()
+                let opts = PHAssetResourceCreationOptions()
+                opts.originalFilename = file.filename
+                req.addResource(with: file.isVideo ? .video : .photo, fileURL: file.url, options: opts)
+            }
         }
     }
 

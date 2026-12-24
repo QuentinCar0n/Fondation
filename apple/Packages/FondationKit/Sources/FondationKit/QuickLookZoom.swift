@@ -8,6 +8,32 @@ import SwiftUI
 // the middle of the screen. The thumbnail carries `quickLookZoomSource(id)`, the click calls
 // `QuickLookZoom.shared.show(url, from: id)`. Reduce Motion: no source is given, and the panel fades.
 
+/// A file of the panel. While it has no address yet, the panel says that it loads (#29).
+@MainActor
+final class QuickLookItem: NSObject {
+    var url: URL?
+    let title: String?
+    /// The thumbnail it comes from.
+    let source: String
+
+    init(url: URL?, title: String? = nil, source: String) { (self.url, self.title, self.source) = (url, title, source) }
+}
+
+extension QuickLookItem: @preconcurrency QLPreviewItem {
+    var previewItemURL: URL! { url }
+    var previewItemTitle: String! { title ?? url?.lastPathComponent }
+}
+
+/// A picture of a card or of a message, before its file is on this Mac.
+struct QuickLookPicture {
+    let title: String
+    /// Its place on screen (`quickLookZoomSource`).
+    let source: String
+    /// Quick Look can write on a file: both are copies.
+    let here: URL?
+    let fetch: @MainActor () async throws -> URL
+}
+
 /// The one owner of the preview panel for these thumbnails. It joins the responder chain of the
 /// clicked window while its file is shown: that is how the panel finds its controller.
 @MainActor
@@ -16,7 +42,8 @@ public final class QuickLookZoom: NSResponder {
 
     private struct WeakView { weak var view: NSView? }
     private var sources: [String: WeakView] = [:]
-    private var item: URL?
+    private var items: [QuickLookItem] = []
+    private var start = 0
     private var sourceID = ""
     private weak var host: NSWindow?
 
@@ -26,12 +53,58 @@ public final class QuickLookZoom: NSResponder {
     }
 
     /// Opens `url` out of the thumbnail `id`. With no such thumbnail on screen, the panel fades in.
-    public func show(_ url: URL, from id: String) {
-        guard let panel = QLPreviewPanel.shared() else { return }
-        item = url
-        aim(at: id)
-        join(sources[id]?.view?.window ?? NSApp.keyWindow)
+    public func show(_ url: URL, from id: String) { show([QuickLookItem(url: url, source: id)], at: 0) }
+
+    /// Several files: the arrow keys go from one to the next, and the panel closes into the thumbnail of
+    /// the last one shown.
+    func show(_ files: [QuickLookItem], at index: Int) {
+        guard files.indices.contains(index), let panel = QLPreviewPanel.shared() else { return }
+        (items, start) = (files, index)
+        aim(at: files[index].source)
+        join(sources[files[index].source]?.view?.window ?? NSApp.keyWindow)
         if panel.isVisible, panel.dataSource === self { panel.reloadData() } else { panel.makeKeyAndOrderFront(nil) }
+        panel.currentPreviewItemIndex = index
+    }
+
+    /// The panel opens at once. The files that are not here come while it is open, the one asked first.
+    func show(_ pictures: [QuickLookPicture], at index: Int) {
+        let items = pictures.map { QuickLookItem(url: $0.here, title: $0.title, source: $0.source) }
+        show(items, at: index)
+        guard items.contains(where: { $0.url == nil }) else { return }
+        Task {
+            for n in [index] + items.indices where items[n].url == nil && holds(items[n]) {
+                do {
+                    items[n].url = try await pictures[n].fetch()
+                    refresh(items[n])
+                } catch {
+                    drop(items[n], error)
+                }
+            }
+        }
+    }
+
+    /// False once the panel closed, or shows something else.
+    func holds(_ item: QuickLookItem) -> Bool { items.contains { $0 === item } }
+
+    /// The file of an item came.
+    func refresh(_ item: QuickLookItem) {
+        guard let panel = QLPreviewPanel.shared(), panel.currentPreviewItem === item else { return }
+        panel.refreshCurrentPreviewItem()
+    }
+
+    /// The file of an item will not come. The panel would wait for it for ever: it closes and says why, or
+    /// goes on with the others when the person looks at one of them.
+    private func drop(_ item: QuickLookItem, _ why: any Error) {
+        guard let panel = QLPreviewPanel.shared(), let at = items.firstIndex(where: { $0 === item }) else { return }
+        let seen = panel.currentPreviewItem as? QuickLookItem
+        if seen === item || items.count == 1 {
+            panel.close()
+            MediaExport.say("Could not open image", why)
+        } else {
+            items.remove(at: at)
+            panel.reloadData()
+            panel.currentPreviewItemIndex = items.firstIndex { $0 === seen } ?? 0
+        }
     }
 
     func aim(at id: String) { sourceID = id }
@@ -59,28 +132,34 @@ public final class QuickLookZoom: NSResponder {
     }
 
     nonisolated public override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
-        MainActor.assumeIsolated { item != nil }
+        MainActor.assumeIsolated { !items.isEmpty }
     }
 
     nonisolated public override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
         MainActor.assumeIsolated {
             QLPreviewPanel.shared()?.dataSource = self
             QLPreviewPanel.shared()?.delegate = self
+            QLPreviewPanel.shared()?.currentPreviewItemIndex = start
         }
     }
 
     nonisolated public override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
         MainActor.assumeIsolated {
-            item = nil
+            items = []
             leave()
         }
     }
 }
 
 extension QuickLookZoom: @preconcurrency QLPreviewPanelDataSource, @preconcurrency QLPreviewPanelDelegate {
-    public func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { item == nil ? 0 : 1 }
-    public func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! { item as NSURL? }
-    public func previewPanel(_ panel: QLPreviewPanel!, sourceFrameOnScreenFor item: (any QLPreviewItem)!) -> NSRect { sourceFrame() }
+    public func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { items.count }
+    public func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+        items.indices.contains(index) ? items[index] : nil
+    }
+    public func previewPanel(_ panel: QLPreviewPanel!, sourceFrameOnScreenFor item: (any QLPreviewItem)!) -> NSRect {
+        if let item = item as? QuickLookItem { aim(at: item.source) }
+        return sourceFrame()
+    }
 }
 
 private struct QuickLookZoomAnchor: NSViewRepresentable {

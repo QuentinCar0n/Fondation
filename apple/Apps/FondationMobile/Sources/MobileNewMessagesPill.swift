@@ -45,7 +45,7 @@ struct MobileScrollToEndControl: View {
 
     private var messages: [TurnItem] {
         guard let page = store.currentPage, page.thread.id == threadId else { return [] }
-        return page.items.filter { $0.kind.type == "assistant_message" || $0.kind.type == "user_message" }
+        return page.items.filter { ["assistant_message", "user_message", "media"].contains($0.kind.type) }
     }
 
     private var lastOrdinal: UInt64? {

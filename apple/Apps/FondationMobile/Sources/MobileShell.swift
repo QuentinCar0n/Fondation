@@ -364,7 +364,6 @@ struct MobileShellView: View {
         // [threads-B2] portées de la connexion et skills du projet pour les liens d'une réponse.
         .environment(\.timelineCanOperateThread, MobileThreadB2Scopes.shared.canOperateThread)
         .environment(\.questionAnswerField, MobileWave19QuestionAttachmentsHook.field(store: store)) // [wave19] QuestionAttachments
-        .environment(\.timelineCanReadHostFiles, MobileThreadB2Scopes.shared.canReadFiles)
         .environment(\.timelineCommandOutputError, { [store] cid in store.commandOutputErrors[cid] })
         .task(id: store.baseURL) { await MobileThreadB2Scopes.shared.load(store.baseURL) }
         // The picker starts from the open thread's own mode: the next send never escalates a

@@ -53,6 +53,15 @@ struct ThreadStatusLineTests {
         #expect(ThreadStatusLine.currentStep([items[1]], runId: "r1") == "Editing New.swift")
     }
 
+    /// A media names its tool as its run (#29): the work before it still says what the agent does.
+    @Test func aMediaDoesNotHideTheStepBeforeIt() {
+        let items = [
+            Self.item("f", ordinal: 1, ["type": "file_change", "path": "/a/b/New.swift", "status": "done"]),
+            Self.item("m", run: "media_send", ordinal: 2, ["type": "media", "media": [[String: Any]]()]),
+        ]
+        #expect(ThreadStatusLine.currentStep(items, runId: "r1") == "Editing New.swift")
+    }
+
     @Test func openApprovalNeedsYouWithTarget() {
         let t = Self.thread(run: ["kind": "awaiting_input"], pending: 1, requestKind: "approval")
         let card = Self.item("c", ordinal: 4, ["type": "approval_request", "request_id": "req1",

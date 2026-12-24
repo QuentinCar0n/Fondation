@@ -165,7 +165,7 @@ public struct ThreadStatusLine: Equatable, Sendable {
 
     /// The step the agent is on: the latest work item of the run, in plain words.
     public static func currentStep(_ items: [TurnItem], runId: String?) -> String? {
-        let run = items.reversed().prefix { runId == nil || $0.runId == runId || $0.runId.isEmpty }
+        let run = items.reversed().prefix { runId == nil || $0.runId == runId || $0.runId.isEmpty || $0.hasToolRunId }
         // An in-progress todo is the clearest "what now": prefer it when the run has one.
         if let todo = run.first(where: { $0.kind.type == "todo_list" }),
            let active = todo.kind.items?.first(where: { $0.status == "in_progress" }) {

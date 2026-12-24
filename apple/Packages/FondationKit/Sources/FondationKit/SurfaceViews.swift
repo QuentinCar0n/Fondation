@@ -4137,7 +4137,7 @@ public struct SideChatView: View {
                             item: item,
                             liveCommandOutput: item.kind.commandId.flatMap { store.commandOutputs[$0] },
                             callbacks: sideCallbacks
-                        )
+                        ).environment(\.mediaHost, store.baseURL)
                     }
                 }
                 .padding(16)

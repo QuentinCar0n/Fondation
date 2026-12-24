@@ -250,6 +250,7 @@ final class Narrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     override init() { super.init(); synth.delegate = self }
     func toggle(_ text: String) {
         if speaking { synth.stopSpeaking(at: .immediate); speaking = false; return }
+        MediaPlayback.pauseAll()
         synth.speak(AVSpeechUtterance(string: text))
         speaking = true
     }

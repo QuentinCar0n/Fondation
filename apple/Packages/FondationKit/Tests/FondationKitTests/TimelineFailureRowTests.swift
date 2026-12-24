@@ -62,6 +62,8 @@ struct TimelineFailureRowTests {
         #expect(!TimelineFailureItemRow.handledSince(e1, in: [user("u1", 1), e1]))
         #expect(TimelineFailureItemRow.handledSince(e1, in: [user("u1", 1), e1, retried]))
         #expect(TimelineFailureItemRow.handledSince(e1, in: [user("u1", 1), e1, user("u2", 3)]))
+        // A media names its tool as its run (#29): it is not a retry.
+        #expect(!TimelineFailureItemRow.handledSince(e1, in: [user("u1", 1), e1, item("m1", 3, ["type": "media", "media": [Any]()])]))
     }
 
     @Test func retryOutcomeFromStatus() {

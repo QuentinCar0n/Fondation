@@ -975,6 +975,7 @@ struct MobileAudioFilePreview: View {
             }
         }
         .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .heardAlone(model?.player)
         .task(id: url) { model = MobileAudioModel(url: url) }
         .onDisappear { model?.player.pause() }
     }

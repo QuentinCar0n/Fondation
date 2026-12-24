@@ -67,6 +67,7 @@ final class ReadAloudPreview: NSObject, ObservableObject, AVSpeechSynthesizerDel
         if !voiceId.isEmpty { u.voice = AVSpeechSynthesisVoice(identifier: voiceId) }
         u.rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, Float(Double(AVSpeechUtteranceDefaultSpeechRate) * speed)))
         playing = true
+        MediaPlayback.pauseAll()
         synth.speak(u)
     }
 

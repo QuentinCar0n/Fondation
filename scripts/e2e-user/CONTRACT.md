@@ -27,6 +27,16 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.thread.title` | Title of the open thread | |
 | `fd.message.user` | Every user message bubble (one per message, repeated) | item id |
 | `fd.message.assistant` | Every assistant message | item id |
+| `fd.message.media` | Every `media` item: the pictures, the video or the sound an agent sent with one call (repeated) | item id |
+| `fd.media.card` | One card of it: pictures together, a video or a sound alone (repeated) | |
+| `fd.media.image` | Each picture on a card (repeated), a button that opens it. Label: its `alt`, else its caption, else its file name | |
+| `fd.media.video.play` | Play button over the still picture of a video. Gone while the video is on screen, back at its end | `Video, <length>` |
+| `fd.media.audio.play` | Play or pause button of a sound. Its label starts with "Play" or "Pause" | `Audio` \| `Loading` |
+| `fd.media.audio.position` | Where a sound is, adjustable | the length, or `<position> of <length>`, in words |
+| `fd.media.actions` | The ⋯ of a card: Transcript, Save, Share | `<n> percent` while the file comes |
+| `fd.media.retry` | Retry, in the place of a media that did not come | |
+| `fd.media.transcript` | The words of a video or a sound (sheet on iOS, popover on the Mac) | |
+| `fd.media.viewer` / `.close` | iOS: a picture full screen, and its Close button. The title says which one: `Draft B  2/2` | |
 | `fd.approval.card` | Pending approval card | request id |
 | `fd.approval.approve` | Approve (once) button | |
 | `fd.approval.decline` | Decline button | |
@@ -210,6 +220,9 @@ Element lookup: an `id` ending in `.` is a prefix (`fd.sidebar.thread.` matches 
 purpose: it used to be under `os.tmpdir()`, and each sandboxed session has its own TMPDIR, so
 runs used different builds. It is not the agents' `/tmp/fd-agents-dd-*` folders: those build
 other bundle ids.
+
+**Tools.** Beside Xcode, XcodeGen, Rust and Node: `ffmpeg`, which makes the pictures, the film and the
+sound of MD1, MD2 and MD3 (`fixtures/media.sh`). Without it these three scenarios fail.
 
 **Which binary runs.** At start the bench prints, for the daemon, the Mac app and the iOS app,
 the exact executable path, its build time and the commit it was built from (from the stamp the

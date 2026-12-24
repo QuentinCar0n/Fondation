@@ -51,17 +51,34 @@ val TerminalArea = Area("terminal") {
 - The lists of the PR / Issues tab and the Settings home read `LocalPageSearch.current` (query and padding).
 - Routes hold ids, never content: they are saved when the system ends the app.
 
+## The thread
+
+`ThreadViewModel` holds the thread; `ThreadFeed` (`ui/thread/feed/`) makes its list. The core groups and words the items (`TimelineModel`, fed by `feedTimeline`), the feed reads the Markdown, all of it off the main thread, 25 times a second at most. A long reply is cut in pieces of 8 blocks, so that the list draws what is on screen only, and a reply being written changes its last piece only. A long thread shows its last 40 rows first, the older ones join in the next moments. `FeedScroll` (`ui/thread/list/`) keeps the reader's place: at the end the list follows, anywhere else nothing moves.
+
+| Folder | What is in it |
+|---|---|
+| `ui/thread/feed/` | the list, the options, the accounts and skills of the machine |
+| `ui/thread/list/` | the `LazyColumn`, the place of the reader and its memory |
+| `ui/thread/rows/` | one row per type of item |
+| `ui/thread/status/` | days, working row, stop, setup of the worktree, skeleton, archived bar |
+| `ui/message/` | content of a message: `MarkdownText(text)` for any screen, `LocalMessageHost` for its links and files |
+
 ## Add a row to the timeline
 
-The first row that matches, in ascending order, draws the item. The plain row is at 1000.
+A row receives an entry of the core (`TimelineEntry`: ids, times, and a `TimelineCard` with its texts ready) and the actions it may ask for. The rows of the thread area are at 500: an area that draws one better registers below.
 
 ```kotlin
-timelineRow("plan", order = 50, matches = { it.kind == TimelineKind.Tool && it.text.startsWith("Plan") }) { item, actions ->
-    PlanCard(item, onOpenAgent = { actions.openThread(it) })
+timelineRow("approval-card", order = 100, matches = { it is TimelineCard.Request && it.kind == TimelineRequestKind.APPROVAL }) { entry, actions ->
+    val card = rememberFromItem(entry, actions) { approvalCard(it, false, true) } ?: return@timelineRow
+    ...
 }
 ```
 
-`TimelineActions` holds the callbacks: `approve`, `answer`, `answering`, `open(route)`, `openThread` (in the inspector on a tablet), `insert` (text in the composer).
+- `rememberFromItem` gives the raw item to a function of the core, off the main thread.
+- Read `actions.canAct`, `running`, `answering`, `reading`, `skills` in the row: they are observed. Do not read `ThreadScope.state` in a row, it changes with each letter of the draft.
+- An answer goes through `actions.approve`, `answer` or `answerRequest(RequestAction)`, which gives the text to show when the machine refuses.
+- A row that draws nothing takes no space.
+- `timelineAgents` draws consecutive sub-agents as one block, `timelineFoldChip` the "N agents" chip at the end of a fold, `timelineMark` a line after an item (`feed.setMarks`, "thread moved"), and the mark `handoff-pending` the divider of the next account (`feed.setHandoffPending`).
 
 ## Fill a slot of the thread screen
 
@@ -81,6 +98,10 @@ threadMenu(ThreadMenuSection.Bottom, "archive", order = 20) {
     listOf(ThreadMenuEntry(stringResource(R.string.archive), Sym.Archive) { archive(threadId) })
 }
 ```
+
+`AboveComposer` has fixed orders, listed in `ThreadSlot`: 300 is the state of the thread, 1300 the error. `TimelineTop`, `TimelineGuest`, `TimelineBackground` and `TimelineEnd` are rows of the list. `composerBar(id, order, applies)` takes the place of the composer (sub-agent, moved thread, room); the archived bar is at 400.
+
+A menu entry can hold `choices` (a second page of the menu) and `checked`. `WorkPanelState.pendingFile` is the path a link asked for: the Files or the Changes surface takes it when it shows.
 
 ## Add a settings page
 
@@ -123,6 +144,9 @@ Add a line to `tools/symbols.tsv` (role, Material Symbol, filled, SF Symbol of t
 - JVM: the view model with `FakeCoreClient` (`src/sharedTest`) and `testSettings()`, the real settings of the core in a folder of their own.
 - Device: `ShellHost(extra = listOf(area)) { ... }.show(compose)` runs the real shell over the fake core with `SampleData`. `Shots.screen("name-dark")` takes a picture; the name gets `phone-` or `tablet-` in front.
 - `AreaRegistryTest` checks that every route has a screen and that nothing is registered twice.
+
+- `scripts/android/speed.sh <file>` measures the thread of 5000 items on a release build. A debuggable app runs in the slow interpreter: its figures mean nothing.
+- `SampleThreads` has a thread with each kind of item; `FakeThread` plays the machine (`put`, `append`, `loadEarlier`).
 
 ## Decisions
 

@@ -332,14 +332,7 @@ struct CreateLinkSheet: View {
 
 extension SettingsShell {
     /// Relance l'application.
-    static func relaunchApp() {
-        let path = Bundle.main.bundlePath
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 1; open \"\(path)\""]
-        try? task.run()
-        NSApp.terminate(nil)
-    }
+    @MainActor static func relaunchApp() { MacQuitDelegate.relaunch() }
 }
 
 // MARK: - Environments : environnements enregistrés

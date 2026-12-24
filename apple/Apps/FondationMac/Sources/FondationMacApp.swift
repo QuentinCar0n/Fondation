@@ -6,6 +6,7 @@ import FondationJumpspace
 
 @main
 struct FondationMacApp: App {
+    @NSApplicationDelegateAdaptor private var quit: MacQuitDelegate // asks before unsaved words are lost (MacQuitDelegate.swift)
     // SwiftUI builds these values lazily, during the first view update: nothing here may run a
     // hook, spin the run loop or set other state (see `init` and `scheduleDebugLaunchHooks`).
     @State private var store = FondationStoreViewModel()
@@ -57,6 +58,7 @@ struct FondationMacApp: App {
                 .deviceConnectorsHost(baseURL: store.baseURL) // [connectors] canal fondation-device et invites d'approbation
                 .macWhatsNew() // release notes once per edition, Help > What's New (MacWhatsNew.swift)
                 .task {
+                    MacQuitDelegate.store = store
                     // Lecture à voix haute hébergée : un refus du fournisseur ou une clé absente devient un toast.
                     VoiceController.onError = { msg in ToastCenter.shared.show(.error, "Could not read aloud", description: msg) }
                     MediaPlayback.onRefused = { ToastCenter.shared.show(.info, $0) }

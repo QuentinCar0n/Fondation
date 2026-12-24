@@ -115,6 +115,7 @@ extension FondationStoreViewModel {
     func saveFile(projectId: String, path: String, content: String) async -> String? {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/projects/\(projectId)/file"))
         req.httpMethod = "PUT"
+        req.timeoutInterval = 15 // as the reads: a quit waits for it
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": path, "content": content])
         let answer = try? await daemonData(for: req)

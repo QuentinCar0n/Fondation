@@ -83,6 +83,10 @@ impl DiffDocument {
 }
 
 impl DiffDocument {
+    pub(crate) fn of(files: Vec<DiffFile>) -> Self {
+        Self { files }
+    }
+
     pub(crate) fn file(&self, path: &str) -> Option<&DiffFile> {
         self.files.iter().find(|f| f.path == path)
     }
@@ -102,7 +106,7 @@ fn cell(line: &DiffLine, key: String) -> DiffCell {
     }
 }
 
-fn stacked_rows(lines: &[DiffLine], prefix: &str) -> Vec<DiffRow> {
+pub(crate) fn stacked_rows(lines: &[DiffLine], prefix: &str) -> Vec<DiffRow> {
     let row = |(i, line): (usize, &DiffLine)| DiffRow {
         left: Some(cell(line, format!("{prefix}#{i}"))),
         right: None,

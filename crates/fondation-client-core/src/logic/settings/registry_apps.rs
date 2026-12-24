@@ -248,6 +248,12 @@ pub(super) const APPS: &[Entry] = &[
     e("APP-234", "fondation.threadRepos.*", Kind::Json, Json("[]"), Preferences, Thread, Desktop, "Other repositories shown with a thread"),
     e("APP-235", "fondation.providerVersions", Kind::Json, Json("{}"), Preferences, Device, Desktop, "Versions of the providers at the last launch, by instance"),
     e("APP-236", "fondation.envCardPinned", Kind::Bool, Bool(false), Preferences, Device, Desktop, "The thread details stay open over the right panel"),
+    e("APP-237", "activity.pr.code.layout", Kind::Choice(&["stacked", "split"]), Text("stacked"), Preferences, Device, Desktop, "Diff of a pull request"),
+    e("APP-238", "activity.pr.code.wrap", Kind::Bool, Bool(false), Preferences, Device, Desktop, ""),
+    e("APP-239", "activity.pr.code.hideWhitespace", Kind::Bool, Bool(false), Preferences, Device, Desktop, ""),
+    e("APP-240", "activity.pr.code.hideTests", Kind::Bool, Bool(false), Preferences, Device, Desktop, ""),
+    e("APP-241", "activity.pr.code.fileTree", Kind::Bool, Bool(true), Preferences, Device, Desktop, ""),
+    e("APP-242", "activity.pr.viewed", Kind::Json, Json("{}"), Preferences, Device, Desktop, "Files ticked as viewed: <project>#<number> to path to +/- of the file"),
     e("APP-230", "providerBannerDismissed.*", Kind::Text, Text(""), Preferences, Device, Desktop, "State of an account whose card was closed: available, version, sign-in, program"),
     e("APP-231", "fondation.mobile.openThreadsAtLastUserMessage", Kind::Bool, Bool(false), Preferences, Device, Mobile, "Settings > Chat: a thread opens at the last message of the user"),
 ];

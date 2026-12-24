@@ -13,7 +13,7 @@ use crate::FondationRuntime;
 
 /// A data directory whose embedding model is the real one, when its files are on disk:
 /// `FONDATION_E5_DIR=<dir holding multilingual-e5-small>`.
-fn with_real_model(dir: &Path) -> bool {
+pub(super) fn with_real_model(dir: &Path) -> bool {
     let Some(models) = std::env::var_os("FONDATION_E5_DIR") else {
         return false;
     };

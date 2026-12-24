@@ -30,6 +30,8 @@ emit({"type": "assistant", "session_id": "sid",
 emit({"type": "user", "session_id": "sid",
       "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "slept"}]}})
 emit({"type": "assistant", "session_id": "sid",
+      "message": {"content": [{"type": "thinking", "thinking": "It ran.", "signature": "x"}]}})
+emit({"type": "assistant", "session_id": "sid",
       "message": {"content": [{"type": "text", "text": "It printed slept."}]}})
 emit({"type": "result", "subtype": "success", "session_id": "sid", "result": "It printed slept."})
 "#;
@@ -103,7 +105,7 @@ async fn text_after_a_tool_gets_its_own_row_below_it() {
         }
     }
     let rows: Vec<&TurnItemKind> = order.iter().map(|id| &latest[id]).collect();
-    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(rows.len(), 4, "{rows:?}");
     assert!(
         matches!(rows[0], TurnItemKind::AssistantMessage { text, streaming: false }
             if text == "Checking first.\n\nSafe to run again."),
@@ -115,14 +117,19 @@ async fn text_after_a_tool_gets_its_own_row_below_it() {
         "{rows:?}"
     );
     assert!(
-        matches!(rows[2], TurnItemKind::AssistantMessage { text, streaming: false }
+        matches!(rows[2], TurnItemKind::Reasoning { text, duration_ms: Some(_), .. }
+            if text == "It ran."),
+        "a thought arrives whole, so it is over (#7): {rows:?}"
+    );
+    assert!(
+        matches!(rows[3], TurnItemKind::AssistantMessage { text, streaming: false }
             if text == "It printed slept."),
         "{rows:?}"
     );
     assert!(
         !rows
             .iter()
-            .any(|k| matches!(k, TurnItemKind::Reasoning { .. })),
+            .any(|k| matches!(k, TurnItemKind::Reasoning { text, .. } if text.is_empty())),
         "no empty reasoning row: {rows:?}"
     );
 }

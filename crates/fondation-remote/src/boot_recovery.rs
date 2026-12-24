@@ -371,6 +371,7 @@ mod tests {
             cwd: None,
             exit_code,
             duration_ms: None,
+            background: false,
         };
         let tool = |status: &str| TurnItemKind::DynamicTool {
             name: "Task".into(),

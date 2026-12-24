@@ -1170,6 +1170,10 @@ pub enum TurnItemKind {
         cwd: Option<String>,
         exit_code: Option<i32>,
         duration_ms: Option<u64>,
+        /// The agent started it in the background and went on: it has no exit code and no
+        /// duration, even when the turn ended.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        background: bool,
     },
     FileChange {
         path: String,
@@ -1180,10 +1184,17 @@ pub enum TurnItemKind {
     FileSearch {
         query: String,
         matches: u32,
+        /// `running`, `completed`, `failed` or `stopped`, as for `DynamicTool`. Empty in a row an
+        /// older daemon wrote.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        status: String,
     },
     WebSearch {
         query: String,
         results: u32,
+        /// As for `FileSearch`.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        status: String,
     },
     DynamicTool {
         name: String,

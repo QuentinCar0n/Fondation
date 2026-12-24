@@ -32,6 +32,10 @@ pub fn finish_item(item: &mut TurnItem, block: &Value, text: &str, now_ms: i64) 
     let is_error = block.get("is_error").and_then(Value::as_bool) == Some(true);
     let elapsed = (now_ms - item.created_at_ms).max(0) as u64;
     let changed = match &mut item.kind {
+        // The result only says that it started: it still runs.
+        TurnItemKind::CommandExecution {
+            background: true, ..
+        } if !is_error => false,
         TurnItemKind::CommandExecution {
             exit_code,
             duration_ms,
@@ -57,8 +61,17 @@ pub fn finish_item(item: &mut TurnItem, block: &Value, text: &str, now_ms: i64) 
             *status = "failed".into();
             true
         }
-        TurnItemKind::FileSearch { matches, .. } if !is_error => {
-            *matches = text.lines().filter(|l| !l.trim().is_empty()).count() as u32;
+        TurnItemKind::FileSearch {
+            matches, status, ..
+        } => {
+            if !is_error {
+                *matches = text.lines().filter(|l| !l.trim().is_empty()).count() as u32;
+            }
+            *status = if is_error { "failed" } else { "completed" }.into();
+            true
+        }
+        TurnItemKind::WebSearch { status, .. } => {
+            *status = if is_error { "failed" } else { "completed" }.into();
             true
         }
         _ => false,
@@ -73,13 +86,18 @@ pub fn finish_item(item: &mut TurnItem, block: &Value, text: &str, now_ms: i64) 
 pub fn stop_unfinished(item: &mut TurnItem, now_ms: i64) -> bool {
     let elapsed = (now_ms - item.created_at_ms).max(0) as u64;
     let changed = match &mut item.kind {
-        TurnItemKind::DynamicTool { status, .. } if status == "running" => {
+        TurnItemKind::DynamicTool { status, .. }
+        | TurnItemKind::FileSearch { status, .. }
+        | TurnItemKind::WebSearch { status, .. }
+            if status == "running" =>
+        {
             *status = "stopped".into();
             true
         }
         TurnItemKind::CommandExecution {
             exit_code: None,
             duration_ms,
+            background: false,
             ..
         } if duration_ms.is_none() => {
             *duration_ms = Some(elapsed);
@@ -161,7 +179,61 @@ mod tests {
             cwd: None,
             exit_code: None,
             duration_ms: None,
+            background: false,
         })
+    }
+
+    /// `npm run dev` in the background: the tool answers at once, the server goes on.
+    #[test]
+    fn a_background_command_has_no_exit_code() {
+        let mut dev = command();
+        if let TurnItemKind::CommandExecution { background, .. } = &mut dev.kind {
+            *background = true;
+        }
+        let started = dev.clone();
+        let block = json!({"type": "tool_result",
+            "content": "Command running in background with ID: bash_1"});
+        assert!(!finish_item(&mut dev, &block, &result_text(&block), 1_020));
+        assert!(
+            !stop_unfinished(&mut dev, 9_000),
+            "the turn ended, not the command"
+        );
+        assert_eq!(dev, started);
+        // One that could not start did end.
+        let block = json!({"type": "tool_result", "is_error": true, "content": "Exit code 127"});
+        assert!(finish_item(&mut dev, &block, "Exit code 127", 1_020));
+    }
+
+    #[test]
+    fn a_search_says_how_it_ended() {
+        let search = || {
+            item(TurnItemKind::WebSearch {
+                query: "rust".into(),
+                results: 0,
+                status: "running".into(),
+            })
+        };
+        let status = |i: &TurnItem| match &i.kind {
+            TurnItemKind::WebSearch { status, .. } => status.clone(),
+            _ => unreachable!(),
+        };
+        let (mut done, mut failed, mut cut) = (search(), search(), search());
+        assert!(finish_item(&mut done, &json!({}), "Links", 1_001));
+        assert!(finish_item(
+            &mut failed,
+            &json!({"is_error": true}),
+            "403",
+            1_001
+        ));
+        assert!(stop_unfinished(&mut cut, 1_001));
+        assert_eq!(
+            [status(&done), status(&failed), status(&cut)],
+            ["completed", "failed", "stopped"]
+        );
+        // Rows of an older daemon, and older apps, know no status.
+        let old = json!({"type": "web_search", "query": "rust", "results": 2});
+        let kind: TurnItemKind = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&kind).unwrap(), old);
     }
 
     #[test]
@@ -227,11 +299,12 @@ mod tests {
         let mut search = item(TurnItemKind::FileSearch {
             query: "calc".into(),
             matches: 0,
+            status: "running".into(),
         });
         finish_item(&mut search, &json!({}), "a.py\nb.py\n", 1_001);
         assert!(matches!(
             search.kind,
-            TurnItemKind::FileSearch { matches: 2, .. }
+            TurnItemKind::FileSearch { matches: 2, ref status, .. } if status == "completed"
         ));
     }
 

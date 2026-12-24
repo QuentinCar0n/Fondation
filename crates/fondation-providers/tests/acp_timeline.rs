@@ -121,7 +121,7 @@ fn show(rows: &[TurnItem]) -> Vec<String> {
                 removed,
                 status,
             } => format!("{status} {path} +{added} -{removed}"),
-            TurnItemKind::FileSearch { query, matches } => format!("search {query}: {matches}"),
+            TurnItemKind::FileSearch { query, matches, .. } => format!("search {query}: {matches}"),
             TurnItemKind::TodoList { items } => format!(
                 "plan: {}",
                 items

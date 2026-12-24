@@ -225,13 +225,13 @@ fn tool_line(kind: &TurnItemKind, opts: &RenderOptions) -> Option<String> {
             };
             format!("{verb} {} +{added}/-{removed}", code(&redact(path, known)))
         }
-        TurnItemKind::FileSearch { query, matches } => {
+        TurnItemKind::FileSearch { query, matches, .. } => {
             format!(
                 "Searched files for {} ({matches} matches)",
                 code(&one_line(&redact(query, known), 120))
             )
         }
-        TurnItemKind::WebSearch { query, results } => {
+        TurnItemKind::WebSearch { query, results, .. } => {
             format!(
                 "Web search {} ({results} results)",
                 code(&one_line(&redact(query, known), 120))
@@ -748,6 +748,7 @@ mod tests {
                     cwd: None,
                     exit_code: Some(0),
                     duration_ms: Some(1200),
+                    background: false,
                 },
             ),
             item(

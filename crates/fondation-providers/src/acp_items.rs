@@ -321,6 +321,7 @@ impl Tool {
                         duration_ms: self
                             .done()
                             .then(|| ended.unwrap_or((now - started).max(0) as u64)),
+                        background: false,
                     }];
                 }
                 "edit" | "delete" | "move" => {
@@ -338,6 +339,7 @@ impl Tool {
                         return vec![TurnItemKind::FileSearch {
                             query,
                             matches: matches.unwrap_or(0).max(0) as u32,
+                            status: self.status.to_string(),
                         }];
                     }
                 }

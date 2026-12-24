@@ -637,7 +637,7 @@ fn guest_item(item: &TurnItem, roots: &[String]) -> Option<Value> {
         } => {
             json!({ "type": "file_change", "path": r(path), "added": added, "removed": removed, "status": status })
         }
-        TurnItemKind::FileSearch { query, matches } => {
+        TurnItemKind::FileSearch { query, matches, .. } => {
             json!({ "type": "activity", "text": format!("Searched files for {} ({matches})", r(query)) })
         }
         TurnItemKind::WebSearch { query, .. } => {
@@ -1541,6 +1541,7 @@ mod tests {
                 cwd: Some("/Users/q/proj".into()),
                 exit_code: Some(0),
                 duration_ms: None,
+                background: false,
             }),
             &roots,
         )

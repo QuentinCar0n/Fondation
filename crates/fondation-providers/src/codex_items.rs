@@ -501,7 +501,9 @@ impl CodexTimeline {
                 let text = str_at(item, "text").unwrap_or("");
                 if completed && !text.is_empty() && !self.closed_messages.contains(&codex_id) {
                     *self.message_part(&codex_id) = text.to_string();
-                    out.push(self.seg_event(true, now));
+                    // Written: the apps show that the turn goes on (#7). A later message of the
+                    // same row marks it as being written again.
+                    out.push(self.seg_event(false, now));
                 }
             }
             "reasoning" => {
@@ -574,7 +576,11 @@ impl CodexTimeline {
                     .unwrap_or(0);
                 self.upsert_single(
                     &codex_id,
-                    TurnItemKind::WebSearch { query, results },
+                    TurnItemKind::WebSearch {
+                        query,
+                        results,
+                        status: if completed { "completed" } else { "running" }.into(),
+                    },
                     now,
                     out,
                 );
@@ -622,6 +628,7 @@ impl CodexTimeline {
                     .or_else(|| Some(self.cwd.clone())),
                 exit_code: None,
                 duration_ms: None,
+                background: false,
             };
             let row = self.item(new_id(), kind, now);
             self.open_tool(codex_id, vec![row], now, out);
@@ -842,6 +849,44 @@ impl CodexCompactScan {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A finished note is not "being written" while Codex prepares the next step (#7).
+    #[test]
+    fn a_finished_note_stops_streaming_at_once() {
+        let mut t = CodexTimeline::new("t", "r", "/tmp");
+        let mut writing = |method: &str, params: serde_json::Value| -> Vec<(String, bool)> {
+            t.observe(&json!({"method": method, "params": params}), 5)
+                .into_iter()
+                .filter_map(|e| match e {
+                    ProviderEvent::ItemUpserted(i) => match i.kind {
+                        TurnItemKind::AssistantMessage { text, streaming } => {
+                            Some((text, streaming))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .collect()
+        };
+        let delta = |id: &str, d: &str| json!({"itemId": id, "delta": d});
+        let done = |id: &str, text: &str| json!({"item": {"id": id, "type": "agentMessage", "text": text}});
+        assert!(
+            writing("item/agentMessage/delta", delta("m1", "I will"))
+                .iter()
+                .all(|w| w.1)
+        );
+        assert_eq!(
+            writing("item/completed", done("m1", "I will rewrite it.")),
+            [("I will rewrite it.".to_string(), false)]
+        );
+        // A second message joins the same row: it is written again, then done.
+        assert!(
+            writing("item/agentMessage/delta", delta("m2", "Now"))
+                .iter()
+                .all(|w| w.1)
+        );
+        assert!(!writing("item/completed", done("m2", "Now."))[0].1);
+    }
 
     #[test]
     fn an_open_plan_follows_a_long_turn() {

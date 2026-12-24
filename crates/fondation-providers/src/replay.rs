@@ -1241,6 +1241,7 @@ impl ProviderAdapter for ReplayAdapter {
                     cwd: Some(req.cwd.display().to_string()),
                     exit_code: Some(if tool_fails { 101 } else { 0 }),
                     duration_ms: Some(12),
+                    background: false,
                 },
             }))
             .await;

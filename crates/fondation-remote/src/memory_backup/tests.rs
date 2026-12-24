@@ -301,6 +301,7 @@ fn secrets_never_reach_the_remote() {
                     cwd: None,
                     exit_code: Some(0),
                     duration_ms: Some(10),
+                    background: false,
                 },
             ),
             item(

@@ -282,6 +282,7 @@ impl ClaudeCliAdapter {
         // blocks of one segment are paragraphs of the same row.
         let mut msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
         let mut accumulated = String::new();
+        let mut last_step_ms = now_ms();
         let mut any_text = false;
         let mut rate_limited = false;
         let mut result_error: Option<String> = None;
@@ -400,6 +401,11 @@ impl ClaudeCliAdapter {
                     || (!any_text && claude_models::model_error_message(&val));
                 // A sub-agent's own lines (Task tool): its text and tools are not the reply.
                 let sub_agent = val.get("parent_tool_use_id").is_some_and(|p| !p.is_null());
+                // What this line brings took from the line before it until now.
+                let step_since = last_step_ms;
+                if matches!(kind, "assistant" | "user") && !sub_agent {
+                    last_step_ms = now_ms();
+                }
                 match kind {
                     "assistant" | "user" if sub_agent => {}
                     "assistant" if api_error_message => {}
@@ -429,7 +435,11 @@ impl ClaudeCliAdapter {
                                                     updated_at_ms: now_ms(),
                                                     kind: TurnItemKind::Reasoning {
                                                         text: thinking.to_string(),
-                                                        duration_ms: None,
+                                                        // The CLI sends whole blocks: this
+                                                        // thought is over.
+                                                        duration_ms: Some(
+                                                            (now_ms() - step_since).max(0) as u64,
+                                                        ),
                                                         collapsed: true,
                                                     },
                                                 }))
@@ -512,6 +522,10 @@ impl ClaudeCliAdapter {
                                                 cwd: Some(req.cwd.display().to_string()),
                                                 exit_code: None,
                                                 duration_ms: None,
+                                                background: input
+                                                    .get("run_in_background")
+                                                    .and_then(Value::as_bool)
+                                                    == Some(true),
                                             },
                                             "Edit" | "Write" | "MultiEdit" => {
                                                 let (added, removed) =
@@ -536,6 +550,7 @@ impl ClaudeCliAdapter {
                                                     .unwrap_or("*")
                                                     .to_string(),
                                                 matches: 0,
+                                                status: "running".into(),
                                             },
                                             "WebSearch" | "WebFetch" => TurnItemKind::WebSearch {
                                                 query: input
@@ -545,6 +560,7 @@ impl ClaudeCliAdapter {
                                                     .unwrap_or("")
                                                     .to_string(),
                                                 results: 0,
+                                                status: "running".into(),
                                             },
                                             _ => TurnItemKind::DynamicTool {
                                                 name: tool_name.to_string(),

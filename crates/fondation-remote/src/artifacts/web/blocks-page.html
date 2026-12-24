@@ -1,0 +1,30 @@
+<title>Artifact blocks</title>
+<style>body{background:var(--fd-page);max-width:820px;margin-inline:auto}.swatches{display:grid;grid-template-columns:repeat(auto-fit,minmax(6rem,1fr));gap:.5rem;font-size:.8rem}.swatches i{display:block;height:1.6rem;border-radius:8px;margin-bottom:.2rem}</style>
+<h1>Artifact blocks</h1>
+<section class="fd-card"><h2>Focus time</h2><p>3 h 20 min today, in <a href="#chart">four sessions</a>. Run <code>git status</code> first.</p></section>
+<div class="fd-metrics">
+<div class="fd-metric"><span>Steps</span><b>8,412</b><i>steps</i><small>12% more than usual</small></div>
+<div class="fd-metric"><span>Build time</span><b>4:12</b><i>min</i><small>Same as usual</small></div>
+<div class="fd-metric"><span>Tests</span><b>1,284</b><small>All passed</small></div>
+</div>
+<figure class="fd-chart" id="chart" data-type="bar" data-labels="Mon,Tue,Wed,Thu,Fri,Sat,Sun" data-values="42,38,51,,64,20,33" data-unit="min" data-goal="45"><figcaption>Focus per day</figcaption></figure>
+<figure class="fd-chart" data-type="line" data-labels="1 Dec,2 Dec,3 Dec,4 Dec,5 Dec,6 Dec,7 Dec,8 Dec,9 Dec,10 Dec,11 Dec,12 Dec" data-values="58,57,59,61,60,58,57,56,58,57,55,56" data-unit="bpm" data-hue="red"><figcaption>Resting heart rate</figcaption></figure>
+<figure class="fd-chart" data-type="bar" data-labels="Q1,Q2,Q3,Q4" data-series='[{"name":"iPhone","values":[1200,1900,2400,3100]},{"name":"Mac","values":[900,1100,-300,1700]},{"name":"iPad","values":[300,500,800,900]},{"name":"Watch","values":[100,250,300,420]}]'><figcaption>Sessions by device</figcaption></figure>
+<figure class="fd-chart" data-type="line" data-labels="Mon,Tue,Wed,Thu,Fri" data-series='[{"name":"This week","values":[4,6,5,8,7]},{"name":"Last week","values":[7,5,9,6,4]}]' data-unit="h"><figcaption>Hours of sleep</figcaption></figure>
+<figure class="fd-chart" data-type="bar" data-labels="" data-values=""><figcaption>Readings today</figcaption></figure>
+<table class="fd-table"><caption>Runs</caption><thead><tr><th>Branch</th><th>State</th><th class="fd-num">Time</th></tr></thead><tbody><tr><td>main</td><td>Passed</td><td class="fd-num">4:12</td></tr><tr><td>feat/bots</td><td>Running</td><td class="fd-num">1:05</td></tr></tbody></table>
+<table class="fd-table"><caption>Models</caption><thead><tr><th>Name</th><th>Context</th><th class="fd-num">Input price</th><th class="fd-num">Output price</th><th>Best use</th></tr></thead><tbody><tr><td>Small</td><td>200 k</td><td class="fd-num">$1.00</td><td class="fd-num">$5.00</td><td>Short answers</td></tr><tr><td>Large</td><td>1 M</td><td class="fd-num">$5.00</td><td class="fd-num">$25.00</td><td>Long work with several files</td></tr></tbody></table>
+<ol class="fd-flow"><li><b>Phone</b><span>Records the audio</span></li><li><b>Mac</b><span>Picks an engine</span><ul><li><b>Whisper</b></li><li><b>Apple speech</b></li></ul></li><li><b>Chat</b><span>Shows the text</span></li></ol>
+<ol class="fd-timeline"><li data-state="done"><time>09:12</time><b>Build</b><span>Passed in 4 min</span></li><li data-state="failed"><time>09:20</time><b>Upload failed</b><span>The connection was lost</span></li><li data-state="now"><time>09:31</time><b>Second upload</b></li><li data-state="next"><time>10:00</time><b>Review</b></li></ol>
+<form class="fd-form" name="trip"><label>City<input name="city" value="Lisbon"></label><label>Nights<select name="nights"><option>2</option><option>3</option></select></label><label><input type="checkbox" name="hotel" checked>Hotel</label><button>Use these answers</button></form>
+<p class="fd-note">Only 2 readings this week.</p>
+<div class="swatches" id="swatches"></div>
+<script>
+// #theme=claude&mode=dark&scale=1.6 shows one combination.
+const q=new URLSearchParams(location.hash.slice(1));
+window.fondation.setTheme({theme:q.get('theme')||'',mode:q.get('mode')||'',textScale:q.get('scale')||1});
+for(const h of ['blue','orange','purple','mint','green','red','teal','graphite']){
+  const d=document.createElement('div');d.innerHTML='<i style="background:var(--fd-'+h+')"></i><span style="color:var(--fd-'+h+'-ink)">'+h+'</span>';
+  document.getElementById('swatches').append(d);
+}
+</script>

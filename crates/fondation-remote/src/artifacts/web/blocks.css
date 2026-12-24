@@ -1,0 +1,75 @@
+.fd-card,.fd-metric,.fd-chart,.fd-table,.fd-timeline,.fd-form,.fd-flow li{background:var(--fd-card);border:.5px solid var(--fd-line);border-radius:var(--fd-radius)}
+.fd-card,.fd-chart,.fd-timeline,.fd-form{padding:var(--fd-pad)}
+.fd-card>:last-child{margin-bottom:0}
+.fd-card .fd-chart,.fd-card .fd-table,.fd-card .fd-timeline,.fd-card .fd-form{padding:0;border:0;border-radius:0;background:none}
+.fd-chart figcaption,.fd-table caption{font-weight:600;text-align:left}
+.fd-note{font-size:.88rem;color:var(--fd-ink-2);background:var(--fd-card);border-radius:var(--fd-radius-in);padding:.7em .85em}
+:is(.fd-card,.fd-chart) .fd-note{background:var(--fd-inset)}
+.fd-empty{margin:.5em 0 0}
+.fd-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:var(--fd-gap)}
+.fd-metric{padding:.8rem;min-width:0}
+.fd-metric>span,.fd-metric>small{display:block;font-size:.8rem;line-height:1.35;color:var(--fd-ink-2)}
+.fd-metric>b{margin-right:.2em;font:600 1.5rem/1.25 var(--fd-number);font-variant-numeric:tabular-nums}
+.fd-metric>i{display:inline-block;font:600 .85rem var(--fd-number);color:var(--fd-ink-2)}
+.fd-chart{margin-inline:0;position:relative}
+.fd-chart>svg{display:block;width:100%;touch-action:pan-y;overflow:visible}
+.fd-chart text{font:400 .75rem var(--fd-font);font-variant-numeric:tabular-nums;fill:var(--fd-ink-2)}
+.fd-read{display:flex;flex-wrap:wrap;gap:.1em .9em;margin:.3em 0 .6em;font-size:.85rem;color:var(--fd-ink-2);font-variant-numeric:tabular-nums}
+.fd-read b{color:var(--fd-ink);font-family:var(--fd-number);font-weight:600}
+.fd-read i{display:inline-block;width:.65em;height:.65em;border-radius:3px;background:var(--c);margin-right:.4em}
+.fd-grid{stroke:var(--fd-grid)}
+.fd-zero{stroke:var(--fd-ink-2);stroke-opacity:.45}
+.fd-goal{stroke:var(--fd-ink-2);stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round}
+.fd-bar{fill:var(--c)}
+.fd-ln{fill:none;stroke:var(--c);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.fd-area{fill:var(--c);opacity:.13}
+.fd-dot{fill:var(--c);stroke:var(--fd-card);stroke-width:2}
+.fd-off{opacity:.4}
+.fd-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.fd-table{width:100%;border-collapse:separate;border-spacing:0;font-size:.92rem;font-variant-numeric:tabular-nums}
+.fd-table caption{padding:0 0 .5em;font-size:1rem}
+.fd-table th{font-size:.8rem;font-weight:600;color:var(--fd-ink-2);vertical-align:bottom}
+.fd-table th,.fd-table td{padding:.6em .5em;text-align:left}
+.fd-table :is(th,td):first-child{padding-left:.9em}
+.fd-table :is(th,td):last-child{padding-right:.9em}
+.fd-table tbody :is(td,th){border-top:.5px solid var(--fd-line)}
+.fd-table .fd-num{text-align:right}
+.fd-stack,.fd-stack tbody,.fd-stack tr{display:block}
+.fd-stack caption{display:block;padding:.7em .9rem 0}
+.fd-stack thead{display:none}
+.fd-stack tr{padding:.6em .9rem}
+.fd-card .fd-stack :is(caption,tr){padding-inline:0}
+.fd-stack tr+tr{border-top:.5px solid var(--fd-line)}
+.fd-stack tbody :is(td,th):is(*,:first-child,:last-child){display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 1em;padding:.15em 0;border:0;text-align:left}
+.fd-stack tbody :is(td,th)::before{content:attr(data-label);color:var(--fd-ink-2);text-align:left}
+.fd-stack tbody :is(td,th):is(*,:first-child):first-child{font-weight:600;text-align:left}
+.fd-stack tbody :is(td,th):first-child::before{content:none}
+.fd-flow,.fd-flow ul{list-style:none;padding:0}
+.fd-flow li{position:relative;padding:.65em .8em;text-align:center;line-height:1.35}
+.fd-flow>li+li{margin-top:1.6rem}
+.fd-flow>li+li::before{content:"";position:absolute;left:50%;bottom:100%;height:1.6rem;border-left:1.5px solid var(--fd-ink-2);translate:-50%}
+.fd-flow>li+li::after{content:"";position:absolute;left:50%;top:-.5rem;width:.45rem;height:.45rem;border:solid var(--fd-ink-2);border-width:0 1.5px 1.5px 0;transform:translate(-50%) rotate(45deg)}
+.fd-flow b{display:block}
+.fd-flow span{font-size:.85rem;color:var(--fd-ink-2)}
+.fd-flow ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,6.5rem),1fr));gap:.5rem;margin:.55em 0 .15em}
+.fd-flow ul li{background:var(--fd-inset);border-radius:var(--fd-radius-in);font-size:.92rem;padding:.5em}
+.fd-flow ul b{font-weight:500}
+.fd-timeline{list-style:none}
+.fd-timeline li{position:relative;padding:0 0 1.1em 1.6rem}
+.fd-timeline li:last-child{padding-bottom:0}
+.fd-timeline li::before{content:"";position:absolute;z-index:1;left:.05rem;top:.32rem;width:.75rem;height:.75rem;border-radius:50%;border:2px solid var(--fd-ink-2);background:var(--fd-card)}
+.fd-timeline li:not(:last-child)::after{content:"";position:absolute;left:calc(.425rem - 1px);top:1.3rem;bottom:-.1rem;border-left:2px solid var(--fd-line)}
+.fd-timeline li[data-state=done]::before{background:var(--fd-ink-2)}
+.fd-timeline li[data-state=now]::before{border:4px solid var(--fd-accent)}
+.fd-timeline li[data-state=failed]::before{border:0;border-radius:0;background:var(--fd-red);clip-path:polygon(20% 0,50% 30%,80% 0,100% 20%,70% 50%,100% 80%,80% 100%,50% 70%,20% 100%,0 80%,30% 50%,0 20%)}
+.fd-timeline time{display:block;font-size:.8rem;color:var(--fd-ink-2);font-variant-numeric:tabular-nums}
+.fd-timeline b{display:block;font-weight:600}
+.fd-timeline span{font-size:.9rem;color:var(--fd-ink-2)}
+.fd-form{display:grid;gap:.9rem}
+.fd-form label{display:grid;gap:.3em;font-size:.88rem;font-weight:500}
+.fd-form :is(input,select,textarea){width:100%;min-width:0;min-height:44px;padding:.5em .7em;font:400 max(16px,1rem) var(--fd-font);color:var(--fd-ink);background:var(--fd-inset);border:1px solid var(--fd-line);border-radius:var(--fd-radius-in)}
+.fd-form label:has(>:is([type=checkbox],[type=radio])){display:flex;align-items:center;gap:.6em;min-height:44px;font-size:1rem;font-weight:400}
+.fd-form :is([type=checkbox],[type=radio]){width:1.3rem;height:1.3rem;min-height:0;margin:0;flex:none;accent-color:var(--fd-accent)}
+.fd-form button{min-height:44px;padding:.5em 1em;border:0;border-radius:var(--fd-radius-in);background:var(--fd-accent);color:var(--fd-on-accent);font:600 1rem var(--fd-font)}
+.fd-form button[hidden]{display:none}
+.fd-form :focus-visible{outline:2px solid var(--fd-accent);outline-offset:2px}

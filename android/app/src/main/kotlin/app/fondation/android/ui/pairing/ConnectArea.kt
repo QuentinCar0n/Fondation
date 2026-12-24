@@ -44,7 +44,8 @@ val ConnectArea = Area("connect") {
     )
     settingsPage(SettingsPageSpec("Environments", R.string.title_computers, Sym.Computer, SettingsGroup.Account, 40) { ComputersRoute(root = true) })
     overlay("connect", order = 50) { ConnectOverlay() }
-    threadSlot(ThreadSlot.UnderHeader, "connection", order = 10) {
+    // Above the composer, as on the iPhone: under the header it would stand on the messages.
+    threadSlot(ThreadSlot.AboveComposer, "connection", order = 1200) {
         val shell by graph.repository.shell.collectAsStateWithLifecycle()
         ConnectionChip(graph, navigator, working = shell?.activeThreads?.firstOrNull { it.id == threadId }?.status == "running")
     }

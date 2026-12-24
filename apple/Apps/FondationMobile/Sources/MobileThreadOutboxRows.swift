@@ -121,6 +121,19 @@ private struct MobileOutboxBubble: View {
             .contentTransition(.opacity)
     }
 
+    /// The row floats over the conversation: without a shape of its own the button left the touch,
+    /// even on the thin mark, to the scroll view under it. The 44 pt square takes it, 30 pt of them count for the row.
+    private func footButton(_ mark: String, _ name: LocalizedStringKey, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: mark).glyphFont(13).foregroundStyle(MStyle.muted)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .padding(.vertical, -7)
+    }
+
     /// Sending and queued.
     private var row: some View {
         let sending = state == .sending
@@ -134,16 +147,11 @@ private struct MobileOutboxBubble: View {
                 }
                 foot(state.footnote)
                 if !sending {
-                    Button(action: onEdit) {
-                        Image(systemName: "pencil").glyphFont(13).foregroundStyle(MStyle.muted).frame(width: 30, height: 30)
+                    HStack(spacing: 0) {
+                        footButton("pencil", "Edit pending message", onEdit)
+                        footButton("xmark.circle", "Cancel pending message", onDelete)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Edit pending message")
-                    Button(action: onDelete) {
-                        Image(systemName: "xmark.circle").glyphFont(13).foregroundStyle(MStyle.muted).frame(width: 30, height: 30)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Cancel pending message")
+                    .padding(.trailing, -7) // the mark stays under the end of the bubble
                 }
             }
             .frame(minHeight: sending ? 18 : 30)

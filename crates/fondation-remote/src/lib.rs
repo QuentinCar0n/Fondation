@@ -1092,7 +1092,7 @@ impl FondationRuntime {
                     .unwrap_or(false);
                 if !still_waiting {
                     info!(thread_id = %thread_id, run_id = %run_id, "provider_turn_skipped_run_ended");
-                    memory_backup::central::inject::turn_not_started(&thread_id);
+                    memory_backup::central::inject::turn_not_started(&self.store, &thread_id);
                     if let Some(w) = watchdog {
                         w.abort();
                     }
@@ -1128,6 +1128,9 @@ impl FondationRuntime {
                     error!(thread_id = %thread_id, run_id = %run_id, error = %e, "provider_event_feeder_panicked");
                 }
                 session_notes::save(&self.store, &*adapter, &thread_id);
+                if with_memory {
+                    memory_backup::central::inject::turn_ended(&self.store, &thread_id);
+                }
                 // B5: the adapter returned and every event was handled; a run still open now
                 // would stay "working" forever. A native bot turn is closed by its run host
                 // (bots_native.rs), which cancels a lost job itself.

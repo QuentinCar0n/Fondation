@@ -9,13 +9,15 @@
 //! read").
 
 use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
 use fondation_memory::inject::{self, Changes};
 use fondation_memory::{Memory, MemoryError, Status, recall};
 use fondation_runtime::thread::no_project::NO_PROJECT_ID;
+use fondation_store::{FondationStore, MEMORIES_GIVEN_KEY};
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::{Central, audience, shared};
 use crate::FondationRuntime;
@@ -23,13 +25,27 @@ use crate::FondationRuntime;
 /// Recall results considered for one turn (the budget usually stops earlier).
 const RECALL_LIMIT: usize = 12;
 
-/// What one thread's current provider session received.
-#[derive(Default)]
+/// What one thread's current provider session received. A row of the chat keeps it across a daemon
+/// restart: a memory corrected or deleted meanwhile is still told. The row names memories and
+/// holds marks of their texts, never a text.
+#[derive(Default, Clone, PartialEq, Serialize, Deserialize)]
 struct Given {
-    /// Hash of the text by memory id.
-    texts: HashMap<String, u64>,
-    /// What the last turn added, with the hash each id had before it.
-    last: Vec<(String, Option<u64>)>,
+    /// Mark of the text by memory id.
+    texts: HashMap<String, String>,
+    /// What the turn that runs added, with the mark each id had before it.
+    last: Vec<(String, Option<String>)>,
+}
+
+impl Given {
+    /// The turn never reached the provider: the session has what it had before.
+    fn undo_last(&mut self) {
+        for (id, before) in std::mem::take(&mut self.last) {
+            match before {
+                Some(m) => self.texts.insert(id, m),
+                None => self.texts.remove(&id),
+            };
+        }
+    }
 }
 
 fn sent() -> &'static Mutex<HashMap<String, Given>> {
@@ -37,27 +53,66 @@ fn sent() -> &'static Mutex<HashMap<String, Given>> {
     M.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn hash(text: &str) -> u64 {
-    let mut h = DefaultHasher::new();
-    text.hash(&mut h);
-    h.finish()
+fn mark(m: &Memory) -> String {
+    let mut hash = Sha256::new();
+    hash.update(m.id.as_bytes());
+    hash.update([0]);
+    hash.update(m.text.as_bytes());
+    format!("{:x}", hash.finalize())
 }
 
-/// The session no longer has what it received (compaction): the next turn gives it again.
-pub fn session_lost(thread_id: &str) {
+fn row_key(thread_id: &str) -> String {
+    format!("{MEMORIES_GIVEN_KEY}{thread_id}")
+}
+
+/// Reads or changes what a thread's session received, and keeps the row in step.
+fn given<R>(store: &FondationStore, thread_id: &str, f: impl FnOnce(&mut Given) -> R) -> R {
+    let mut sent = sent().lock();
+    let g = sent.entry(thread_id.to_string()).or_insert_with(|| {
+        let row = store.get_kv(&row_key(thread_id)).ok().flatten();
+        let mut g: Given = row
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        // The daemon stopped during that turn: nobody knows whether the agent read it. A memory
+        // said twice is better than one never said.
+        g.undo_last();
+        g
+    });
+    let before = g.clone();
+    let out = f(g);
+    if *g != before {
+        let saved = store.put_kv(&row_key(thread_id), &serde_json::json!(g), crate::now_ms());
+        if let Err(e) = saved {
+            tracing::warn!(thread_id = %thread_id, error = %e, "memories_given_not_saved");
+        }
+    }
+    out
+}
+
+/// What a restart of the daemon leaves: the rows.
+#[cfg(test)]
+pub fn restart(thread_id: &str) {
     sent().lock().remove(thread_id);
 }
 
+/// The session no longer has what it received (compaction): the next turn gives it again.
+pub fn session_lost(store: &FondationStore, thread_id: &str) {
+    given(store, thread_id, |g| *g = Given::default());
+}
+
 /// The turn ended before the provider got its message: it received nothing.
-pub fn turn_not_started(thread_id: &str) {
-    if let Some(g) = sent().lock().get_mut(thread_id) {
-        for (id, before) in std::mem::take(&mut g.last) {
-            match before {
-                Some(h) => g.texts.insert(id, h),
-                None => g.texts.remove(&id),
-            };
-        }
+pub fn turn_not_started(store: &FondationStore, thread_id: &str) {
+    given(store, thread_id, Given::undo_last);
+}
+
+/// The provider had its turn: what the turn added stays given after a restart.
+pub fn turn_ended(store: &FondationStore, thread_id: &str) {
+    // The chat was deleted during the turn, and its row with it.
+    if let Ok(None) = store.get_kv(&row_key(thread_id)) {
+        sent().lock().remove(thread_id);
+        return;
     }
+    given(store, thread_id, |g| g.last.clear());
 }
 
 /// The conversation a fresh session gets when the native one is refused while the turn runs,
@@ -68,10 +123,10 @@ pub fn with_replay(
     text: &str,
     replay: Option<String>,
 ) -> Option<String> {
-    if let Some(g) = sent().lock().get_mut(thread_id) {
+    given(&rt.store, thread_id, |g| {
         let turn: Vec<String> = g.last.iter().map(|(id, _)| id.clone()).collect();
         g.texts.retain(|id, _| turn.contains(id));
-    }
+    });
     match (for_turn(rt, thread_id, text, false), replay) {
         (Some(m), Some(r)) => Some(format!("{m}\n\n{r}")),
         (m, r) => m.or(r),
@@ -80,7 +135,12 @@ pub fn with_replay(
 
 /// What changed in the memories this session has. `outside`: the turn answers somebody else, who
 /// hears nothing of the person's own memories.
-fn changes(c: &Central, given: &HashMap<String, u64>, scopes: &[String], outside: bool) -> Changes {
+fn changes(
+    c: &Central,
+    given: &HashMap<String, String>,
+    scopes: &[String],
+    outside: bool,
+) -> Changes {
     let mut out = Changes::default();
     let usable =
         |m: &Memory| m.status == Status::Active && m.is_live() && scopes.contains(&m.scope);
@@ -94,7 +154,7 @@ fn changes(c: &Central, given: &HashMap<String, u64>, scopes: &[String], outside
             Err(_) => continue,
         };
         if usable(&m) {
-            if hash(&m.text) != *known {
+            if mark(&m) != *known {
                 out.corrected.push(m);
             }
             continue;
@@ -148,7 +208,7 @@ pub fn for_turn(
     fresh_session: bool,
 ) -> Option<String> {
     if fresh_session {
-        session_lost(thread_id);
+        session_lost(&rt.store, thread_id);
     }
     // Claude Code runs a command only at the very start of a message.
     if text.trim_start().starts_with('/') {
@@ -160,11 +220,7 @@ pub fn for_turn(
         return None;
     }
     let (_, scopes) = turn_scopes(rt, thread_id);
-    let already = sent()
-        .lock()
-        .get(thread_id)
-        .map(|g| g.texts.clone())
-        .unwrap_or_default();
+    let already = given(&rt.store, thread_id, |g| g.texts.clone());
     let outside = !already.is_empty() && audience::is_outside_turn(rt, thread_id);
     let changes = changes(&c, &already, &scopes, outside);
     let pinned = c.store.pinned(&scopes).unwrap_or_default();
@@ -174,17 +230,15 @@ pub fn for_turn(
         .filter(|m| !already.contains_key(&m.id))
         .collect();
     hits.retain(|h| !already.contains_key(&h.memory.id));
-    let texts: HashMap<&str, u64> = changes
+    let marks: HashMap<&str, String> = changes
         .corrected
         .iter()
         .chain(&pinned)
         .chain(hits.iter().map(|h| &h.memory))
-        .map(|m| (m.id.as_str(), hash(&m.text)))
+        .map(|m| (m.id.as_str(), mark(m)))
         .collect();
     let block = inject::block_with(&changes, &pinned, &hits, cfg.budget_tokens);
-    {
-        let mut sent = sent().lock();
-        let g = sent.entry(thread_id.to_string()).or_default();
+    given(&rt.store, thread_id, |g| {
         g.last.clear();
         if let Some((_, ids)) = &block {
             for id in &changes.closed {
@@ -192,11 +246,11 @@ pub fn for_turn(
                 g.last.push((id.clone(), before));
             }
             for id in ids {
-                let before = g.texts.insert(id.clone(), texts[id.as_str()]);
+                let before = g.texts.insert(id.clone(), marks[id.as_str()].clone());
                 g.last.push((id.clone(), before));
             }
         }
-    }
+    });
     let (block, ids) = block?;
     let _ = c.store.touch_used(&ids, crate::now_ms());
     super::super::global(rt).log_access(

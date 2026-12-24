@@ -142,6 +142,8 @@ FTS + links only.
   - Codex: `developer_instructions` + prompt prefix.
   - ACP: prompt prefix (fixes the gap where ACP never gets notes).
   - Every injected memory id is logged to the access log, so "What agents read" shows it.
+  - What a chat's session received is kept with the chat (id and SHA-256 of the text, never the
+    text), so a memory corrected or deleted while the daemon was off is still told.
 - **One MCP server for every provider**: the existing `/mcp/memory/{thread_id}` grows the
   tools `memory_recall` (hybrid query), `memory_remember` (explicit write with kind and
   scope), `memory_forget` (agent can mark its own memory invalid), and keeps

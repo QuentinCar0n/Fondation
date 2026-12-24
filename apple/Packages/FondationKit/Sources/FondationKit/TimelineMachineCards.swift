@@ -770,18 +770,26 @@ public enum TimelineWorkLabels {
     }
 }
 
+extension EnvironmentValues {
+    /// Last step of an open running fold: a thought there shows its text while it streams (#7).
+    @Entry public var timelineLiveStepId: String?
+}
+
 /// Ligne de raisonnement : repliée = "Thought" / "Thinking" suivi du résumé en ligne ; dépliée = texte complet.
 struct TimelineReasoningRow: View {
     @Environment(\.colorScheme) private var scheme
     let item: TurnItem
     let inProgress: Bool
-    @State private var expanded = false
+    @Environment(\.timelineLiveStepId) private var liveStepId
+    /// The reader's own choice; without one, the thought being written shows its text as it streams.
+    @State private var choice: Bool?
+    private var expanded: Bool { choice ?? (inProgress && liveStepId == item.id) }
 
     var body: some View {
         let label = TimelineWorkLabels.reasoning(inProgress: inProgress)
         let summary = TimelineWorkLabels.reasoningSummary(item.kind.text)
         VStack(alignment: .leading, spacing: 4) {
-            Button { expanded.toggle() } label: {
+            Button { choice = !expanded } label: {
                 HStack(spacing: 6) {
                     Text(label)
                         .textFont(TimelineWorkLabels.statusFont(12.5, .medium))
@@ -798,6 +806,8 @@ struct TimelineReasoningRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(expanded || summary == nil ? label : "\(label) \(summary!)")
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier("fd.reasoning.row")
             if expanded {
                 Text(item.kind.text ?? "")
                     .textFont(12)

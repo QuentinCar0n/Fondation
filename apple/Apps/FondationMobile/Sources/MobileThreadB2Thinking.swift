@@ -24,7 +24,10 @@ struct MobileThreadB2ThinkingRow: View {
             .accessibilityIdentifier("b2-thinking-row")
         } else if Self.shows(page), FActivity.usesActivityRow(mode) {
             // Simple mode, "Auto" indicator: "Running a command 29s", same row as the Mac.
-            FPageActivityRow(page: page, fontSize: 13.5)
+            FPageActivityRow(page: page,
+                             shownItems: MobileToolCalls.visible(page.items, stored: UserDefaults.standard.string(forKey: MobilePref.toolCalls.key),
+                                                                 workingRunId: page.thread.runState.runId),
+                             fontSize: 13.5)
                 .frame(minHeight: 32, alignment: .leading)
                 .accessibilityIdentifier("b2-thinking-row")
         } else if Self.shows(page) {

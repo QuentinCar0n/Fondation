@@ -21,7 +21,8 @@ import Observation
     /// A running fold also answers to its run: its first item can change while it streams.
     public func isExpanded(runId: String, firstItemId: String?, running: Bool) -> Bool {
         if let v = open[Self.key(runId: runId, firstItemId: firstItemId)] { return v }
-        return running ? open[Self.liveKey(runId)] ?? false : false
+        if running { return open[Self.liveKey(runId)] ?? false }
+        return isActivityOpen(runId: runId)
     }
 
     public func set(_ expanded: Bool, runId: String, firstItemId: String?, running: Bool) {
@@ -29,5 +30,17 @@ import Observation
         if running { open[Self.liveKey(runId)] = expanded }
     }
 
+    /// Simple mode: the working row opened the steps of this turn. It holds while steps arrive, and
+    /// the turn's folds stay open once it ends, so the text being read does not vanish.
+    public func isActivityOpen(runId: String?) -> Bool {
+        runId.flatMap { open[Self.activityKey($0)] } ?? false
+    }
+
+    public func setActivityOpen(_ expanded: Bool, runId: String?) {
+        guard let runId else { return }
+        open[Self.activityKey(runId)] = expanded
+    }
+
+    private nonisolated static func activityKey(_ runId: String) -> String { "activity_\(runId)" }
     private nonisolated static func liveKey(_ runId: String) -> String { "live_\(runId)" }
 }

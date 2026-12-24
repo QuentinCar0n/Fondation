@@ -34,8 +34,8 @@ enum TimelineBlock: Identifiable {
     @MainActor static var proactiveIds: Set<String> = []
     private struct MemoKey: Equatable {
         let count: Int, firstId: String?, lastId: String?, lastUpdated: Int64?, lastTextCount: Int?, running: String?
-        /// Simple mode with the Auto indicator: the running fold is hidden (TimelinePlanRows).
-        let hideRunning: Bool
+        /// How the running turn's steps show: fold, hidden or opened from the working row (Simple mode).
+        let runningWork: TimelineRunningWork
         /// [ios-threads] Newest update anywhere in the page: an answered card in the middle of the thread
         /// (LinkRequest "Declined", approval decision) changes it without touching the last item.
         let maxUpdated: Int64
@@ -47,20 +47,20 @@ enum TimelineBlock: Identifiable {
     static func cached(_ items: [TurnItem], workingRunId: String?) -> [TimelineBlock] {
         let key = MemoKey(count: items.count, firstId: items.first?.id, lastId: items.last?.id,
                           lastUpdated: items.last?.updatedAtMs, lastTextCount: items.last?.kind.text?.utf8.count,
-                          running: workingRunId, hideRunning: TimelinePlanRows.hidesRunningWork, maxUpdated: items.reduce(Int64.min) { max($0, $1.updatedAtMs) },
+                          running: workingRunId, runningWork: .current(runId: workingRunId), maxUpdated: items.reduce(Int64.min) { max($0, $1.updatedAtMs) },
                           toolCalls: UserDefaults.standard.string(forKey: MobilePref.toolCalls.key) ?? MobileToolCalls.defaultValue)
         if key == memoKey { return memoValue }
         // [bots] A bot's heartbeat invites and quiet checks are folded (BotProactiveTimeline);
         // nothing changes in a thread without them. Then the tool calls the setting hides leave.
         let folded = BotProactiveTimeline.fold(MobileToolCalls.visible(items, stored: key.toolCalls, workingRunId: workingRunId))
-        let v = build(folded.items, workingRunId: workingRunId, hideRunning: key.hideRunning)
+        let v = build(folded.items, workingRunId: workingRunId, runningWork: key.runningWork)
         memoKey = key
         memoValue = v
         proactiveIds = folded.proactiveIds
         return v
     }
 
-    static func build(_ items: [TurnItem], workingRunId: String?, hideRunning: Bool = false) -> [TimelineBlock] {
+    static func build(_ items: [TurnItem], workingRunId: String?, runningWork: TimelineRunningWork = .fold) -> [TimelineBlock] {
         // Identical failures in a row show once, with a count (TimelineFailureStreaks, FondationKit).
         // One plan per turn, its latest state, and an open one follows the last message (PlanCard.swift).
         let items = TimelinePlanRows.arranged(TimelineFailureStreaks.visible(items), workingRunId: workingRunId)
@@ -116,7 +116,7 @@ enum TimelineBlock: Identifiable {
                 work.remove(at: f)
             }
             // The plan stays visible after the fold (its latest state); simple mode hides the running fold.
-            let parts = TimelinePlanRows.split(work, running: isRunning, hideRunning: hideRunning)
+            let parts = TimelinePlanRows.split(work, running: isRunning, runningWork: runningWork)
             work = parts.work
             if !work.isEmpty {
                 let itemsStart = run.map(\.createdAtMs).min() ?? 0
@@ -262,50 +262,57 @@ struct WorkedForRow: View {
             .foregroundStyle(FStyle.textMuted(scheme))
     }
 
+    /// Simple mode: the working row under the thread opened these steps and closes them (issue #7),
+    /// so they have no header of their own.
+    private var stepsOnly: Bool { running && FActivity.usesActivityRow(mode) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-            Button {
-                withAnimation(MobileMotion.snappy) { toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    if let sentence = simpleSentence {
-                        // Simple mode: one plain sentence, "Ran 3 commands, edited 2 files" (same as the Mac).
-                        Text(sentence)
-                            .textFont(13)
-                            .foregroundStyle(FStyle.textMuted(scheme))
+            if !stepsOnly {
+                HStack(spacing: 0) {
+                Button {
+                    withAnimation(MobileMotion.snappy) { toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if let sentence = simpleSentence {
+                            // Simple mode: one plain sentence, "Ran 3 commands, edited 2 files" (same as the Mac).
+                            Text(sentence)
+                                .textFont(13)
+                                .foregroundStyle(FStyle.textMuted(scheme))
+                                .layoutPriority(1)
+                        } else {
+                        workedLabel
                             .layoutPriority(1)
-                    } else {
-                    workedLabel
-                        .layoutPriority(1)
-                    // [chat-ui] Résumé compact du pli (Claude Code / Codex) : commandes, fichiers, +/-, échecs.
-                    WorkedForSummary(stats: .init(items))
+                        // [chat-ui] Résumé compact du pli (Claude Code / Codex) : commandes, fichiers, +/-, échecs.
+                        WorkedForSummary(stats: .init(items))
+                        }
+                        Image(systemName: "chevron.right")
+                            .glyphFont(10, weight: .semibold)
+                            .foregroundStyle(FStyle.textDim(scheme))
+                            .rotationEffect(.degrees(expanded ? 90 : 0))
                     }
-                    Image(systemName: "chevron.right")
-                        .glyphFont(10, weight: .semibold)
-                        .foregroundStyle(FStyle.textDim(scheme))
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .lineLimit(1)
+                    .padding(.vertical, 6)
+                    // Toute la largeur de la ligne ouvre le pli (zone exposée à l'accessibilité, fil UIKit compris).
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .lineLimit(1)
-                .padding(.vertical, 6)
-                // Toute la largeur de la ligne ouvre le pli (zone exposée à l'accessibilité, fil UIKit compris).
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            // [ios-threads] Thread-work-log.tsx group header hint.
-            .accessibilityHint(Self.hint(expanded: expanded, count: items.count))
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            if let trailing { trailing.frame(maxWidth: 220, alignment: .trailing) }
+                .buttonStyle(.plain)
+                // [ios-threads] Thread-work-log.tsx group header hint.
+                .accessibilityHint(Self.hint(expanded: expanded, count: items.count))
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                if let trailing { trailing.frame(maxWidth: 220, alignment: .trailing) }
+                }
             }
 
             // Collapsed while running, the fold shows nothing more: the inline Working row under the
             // thread already names the current step (issue #9), and the steps show once it is opened.
-            if expanded {
+            if expanded || stepsOnly {
                 // [chat-ui] Contenu déplié sous un filet vertical discret (plus de trait plein sous chaque pli).
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(items) { render($0) }
                 }
+                .environment(\.timelineLiveStepId, running && items.last?.kind.type == "reasoning" ? items.last?.id : nil)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) {
                     Rectangle().fill(FStyle.divider(scheme)).frame(width: 1)

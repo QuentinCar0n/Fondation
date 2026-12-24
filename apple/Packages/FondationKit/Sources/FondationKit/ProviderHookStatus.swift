@@ -56,7 +56,10 @@ public struct ThreadWorkingIndicator: View {
             InlineLastSeenWorking(color: palette.muted, fontSize: fontSize)
         } else if FActivity.usesActivityRow(mode) {
             // Simple mode, "Auto" indicator: "Running a command 29s" (FondationTimelineStyle.swift).
-            FPageActivityRow(page: page, fontSize: fontSize - 1)
+            let mode = ToolCallsInChat(stored: UserDefaults.standard.string(forKey: ToolCallsInChat.key))
+            FPageActivityRow(page: page,
+                             shownItems: TimelineToolCallFilter.visible(page.items, mode: mode, workingRunId: page.thread.runState.runId),
+                             fontSize: fontSize - 1)
         } else {
             HStack(spacing: 6) {
                 AgentThinkingIndicator(providerInstanceId: page.thread.providerInstanceId,

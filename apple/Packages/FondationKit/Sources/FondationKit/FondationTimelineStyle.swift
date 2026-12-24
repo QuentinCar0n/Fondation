@@ -5,7 +5,8 @@ import SwiftUI
 // FStepIndicator   step state: thin spinning ring (active), dotted ring (pending), check (done).
 //                  The plan card that uses it is in PlanCard.swift.
 // FInlineNotice    "Warning" chip with a chevron, the notice body indented under it when open.
-// FActivityRow     live line at the end of a running turn: ring, "Running a command", "29s", chevron.
+// FActivityRow     live line at the end of a running turn: ring, "Running a command", "29s", and a
+//                  chevron that opens the turn's steps.
 //
 // Types stay small and non-generic (a deep generic view tree overflowed the main thread stack at
 // launch on iPhone). Reduce Motion: the ring stops turning and shows a still arc.
@@ -89,21 +90,6 @@ public enum FActivity {
         case "assistant_message": return "Writing"
         default: return "Working"
         }
-    }
-
-    /// One line shown when the row opens: the command, file or query; nil when there is none.
-    public static func detail(_ last: TurnItem?) -> String? {
-        guard let k = last?.kind else { return nil }
-        let raw: String?
-        switch k.type {
-        case "command_execution": raw = k.command
-        case "file_change": raw = k.path
-        case "web_search", "file_search": raw = k.query
-        case "dynamic_tool", "mcp_tool_call": raw = k.name.map(ToolActivity.bareName)
-        default: raw = nil
-        }
-        let t = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? nil : t
     }
 
     /// Simple mode with the "Auto" working indicator: the plain activity row replaces the styled one.
@@ -268,65 +254,73 @@ public struct FInlineNotice: View {
 }
 
 /// Live line at the end of a running turn: ring, "Running a command", elapsed seconds, chevron.
-/// The chevron opens the command, file or query being worked on.
+/// The chevron opens the turn's steps so far (issue #7), shown in their place above this line.
 public struct FActivityRow: View {
     @Environment(\.colorScheme) private var scheme
     let label: String
-    let detail: String?
     let startedAt: Date?
+    let isOpen: Bool
+    let onToggle: (() -> Void)?
     @TextSize private var fontSize: CGFloat
-    @State private var open = false
+    #if os(iOS)
+    private static let minHeight: CGFloat = 44
+    #else
+    private static let minHeight: CGFloat = 28
+    #endif
 
-    public init(label: String, detail: String?, startedAtMs: Int64?, fontSize: CGFloat = 13) {
+    /// `onToggle` nil: the turn has no step to show yet, so there is no chevron and nothing to press.
+    public init(label: String, startedAtMs: Int64?, fontSize: CGFloat = 13, isOpen: Bool = false, onToggle: (() -> Void)? = nil) {
         self.label = label
-        self.detail = detail
         self.startedAt = startedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+        self.isOpen = isOpen
+        self.onToggle = onToggle
         _fontSize = TextSize(wrappedValue: fontSize)
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        if let onToggle {
             Button {
-                guard detail != nil else { return }
-                withAnimation(.snappy(duration: 0.22)) { open.toggle() }
+                withAnimation(.snappy(duration: 0.22)) { onToggle() }
             } label: {
-                HStack(spacing: 7) {
-                    // The live sign of the turn: mark, step in words, timer (issue #23).
-                    FondationWorkingStatus(label: label, startedAt: startedAt, fontSize: fontSize,
-                                           word: FStyle.textMuted(scheme), highlight: FStyle.fg(scheme),
-                                           dim: FStyle.textDim(scheme))
-                    if detail != nil {
-                        Image(systemName: "chevron.right")
-                            .glyphFont(9, weight: .semibold)
-                            .foregroundStyle(FStyle.textDim(scheme))
-                            .rotationEffect(.degrees(open ? 90 : 0))
-                    }
-                }
-                .contentShape(Rectangle())
+                line
+                    .frame(maxWidth: .infinity, minHeight: Self.minHeight, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(label)
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+        } else {
+            line.accessibilityElement(children: .ignore).accessibilityLabel(label)
+        }
+    }
 
-            if open, let detail {
-                Text(detail)
-                    .font(.system(size: fontSize - 1.5, design: .monospaced))
+    private var line: some View {
+        HStack(spacing: 7) {
+            // The live sign of the turn: mark, step in words, timer (issue #23).
+            FondationWorkingStatus(label: label, startedAt: startedAt, fontSize: fontSize,
+                                   word: FStyle.textMuted(scheme), highlight: FStyle.fg(scheme),
+                                   dim: FStyle.textDim(scheme))
+            if onToggle != nil {
+                Image(systemName: "chevron.right")
+                    .glyphFont(9, weight: .semibold)
                     .foregroundStyle(FStyle.textDim(scheme))
-                    .lineLimit(3)
-                    .textSelection(.enabled)
-                    .padding(.leading, 23)
-                    .transition(.opacity)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
             }
         }
     }
 }
 
-/// Activity row for a page: label and detail from the turn's last item.
+/// Activity row for a page: the turn's current step in words, and the control that opens its steps.
 public struct FPageActivityRow: View {
     let page: TimelinePage
+    let shownItems: [TurnItem]
     let fontSize: CGFloat
+    @State private var folds = WorkFoldExpansion.shared
 
-    public init(page: TimelinePage, fontSize: CGFloat = 13) {
+    /// `shownItems`: the items the timeline shows, after the "Tool calls in chat" setting.
+    public init(page: TimelinePage, shownItems: [TurnItem]? = nil, fontSize: CGFloat = 13) {
         self.page = page
+        self.shownItems = shownItems ?? page.items
         self.fontSize = fontSize
     }
 
@@ -334,8 +328,12 @@ public struct FPageActivityRow: View {
         // A turn that just started has no item of its own yet: "Working".
         let last = page.items.last.flatMap { $0.kind.type == "user_message" ? nil : $0 }
         let starting = page.thread.runState.kind == "starting"
-        FActivityRow(label: starting ? "Setting up" : FActivity.label(last), detail: FActivity.detail(last),
-                     startedAtMs: page.thread.runState.startedAtMs, fontSize: fontSize)
+        let runId = page.thread.runState.runId
+        let open = folds.isActivityOpen(runId: runId)
+        FActivityRow(label: starting ? "Setting up" : FActivity.label(last),
+                     startedAtMs: page.thread.runState.startedAtMs, fontSize: fontSize, isOpen: open,
+                     onToggle: open || TimelinePlanRows.hasSteps(shownItems, runId: runId)
+                         ? { folds.setActivityOpen(!open, runId: runId) } : nil)
     }
 }
 
@@ -343,10 +341,39 @@ public struct FPageActivityRow: View {
 
 /// How a turn's plan and live work sit in the timeline (Mac `TimelineBlock.build`, iOS copy).
 /// The checklist stays visible outside the "Worked for" fold, once per turn (its latest state).
-/// Simple mode with the Auto indicator hides the running fold: the activity row tells what runs.
+/// Simple mode with the Auto indicator hides the running fold: the activity row tells what runs,
+/// and a tap on it shows the steps (issue #7).
+public enum TimelineRunningWork: Equatable, Sendable {
+    /// A fold with its own "Working for 29s" header.
+    case fold
+    /// Simple mode, closed: only the activity row under the thread.
+    case hidden
+    /// Simple mode, opened from the activity row: the steps, without a second header.
+    case steps
+
+    public static func of(usesActivityRow: Bool, activityOpen: Bool) -> TimelineRunningWork {
+        usesActivityRow ? (activityOpen ? .steps : .hidden) : .fold
+    }
+
+    /// For the running turn now (read once per build; part of the build caches' key).
+    @MainActor public static func current(runId: String?) -> TimelineRunningWork {
+        of(usesActivityRow: FActivity.usesActivityRow(UIMode.current),
+           activityOpen: WorkFoldExpansion.shared.isActivityOpen(runId: runId))
+    }
+}
+
 public enum TimelinePlanRows {
-    /// Simple mode with the Auto indicator (read once per build; part of the build caches' key).
-    @MainActor public static var hidesRunningWork: Bool { FActivity.usesActivityRow(UIMode.current) }
+    /// The running turn has a step the activity row can open: a thought, a tool call, or a note
+    /// written before the latest one (the latest is always in view).
+    public static func hasSteps(_ items: [TurnItem], runId: String?) -> Bool {
+        guard let runId else { return false }
+        var notes = 0
+        for it in items where it.runId == runId {
+            if it.kind.type == "reasoning" || TimelineToolCallFilter.isToolCall(it) { return true }
+            if it.kind.type == "assistant_message" { notes += 1 }
+        }
+        return notes > 1
+    }
 
     /// Keeps only the latest `todo_list` item of each run (a turn may post its plan many times).
     public static func latestPerRun(_ items: [TurnItem]) -> [TurnItem] {
@@ -360,16 +387,23 @@ public enum TimelinePlanRows {
         return items.filter { $0.kind.type != "todo_list" || last[$0.runId] == $0.id }
     }
 
-    /// Splits the work of one fold: the rows left in the fold, the plan shown after it, and, when the
-    /// running fold is hidden, the answer being written (kept visible).
-    public static func split(_ work: [TurnItem], running: Bool, hideRunning: Bool)
+    /// Splits the work of one fold: the rows left in the fold, the plan shown after it, and the
+    /// answer being written when it stands apart. Hidden steps keep the latest answer in view;
+    /// opened steps keep it apart only at the end, so the steps stay in the order they happened.
+    public static func split(_ work: [TurnItem], running: Bool, runningWork: TimelineRunningWork)
         -> (work: [TurnItem], plan: TurnItem?, live: TurnItem?) {
         let plan = work.last { $0.kind.type == "todo_list" }
         var rest = plan == nil ? work : work.filter { $0.kind.type != "todo_list" }
         var live: TurnItem?
-        if running, hideRunning {
+        guard running else { return (rest, plan, nil) }
+        switch runningWork {
+        case .fold:
+            break
+        case .hidden:
             live = rest.last { $0.kind.type == "assistant_message" }
             rest = []
+        case .steps:
+            if rest.last?.kind.type == "assistant_message" { live = rest.removeLast() }
         }
         return (rest, plan, live)
     }

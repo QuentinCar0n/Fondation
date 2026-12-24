@@ -55,8 +55,6 @@ struct FondationTimelineStyleTests {
         #expect(FActivity.label(Self.item(["type": "command_execution", "command": "ls", "exit_code": 0])) == "Working")
         #expect(FActivity.label(Self.item(["type": "reasoning"])) == "Thinking")
         #expect(FActivity.label(Self.item(["type": "file_change", "path": "a.swift"])) == "Editing a file")
-        #expect(FActivity.detail(Self.item(["type": "command_execution", "command": " ls -la "])) == "ls -la")
-        #expect(FActivity.detail(Self.item(["type": "reasoning"])) == nil)
     }
 
     @Test func workSentence() {
@@ -80,15 +78,49 @@ struct FondationTimelineStyleTests {
         let work = [Self.item(["type": "todo_list", "items": []], id: "p"),
                     Self.item(["type": "command_execution", "command": "ls"], id: "c"),
                     Self.item(["type": "assistant_message", "text": "hi"], id: "a")]
-        let done = TimelinePlanRows.split(work, running: false, hideRunning: true)
+        let done = TimelinePlanRows.split(work, running: false, runningWork: .hidden)
         #expect(done.work.map(\.id) == ["c", "a"])
         #expect(done.plan?.id == "p")
         #expect(done.live == nil)
-        let live = TimelinePlanRows.split(work, running: true, hideRunning: true)
+        let live = TimelinePlanRows.split(work, running: true, runningWork: .hidden)
         #expect(live.work.isEmpty)
         #expect(live.plan?.id == "p")
         #expect(live.live?.id == "a")
-        let advanced = TimelinePlanRows.split(work, running: true, hideRunning: false)
+        let advanced = TimelinePlanRows.split(work, running: true, runningWork: .fold)
         #expect(advanced.work.map(\.id) == ["c", "a"])
+    }
+
+    @Test func openedStepsKeepTheirOrder() {
+        let command = Self.item(["type": "command_execution", "command": "ls"], id: "c")
+        let note = Self.item(["type": "assistant_message", "text": "hi"], id: "a")
+        let thought = Self.item(["type": "reasoning", "text": "hm"], id: "t")
+        // The answer being written stands under the steps, as when they are closed.
+        let writing = TimelinePlanRows.split([command, note], running: true, runningWork: .steps)
+        #expect(writing.work.map(\.id) == ["c"])
+        #expect(writing.live?.id == "a")
+        // A note followed by another step stays in its place, shown once.
+        let going = TimelinePlanRows.split([command, note, thought], running: true, runningWork: .steps)
+        #expect(going.work.map(\.id) == ["c", "a", "t"])
+        #expect(going.live == nil)
+    }
+
+    @Test func runningWorkFollowsTheModeAndTheTap() {
+        #expect(TimelineRunningWork.of(usesActivityRow: false, activityOpen: true) == .fold)
+        #expect(TimelineRunningWork.of(usesActivityRow: true, activityOpen: false) == .hidden)
+        #expect(TimelineRunningWork.of(usesActivityRow: true, activityOpen: true) == .steps)
+    }
+
+    @Test func theWorkingRowOpensOnlyWhenTheTurnHasSteps() {
+        let sent = Self.item(["type": "user_message", "text": "go"], id: "u")
+        let plan = Self.item(["type": "todo_list", "items": []], id: "p")
+        let note = Self.item(["type": "assistant_message", "text": "hi"], id: "a")
+        let thought = Self.item(["type": "reasoning", "text": "hm"], id: "t")
+        let run = sent.runId
+        #expect(!TimelinePlanRows.hasSteps([sent, plan, note], runId: run))
+        #expect(TimelinePlanRows.hasSteps([sent, thought], runId: run))
+        #expect(TimelinePlanRows.hasSteps([sent, Self.item(["type": "web_search", "query": "q"], id: "w")], runId: run))
+        #expect(TimelinePlanRows.hasSteps([sent, note, Self.item(["type": "assistant_message", "text": "two"], id: "b")], runId: run))
+        #expect(!TimelinePlanRows.hasSteps([sent, thought], runId: "another"))
+        #expect(!TimelinePlanRows.hasSteps([sent, thought], runId: nil))
     }
 }

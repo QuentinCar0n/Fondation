@@ -10,8 +10,8 @@ import SwiftUI
 enum TimelineBlockCache {
     private static var items: [TurnItem] = []
     private static var workingRunId: String?
-    /// Simple mode with the Auto indicator: the running fold is hidden (TimelinePlanRows).
-    private static var hideRunning = false
+    /// How the running turn's steps show: fold, hidden or opened from the working row (Simple mode).
+    private static var runningWork = TimelineRunningWork.fold
     /// Settings > Chat > "Tool calls in chat" of the last build.
     private static var toolCalls = ToolCallsInChat.showAll
     private static var blocks: [TimelineBlock] = []
@@ -20,18 +20,18 @@ enum TimelineBlockCache {
     static private(set) var proactiveIds: Set<String> = []
 
     static func blocks(_ items: [TurnItem], workingRunId: String?) -> [TimelineBlock] {
-        let hide = TimelinePlanRows.hidesRunningWork
+        let running = TimelineRunningWork.current(runId: workingRunId)
         let mode = ToolCallsInChat(stored: UserDefaults.standard.string(forKey: Pref.toolCallsInChat))
-        if workingRunId == Self.workingRunId, hide == hideRunning, mode == toolCalls, items == Self.items, !ChatPerfFlags.legacy { return blocks }
+        if workingRunId == Self.workingRunId, running == runningWork, mode == toolCalls, items == Self.items, !ChatPerfFlags.legacy { return blocks }
         // A bot's heartbeat invites and quiet checks are folded away (BotProactiveTimeline), then the
         // tool calls the setting hides leave (TimelineToolCallFilter, FondationKit).
         let folded = BotProactiveTimeline.fold(TimelineToolCallFilter.visible(items, mode: mode, workingRunId: workingRunId))
         proactiveIds = folded.proactiveIds
-        if ChatPerfFlags.legacy { return TimelineBlock.build(folded.items, workingRunId: workingRunId, hideRunning: hide) }
-        let built = TimelineBlock.build(folded.items, workingRunId: workingRunId, hideRunning: hide)
+        if ChatPerfFlags.legacy { return TimelineBlock.build(folded.items, workingRunId: workingRunId, runningWork: running) }
+        let built = TimelineBlock.build(folded.items, workingRunId: workingRunId, runningWork: running)
         Self.items = items
         Self.workingRunId = workingRunId
-        Self.hideRunning = hide
+        Self.runningWork = running
         Self.toolCalls = mode
         Self.blocks = built
         info = nil

@@ -58,7 +58,7 @@ internal fun AreaBuilder.threadSlots() {
 @Composable
 fun <T> ThreadScope.feedPart(read: (FeedState) -> T): T {
     val part = remember(feed) { feed.state.map(read).distinctUntilChanged() }
-    return part.collectAsStateWithLifecycle(remember(feed) { read(feed.state.value) }).value
+    return part.collectAsStateWithLifecycle(remember(feed) { read(feed.state.value) }, context = Dispatchers.Main.immediate).value
 }
 
 @Composable
@@ -75,7 +75,7 @@ private fun ThreadScope.StatusStack() {
     val connection by graph.repository.connection.collectAsStateWithLifecycle()
     val away = awayFromEnd
     // The model tells what the page already says; it is asked off the main thread, for it may be busy.
-    val status by produceState(known, known, away) { value = withContext(Dispatchers.Default) { feed.status(!catalog.canOperate, away) } }
+    val status by produceState(known, known, away) { val now = withContext(Dispatchers.Default) { feed.status(!catalog.canOperate, away) }; withContext(Dispatchers.Main.immediate) { value = now } }
     val stopping = stop.pending && (state.running || stop.alive)
     // Offline, the connection line says "last seen working".
     val hidden = stopping || (connection != ConnectionState.ONLINE && state.running) || !ready

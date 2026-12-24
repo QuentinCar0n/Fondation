@@ -63,8 +63,10 @@ fun EndControl(far: Boolean, feed: ThreadFeed, state: FeedState, modifier: Modif
         var count by remember { mutableIntStateOf(0) }
         LaunchedEffect(state.items, state.ready) {
             if (!state.ready) return@LaunchedEffect
-            val from = last ?: withContext(Dispatchers.Default) { feed.lastMessageOrdinal() }.also { last = it }
-            count = withContext(Dispatchers.Default) { feed.newMessages(from) }
+            val from = last ?: withContext(Dispatchers.Default) { feed.lastMessageOrdinal() }
+            val new = withContext(Dispatchers.Default) { feed.newMessages(from) }
+            // Said aloud, for a device test: its effects go on on the thread that answers.
+            withContext(Dispatchers.Main.immediate) { last = from; count = new }
         }
         AnimatedContent(count > 0, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, contentAlignment = Alignment.CenterEnd, label = "end") { some ->
             if (some) NewMessagesPill(count, onClick) else ScrollToEndButton(onClick)

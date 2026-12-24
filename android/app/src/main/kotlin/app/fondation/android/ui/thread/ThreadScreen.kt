@@ -52,6 +52,7 @@ import app.fondation.android.ui.theme.LocalMotion
 import app.fondation.android.ui.theme.rememberHaptics
 import app.fondation.android.ui.thread.feed.feedSettings
 import app.fondation.android.ui.thread.list.rememberFeedScroll
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import uniffi.fondation_client_core.ConnectionState
 
@@ -63,7 +64,7 @@ import uniffi.fondation_client_core.ConnectionState
 @Composable
 fun ThreadScreen(viewModel: ThreadViewModel, navigator: Navigator, graph: AppGraph, onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val feeds = viewModel.feed.state.collectAsStateWithLifecycle()
+    val feeds = viewModel.feed.state.collectAsStateWithLifecycle(context = Dispatchers.Main.immediate)
     val catalog by viewModel.catalog.collectAsStateWithLifecycle()
     val connection by viewModel.connection.collectAsStateWithLifecycle()
     val reading by graph.reader.state.collectAsStateWithLifecycle()

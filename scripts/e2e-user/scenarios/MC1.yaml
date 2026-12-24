@@ -204,6 +204,19 @@ steps:
   - ios: { tap: { id: "fd.settings.mainChat", index: 2 } }
   - sleep: 1500
   - ios: { screenshot: "MC1-settings-off-dark" }
+  # A plan in its own chat: approved from its card.
+  - daemon: { create_thread: { title: "Split the parser", project: "long-docs", mode: supervised }, as: planner }
+  - daemon: { send: "/plan split parser.py", thread: "${planner}" }
+  - set: { thread: "${planner}" }
+  - wait: { daemon: "count(items where kind=='proposed_plan') == 1", timeout_ms: 15000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${planner}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.plan.approve", timeout_ms: 20000 }
+  - ios: { visible: "fd.plan.revise" }
+  - sleep: 1200
+  - ios: { screenshot: "MC1-plan-own-chat-dark" }
+  - ios: { tap: "fd.plan.approve" }
+  - wait: { daemon: "count(items where kind=='proposed_plan' && approved == true) == 1", timeout_ms: 10000 }
+  - ios: { gone: "fd.plan.approve", timeout_ms: 8000 }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "Archived chats", timeout_ms: 20000 }
   - sleep: 2500

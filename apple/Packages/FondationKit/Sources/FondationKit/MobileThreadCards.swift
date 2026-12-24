@@ -247,6 +247,7 @@ struct MobileProposedPlanCard: View {
                 }
                 Spacer(minLength: 0)
             }
+            if item.kind.approved == nil { MobilePlanAnswers(itemId: item.id, callbacks: callbacks) }
         }
         .mThreadCard()
         .accessibilityElement(children: .contain)
@@ -283,6 +284,34 @@ struct MobileProposedPlanCard: View {
         case .success(let p): result = ("Plan saved to workspace", p)
         case .failure(let e): result = ("Could not save plan", e.message)
         }
+    }
+}
+
+/// The two answers to a plan, as on the Mac's card: in its own chat, and in the main chat.
+struct MobilePlanAnswers: View {
+    let itemId: String
+    let callbacks: TurnItemCallbacks
+    @State private var sent = false
+
+    var body: some View {
+        // One above the other when the text is too large for one line.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { buttons }
+            VStack(spacing: 8) { buttons }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        MThreadButton(label: "Revise", disabled: sent) { answer(false) }
+            .accessibilityIdentifier("fd.plan.revise")
+        MThreadButton(label: "Approve and run", tone: .primary, disabled: sent) { answer(true) }
+            .accessibilityIdentifier("fd.plan.approve")
+    }
+
+    private func answer(_ approved: Bool) {
+        guard !sent else { return }
+        sent = true
+        callbacks.onApprovePlan(itemId, approved, approved ? nil : "Adjust the plan")
     }
 }
 

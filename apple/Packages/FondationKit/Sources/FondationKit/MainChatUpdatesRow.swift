@@ -246,12 +246,11 @@ struct MainChatRequestCard: View {
 }
 
 #if os(iOS)
-/// A plan of another chat on iPhone and iPad, where a chat's own plan is answered from its composer:
-/// the plan with the two answers of the Mac's card.
+/// A plan of another chat on iPhone and iPad: the plan and its two answers, without what belongs to
+/// the workspace of its own chat.
 struct MainChatPlanCard: View {
     let item: TurnItem
     let callbacks: TurnItemCallbacks
-    @State private var sent = false
     @Environment(\.colorScheme) private var scheme
 
     private var markdown: String { item.kind.markdown ?? "" }
@@ -263,22 +262,11 @@ struct MainChatPlanCard: View {
                 .foregroundStyle(MThread.fg(scheme))
                 .accessibilityAddTraits(.isHeader)
             MarkdownView(MobilePlanText.stripTitle(markdown), textSize: 15, onOpenFile: callbacks.onOpenFile)
-            HStack(spacing: 8) {
-                MThreadButton(label: "Revise", disabled: sent) { answer(false) }
-                    .accessibilityIdentifier("fd.plan.revise")
-                MThreadButton(label: "Approve and run", tone: .primary, disabled: sent) { answer(true) }
-                    .accessibilityIdentifier("fd.plan.approve")
-            }
+            MobilePlanAnswers(itemId: item.id, callbacks: callbacks)
         }
         .mThreadCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("fd.plan.card") // E2E contract
-    }
-
-    private func answer(_ approved: Bool) {
-        guard !sent else { return }
-        sent = true
-        callbacks.onApprovePlan(item.id, approved, approved ? nil : "Adjust the plan")
     }
 }
 #endif

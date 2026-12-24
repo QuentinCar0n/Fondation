@@ -9,6 +9,8 @@ public struct TimelineWorkStats: Equatable, Sendable {
     public var added = 0
     public var removed = 0
     public var tools = 0
+    /// Of the steps counted here, those that have not ended.
+    public var running = 0
 
     public init(_ items: [TurnItem]) {
         var paths = Set<String>()
@@ -23,8 +25,9 @@ public struct TimelineWorkStats: Equatable, Sendable {
                 removed += Int(it.kind.removed ?? 0)
             case "dynamic_tool", "mcp_tool_call", "web_search", "file_search":
                 tools += 1
-            default: break
+            default: continue
             }
+            if it.stepState == .running { running += 1 }
         }
         files = paths.count
     }

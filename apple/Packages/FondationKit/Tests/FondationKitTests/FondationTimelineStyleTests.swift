@@ -137,8 +137,28 @@ struct FondationTimelineStyleTests {
     }
 
     @Test func aRunningFoldSaysWhatItDidAndNeverWorking() {
-        #expect(TimelineWorkLabels.soFar(TimelineWorkStats([Self.item(["type": "command_execution", "command": "a"])])) == "Ran 1 command")
+        let ended = Self.item(["type": "command_execution", "command": "a", "exit_code": 0])
+        #expect(TimelineWorkLabels.soFar(TimelineWorkStats([ended])) == "Ran 1 command")
         #expect(TimelineWorkLabels.soFar(TimelineWorkStats([Self.item(["type": "reasoning"])])) == "Steps")
+    }
+
+    /// #9: "Ran 1 command" stood over a command that was still running.
+    @Test func aFoldWithARunningStepIsInThePresentTense() {
+        let running = Self.item(["type": "command_execution", "command": "a"])
+        let failed = Self.item(["type": "command_execution", "command": "b", "exit_code": 1])
+        let edit = Self.item(["type": "file_change", "path": "x", "status": "completed"])
+        let search = Self.item(["type": "web_search", "query": "q", "status": "running"])
+        #expect(TimelineWorkLabels.soFar(TimelineWorkStats([running])) == "Running 1 command")
+        #expect(TimelineWorkLabels.soFar(TimelineWorkStats([failed, edit, running])) == "Running 2 commands, editing 1 file, 1 failed")
+        #expect(TimelineWorkLabels.soFar(TimelineWorkStats([failed, search])) == "Running 1 command, using 1 tool, 1 failed")
+        #expect(TimelineWorkLabels.soFar(TimelineWorkStats([failed, edit])) == "Ran 1 command, edited 1 file, 1 failed")
+        // A sub-agent at work is not one of the steps the header counts.
+        #expect(TimelineWorkLabels.soFar(TimelineWorkStats([failed, Self.item(["type": "subagent", "status": "running"])])) == "Ran 1 command, 1 failed")
+        // The turn is over: a step without an end does not run any more.
+        #expect(TimelineWorkStats([running]).sentence == "Ran 1 command")
+        // A stopped command, and one left in the background, do not hold the header.
+        #expect(TimelineWorkLabels.soFar(TimelineWorkStats([Self.item(["type": "command_execution", "command": "a", "duration_ms": 40])])) == "Ran 1 command")
+        #expect(TimelineWorkLabels.soFar(TimelineWorkStats([Self.item(["type": "command_execution", "command": "a", "background": true])])) == "Ran 1 command")
     }
 
     @Test func openedStepsKeepTheirOrder() {

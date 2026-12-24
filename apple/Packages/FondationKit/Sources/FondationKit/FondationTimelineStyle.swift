@@ -113,12 +113,15 @@ public enum FActivity {
 
 extension TimelineWorkStats {
     /// Plain summary of a fold: "Ran 3 commands, edited 2 files, used 1 tool". Empty when nothing counts.
-    public var sentence: String {
+    public var sentence: String { sentence(now: false) }
+
+    /// `now`: in the present tense, "Running 2 commands, editing 1 file", while a step of the fold runs.
+    func sentence(now: Bool) -> String {
         func n(_ c: Int, _ one: String, _ many: String) -> String { "\(c) \(c == 1 ? one : many)" }
         var parts: [String] = []
-        if commands > 0 { parts.append("ran " + n(commands, "command", "commands")) }
-        if files > 0 { parts.append("edited " + n(files, "file", "files")) }
-        if tools > 0 { parts.append("used " + n(tools, "tool", "tools")) }
+        if commands > 0 { parts.append((now ? "running " : "ran ") + n(commands, "command", "commands")) }
+        if files > 0 { parts.append((now ? "editing " : "edited ") + n(files, "file", "files")) }
+        if tools > 0 { parts.append((now ? "using " : "used ") + n(tools, "tool", "tools")) }
         if failed > 0 { parts.append("\(failed) failed") }
         guard let first = parts.first else { return "" }
         parts[0] = first.prefix(1).uppercased() + first.dropFirst()

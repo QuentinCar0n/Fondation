@@ -17,8 +17,9 @@ final class MacAttachmentMedia {
     private(set) var thumbs: [String: NSImage] = [:]
     private(set) var localFiles: [String: URL] = [:]
     private(set) var justUploaded: Set<String> = []
-    /// Uploaded piece -> key of its upload chip: the same chip stays in the row (#25).
-    private(set) var chipOrigin: [String: String] = [:]
+    /// Uploaded piece -> key of its upload chip: the same chip stays in the row (#25). By file, not by content:
+    /// the same bytes under two names are two chips.
+    private(set) var chipOrigin: [AssetRef: String] = [:]
 
     static func uploadKey(_ id: UUID) -> String { "upload:\(id.uuidString)" }
 
@@ -50,7 +51,7 @@ final class MacAttachmentMedia {
     func promote(entryKey: String, ref: AssetRef, url: URL) {
         if let t = thumbs.removeValue(forKey: entryKey) { thumbs[ref.hashBlake3] = t }
         localFiles[ref.hashBlake3] = url
-        chipOrigin[ref.hashBlake3] = entryKey
+        chipOrigin[ref] = entryKey
         justUploaded.insert(ref.hashBlake3)
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.3))
@@ -62,7 +63,10 @@ final class MacAttachmentMedia {
 struct MacAttachmentChipRow: View {
     @Environment(\.colorScheme) private var scheme
     let attachments: [AssetRef]
+    /// Key of the draft these files belong to: the uploads of the other chats are not shown.
+    let draft: String
     let store: FondationStoreViewModel
+    let onAttached: DraftUploadQueue.Join
     let onRemove: (AssetRef) -> Void
     @State private var demo = ComposerDebug.attachments
     @State private var uploads = AttachmentUploads.shared
@@ -70,9 +74,12 @@ struct MacAttachmentChipRow: View {
     @State private var zoomID = UUID().uuidString
     private var media = MacAttachmentMedia.shared
 
-    init(attachments: [AssetRef], store: FondationStoreViewModel, onRemove: @escaping (AssetRef) -> Void) {
+    init(attachments: [AssetRef], draft: String, store: FondationStoreViewModel,
+         onAttached: @escaping DraftUploadQueue.Join, onRemove: @escaping (AssetRef) -> Void) {
         self.attachments = attachments
+        self.draft = draft
         self.store = store
+        self.onAttached = onAttached
         self.onRemove = onRemove
     }
 
@@ -82,12 +89,15 @@ struct MacAttachmentChipRow: View {
     private struct Chip: Identifiable {
         let id: String
         var asset: AssetRef?
-        var upload: AttachmentUploads.Entry?
+        var upload: DraftUploadQueue.Entry?
     }
 
     private var chips: [Chip] {
-        all.map { Chip(id: media.chipOrigin[$0.hashBlake3] ?? $0.hashBlake3, asset: $0) }
-            + uploads.entries.map { Chip(id: MacAttachmentMedia.uploadKey($0.id), asset: $0.ref, upload: $0) }
+        let all = all
+        // A file added again is in the row already once the daemon has it.
+        let onTheirWay = uploads.queue.files(of: draft).filter { e in !all.contains { $0 == e.ref } }
+        return all.map { Chip(id: media.chipOrigin[$0] ?? "\($0.hashBlake3)/\($0.filename)", asset: $0) }
+            + onTheirWay.map { Chip(id: MacAttachmentMedia.uploadKey($0.id), asset: $0.ref, upload: $0) }
     }
 
     static var transition: AnyTransition {
@@ -111,10 +121,10 @@ struct MacAttachmentChipRow: View {
                 .defaultScrollAnchor(.trailing, for: .sizeChanges)
                 .transition(.opacity)
             }
-            if let notice = uploads.notice {
+            if let notice = uploads.notice, notice.draft == draft {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-                    Text(notice).textFont(12).foregroundStyle(.secondary)
+                    Text(notice.text).textFont(12).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     Button { withAnimation { uploads.notice = nil } } label: { Image(systemName: "xmark").glyphFont(9, weight: .bold) }
@@ -169,18 +179,64 @@ struct MacAttachmentChipRow: View {
                 QuickLookZoom.shared.show(u, from: zoomID + chip.id)
             }
         } else if let e = chip.upload, e.failed {
-            uploads.retry(e, store: store)
+            uploads.retry(e, store: store, join: onAttached)
         }
     }
 
     private func remove(_ chip: Chip) {
         withAnimation(FMotion.spring) {
             if let e = chip.upload {
-                uploads.remove(e)
+                uploads.queue.remove(e.id)
             } else if let a = chip.asset {
                 if demo.contains(a) { demo.removeAll { $0 == a } } else { onRemove(a) }
             }
         }
+    }
+}
+
+/// What the main composer holds: its text, its files, and those still on their way to its draft (#25).
+@MainActor
+struct ComposerField {
+    let cx: ComposerExtras
+    @Binding var text: String
+    @Binding var attachments: [AssetRef]
+    /// Key of what the field shows: the draft of its chat, or the queued message edited in it (#16).
+    let shown: String
+    /// Key of the draft of the chat on screen, and the project of a new chat.
+    let chat: String
+    let projectId: String?
+
+    private var queue: DraftUploadQueue { AttachmentUploads.shared.queue }
+    private var editsQueued: Bool { shown.hasPrefix(ComposerDraftStore.editKey("")) }
+
+    /// The draft new files join. A queued message takes no new file: they go to its chat.
+    var draft: String { editsQueued ? chat : shown }
+    /// Chips in the row: files sent and files on their way.
+    var fileCount: Int { attachments.count + queue.files(of: draft).count }
+    /// The files a message sent now waits for. Nil: a queued message waits for none.
+    var wait: DraftUploadQueue.Wait? { editsQueued ? nil : queue.wait(for: draft) }
+    var hasMessage: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty || wait?.holds == true
+    }
+
+    /// Replaces what it holds. When files come or go its height moves, it does not jump.
+    func fill(_ newText: String, _ files: [AssetRef] = []) {
+        cx.cancelHeld()
+        withAnimation(attachments.isEmpty && files.isEmpty ? nil : FMotion.spring) {
+            text = newText
+            attachments = [AssetRef]().addingFiles(files)
+        }
+    }
+
+    /// Files that arrived: in their draft on this Mac, and in the field when it shows that draft. The window of the
+    /// field may be closed by then: the next one reads the draft.
+    func add(_ files: [AssetRef], to key: String) {
+        ComposerDraftStore.shared.attach(files, to: key, projectId: key == ComposerDraftStore.newThreadKey ? projectId : nil)
+        if key == shown {
+            attachments = attachments.addingFiles(files)
+            return
+        }
+        if editsQueued, key == chat, !cx.goingOn.contains(key) { ToastCenter.shared.show(.info, "File kept for your next message") }
     }
 }
 

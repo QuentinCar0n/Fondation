@@ -38,7 +38,7 @@ struct MediaImageCard: View {
         }
         #if os(iOS)
         .fullScreenCover(item: $opened) { first in
-            MediaViewer(files: files, page: first.id, zoom: zoom, place: place) { opened = nil }
+            MediaViewer(files: files, page: first.id, zoom: zoom, place: place) { withoutImageSlide { opened = nil } }
         }
         #endif
     }
@@ -54,7 +54,7 @@ struct MediaImageCard: View {
 
     private func open(_ i: Int) {
         #if os(iOS)
-        opened = MediaOpened(id: i)
+        withoutImageSlide { opened = MediaOpened(id: i) }
         #else
         QuickLookZoom.shared.show(files.enumerated().map { n, file in
             QuickLookPicture(title: file.title, source: place(n), here: file.here.flatMap { try? MediaExport.copy($0) }) {

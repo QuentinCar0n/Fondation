@@ -6,16 +6,17 @@ import SwiftUI
 @MainActor
 enum MobileMessageSend {
     /// `draft`: key of the composer the message comes from. `inPlace`: the screen follows the store by itself
-    /// (no navigation stack under it).
+    /// (no navigation stack under it), or stays where it is. `select` false: the store keeps the chat it shows,
+    /// the screen that opens the new one selects it (a message that waited for its uploads, #25).
     static func send(_ message: OutboxMessage, store: FondationStoreViewModel, from draft: String, inPlace: Bool,
-                     prepare: (@MainActor () async -> Void)? = nil) {
+                     select: Bool = true, prepare: (@MainActor () async -> Void)? = nil) {
         let outbox = MessageOutbox.shared
         var m = message
-        m.environment = store.outboxEnvironment
+        if m.environment == nil { m.environment = store.outboxEnvironment }
         outbox.add(m, from: draft, connected: store.isConnected, prepare: prepare)
         if m.create != nil {
             FirstMessageFlight.shared.arm(runId: m.runId)
-            store.beginThread(for: m)
+            store.beginThread(for: m, select: select)
             // The kept draft goes here, not when the field empties: the store shows the new chat by then, and
             // a composer that saves under the open chat left it, words and files, for its next visit (#16).
             ComposerDraftStore.shared.save(draft, .init(text: ""))
@@ -41,15 +42,20 @@ enum MobileMessageSend {
             words.append(taken.text)
             files += taken.attachments ?? []
         }
+        // Its composer goes too, with a message that waits for its files or words not sent yet (#25).
+        let chat = MobileScreensUploadQueue.of(m.threadId)
+        if let unsent = chat.release() ?? ComposerDraftStore.shared.draft(m.threadId)?.text { words.append(unsent) }
         store.dropCreating(m.threadId)
-        guard !words.isEmpty else {
+        guard !words.isEmpty || !chat.items.isEmpty else {
             NotificationCenter.default.post(name: Notification.Name("fondation.command"), object: "compose")
             return true
         }
         let old = MobilePendingTasks.shared.draftText(projectId: pid) ?? ""
         MobilePendingTasks.shared.saveDraft(projectId: pid, text: (words + [old]).filter { !$0.isEmpty }.joined(separator: "\n\n"))
-        let kept = ComposerDraftStore.shared.draft(draft)?.attachments ?? []
-        ComposerDraftStore.shared.save(draft, .init(text: "", attachments: files + kept.filter { !files.contains($0) }))
+        let kept = ComposerDraftStore.shared.draft(draft)?.attachments ?? [], back = MobileScreensUploadQueue.of(draft)
+        back.keep(files + kept) // one chip per file, in a composer already open too (#25)
+        chat.move(to: back)
+        ComposerDraftStore.shared.save(m.threadId, .init(text: ""))
         NotificationCenter.default.post(name: .mobileScreensProjectAdded, object: pid) // opens the new chat of the project
         return true
     }

@@ -1825,7 +1825,7 @@ public final class FondationStoreViewModel {
         req.httpBody = data
         if let (respData, _) = try? await daemonData(for: req),
            let ref = try? JSONDecoder().decode(AssetRef.self, from: respData) {
-            return ref
+            return await AttachmentFiles.sent(ref, data) // its message shows it at once (#25)
         }
         return nil
     }
@@ -1841,7 +1841,7 @@ public final class FondationStoreViewModel {
         req.httpMethod = "POST"
         guard let (respData, resp) = try? await session.upload(for: req, from: data, delegate: UploadProgressDelegate(progress)),
               let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) else { return nil }
-        return try? JSONDecoder().decode(AssetRef.self, from: respData)
+        return await AttachmentFiles.sent(try? JSONDecoder().decode(AssetRef.self, from: respData), data)
     }
 
     public func search(_ query: String) async {

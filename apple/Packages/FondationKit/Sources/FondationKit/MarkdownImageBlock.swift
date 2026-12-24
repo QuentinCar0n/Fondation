@@ -117,7 +117,7 @@ public struct MarkdownImageBlock: View {
         .fullScreenCover(isPresented: $zoomed) {
             let all = pictures
             MarkdownImageViewer(entries: all.map { (alt: $0.alt, source: $0.source) }, index: all.firstIndex { $0.url == url } ?? 0,
-                                host: mediaHost) { zoomed = false }
+                                host: mediaHost) { withoutImageSlide { zoomed = false } }
                 .imageZoomDestination(url, in: zoom)
         }
         #else
@@ -154,7 +154,7 @@ public struct MarkdownImageBlock: View {
     @ViewBuilder private var imageContent: some View {
         if let source {
             #if os(iOS)
-            MarkdownImageTile(source: source, host: mediaHost, label: zoomLabel, onLoaded: remember) { zoomed = true }
+            MarkdownImageTile(source: source, host: mediaHost, label: zoomLabel, onLoaded: remember) { withoutImageSlide { zoomed = true } }
                 .id(source)
                 .matchedTransitionSource(id: url, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous)) }
                 .accessibilityHint("Touch and hold for media actions")

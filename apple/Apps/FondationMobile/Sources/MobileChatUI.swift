@@ -18,26 +18,42 @@ extension EnvironmentValues {
     }
 }
 
+/// Ce que `bottom` prend au bas du fil.
+struct MobileFloatingInset: Equatable, Sendable {
+    var height: CGFloat = 0
+    /// La bande de pièces jointes est ouverte.
+    var files = false
+
+    /// La bande s'ouvre ou se ferme : le fil suit le ressort du composer (#25). Une autre hauteur (ligne tapée,
+    /// bannière, première mise en page) se pose d'un coup, celle-ci aussi avec Réduire les animations.
+    func motion(after old: Self, reduceMotion: Bool) -> Animation? {
+        files != old.files && old.height > 0 && !reduceMotion ? MobileMotion.spring : nil
+    }
+}
+
 /// Remplace la pile verticale du fil : `main` (le fil) prend toute la hauteur, `bottom` (pilules, bannières,
 /// composer) est empilé en bas, par-dessus. Sa hauteur est transmise au fil (`mobileFloatingBottomInset`).
 /// `floating: false` garde l'ancienne pile verticale (fil SwiftUI de secours).
 struct MobileFloatingComposerStack<Main: View, Bottom: View>: View {
     var floating = true
+    var files = false
     @ViewBuilder var main: Main
     @ViewBuilder var bottom: Bottom
-    @State private var inset: CGFloat = 0
+    @State private var inset = MobileFloatingInset()
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if floating {
             ZStack(alignment: .bottom) {
                 main
-                    .environment(\.mobileFloatingBottomInset, inset)
+                    .environment(\.mobileFloatingBottomInset, inset.height)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 VStack(spacing: 0) { bottom }
                     .frame(maxWidth: .infinity)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                        if abs(h - inset) > 0.5 { inset = h }
+                    .onGeometryChange(for: MobileFloatingInset.self) { [files] in MobileFloatingInset(height: $0.size.height, files: files) } action: { new in
+                        guard abs(new.height - inset.height) > 0.5 else { inset.files = new.files; return }
+                        withAnimation(new.motion(after: inset, reduceMotion: reduceMotion)) { inset = new }
                     }
             }
         } else {

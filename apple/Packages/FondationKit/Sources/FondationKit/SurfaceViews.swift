@@ -4049,13 +4049,10 @@ public struct SideChatView: View {
     public var onAddToChat: ((String) -> Void)?
     /// "Open in main view" : ouvre le side chat comme fil principal.
     public var onOpenInMainView: ((ThreadSummary) -> Void)?
-    @State private var sidePrompt = ""
     @State private var confirmDelete = false
-    @State private var attachments: [AssetRef] = []
     @State private var pickingFile = false
-    @State private var uploading = false
     @State private var asking = false // "Ask each time": Queue or Steer now (#11)
-    @State private var unsent: SideChatMessage? // not taken by the host: its text is back in the field (#16)
+    private var draft: SideChatDraft { .of(store.selectedThreadId) } // outlives the panel (#25)
 
     public init(store: FondationStoreViewModel, onClose: @escaping () -> Void = {}, onAddToChat: ((String) -> Void)? = nil,
                 onOpenInMainView: ((ThreadSummary) -> Void)? = nil) {
@@ -4136,13 +4133,15 @@ public struct SideChatView: View {
                 .padding(.bottom, 12)
         }
         .background(FStyle.canvas(scheme), ignoresSafeAreaEdges: [])
+        .environment(\.timelineAssetLoader, { await store.downloadAssetForPreview($0) }) // images sent from another device (#25)
         .task(id: store.selectedThreadId) {
             // Au relancement (ou en changeant de thread), recharge le side chat rattaché au thread courant.
             if let parent = store.selectedThreadId { await store.restoreSideChat(parentThreadId: parent) }
         }
         .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
-            Task { await upload(urls) }
+            let draft = draft
+            Task { await draft.upload(urls, store) }
         }
         .confirmationDialog("Delete side chat \"\(sideThread?.title ?? "")\"?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) {
@@ -4172,25 +4171,25 @@ public struct SideChatView: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextField("Ask anything. @ files, $ skills, / commands", text: $sidePrompt, axis: .vertical)
+            TextField("Ask anything. @ files, $ skills, / commands", text: Bindable(draft).text, axis: .vertical)
                 .textFieldStyle(.plain)
                 .textFont(14)
                 .foregroundStyle(FStyle.textStrong(scheme))
                 .lineLimit(1...6)
                 .onSubmit { send() }
-            if let failure = unsent?.failure {
+            if let failure = draft.unsent?.failure {
                 Label("Not sent. \(failure)", systemImage: "exclamationmark.circle.fill")
                     .textFont(12).foregroundStyle(FStyle.stop).lineLimit(1).help(failure)
                     .accessibilityIdentifier("fd.sidechat.failure")
             }
-            if !attachments.isEmpty {
+            if !draft.files.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(attachments, id: \.hashBlake3) { a in
+                        ForEach(draft.files, id: \.hashBlake3) { a in
                             HStack(spacing: 4) {
                                 Image(systemName: "doc").glyphFont(10)
                                 Text(a.filename).textFont(11.5).lineLimit(1)
-                                Button { attachments.removeAll { $0.hashBlake3 == a.hashBlake3 } } label: {
+                                Button { draft.files.removeAll { $0.hashBlake3 == a.hashBlake3 } } label: {
                                     Image(systemName: "xmark").glyphFont(8.5, weight: .semibold)
                                 }
                                 .buttonStyle(.plain)
@@ -4211,7 +4210,8 @@ public struct SideChatView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Attach files")
-                if uploading { ProgressView().controlSize(.mini) }
+                if draft.uploading > 0 { ProgressView().controlSize(.mini) }
+                if draft.waiting != nil { Text("Sending when ready").textFont(12).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1) }
                 Spacer()
                 Button { send() } label: {
                     Image(systemName: "arrow.up").glyphFont(12, weight: .semibold)
@@ -4220,7 +4220,7 @@ public struct SideChatView: View {
                         .background(FStyle.pill(scheme), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .disabled(sidePrompt.trimmingCharacters(in: .whitespaces).isEmpty && attachments.isEmpty)
+                .disabled(draft.text.trimmingCharacters(in: .whitespaces).isEmpty && draft.files.isEmpty && draft.uploading == 0)
             }
         }
         .padding(12)
@@ -4228,35 +4228,9 @@ public struct SideChatView: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
     }
 
-    private func upload(_ urls: [URL]) async {
-        uploading = true
-        defer { uploading = false }
-        for url in urls {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { continue }
-            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-            if let ref = await store.uploadAttachment(filename: url.lastPathComponent, mime: mime, data: data) {
-                attachments.append(ref)
-            }
-        }
-    }
-
     private func send(_ followUp: String? = nil) {
-        let msg = sidePrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        let files = attachments
-        guard !msg.isEmpty || !files.isEmpty else { return }
+        guard draft.canSend else { return }
         if followUp == nil, SideChatMessage.asks(setting: store.followUpSetting, thread: sideThread) { asking = true; return }
-        sidePrompt = ""
-        attachments = []
-        let last = unsent, m = SideChatMessage(text: msg, files: files, parent: store.selectedThreadId, project: store.activeProject?.id,
-                                               provider: store.settings?.defaultProviderInstanceId ?? "claude-default", followUp: followUp)
-        unsent = nil
-        Task {
-            unsent = await store.sendSideChat(m, last: last)
-            guard unsent != nil else { return }
-            sidePrompt = [msg, sidePrompt].filter { !$0.isEmpty }.joined(separator: "\n\n")
-            attachments = files + attachments.filter { !files.contains($0) }
-        }
+        draft.send(store, followUp: followUp)
     }
 }

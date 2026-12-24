@@ -62,33 +62,18 @@ enum MobileAttachmentIntake {
         return MobileIncomingFile(filename: base + ".jpg", mime: "image/jpeg", data: d)
     }
 
-    static func load(photos: [PhotosPickerItem]) async -> [MobileIncomingFile] {
-        var out: [MobileIncomingFile] = []
-        for (i, item) in photos.enumerated() {
-            let type = item.supportedContentTypes.first { $0.conforms(to: .image) || $0.conforms(to: .movie) } ?? item.supportedContentTypes.first
-            guard let data = try? await item.loadTransferable(type: Data.self) else {
-                readWarnings.append(.failedToRead(name: "Photo\(i + 1)")); continue
-            }
-            if let type, !type.conforms(to: .image), !type.conforms(to: .movie) {
-                readWarnings.append(.unsupportedFileType(name: "Photo\(i + 1)")); continue
-            }
-            let ext = type?.preferredFilenameExtension ?? "jpg"
-            out.append(.init(filename: "Photo\(i + 1).\(ext)", mime: type?.preferredMIMEType ?? "image/jpeg", data: data))
-        }
-        return out
-    }
-
     /// Plafond de lecture d'une image avant normalisation (une image plus lourde que la limite peut
     /// repasser dessous une fois convertie ou réduite). Les autres fichiers : `AttachmentLimits.maxFileBytes`.
     nonisolated private static var imageReadCap: Int { 4 * AttachmentLimits.maxFileBytes }
 
     /// Photos choisies dans la bande du plateau (originaux, iCloud autorisé). Une ressource à la fois, lue
     /// en flux et abandonnée dès que le plafond est dépassé : un original de plusieurs Go n'entre jamais
-    /// en mémoire. Chaque image est normalisée avant de lire la suivante.
-    static func load(assets: [PHAsset]) async -> [MobileIncomingFile] {
+    /// en mémoire. Chaque image est normalisée avant de lire la suivante. `first` : rang de la première, pour
+    /// le nom "Photo<n>" de celle qui n'en a pas.
+    static func load(assets: [PHAsset], first: Int = 0) async -> [MobileIncomingFile] {
         var out: [MobileIncomingFile] = []
         for (i, a) in assets.enumerated() {
-            let fallback = "Photo\(i + 1)"
+            let fallback = "Photo\(first + i + 1)"
             let resources = PHAssetResource.assetResources(for: a)
             let base = resources.first.map { ($0.originalFilename as NSString).deletingPathExtension } ?? fallback
             let isVideo = a.mediaType == .video
@@ -201,16 +186,8 @@ enum MobileAttachmentIntake {
         return .file(MobileIncomingFile(filename: name, mime: mime, data: data))
     }
 
-    /// Glisser-déposer et presse-papiers. Un simple texte (sans nom de fichier) est laissé au champ de saisie.
-    static func load(providers: [NSItemProvider]) async -> [MobileIncomingFile] {
-        var out: [MobileIncomingFile] = []
-        for (i, p) in providers.enumerated() {
-            if let f = await load(provider: p, index: i) { out.append(f) }
-        }
-        return out
-    }
-
-    private static func load(provider p: NSItemProvider, index: Int) async -> MobileIncomingFile? {
+    /// Un fichier déposé ou collé (MobileAttachmentSources.swift).
+    static func load(provider p: NSItemProvider, index: Int) async -> MobileIncomingFile? {
         let types = p.registeredContentTypes
         if types.contains(where: { $0.conforms(to: .fileURL) }), let url = await fileURL(p) {
             return await load(urls: [url]).first
@@ -243,10 +220,6 @@ enum MobileAttachmentIntake {
         if pb.hasImages { return true }
         let ids = [UTType.pdf, .fileURL, .zip, .movie, .mpeg4Movie, .quickTimeMovie, .spreadsheet, .presentation].map(\.identifier)
         return pb.contains(pasteboardTypes: ids)
-    }
-
-    static func readPasteboard() async -> [MobileIncomingFile] {
-        await load(providers: UIPasteboard.general.itemProviders)
     }
 
     /// Limites : garde ce qui tient, message doux pour le reste.
@@ -348,8 +321,9 @@ final class MobileAttachmentMedia {
     private(set) var localFiles: [String: URL] = [:]
     /// Pièces qui viennent d'arriver : coche verte qui s'efface.
     private(set) var justUploaded: Set<String> = []
-    /// Pièce envoyée -> clé de sa puce d'envoi : la même puce reste à l'écran (#25, rien ne saute).
-    private(set) var chipOrigin: [String: String] = [:]
+    /// Pièce envoyée -> clé de sa puce d'envoi : la même puce reste à l'écran (#25, rien ne saute). Par
+    /// fichier, pas par contenu : deux documents de même contenu ont chacun leur puce.
+    private(set) var chipOrigin: [AssetRef: String] = [:]
     /// Avis de limite affiché sous la bande (s'efface seul).
     private(set) var notice: String?
     private var noticeToken = 0
@@ -383,7 +357,7 @@ final class MobileAttachmentMedia {
     func promote(upload id: UUID, ref: AssetRef, data: Data) {
         let key = Self.uploadKey(id)
         if let t = thumbs.removeValue(forKey: key) { thumbs[ref.hashBlake3] = t }
-        chipOrigin[ref.hashBlake3] = key
+        chipOrigin[ref] = key
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fondation-preview/\(ref.hashBlake3)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent(ref.filename.replacingOccurrences(of: "/", with: "_"))
@@ -441,7 +415,7 @@ struct MobileAttachmentNoticeView: View {
 
 /// Une puce : vignette carrée pour une image, carte pour un document.
 struct MobileAttachmentChip: View {
-    enum Phase: Equatable { case uploading(Double), failed(String), ready, done }
+    enum Phase: Equatable { case reading, uploading(Double), failed(String), ready, done }
 
     let filename: String
     let mime: String
@@ -467,6 +441,7 @@ struct MobileAttachmentChip: View {
     private var kind: AttachmentKind { .of(filename: filename, mime: mime) }
     private var isImage: Bool { kind == .image }
     private var failed: String? { if case let .failed(r) = phase { r } else { nil } }
+    private var sent: Double { if case let .uploading(p) = phase { p } else { 0 } }
     private static let radius: CGFloat = 14
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Self.radius, style: .continuous) }
 
@@ -481,6 +456,7 @@ struct MobileAttachmentChip: View {
 
     private var accessibilityText: String {
         switch phase {
+        case .reading: "Preparing \(filename)"
         case let .uploading(p): "Uploading \(filename), \(MobileScreensUploadQueue.percent(p))%"
         case .failed: "Retry uploading \(filename)"
         case .ready, .done: "Open \(filename)"
@@ -528,6 +504,7 @@ struct MobileAttachmentChip: View {
     private var subtitle: String {
         let badge = AttachmentKind.badge(filename: filename, mime: mime)
         switch phase {
+        case .reading: return "Preparing…"
         case let .uploading(p): return p > 0.02 ? "Uploading \(MobileScreensUploadQueue.percent(p))%" : "Uploading…"
         case .failed: return "Failed · Tap to retry"
         case .ready, .done: return sizeBytes > 0 ? "\(badge) · \(AttachmentLimits.byteLabel(sizeBytes))" : badge
@@ -550,10 +527,10 @@ struct MobileAttachmentChip: View {
     @ViewBuilder
     private func statusOverlay(size: CGFloat) -> some View {
         switch phase {
-        case let .uploading(p):
+        case .reading, .uploading: // one ring from the choice to the end of the upload
             ZStack {
                 Color.black.opacity(0.38)
-                MobileProgressRing(progress: p).frame(width: size, height: size)
+                MobileProgressRing(progress: sent).frame(width: size, height: size)
             }
             .transition(.opacity)
         case .failed:
@@ -669,7 +646,7 @@ struct MobileAttachmentPreviewScreen: View {
 
     private var topBar: some View {
         HStack(spacing: 10) {
-            glassButton("xmark", label: "Done") { dismiss() }
+            glassButton("xmark", label: "Done") { withoutImageSlide { dismiss() } }
             Spacer()
             VStack(spacing: 1) {
                 Text(asset.filename).textFont(14, weight: .semibold).lineLimit(1).truncationMode(.middle)
@@ -678,7 +655,7 @@ struct MobileAttachmentPreviewScreen: View {
             .foregroundStyle(.white)
             Spacer()
             if isImage { glassButton("square.and.arrow.up", label: "Share") { sharing = true }.disabled(url == nil) } // QuickLook a son propre partage
-            glassButton("trash", label: "Remove from draft") { dismiss(); onRemove() }
+            glassButton("trash", label: "Remove from draft") { withoutImageSlide { dismiss() }; onRemove() }
         }
         .padding(.horizontal, 14)
         .padding(.top, 6)

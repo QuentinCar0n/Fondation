@@ -29,6 +29,7 @@ enum MacMessageSend {
         draft.attachments = back.flatMap { $0.attachments ?? [] } + draft.attachments
         if !back.isEmpty { draft.projectId = m.create?.projectId }
         ComposerDraftStore.shared.save(key, draft)
+        AttachmentUploads.shared.queue.move(from: m.threadId, to: key) // a file that failed goes back with it (#25)
         store.dropCreating(m.threadId) // the window goes back to the new chat, which reads that draft
         return true
     }

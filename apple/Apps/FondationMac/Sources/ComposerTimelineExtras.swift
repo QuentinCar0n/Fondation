@@ -26,9 +26,17 @@ final class ComposerExtras {
     var expanded = false
     /// Calque "Drop files to attach" visible.
     var dropTargeted = false
-    /// Envoi retenu : texte en attente de connexion.
-    var heldText: String?
-    @ObservationIgnored private var heldTask: Task<Void, Never>?
+    /// Envoi retenu : texte qui attend ses fichiers en cours d'envoi, ou l'hôte (FondationKit, testé).
+    let held = HeldSend(text: debugEnv["FONDATION_HELD_SEND"] == "1" ? debugEnv["FONDATION_COMPOSER_TEXT"] ?? "" : nil)
+    var heldText: String? { held.text }
+    /// Touches tenues au Return d'un message qui part plus tard : il part comme demandé (file ou réorientation).
+    @ObservationIgnored private(set) var heldFlags: NSEvent.ModifierFlags?
+    /// Navigation demandée avec l'envoi (⌘↵, ⌘⌥↵) : elle suit le message retenu.
+    @ObservationIgnored private var afterHeld: (() -> Void)?
+    /// Suite du message retenu quand son chat quitte l'écran, avec les touches de son Return (#25).
+    @ObservationIgnored private var whenLeft: (@MainActor (NSEvent.ModifierFlags?) -> Void)?
+    /// Drafts whose message goes on without the composer: their files leave with it (#25).
+    @ObservationIgnored var goingOn: Set<String> = []
     /// Bascule de compaction : `true` = "Keep" (garder tout l'historique).
     var keepFullHistory = false
     /// Bannières fermées (identifiants).
@@ -122,9 +130,6 @@ final class ComposerExtras {
     @ObservationIgnored private var keyMonitor: Any?
 
     init() {
-        if debugEnv["FONDATION_HELD_SEND"] == "1" {
-            heldText = debugEnv["FONDATION_COMPOSER_TEXT"] ?? ""
-        }
         // ⌘⌥↵ passe avant le champ de texte (⌥↵ y insérerait un retour à la ligne).
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let mods = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -198,30 +203,51 @@ final class ComposerExtras {
 
     // ── Envoi retenu ──
 
-    /// À appeler en tête de `submitPrompt`. Retient l'envoi tant que le daemon est hors ligne
-    /// (le texte reste dans le composer) et rappelle `resume` dès que la connexion revient.
+    /// À appeler en tête de `submitPrompt`. Retient l'envoi tant que `waits` le demande : l'hôte pour ce que la
+    /// file d'envoi ne porte pas (#16), ses fichiers pour un message (#25). Le texte reste dans le composer, puis
+    /// `resume` est rappelé et dit si le message est parti. `left` : le chat a quitté l'écran avant.
     /// Renvoie `true` si l'envoi est retenu.
-    func interceptSend(store: FondationStoreViewModel, text: String, resume: @escaping @MainActor () -> Void) -> Bool {
-        if heldText != nil { return true }
-        guard !store.isConnected else { return false }
-        heldText = text
-        heldTask?.cancel()
-        heldTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled, !store.isConnected {
-                try? await Task.sleep(for: .milliseconds(400))
-            }
-            guard let self, !Task.isCancelled, self.heldText != nil else { return }
-            self.heldText = nil
-            self.heldTask = nil
-            resume()
+    func interceptSend(text: String, waits: @escaping @MainActor () -> Bool, resume: @escaping @MainActor () -> Bool,
+                       left: @escaping @MainActor (NSEvent.ModifierFlags?) -> Void) -> Bool {
+        let kept = heldText == nil ? heldFlags : nil // envoyé pendant une dictée : ses touches d'alors
+        let holds = held.hold(text, while: waits, then: { [weak self] in
+            guard let self else { return }
+            let next = self.afterHeld
+            (self.afterHeld, self.whenLeft) = (nil, nil)
+            if resume() { next?() }
+            self.heldFlags = nil
+        })
+        if holds { // le dernier Return décide des touches et de la navigation
+            keepKeys()
+            if let kept { heldFlags = kept }
+            (afterHeld, whenLeft) = (nil, left)
         }
-        return true
+        return holds
     }
 
+    /// Le message partira plus tard : il part avec les touches de son Return, `keys` au retour dans un chat quitté.
+    func keepKeys(_ keys: NSEvent.ModifierFlags? = nil) { heldFlags = keys ?? NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags }
+
+    func releaseKeys() { if heldText == nil { heldFlags = nil } }
+
     func cancelHeld() {
-        heldTask?.cancel()
-        heldTask = nil
-        heldText = nil
+        held.cancel()
+        heldFlags = nil
+        (afterHeld, whenLeft) = (nil, nil)
+    }
+
+    /// Un autre chat est à l'écran : ce composer n'attend plus, `left` décide de la suite.
+    func leaveHeld() {
+        let (left, keys) = (whenLeft, heldFlags)
+        cancelHeld()
+        left?(keys)
+    }
+
+    /// Ce que l'envoi retenu attend : ses fichiers, sinon l'hôte.
+    func heldTitle(_ store: FondationStoreViewModel) -> String {
+        let left = AttachmentUploads.shared.queue.waiting(for: store.composerDraftKey).filter { $0.ref == nil }.count
+        guard left > 0 else { return "Sending message" }
+        return left == 1 ? "Waiting for 1 upload" : "Waiting for \(left) uploads"
     }
 
     // ── Compaction ──
@@ -302,7 +328,6 @@ final class ComposerExtras {
         let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
         let cmd = flags.contains(.command) || forceCommand
         let opt = flags.contains(.option) || forceNewThread
-        let draft = store.selectedThreadId == nil
         let working = store.selectedThread?.runState.isWorking == true
         if !canSend {
             // "Resume thread" : relance un thread en pause même sans texte.
@@ -311,7 +336,16 @@ final class ComposerExtras {
         }
         let current = store.selectedThreadId
         submit()
-        if draft {
+        let next: () -> Void = { [weak self] in
+            guard let self else { return }
+            self.navigate(store: store, from: current, working: working, cmd: cmd, opt: opt, sendShortcut: sendShortcut)
+        }
+        if heldText == nil { next() } else { afterHeld = next }
+    }
+
+    /// Après l'envoi : ⌘↵ et ⌘⌥↵ changent de vue. `current` : le thread du message, nil pour un brouillon.
+    private func navigate(store: FondationStoreViewModel, from current: String?, working: Bool, cmd: Bool, opt: Bool, sendShortcut: String) {
+        if current == nil {
             // ⌘↵ / ⌘⌥↵ sur un brouillon : "Start in background".
             if (cmd && sendShortcut == "enter") || (cmd && opt) {
                 returnToDraft = true
@@ -457,6 +491,9 @@ struct ComposerShell<Content: View>: View {
         .onChange(of: prompt) { _, new in
             if let held = cx.heldText, new != held { cx.cancelHeld() }
         }
+        .onChange(of: cx.held.shows) { _, shown in
+            if shown { AccessibilityNotification.Announcement(cx.heldTitle(store)).post() }
+        }
         .onKeyPress(.escape) {
             guard cx.heldText != nil else { return .ignored }
             cx.cancelHeld()
@@ -558,10 +595,10 @@ struct ComposerBannerStack: View {
 
     private var notices: [ComposerNotice] {
         var out: [ComposerNotice] = []
-        if cx.heldText != nil {
+        if cx.held.shows {
             out.append(ComposerNotice(
                 id: "held-composer-send", icon: "", spinning: true,
-                title: "Sending message", description: "Edit or press Esc to cancel",
+                title: cx.heldTitle(store), description: "Edit or press Esc to cancel",
                 actionTitle: "Cancel", action: { cx.cancelHeld() }))
         }
         // Coupure : plus de grosse carte au-dessus du composer. La ligne fine du fil (ReconnectLine,
@@ -780,6 +817,8 @@ struct ComposerDropTarget: ViewModifier {
     let store: FondationStoreViewModel
     @Binding var attachments: [AssetRef]
     @Binding var prompt: String
+    /// Files uploaded, with the key of the draft they were added to.
+    let onAttached: DraftUploadQueue.Join
 
     func body(content: Content) -> some View {
         content
@@ -799,22 +838,24 @@ struct ComposerDropTarget: ViewModifier {
             // "Add to chat" de l'aperçu d'image : le fichier (annoté ou non) devient une pièce jointe.
             .onReceive(NotificationCenter.default.publisher(for: .fondationAttachFileToChat)) { note in
                 guard let url = note.object as? URL else { return }
-                Task { await attach(url) }
+                let draft = store.composerDraftKey
+                Task { await attach([url], to: draft) }
             }
     }
 
     /// Coller des images ou des fichiers dans le composer les joint. Renvoie `false` s'il n'y a
     /// que du texte (le collage normal du champ s'applique alors).
     @MainActor private func paste(from pb: NSPasteboard) -> Bool {
+        let draft = store.composerDraftKey
         let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         if !urls.isEmpty {
-            Task { for u in urls { await attach(u) } }
+            Task { await attach(urls, to: draft) }
             return true
         }
         if let text = pb.string(forType: .string), LargePaste.shouldAttach(text) {
             let name = LargePaste.nextName(taken: Set(attachments.map(\.filename)))
             guard let url = MacAttachmentIntake.temporaryFile(data: Data(text.utf8), name: name) else { return false }
-            Task { attachments += await AttachmentUploads.shared.upload([url], store: store) }
+            Task { await attach([url], to: draft) }
             let size = ByteCountFormatter.string(fromByteCount: Int64(text.utf8.count), countStyle: .file)
             _ = ToastCenter.shared.show(.info, "Large paste attached as \(name)",
                                         description: "\(size) · Use ⌘⇧V to keep a large paste inline.")
@@ -828,7 +869,7 @@ struct ComposerDropTarget: ViewModifier {
                 let stamp = Int(Date().timeIntervalSince1970)
                 // Même chemin que les fichiers : progression, limites et Retry (AttachmentUploads).
                 guard let url = MacAttachmentIntake.temporaryFile(data: data, name: "Pasted image \(stamp).\(ext)") else { return false }
-                Task { attachments += await AttachmentUploads.shared.upload([url], store: store) }
+                Task { await attach([url], to: draft) }
                 return true
             }
         }
@@ -878,13 +919,14 @@ struct ComposerDropTarget: ViewModifier {
     }
 
     private func handle(_ providers: [NSItemProvider]) -> Bool {
+        let draft = store.composerDraftKey
         var accepted = false
         for p in providers {
             if p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 accepted = true
                 _ = p.loadObject(ofClass: URL.self) { url, _ in
                     guard let url else { return }
-                    Task { @MainActor in await attach(url) }
+                    Task { @MainActor in await attach([url], to: draft) }
                 }
             } else if p.canLoadObject(ofClass: String.self) {
                 accepted = true
@@ -897,15 +939,18 @@ struct ComposerDropTarget: ViewModifier {
         return accepted
     }
 
-    @MainActor private func attach(_ url: URL) async {
-        var isDir: ObjCBool = false
-        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
-            insertText("@" + url.path)
-            return
+    @MainActor private func attach(_ urls: [URL], to draft: String) async {
+        var files: [URL] = []
+        for url in urls {
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                insertText("@" + url.path)
+            } else {
+                files.append(url)
+            }
         }
         // Progression, limites et Retry dans la rangée de puces (AttachmentUploads, MacAttachmentTray.swift).
-        AttachmentUploads.shared.onAttached = { attachments += $0 }
-        attachments += await AttachmentUploads.shared.upload([url], store: store)
+        await AttachmentUploads.shared.upload(files, to: draft, store: store, join: onAttached)
     }
 
     /// Un thread glissé depuis la sidebar arrive comme son identifiant : il devient un lien de contexte.

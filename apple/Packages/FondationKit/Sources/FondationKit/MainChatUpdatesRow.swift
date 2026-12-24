@@ -290,7 +290,7 @@ private struct MainChatRefs: View {
             AssetRef(hashBlake3: $0.hashBlake3, filename: $0.filename, mime: $0.mime, sizeBytes: $0.sizeBytes)
         }
         if !files.isEmpty {
-            TimelineMessageAttachments(attachments: files)
+            TimelineMessageAttachments(attachments: files, alignment: .leading)
                 .padding(.leading, 26)
                 .padding(.bottom, 6)
         }

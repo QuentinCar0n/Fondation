@@ -2126,7 +2126,7 @@ struct FondationMacRootView: View {
                         .padding(.bottom, 13)
                 }
             }
-            .modifier(ComposerDropTarget(cx: cx, store: store, attachments: $pendingAttachments, prompt: promptBinding))
+            .modifier(ComposerDropTarget(cx: cx, store: store, attachments: $pendingAttachments, prompt: promptBinding) { composerField.add($0, to: $1) })
         }
     }
 
@@ -2170,9 +2170,11 @@ struct FondationMacRootView: View {
             Group {
                 if MacTimelineMode.appKit {
                     // Perf: virtualized AppKit timeline (TimelineAppKit.swift), the default.
-                    MacTimelineCollection(model: appKitRows(left: left, width: width), controller: timelineController,
-                                          minimap: minimapState, bottomInset: floatingComposerInset,
-                                          loadAround: { tid, ordinal in Task { await store.loadThreadAround(tid, ordinal: ordinal) } })
+                    let rows = appKitRows(left: left, width: width)
+                    ComposerInsetMotion(floatingComposerInset) { inset in
+                        MacTimelineCollection(model: rows, controller: timelineController, minimap: minimapState, bottomInset: inset,
+                                              loadAround: { tid, ordinal in Task { await store.loadThreadAround(tid, ordinal: ordinal) } })
+                    }
                 } else {
                     swiftUITimeline(left: left, width: width, proxy: proxy)
                 }
@@ -2287,10 +2289,13 @@ struct FondationMacRootView: View {
                     }
                     // Réserve la hauteur du composer flottant : la dernière ligne reste lisible au-dessus.
                     // Porte l'ancre "bottom", pour que le défilement en fin de fil s'arrête au-dessus du composer.
+                    // Ici, `floatingComposerInset` est la hauteur du composer à cette image de son mouvement (#25).
+                    ComposerInsetMotion(floatingComposerInset) { floatingComposerInset in
                     VStack(alignment: .leading, spacing: 0) {
                         // The live line of the turn (#23), with its own space: it comes and goes without a jump.
                         if let page = shownPage { ThreadLiveRow(store: store, page: page, insets: .init(top: 0, leading: 0, bottom: 18, trailing: 0)) }
                         Color.clear.frame(height: max(1, floatingComposerInset + 12))
+                    }.id("bottom")
                     }.id("bottom")
                 }
                 .scrollTargetLayout().frame(width: max(0, width - 8), alignment: .leading)
@@ -2591,9 +2596,7 @@ struct FondationMacRootView: View {
                 .opacity(home ? 0 : 1)
                 .allowsHitTesting(false)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-            if !home, abs(h - floatingComposerInset) > 0.5 { floatingComposerInset = h }
-        }
+        .composerInset($floatingComposerInset, draft: home ? nil : composerField.shown, files: { composerField.fileCount + (cx.held.shows ? 1 : 0) })
         // Reduce Motion: the lift jumps (no travel) while the composer fades in at its new place.
         .animation(reduceMotion ? nil : FMotion.travel) { $0.offset(y: home ? homeLift : 0) }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -2779,12 +2782,12 @@ struct FondationMacRootView: View {
                     onEdit: { _ in showQueuedEdit() },
                     onSendNow: { m in Task { await queued.sendNow(m.id, store: store, isWorking: isWorking) } })
                 // Rangée de puces : envois en cours et pièces prêtes (MacAttachmentTray.swift).
-                MacAttachmentChipRow(attachments: pendingAttachments, store: store) { a in
+                MacAttachmentChipRow(attachments: pendingAttachments, draft: composerField.draft, store: store, onAttached: { composerField.add($0, to: $1) }) { a in
                     pendingAttachments.removeAll { $0 == a }
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, pendingAttachments.isEmpty && ComposerDebug.attachments.isEmpty && AttachmentUploads.shared.entries.isEmpty ? 0 : 12)
+            .padding(.top, composerField.fileCount == 0 && ComposerDebug.attachments.isEmpty ? 0 : 12)
 
             SavedDictationLine(draftKey: draftKey)
             MacOutboxLines(store: store, onEdit: { m in if MessageOutbox.shared.take(m.id, into: draftKey) != nil { restoreUnsent(m.text, m.attachments ?? []) } }) { tid in
@@ -2824,7 +2827,7 @@ struct FondationMacRootView: View {
                 .padding(.bottom, 8)
 
             HStack(spacing: 0) {
-                ComposerAttachMenu(store: store, onAttached: { pendingAttachments += $0 },
+                ComposerAttachMenu(store: store, onAttached: { composerField.add($0, to: $1) },
                                    onFolder: { p in promptText += (promptText.isEmpty || promptText.hasSuffix(" ") ? "" : " ") + "@\(p) " },
                                    onConnectors: { openSettings(.connectors) },
                                    onSkills: { promptText += (promptText.isEmpty || promptText.hasSuffix(" ") ? "" : " ") + "$" },
@@ -2836,10 +2839,10 @@ struct FondationMacRootView: View {
                         .contentShape(Circle())
                 }
                 StashBadge(stash: stash,
-                    onStash: { if stash.stash(text: promptText, attachments: pendingAttachments) { promptText = ""; pendingAttachments = [] } },
+                    onStash: { if stash.stash(text: promptText, attachments: pendingAttachments) { composerField.fill("") } },
                     onRestore: { s in
                         if let e = stash.restore(s.id, current: promptText, currentAttachments: pendingAttachments) {
-                            promptText = e.text; pendingAttachments = e.attachments
+                            composerField.fill(e.text, e.attachments)
                         }
                     })
                     .padding(.leading, 8)
@@ -2889,7 +2892,7 @@ struct FondationMacRootView: View {
                         .stopGenerationButtonStyle(stopping: banners.stopRequestedAt[tid] != nil)
                         .accessibilityIdentifier("fd.composer.stop").accessibilityLabel("Stop")
                     } else {
-                        let canSend = !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty)
+                        let canSend = composerField.hasMessage
                         let sendable = canSend || cx.isPaused(store)
                         Button { cx.routeSend(store: store, canSend: canSend, sendShortcut: sendShortcut, setText: { promptText = $0 }, submit: { submitPrompt() }) } label: {
                             // Accent du thème quand il y a un message à envoyer, pastille neutre sinon. A paused chat can
@@ -2909,7 +2912,7 @@ struct FondationMacRootView: View {
                         .accessibilityLabel(cx.sendLabel(store: store, editingQueued: queued.editing(in: store.selectedThreadId) != nil,
                                                           followUp: store.followUpSetting == FollowUpSettingValue.ask ? followUp : store.followUpSetting))
                         .accessibilityIdentifier("fd.composer.send")
-                        ComposerKeySendRegistrar(cx: cx) { opt in cx.routeSend(store: store, canSend: !(promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingAttachments.isEmpty), sendShortcut: sendShortcut, forceNewThread: opt, forceCommand: true, setText: { promptText = $0 }, submit: { submitPrompt() }) }
+                        ComposerKeySendRegistrar(cx: cx) { opt in cx.routeSend(store: store, canSend: composerField.hasMessage, sendShortcut: sendShortcut, forceNewThread: opt, forceCommand: true, setText: { promptText = $0 }, submit: { submitPrompt() }) }
                     }
                 }
             }
@@ -2943,7 +2946,7 @@ struct FondationMacRootView: View {
             stash: stash,
             onRestore: { s in
                 if let e = stash.restore(s.id, current: promptText, currentAttachments: pendingAttachments) {
-                    promptText = e.text; pendingAttachments = e.attachments
+                    composerField.fill(e.text, e.attachments)
                 }
             },
             pendingQuestion: PendingQuestion.current(store).map { ComposerPendingQuestionPanel(store: store, item: $0) }))
@@ -3802,6 +3805,7 @@ struct FondationMacRootView: View {
     private func shellThreadChanged(from old: String?, to new: String?) {
         // Chaque thread garde son texte et ses pièces jointes non envoyés.
         if old != new {
+            if cx.heldFlags != nil { cx.leaveHeld() } // a message that still waits goes on without the composer (#25)
             keepDraft(composerKey(old))
             loadDraft(composerKey(new))
         }
@@ -3817,6 +3821,10 @@ struct FondationMacRootView: View {
     private func composerKey(_ chat: String?) -> String {
         ComposerDraftStore.composerKey(chat: chat ?? ComposerDraftStore.newThreadKey, editing: queued.editing.map { ($0.threadId, $0.id) })
     }
+    /// What the composer holds, with the files on their way to its draft (MacAttachmentTray.swift, #25).
+    private var composerField: ComposerField { .init(cx: cx, text: promptBinding, attachments: $pendingAttachments, shown: shownDraftKey ?? composerKey, chat: draftKey, projectId: draftProjectId) }
+    /// Nil: a chat takes the place of another, the field still holds the text of the last one (#25).
+    private func fieldShows(_ key: String) -> Bool? { ComposerDraftStore.shows(key, open: composerKey, field: shownDraftKey) }
 
     /// Texte d'un brouillon : dans le composer si son chat est ouvert, sinon dans le brouillon gardé (jamais dans le chat ouvert entre-temps).
     private func editDraft(_ key: String, _ change: (String) -> String) {
@@ -3838,13 +3846,13 @@ struct FondationMacRootView: View {
         let edited = queued.editing.flatMap { ComposerDraftStore.editKey($0.id) == key ? ComposerDraftStore.Draft(text: ComposerDraftStore.shared.editText($0.id, original: $0.text), attachments: $0.attachments) : nil }
         let d = ComposerDraftStore.shared.draft(key) ?? edited
         promptText = d?.text ?? ""
-        pendingAttachments = d?.attachments ?? []
+        pendingAttachments = [AssetRef]().addingFiles(d?.attachments ?? [])
         if key == ComposerDraftStore.newThreadKey, let p = d?.projectId { draftProjectId = p }
     }
 
     /// "Edit" on a queued message: the draft of the chat is kept first, the edit takes the field.
     private func showQueuedEdit() {
-        if let shownDraftKey { keepDraft(shownDraftKey) }
+        if cx.heldFlags != nil { cx.leaveHeld() }; if let shownDraftKey { keepDraft(shownDraftKey) }
         loadDraft(composerKey)
     }
 
@@ -3859,7 +3867,8 @@ struct FondationMacRootView: View {
     private func discardDraft() {
         ComposerDraftStore.shared.save(ComposerDraftStore.newThreadKey, .init(text: ""))
         DictationDraftTakes.shared.confirm(ComposerDraftStore.newThreadKey)
-        if store.selectedThreadId == nil { promptText = ""; pendingAttachments = [] }
+        withAnimation(FMotion.spring) { AttachmentUploads.shared.queue.removeAll(of: ComposerDraftStore.newThreadKey) }
+        if store.selectedThreadId == nil { composerField.fill("") }
     }
 
     /// Ordre de navigation Thread: Previous / Next / Jump (ordre affiché de la sidebar).
@@ -4251,17 +4260,22 @@ struct FondationMacRootView: View {
 
     // ── Actions ──
 
-    private func submitPrompt(followUp chosen: String? = nil) {
+    private func submitPrompt(asMessage: Bool = false, followUp chosen: String? = nil) { // asMessage: sent before an approval came, it does not answer it (#25)
         if let committed = ComposerCaret.committedComposerText() { promptText = committed } // only text the user committed
         let trimmed = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty || !pendingAttachments.isEmpty || !cx.citations.isEmpty else { return }
+        guard composerField.hasMessage || !cx.citations.isEmpty else { return }
         let builtin = ComposerBuiltinCommand.parse(trimmed)?.0, edit = queued.editing(in: store.selectedThreadId)
-        let approval = store.selectedThread.map { ApprovalRedirect.applies(to: $0) } == true
+        let approval = !asMessage && store.selectedThread.map { ApprovalRedirect.applies(to: $0) } == true
         let message = edit == nil && !approval ? store.selectedThreadId.map { threadMessage($0, text: "") } : nil
-        if afterDictation(message, { submitPrompt(followUp: message?.followUp) }) { return }
-        // The outbox carries a message through a cut and a quit. Only what it does not carry waits here (#16).
-        if edit != nil || builtin == .side || builtin == .btw || MacThreadCommand.all.contains(trimmed),
-           cx.interceptSend(store: store, text: promptText, resume: { submitPrompt() }) { return }
+        if afterDictation(message, files: composerField.wait, { submitPrompt(asMessage: message != nil, followUp: message?.followUp) }) { return }
+        // The outbox carries a message through a cut and a quit. Only what it does not carry waits for the host here
+        // (#16). A message also waits for its files on their way; when one fails, it stays in the composer (#25).
+        let direct = edit != nil || builtin == .side || builtin == .btw || MacThreadCommand.all.contains(trimmed)
+        let key = composerKey, files = direct ? nil : composerField.wait // another key: the chat is being left, `left` goes on
+        if cx.interceptSend(text: promptText, waits: { direct ? !store.isConnected : files?.holds == true || key != composerKey }, resume: {
+            guard key == composerKey, files?.lost != true, composerField.hasMessage || !cx.citations.isEmpty else { return false }
+            submitPrompt(asMessage: message != nil, followUp: message?.followUp); return true
+        }, left: { keys in if !direct { Task { await MacSendAfterDictation.away(key, keys: keys, message: message, files: files, store: store, cx: cx, onScreen: { fieldShows(key) }, next: { submitPrompt(asMessage: message != nil, followUp: message?.followUp) }) } } }) { return }
 
         if let edit {
             queued.commitEdit(text: promptText, attachments: pendingAttachments) { editDraft($0, $1) }
@@ -4296,16 +4310,19 @@ struct FondationMacRootView: View {
             if working { await store.migrateFollowUpSettingIfNeeded(oldKey: Pref.followUpBehavior) }
             else { await cx.compactFirstIfNeeded(store: store, threadId: tid) }
         }
-        promptText = ""; pendingAttachments = []
+        composerField.fill(""); ComposerDraftStore.shared.save(key, .init(text: "")) // the window may be closed by now (#25)
     }
 
     /// Sent while dictating: the take ends first, then `next` runs. In a chat left meanwhile, `message` leaves (#16).
-    private func afterDictation(_ message: OutboxMessage?, _ next: @escaping () -> Void) -> Bool {
+    private func afterDictation(_ message: OutboxMessage?, files: DraftUploadQueue.Wait? = nil, _ next: @escaping () -> Void) -> Bool {
         let key = composerKey
         guard dictationKey == key, dictation.isRecording || dictation.isBusy else { return false }
+        cx.keepKeys() // they are up when the take ends
+        let keys = cx.heldFlags
         Task {
             await MacSendAfterDictation.end(dictation)
-            if key == composerKey { next() } else { MacSendAfterDictation.finish(key, message: message, store: store, cx: cx) }
+            await MacSendAfterDictation.away(key, keys: keys, message: message, files: files, store: store, cx: cx, onScreen: { fieldShows(key) }, next: next)
+            cx.releaseKeys()
         }
         return true
     }
@@ -4324,7 +4341,7 @@ struct FondationMacRootView: View {
             threadProvider: store.selectedThread?.providerInstanceId, pickedModel: modelId ?? selectedModel,
             pickedExplicitly: modelPickedFor == tid, providers: store.providers, draftProvider: selectedProvider)
         var m = outboxMessage(threadId: tid, text: text, send: send)
-        m.followUp = chosen ?? MacFollowUpMode.requested(setting: store.followUpSetting, localPref: followUp, alternate: store.selectedThread?.runState.isWorking == true && MacThreadCommand.alternate(sendShortcut))
+        m.followUp = chosen ?? MacFollowUpMode.requested(setting: store.followUpSetting, localPref: followUp, alternate: store.selectedThread?.runState.isWorking == true && MacThreadCommand.alternate(sendShortcut, held: cx.heldFlags))
         return m
     }
 
@@ -4365,6 +4382,7 @@ struct FondationMacRootView: View {
         PreviousWorktreeChoice.shared.picked = nil
         let draft = draftKey
         MacMessageSend.send(m, store: store, from: draft)
+        AttachmentUploads.shared.queue.move(from: draft, to: m.threadId) // a file that failed keeps its Retry in the chat it opened
         ComposerDraftStore.shared.save(draft, .init(text: ""))
         promptText = ""; pendingAttachments = []
     }
@@ -4372,8 +4390,8 @@ struct FondationMacRootView: View {
     /// A message the host did not take returns to the composer, before what was typed since.
     private func restoreUnsent(_ message: String, _ atts: [AssetRef]) {
         let msg = ComposerDraftStore.shared.artifacts.take(message, for: composerKey) // its artifact is a chip (#31)
-        promptText = [msg, promptText].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n\n")
-        pendingAttachments = atts + pendingAttachments.filter { !atts.contains($0) }
+        composerField.fill([msg, promptText].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n\n"),
+                           atts + pendingAttachments)
     }
 
     /// Provider of a new thread in `project`: the project's default provider when the daemon offers
@@ -4541,23 +4559,6 @@ struct FondationMacRootView: View {
             if let m = PermissionMode(rawValue: String(c.dropFirst("permission:".count))) { selectedMode = m.rawValue }
         case let c where c.hasPrefix("draftIn:"): startDraft(projectId: String(c.dropFirst(8)))
         default: break
-        }
-    }
-
-    private func attachFileViaPanel() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        if panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url) {
-            Task {
-                if let ref = await store.uploadAttachment(
-                    filename: url.lastPathComponent,
-                    mime: "application/octet-stream",
-                    data: data
-                ) {
-                    pendingAttachments.append(ref)
-                }
-            }
         }
     }
 }

@@ -36,8 +36,27 @@ enum MacSendAfterDictation {
         }
         m.text = cx.applyParkedQuotes(of: key, to: draft.text)
         m.attachments = draft.attachments.isEmpty ? nil : draft.attachments
-        MacMessageSend.send(m, store: store, from: key)
+        // As on screen: "/clear" typed before it holds for this message, not during a turn.
+        let working = store.shell?.activeThreads.first { $0.id == key }?.runState.isWorking == true
+        let compact: @MainActor () async -> Void = { await cx.compactFirstIfNeeded(store: store, threadId: key) }
+        MacMessageSend.send(m, store: store, from: key, prepare: working ? nil : compact)
         ComposerDraftStore.shared.save(key, .init(text: ""))
+    }
+
+    /// The chat was left before its message could go. It goes once its files are there; when one failed since, it
+    /// stays a draft. If the person comes back first, `next` goes on from the composer, with the `keys` of its
+    /// Return (#25). `onScreen`: nil while a chat takes the place of another, nothing can be read or sent then.
+    static func away(_ key: String, keys: NSEvent.ModifierFlags?, message: OutboxMessage?, files: DraftUploadQueue.Wait?,
+                     store: FondationStoreViewModel, cx: ComposerExtras, onScreen: () -> Bool?, next: () -> Void) async {
+        cx.goingOn.insert(key)
+        while onScreen() == nil || (onScreen() == false && files?.holds == true) { try? await Task.sleep(for: .milliseconds(100)) }
+        cx.goingOn.remove(key)
+        let failed = files?.lost == true
+        guard onScreen() == true else { return finish(key, message: failed ? nil : message, store: store, cx: cx) }
+        guard !failed, cx.heldText == nil else { return } // sent again by the person already
+        cx.keepKeys(keys)
+        next()
+        cx.releaseKeys()
     }
 }
 
@@ -72,8 +91,9 @@ enum MacThreadCommand {
     }
 
     /// The other way to send during a turn: ⌘ Return, or ⌘ ⇧ Return when ⌘ Return already sends.
-    static func alternate(_ sendShortcut: String) -> Bool {
-        let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+    /// `held`: the keys of its Return, for a message that waited before it left (#25).
+    static func alternate(_ sendShortcut: String, held: NSEvent.ModifierFlags? = nil) -> Bool {
+        let flags = held ?? NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
         return sendShortcut == "cmdEnter" ? flags.contains([.command, .shift]) : flags.contains(.command)
     }
 }

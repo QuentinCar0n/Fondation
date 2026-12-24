@@ -130,7 +130,8 @@ struct MobileTimelineCollection: UIViewRepresentable {
     func updateUIView(_ sv: MobileTimelineScrollView, context: Context) {
         let c = context.coordinator
         c.onFarFromEnd = onFarFromEnd
-        c.setBottomInset(context.environment.mobileFloatingBottomInset) // [chat-ui] composer flottant
+        c.setBottomInset(context.environment.mobileFloatingBottomInset, // [chat-ui] composer flottant
+                         animated: context.transaction.animation != nil && !context.environment.accessibilityReduceMotion)
         c.setOpenAnchor(thread: openThreadId, id: openAnchorId) // [w4]
         c.setRestore(thread: restoreThreadId, row: restoreRowId, offset: restoreOffset)
         c.onRestored = onRestored
@@ -304,8 +305,9 @@ struct MobileTimelineCollection: UIViewRepresentable {
 
         /// [chat-ui] Retrait bas = hauteur du composer flottant et de ce qui l'accompagne : la dernière ligne
         /// reste au-dessus, le fil défile dessous. Collé à la fin, on y reste quand le composer grandit.
+        /// `animated` : il grandit pour ses pièces jointes, le fil suit le même ressort (`MobileMotion.spring`, #25).
         private var floatingInset: CGFloat = 0
-        func setBottomInset(_ raw: CGFloat) {
+        func setBottomInset(_ raw: CGFloat, animated: Bool = false) {
             floatingInset = raw
             guard let sv = scroll else { return }
             // The feed now runs under the home indicator (ignoresSafeArea) while the stack sits above it: the
@@ -315,9 +317,13 @@ struct MobileTimelineCollection: UIViewRepresentable {
             let atEnd = pendingEnd || distanceToEnd(sv) < 2
             let was = adjusting
             adjusting = true
-            sv.contentInset.bottom = v
-            sv.verticalScrollIndicatorInsets.bottom = v
-            if !pendingEnd, !keepHeldAnchor(sv), atEnd, !sv.isTracking, !sv.isDecelerating { sv.contentOffset.y = endOffset(sv) }
+            let change = { [self] in
+                sv.contentInset.bottom = v
+                sv.verticalScrollIndicatorInsets.bottom = v
+                if !pendingEnd, !keepHeldAnchor(sv), atEnd, !sv.isTracking, !sv.isDecelerating { sv.contentOffset.y = endOffset(sv) }
+            }
+            // Additive (no beginFromCurrentState): a reply that streams meanwhile moves the end, not this curve.
+            if animated, !pendingEnd { UIView.animate(springDuration: 0.3, bounce: 0.12, options: .allowUserInteraction, animations: change) } else { change() }
             adjusting = was
             if !pendingEnd { updateMounted() }
         }

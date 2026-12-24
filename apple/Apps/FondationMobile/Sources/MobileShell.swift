@@ -65,9 +65,11 @@ struct MobileShellView: View {
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showCamera = false
     @State private var cameraDenied = false
-    @State private var pendingAttachments: [AssetRef] = MobileDraftSeed.assets()
+    private var pendingAttachments: [AssetRef] { get { uploads.files } nonmutating set { uploads.keep(newValue) } }
     @State private var openedAttachment: MobileAttachmentItem?
-    @State private var uploads = MobileScreensUploadQueue() // [ios-screens] envois en cours (MobileScreensUploads.swift)
+    /// [ios-screens] Files of the draft and those on their way, kept outside the view: they outlive it (MobileScreensUploads.swift, #25).
+    private var uploads: MobileScreensUploadQueue { .of(voiceKey) }
+    @State private var composerId = UUID() // which composer is on screen (#25)
     /// "Reply to this response" : puce de citation au-dessus du composer, retirée par "Cancel reply".
     @State private var replyQuote: String?
     /// [threads-B2] Position choisie du passage cité (feuille « Choose quote source »), nil = première occurrence.
@@ -420,7 +422,8 @@ struct MobileShellView: View {
                 composerExpanded = true
             }
             if let n = Int(UserDefaults.standard.string(forKey: "FONDATION_PASTE_PENDING") ?? ""), n > 0 {
-                uploads.preparing = n
+                let queue = uploads, endless = MobileIncomingSource(filename: "Image1.png", mime: "image/png") { try? await Task.sleep(for: .seconds(600)); return nil }
+                Task { await queue.attach(Array(repeating: endless, count: n), store: store) }
                 try? await Task.sleep(for: .seconds(0.8))
                 composerExpanded = true
             }
@@ -430,7 +433,7 @@ struct MobileShellView: View {
                   let data = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image(actions: { c in
                       UIColor.systemTeal.setFill(); c.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
                   }).pngData() else { return }
-            uploads.start(store: store, filename: "Photo1.png", mime: "image/png", data: data) { pendingAttachments.append($0) }
+            uploads.start(store: store, filename: "Photo1.png", mime: "image/png", data: data)
             // [ios-screens] la bande de pièces jointes vit dans le composer déplié ; le choix du fil le replie
             // juste après l'ouverture, d'où le délai.
             try? await Task.sleep(for: .seconds(0.8))
@@ -533,6 +536,7 @@ struct MobileShellView: View {
         // [ios-screens] Brouillon de triage (MobileScreensTriage) : texte posé à l'ouverture du brouillon sans projet.
         .onAppear { if promptText.isEmpty, let t = MobileScreensTriage.takeDraft(projectId: embeddedProjectId) { promptText = t } }
         .modifier(MSGlobalVoiceOwner(key: voiceKey, text: $promptText))
+        .modifier(uploadWaitEdits) // #25
         .onChange(of: promptText) { old, text in
             // [ios-screens] collage de contexte copié.
             if let o = MobileScreensContextPaste.importPasted(previous: old, next: text, existing: contextRefs.count + pendingAttachments.count,
@@ -805,7 +809,7 @@ struct MobileShellView: View {
                     .frame(width: colWidth).padding(.top, 8)
             }
             if let p = currentProject {
-                MobileThreadB1CloneBanner(store: store, project: p) { draftProjectId = nil; dismissDraft() }
+                MobileThreadB1CloneBanner(store: store, project: p) { b1PickProject(nil); dismissDraft() }
                     .frame(width: colWidth).padding(.top, 8)
             }
             Spacer(minLength: 16)
@@ -876,9 +880,9 @@ struct MobileShellView: View {
             MobileNewChatHero()
                 .padding(.bottom, 8)
             Menu {
-                Button("No project") { draftProjectId = nil }
+                Button("No project") { b1PickProject(nil) }
                 ForEach(store.userProjects) { p in
-                    Button(p.name) { draftProjectId = p.id }
+                    Button(p.name) { b1PickProject(p.id) }
                 }
             } label: {
                 Text(currentProject?.name ?? "No project")
@@ -896,7 +900,7 @@ struct MobileShellView: View {
                     .frame(width: colWidth).padding(.bottom, 8)
             }
             if let p = currentProject { // [threads-B1] ProjectCloneBanner
-                MobileThreadB1CloneBanner(store: store, project: p) { draftProjectId = nil; dismissDraft() }
+                MobileThreadB1CloneBanner(store: store, project: p) { b1PickProject(nil); dismissDraft() }
                     .frame(width: colWidth).padding(.bottom, 8)
             }
             fullComposer(newThread: true)
@@ -1022,18 +1026,17 @@ struct MobileShellView: View {
 
     /// [ios-threads] ThreadDetailScreen `sendBlockedReason`.
     private var sendBlockedReason: String? {
-        // [threads-B1] « Saving… » (message en attente modifié), « Attaching pasted text ».
+        // [threads-B1] « Saving… » (message en attente modifié).
         if queuedEditSaving { return "Saving…" }
         if openThreadId == nil, // [threads-B1] setupBlockReason du brouillon
            let r = MobileThreadB1Draft.setupBlockReason(store: store, projectId: draftProjectId ?? embeddedProjectId, submitting: false) { return r }
-        if uploads.items.contains(where: { $0.filename.hasPrefix("pasted-text") && $0.failed == nil }) { return "Attaching pasted text" }
         guard let id = openThreadId, MobileThreadMissingWorkspaces.shared.ids.contains(id),
               queuedEdit?.threadId != id else { return nil }
         return "Workspace folder missing"
     }
 
     private var canSend: Bool {
-        sendBlockedReason == nil && (!promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty
+        sendBlockedReason == nil && (!promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty || uploads.busy
             || (queuedEdit.map { $0.threadId == openThreadId && !$0.attachments.isEmpty } ?? false))
     }
 
@@ -1048,44 +1051,33 @@ struct MobileShellView: View {
     }
 
     private func attachPhotos(_ items: [PhotosPickerItem]) async {
-        await ingest(await MobileAttachmentIntake.load(photos: items))
+        await uploads.attach(MobileAttachmentIntake.sources(photos: items), store: store)
     }
 
     private func attach(_ urls: [URL]) async {
-        await ingest(await MobileAttachmentIntake.load(urls: urls))
+        await uploads.attach(MobileAttachmentIntake.sources(urls: urls), store: store)
     }
 
-    /// Entrée unique des pièces jointes (plateau, caméra, fichiers, dépôt, collage) : normalisation des
-    /// images, limites (avis en ligne), puis envoi au daemon avec progression.
+    /// Entrée unique des pièces jointes (plateau, caméra, fichiers, dépôt, collage), `uploads.attach` : une place
+    /// par fichier, normalisation des images, limites (avis en ligne), puis envoi au daemon avec progression.
     private func ingest(_ files: [MobileIncomingFile]) async {
-        guard !files.isEmpty else {
-            // Tout a échoué à la lecture : les avertissements s'affichent quand même.
-            MobileAttachmentMedia.shared.show(notice: MobileAttachmentIntake.admit([], existingCount: 0, existingImageBytes: 0).message)
-            return
-        }
-        let ready = await MobileAttachmentIntake.normalize(files)
-        let imageBytes = pendingAttachments.filter { $0.mime.hasPrefix("image/") }.reduce(0) { $0 + Int($1.sizeBytes) }
-            + uploads.items.filter { $0.mime.hasPrefix("image/") }.reduce(0) { $0 + $1.data.count }
-        let r = MobileAttachmentIntake.admit(ready, existingCount: pendingAttachments.count + uploads.items.count, existingImageBytes: imageBytes)
-        MobileAttachmentMedia.shared.show(notice: r.message)
-        for f in r.accepted {
-            uploads.start(store: store, filename: f.filename, mime: f.mime, data: f.data) { pendingAttachments.append($0) }
-        }
+        await uploads.attach(MobileAttachmentIntake.sources(files: files), store: store)
     }
 
     private func ingest(providers: [NSItemProvider]) {
-        Task { await ingest(await MobileAttachmentIntake.load(providers: providers)) }
+        let queue = uploads, sources = MobileAttachmentIntake.sources(providers: providers)
+        Task { await queue.attach(sources, store: store) }
     }
 
     /// Actions du plateau "Add to message".
     private var trayActions: MobileAttachmentTrayActions {
         MobileAttachmentTrayActions(
             room: max(0, AttachmentLimits.maxCount - pendingAttachments.count - uploads.items.count),
-            onAssets: { assets in Task { await ingest(await MobileAttachmentIntake.load(assets: assets)) } },
+            onAssets: { assets in Task { await uploads.attach(MobileAttachmentIntake.sources(assets: assets), store: store) } },
             onCamera: { openCamera() },
             onLibrary: { showPhotoPicker = true },
             onFiles: { showImporter = true },
-            onPaste: { Task { await ingest(await MobileAttachmentIntake.readPasteboard()) } },
+            onPaste: { Task { await uploads.attach(MobileAttachmentIntake.pasteboardSources(), store: store) } },
             onConnectors: { showConnectorsSheet = true },
             // « $ » ouvre l'autocomplétion des skills du composer.
             onSkills: {
@@ -1097,7 +1089,7 @@ struct MobileShellView: View {
     }
 
     private var showsAttachmentStrip: Bool {
-        !pendingAttachments.isEmpty || !uploads.items.isEmpty || uploads.preparing > 0 || !contextRefs.isEmpty
+        !pendingAttachments.isEmpty || !uploads.items.isEmpty || !contextRefs.isEmpty
     }
 
     @ViewBuilder
@@ -1125,9 +1117,7 @@ struct MobileShellView: View {
                         }
                     }
                     // Vignettes, cartes de documents, progression et aperçu (MobileAttachmentTray.swift).
-                    MobileAttachmentChipRow(store: store, queue: uploads, assets: pendingAttachments,
-                                            onRemove: { a in pendingAttachments.removeAll { $0 == a } },
-                                            onRetry: { id in uploads.retry(store: store, id: id) { pendingAttachments.append($0) } })
+                    MobileAttachmentChipRow(store: store, queue: uploads)
                 }
                 .padding(.horizontal, 16)
             }
@@ -1268,6 +1258,11 @@ struct MobileShellView: View {
             dictationRow
                 .padding(.horizontal, 4)
                 .padding(.bottom, 4)
+                .transition(.opacity)
+        } else if uploads.showsWait, !ownsTake, !W4RawAudio.shared.recording { // the row below stops a recording
+            MobileUploadWaitRow(queue: uploads, isPad: isPad) // #25
+                .padding(.horizontal, isPad ? 8 : 4)
+                .padding(.bottom, isPad ? 8 : 4)
                 .transition(.opacity)
         } else {
             HStack(spacing: isPad ? 8 : 0) {
@@ -1415,6 +1410,22 @@ struct MobileShellView: View {
         contextRefs = []
     }
 
+    /// The composer after a send. Its files are with the message.
+    private func emptyComposer() {
+        clearQuoteAndChips()
+        promptText = ""
+        composerExpanded = false
+        composerFocused = false
+    }
+
+    private var quoteAndComment: [String] { [replyQuote ?? "", replyComment] }
+
+    /// What takes a message that waits for its files back into the field (#25).
+    private var uploadWaitEdits: MobileUploadWaitEdits {
+        MobileUploadWaitEdits(queue: uploads, words: promptText, quote: quoteAndComment, context: contextRefs.map(\.contextId),
+                              composer: composerId, dropQuote: { replyQuote = nil; replyComment = "" })
+    }
+
     /// `text` with what goes in front of it: the quoted answer and the context links.
     private func withQuoteAndLinks(_ message: String) -> String {
         var text = message
@@ -1461,6 +1472,8 @@ struct MobileShellView: View {
 
     /// `followUp` : choix du menu "Choose how to send this message" ; nil = réglage Follow-up.
     private func submit(_ followUp: MobileFollowUp?) {
+        let queue = uploads
+        guard queue.held == nil else { return } // sent already, it leaves with its files (#25)
         // Sent while dictating or while the take is still being transcribed: the field only shows the live
         // text. Stop, wait for the take to end (the slowest engine gives up after 20 s) and for its text to
         // reach the field, then send that. Sending at once, or after a fixed 3 s, sent a field the final
@@ -1477,6 +1490,15 @@ struct MobileShellView: View {
             }
             return
         }
+        if queue.busy, composerFocused { // the keyboard writes its last correction as it leaves, before the message waits (#25)
+            let chat = openThreadId
+            composerFocused = false
+            Task {
+                try? await Task.sleep(for: .milliseconds(150))
+                if openThreadId == chat { submit(followUp) }
+            }
+            return
+        }
         MobileFrameProbe.shared.sendTapped() // Debug probe, "home>first message" (issue #26)
         // [threads-B1] Contrôles du brouillon avant tout envoi.
         if openThreadId == nil,
@@ -1488,7 +1510,7 @@ struct MobileShellView: View {
         }
         let text = withQuoteAndLinks(promptText.trimmingCharacters(in: .whitespacesAndNewlines))
         let files = pendingAttachments
-        guard !text.isEmpty || !files.isEmpty || queuedEdit?.attachments.isEmpty == false else { return }
+        guard !text.isEmpty || !files.isEmpty || queue.busy || queuedEdit?.attachments.isEmpty == false else { return }
         // [w4] Use-thread-composer-state : un message en file reste dans son fil, `/side` ou `/btw` l'enverrait au principal.
         if let e = queuedEdit, e.threadId == openThreadId, let parsed = ComposerBuiltinCommand.parse(text),
            parsed.command == .side || parsed.command == .btw {
@@ -1498,28 +1520,24 @@ struct MobileShellView: View {
         }
         // [threads-B] `/side <question>`: the question starts a side chat (useStartSideChat).
         if let parent = openThread, let parsed = ComposerBuiltinCommand.parse(text), parsed.command == .side {
-            if parsed.argument.isEmpty && files.isEmpty {
+            if parsed.argument.isEmpty && files.isEmpty && !queue.busy {
                 sideChatAlert = .init(title: "Ask a side question", message: "Type the question after /side, then send it.")
                 return
             }
-            clearQuoteAndChips()
-            promptText = ""
-            pendingAttachments = []
-            composerFocused = false
             let mode = RuntimeModes.validated(permission)
             let plan = sendPlan(threadId: parent.id, threadProvider: parent.providerInstanceId)
-            Task {
+            queue.send(words: promptText, quote: quoteAndComment, needsFile: parsed.argument.isEmpty, empty: { emptyComposer() }) { files in Task {
                 if let f = await MobileThreadBSideChat.start(store: store, parent: parent, question: parsed.argument, attachments: files,
                                                              runtimeMode: mode, provider: plan.provider, model: plan.model) {
                     // Before what was typed since, in this chat even if another one is open (#16).
                     MessageOutbox.shared.reject(parent.id, RejectedMessage(text: text, reason: "", attachments: files))
                     sideChatAlert = f
                 }
-            }
+            } }
             return
         }
         // [ios-threads] `/usage-limits` et `/feedback [raison]` ne partent pas comme un tour.
-        if files.isEmpty, let tid = openThreadId, let parsed = ComposerBuiltinCommand.parse(text),
+        if files.isEmpty, !queue.busy, let tid = openThreadId, let parsed = ComposerBuiltinCommand.parse(text),
            parsed.command == .usageLimits || parsed.command == .feedback {
             clearQuoteAndChips()
             promptText = ""
@@ -1566,7 +1584,7 @@ struct MobileShellView: View {
         // [ios-threads] A message sent while an approval waits is its feedback
         // (declines the request with this text). Feedback cannot carry attachments.
         if let tid = openThreadId, let t = openThread, t.pendingApprovals > 0, t.runState.isAwaitingInput {
-            if !files.isEmpty { approvalFeedbackAlert = true; return }
+            if !files.isEmpty || queue.busy { approvalFeedbackAlert = true; return }
             clearQuoteAndChips()
             promptText = ""
             composerExpanded = false
@@ -1591,7 +1609,7 @@ struct MobileShellView: View {
         var m = outgoing(text, files, followUp)
         var prepare: (@MainActor () async -> Void)?
         if let tid = openThreadId {
-            let fresh = freshSessionThreads.remove(tid) != nil, working = openThread?.runState.isWorking == true
+            let fresh = freshSessionThreads.contains(tid), working = openThread?.runState.isWorking == true
             prepare = { [store] in
                 if working { await store.migrateFollowUpSettingIfNeeded(oldKey: MobileFollowUp.oldSettingKey) }
                 else if fresh { await store.startFreshSession(threadId: tid) }
@@ -1605,16 +1623,24 @@ struct MobileShellView: View {
                              provider: m.provider ?? "claude-default", model: m.model, useWorktree: draft.worktree, baseBranch: draft.baseBranch)
             if let picked { MobileThreadB1ShareInbox.shared.consume(projectId: picked) } // [threads-B1]
         }
-        // The kept draft of a new chat goes now: the send opens the chat, and a draft is no longer kept after that.
-        let keptDraft = embedded && embeddedThreadId == nil && openThreadId == nil
-        MobileMessageSend.send(m, store: store, from: voiceKey, inPlace: !embedded || embeddedThreadId != nil, prepare: prepare)
-        if keptDraft { MobilePendingTasks.shared.saveDraft(projectId: draftProjectId ?? embeddedProjectId, text: "") }
-        clearQuoteAndChips()
-        promptText = ""
-        pendingAttachments = []
-        composerExpanded = false
-        composerFocused = false
+        m.environment = store.outboxEnvironment // the Mac of the tap
+        let message = m, step = prepare, key = voiceKey, late = queue.busy
+        queue.send(words: promptText, quote: quoteAndComment, needsFile: text.isEmpty, empty: { emptyComposer() }) { files in
+            var m = message
+            m.attachments = files.isEmpty ? nil : files
+            m.create?.title = W4ThreadTitle.title(text: message.text, attachments: files.count)
+            depart(m, from: key, late: late, prepare: step)
+        }
         Haptics.play(.send)
+    }
+
+    /// The message leaves: at the tap, or `late`, once its files are with the daemon (#25). A late one opens its
+    /// new chat only over the draft it comes from, never over what the person reads by then.
+    private func depart(_ m: OutboxMessage, from key: String, late: Bool, prepare: (@MainActor () async -> Void)?) {
+        let opens = embedded && embeddedThreadId == nil && (!late || MobileScreensUploadQueue.shown?.draft == key)
+        MobileMessageSend.send(m, store: store, from: key, inPlace: !opens, select: !late || !embedded, prepare: prepare)
+        freshSessionThreads.remove(m.threadId)
+        if m.create != nil { MobileScreensUploadQueue.of(key).move(to: .of(m.threadId)) } // a file that failed keeps its Retry
     }
 
     /// The host refused a message for good: its words and files come back to this composer, with the reason.
@@ -1976,7 +2002,7 @@ struct MobileShellView: View {
         let colWidth = max(0, min(width - 24, 736))
         // [chat-ui] Composer Liquid Glass flottant : le fil prend toute la hauteur et défile dessous
         // (MobileChatUI.swift). Fil SwiftUI de secours : pile verticale comme avant.
-        return MobileFloatingComposerStack(floating: MobileTimelineMode.uikit) {
+        return MobileFloatingComposerStack(floating: MobileTimelineMode.uikit, files: showsAttachmentStrip) {
             Group { if MobileTimelineMode.uikit {
                 collectionTimeline(threadId: threadId, colWidth: colWidth)
                     .task(id: threadId) { await MobileTimelineMetrics.preloadEarlier(store: store, threadId: threadId) }
@@ -2195,7 +2221,7 @@ struct MobileShellView: View {
             }
             if let e = queuedEdit, e.threadId == threadId {
                 MobileQueuedEditBanner(saving: queuedEditSaving, attachments: e.attachments,
-                                       assetURL: { store.assetURL(hash: $0) },
+                                       loader: { await store.downloadAssetForPreview($0) },
                                        onRemoveAttachment: { f in queuedEdit?.attachments.removeAll { $0 == f } }) { closeQueuedEdit() }
                     .frame(width: colWidth)
             }
@@ -2305,8 +2331,13 @@ struct MobileShellView: View {
             MobileThreadB1ShareInbox.shared.failure = nil
             return
         }
+        let there = MobileScreensUploadQueue.of(MobileVoiceKey.draft(pid ?? embeddedProjectId))
+        // The files come along (#25). A message that waited there comes back, words first.
+        if let words = uploads.move(to: there) { promptText = [words, promptText].filter { !$0.isEmpty }.joined(separator: "\n\n") }
         MobileVoiceKey.moveDraft(from: old, to: pid ?? embeddedProjectId, text: promptText, files: pendingAttachments)
         draftProjectId = pid
+        if promptText.isEmpty, let kept = MobilePendingTasks.shared.draftText(projectId: pid ?? embeddedProjectId) { promptText = kept } // with its files (#25)
+        there.show(in: composerId) { emptyComposer() }
         MobileLaunchRoute.recordProject(pid) // dernier projet utilisé (écran d'ouverture New chat)
     }
 
@@ -2333,7 +2364,7 @@ struct MobileShellView: View {
         case .attach(let text):
             promptText = old
             let name = MobileThreadB1ComposerState.pastedFileName(existing: pendingAttachments.map(\.filename) + uploads.items.map(\.filename))
-            uploads.start(store: store, filename: name, mime: "text/plain", data: Data(text.utf8)) { pendingAttachments.append($0) }
+            uploads.start(store: store, filename: name, mime: "text/plain", data: Data(text.utf8))
         }
     }
 
@@ -2403,18 +2434,20 @@ struct MobileShellView: View {
             if let id = embeddedThreadId { store.showCachedPage(threadId: id) }
             store.selectedThreadId = embeddedThreadId
             if embeddedThreadId == nil {
-                store.currentPage = nil; draftProjectId = embeddedProjectId
+                let pid = draftProjectId ?? embeddedProjectId // the project picked here stays, the files are kept under it (#25)
+                store.currentPage = nil; draftProjectId = pid
                 // [threads-A] Composer drafts : le brouillon gardé du projet revient dans le composer.
-                if promptText.isEmpty, let saved = MobilePendingTasks.shared.draftText(projectId: embeddedProjectId) { promptText = saved }
+                if promptText.isEmpty, let saved = MobilePendingTasks.shared.draftText(projectId: pid) { promptText = saved }
             }
             if queuedEdit == nil, let d = ComposerDraftStore.shared.draft(voiceKey) { // the chat's own unsent words and files (#16)
                 if promptText.isEmpty { promptText = d.text }
                 if pendingAttachments.isEmpty { pendingAttachments = d.attachments }
             }
+            uploads.show(in: composerId) { emptyComposer() }
             takeComposerInbox()
             if embeddedThreadId == nil {
                 // [threads-A] DraftThreadHeader reads the project folder's git status.
-                if let pid = embeddedProjectId { Task { await store.refreshGit(projectId: pid) } }
+                if let pid = draftProjectId ?? embeddedProjectId { Task { await store.refreshGit(projectId: pid) } }
             }
         }
     }

@@ -36,7 +36,8 @@ struct MobileQueuePill: View {
 struct MobileQueuedEditBanner: View {
     let saving: Bool
     var attachments: [AssetRef] = []
-    var assetURL: (String) -> URL = { _ in URL(fileURLWithPath: "/") }
+    /// Brings the file of an attachment from the host.
+    var loader: (@MainActor (AssetRef) async -> URL?)?
     var onRemoveAttachment: (AssetRef) -> Void = { _ in }
     let onCancel: () -> Void
 
@@ -47,7 +48,7 @@ struct MobileQueuedEditBanner: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(attachments, id: \.hashBlake3) { file in
-                            MobileQueuedAttachmentChip(file: file, url: assetURL(file.hashBlake3), disabled: saving) {
+                            MobileQueuedAttachmentChip(file: file, loader: loader, disabled: saving) {
                                 onRemoveAttachment(file)
                             }
                         }
@@ -79,7 +80,7 @@ struct MobileQueuedEditBanner: View {
 /// Pastille d'une pièce jointe du message en cours d'édition.
 struct MobileQueuedAttachmentChip: View {
     let file: AssetRef
-    let url: URL
+    let loader: (@MainActor (AssetRef) async -> URL?)?
     let disabled: Bool
     let onRemove: () -> Void
 
@@ -90,7 +91,7 @@ struct MobileQueuedAttachmentChip: View {
         HStack(spacing: 8) {
             Group {
                 if isImage {
-                    AsyncImage(url: url) { img in img.resizable().scaledToFill() } placeholder: { MStyle.groupedCard }
+                    AttachmentThumb(file, loader: loader)
                 } else {
                     Image(systemName: "doc").glyphFont(12).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity, maxHeight: .infinity).background(MStyle.groupedCard)
@@ -325,7 +326,7 @@ struct MobileThreadQueueSheet: View {
         if !run.attachments.isEmpty {
             HStack(spacing: 4) {
                 ForEach(shown, id: \.hashBlake3) { file in
-                    AsyncImage(url: store.assetURL(hash: file.hashBlake3)) { img in img.resizable().scaledToFill() } placeholder: { MStyle.groupedCard }
+                    AttachmentThumb(file, loader: { await store.downloadAssetForPreview($0) })
                         .frame(width: 24, height: 24)
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                         .accessibilityLabel("Open \(file.filename)")

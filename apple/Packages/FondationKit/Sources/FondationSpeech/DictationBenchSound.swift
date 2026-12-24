@@ -8,7 +8,7 @@ import os
 /// "3 0.3 2 1" is 3 s of room, a syllable of 0.3 s, 2 s of room, 1 s of voice, then the room until the take ends. The
 /// word "call" between two numbers pauses the take there, as a phone call does, until Resume.
 /// Each voice has its own pitch, so the bench's engine (fixtures/speech-helper.mjs) answers one word per voice and a
-/// lost or repeated second shows in the text.
+/// lost or repeated second shows in the text. The word "live" anywhere adds the live words of a phone (`DictationBenchWords`).
 final class DictationBenchSound: DictationAudioSource, @unchecked Sendable {
     static var asked: String? {
         let raw = UserDefaults.standard.string(forKey: "FONDATION_DICTATION_SOUND")
@@ -17,7 +17,10 @@ final class DictationBenchSound: DictationAudioSource, @unchecked Sendable {
     }
 
     static func hardware(_ pattern: String) -> DictationHardware {
-        DictationHardware(makeSource: { DictationBenchSound(pattern) }, microphoneAllowed: { true }, speechAuthorized: { false })
+        let live = pattern.split(separator: " ").contains("live")
+        var hardware = DictationHardware(makeSource: { DictationBenchSound(pattern) }, microphoneAllowed: { true }, speechAuthorized: { live })
+        if live { hardware.liveEngine = { DictationBenchWords(DictationBenchSound(pattern), $0) } }
+        return hardware
     }
 
     /// Voices heard since the launch: the words of a second take follow those of the first.
@@ -43,7 +46,7 @@ final class DictationBenchSound: DictationAudioSource, @unchecked Sendable {
         for word in pattern.split(separator: " ") {
             if let seconds = Double(word) {
                 parts.append((parts.count % 2 == 1, seconds))
-            } else {
+            } else if word != "live" {
                 calls.append(Int(parts.map(\.seconds).reduce(0, +) * Double(dictationSampleRate)))
             }
         }
@@ -96,6 +99,23 @@ final class DictationBenchSound: DictationAudioSource, @unchecked Sendable {
         return hiss
     }
 
+    /// The words of the take that runs, as live recognition hears them. It misses one in five, which only the engine finds.
+    func liveWords() -> [TimedWord] {
+        var voice = Self.voices.withLock { $0 } - parts.filter(\.voice).count, begin = 0.0
+        var words: [TimedWord] = []
+        for p in parts {
+            if p.voice {
+                if voice % 5 != 4 { words.append(TimedWord(text: Self.words[voice % 10], start: begin, end: begin + p.seconds)) }
+                voice += 1
+            }
+            begin += p.seconds
+        }
+        return words
+    }
+
+    /// Same list as `WORDS` of fixtures/speech-helper.mjs.
+    private static let words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet"]
+
     static func pitch(_ voice: Int) -> Double { 300 + 100 * Double(voice % 10) }
 
     func pause() {
@@ -113,5 +133,35 @@ final class DictationBenchSound: DictationAudioSource, @unchecked Sendable {
         lock.withLock { defer { timer = nil }; return timer }?.cancel()
         queue.sync {}
     }
+}
+
+/// The live words of a made sound: each one comes when its voice ends, and the text of the engine takes their place later.
+final class DictationBenchWords: LiveImpl, @unchecked Sendable {
+    private let all: [TimedWord]
+    private let onUpdate: AppleLiveTranscriber.Update
+    private let lock = NSLock()
+    private var clock = 0
+    private var said = 0
+
+    init(_ sound: DictationBenchSound, _ onUpdate: @escaping AppleLiveTranscriber.Update) {
+        all = sound.liveWords(); self.onUpdate = onUpdate
+    }
+
+    private var heard: [TimedWord] { all.filter { $0.end * Double(dictationSampleRate) <= Double(clock) } }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        let new = lock.withLock { () -> [TimedWord]? in
+            clock += Int(buffer.frameLength)
+            let words = heard
+            guard words.count > said else { return nil }
+            said = words.count
+            return words
+        }
+        if let new { onUpdate(new, .en) }
+    }
+
+    func finish() async -> (words: [TimedWord], language: DictationLanguage) { (lock.withLock { heard }, .en) }
+    var stoppedAt: Double? { nil }
+    func cancel() {}
 }
 #endif

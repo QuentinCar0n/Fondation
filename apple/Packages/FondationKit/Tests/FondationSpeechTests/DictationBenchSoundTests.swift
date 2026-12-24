@@ -55,5 +55,21 @@ struct DictationBenchSoundTests {
         let loud = stride(from: 0, to: ear.heard.count - 160, by: 160).filter { AudioChunker.rms(ear.heard[$0..<$0 + 160]) > 0.1 }.count
         #expect((70...90).contains(loud), "both voices of 0.4 s, once each: \(loud) of 80 pieces of 10 ms")
     }
+
+    /// The live words show while the voice speaks, before any engine heard it; the text of the engine takes their place.
+    @Test func liveWordsShowBeforeTheTextOfTheEngine() async {
+        let ear = Ear()
+        var hardware = DictationBenchSound.hardware("live 0.1 0.2 0.1 0.2")
+        hardware.segmentEngines = [ear]
+        let session = DictationSession(hardware: hardware)
+        session.start(settings: DictationSettings(engine: .local, language: .en), backends: DictationBackends(environment: nil, isMac: true)) { _, _ in }
+        await waitFor("a live word") { !session.text.isEmpty }
+        #expect(ear.heard.isEmpty)
+        #expect(!session.text.lowercased().contains("word"))
+        try? await Task.sleep(for: .milliseconds(600))
+        session.stop()
+        await waitFor("over") { session.phase == .idle }
+        #expect(session.text == "Word")
+    }
 }
 #endif

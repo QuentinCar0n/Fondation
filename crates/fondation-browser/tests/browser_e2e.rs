@@ -1,9 +1,14 @@
-//! Real headless Chromium against local pages. Skipped (with a note) when no browser is installed.
+//! Real headless Chromium against local pages. Skipped (with a note) when no browser is installed,
+//! unless `FONDATION_REQUIRE_BROWSER=1`.
+
+#[path = "support/found_browser.rs"]
+mod found_browser;
 
 use std::time::Duration;
 
+use fondation_browser::Browser;
 use fondation_browser::page::Notice;
-use fondation_browser::{Browser, find_browser};
+use found_browser::found_browser;
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -47,12 +52,9 @@ async fn serve_fixtures() -> u16 {
 
 macro_rules! browser_or_skip {
     () => {
-        match find_browser() {
+        match found_browser() {
             Some(exe) => Browser::launch(&exe).await.expect("launch"),
-            None => {
-                eprintln!("no Chromium on this host; skipping");
-                return;
-            }
+            None => return,
         }
     };
 }

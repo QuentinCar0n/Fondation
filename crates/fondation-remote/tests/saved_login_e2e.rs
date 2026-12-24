@@ -1,8 +1,11 @@
 //! A login saved in a (fake) password manager, end to end: the agent opens a sign-in page, the
 //! user approves the use, Fondation types the login. No "Password needed" card, and the value is
-//! in no tool result, event or stored row. The browser part is skipped without a Chromium.
+//! in no tool result, event or stored row. The browser part is skipped without a Chromium, unless
+//! `FONDATION_REQUIRE_BROWSER=1`.
 
 mod app_auth;
+#[path = "../../fondation-browser/tests/support/found_browser.rs"]
+mod found_browser;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -20,6 +23,7 @@ use fondation_runtime::secrets::{
     Ask, FieldKind, ItemKind, SavedItem, SecretSource, SecretValue, SourceFailure, WantedField,
 };
 use fondation_store::FondationStore;
+use found_browser::found_browser;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -182,15 +186,7 @@ async fn the_agent_never_sees_nor_asks_for_a_saved_password() {
         .set_sources(vec![Arc::new(Fake { site: page.clone() })]);
     let mut events = rt.events_tx.subscribe();
 
-    let status = mcp(
-        &http,
-        &host,
-        "preview_status",
-        json!({ "thread_id": THREAD }),
-    )
-    .await;
-    if status["available"] != true {
-        eprintln!("no Chromium on this host; skipping");
+    if found_browser().is_none() {
         return;
     }
     let tab = mcp(
@@ -330,8 +326,7 @@ async fn a_password_in_the_address_of_the_next_page_is_not_shown() {
     let mut events = rt.events_tx.subscribe();
     let call = |tool: &'static str, args: Value| mcp(&http, &host, tool, args);
 
-    if call("preview_status", json!({ "thread_id": THREAD })).await["available"] != true {
-        eprintln!("no Chromium on this host; skipping");
+    if found_browser().is_none() {
         return;
     }
     let tab = call("preview_open", json!({ "thread_id": THREAD, "url": page })).await["tabId"]
@@ -417,11 +412,7 @@ async fn signed_in(
     rt: &Arc<FondationRuntime>,
     page: &str,
 ) -> Option<String> {
-    let status = mcp(http, host, "preview_status", json!({ "thread_id": THREAD })).await;
-    if status["available"] != true {
-        eprintln!("no Chromium on this host; skipping");
-        return None;
-    }
+    found_browser()?;
     let mut events = rt.events_tx.subscribe();
     let (client, at, open) = (
         http.clone(),

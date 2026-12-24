@@ -301,6 +301,19 @@ public sealed class ThreadUiTest(ITestOutputHelper output)
             Keyboard.Type(VirtualKeyShort.ENTER);
             AppDriver.Until("the new title", () => app.Find("fd.thread.title").Name == "Cart lost at login");
             Note("the title was renamed in place");
+
+            // The advanced interface: the tools with their details, the figures beside the fold.
+            app.OpenSettings("general");
+            AppDriver.Until("the switch of the advanced interface", () => app.Window.FindFirstDescendant("fd.settings.advanced")).AsToggleButton().Toggle();
+            app.CloseSettings();
+            app.Find("fd.thread.scroll");
+            Thread.Sleep(1200);
+            foreach (var (part, name) in new[] { (100.0, "end"), (45, "middle"), (0, "top") })
+            {
+                app.ScrollTo("fd.thread.scroll", part);
+                Thread.Sleep(700);
+                AppDriver.Shot($"thread-advanced-{name}", app.Window);
+            }
         });
         app.Quit();
     }

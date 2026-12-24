@@ -341,6 +341,12 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     public let pendingRequestKind: String?
     /// `subagent_report` (#12): `completed`, `failed` or `cancelled`.
     public let outcome: String?
+    /// `html_visual`: identity, state and versions of the artifact (#30). Absent on a visual made
+    /// before artifacts, or when the daemon is older.
+    public let artifact: ArtifactCardDTO?
+    /// `media` (#29): images sent together, or one video or audio file, and the line for the group.
+    public let media: [MediaFileDTO]?
+    public let caption: String?
 
     enum CodingKeys: String, CodingKey {
         case previewPath = "preview_path"
@@ -349,6 +355,7 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
         case endedAtMs = "ended_at_ms"
         case pendingRequestKind = "pending_request_kind"
         case outcome
+        case artifact, media, caption
         case sender, workflow, preview, trace
         case fields, placeholder, reasons
         case tabId = "tab_id"

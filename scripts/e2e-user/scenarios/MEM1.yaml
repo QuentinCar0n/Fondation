@@ -97,7 +97,7 @@ steps:
   - ios: { tap: "#central-memory-past", timeout_ms: 5000 }
   - ios: { visible: "Replaced by: Staging deploys on Tuesday.", timeout_ms: 5000 }
   - ios: { count: "#central-memory-unused-actions", equals: 2 }
-  - ios: { min_size: "#central-memory-unused-actions" }
+  - ios: { min_size: "#central-memory-unused-actions", size: 42 } # 44 pt in a half-height sheet, which iOS draws at 96 %.
   - sleep: 600
   - ios: { screenshot: "MEM1-past-light" }
   - ios: { tap: { id: "central-memory-unused-actions", index: 1 } }
@@ -192,6 +192,10 @@ steps:
   - mac: { visible: "Replaced by: Staging deploys on Friday.", timeout_ms: 5000 }
   - sleep: 600
   - mac: { screenshot: "MEM1-past-light" }
+  - mac: { press: "=central-memory-close" }
+  - mac: { gone: "=central-memory-close", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-past" }
+  - mac: { visible: "=central-memory-unused-actions", timeout_ms: 5000 }
   - mac: { press: "=central-memory-unused-actions" }
   - sleep: 300
   - mac: { press: "AXMenuItem|Delete" }
@@ -200,8 +204,10 @@ steps:
   # The dialog closes during the press, which macOS answers with an error: the next line is the check.
   - mac: { press: "=central-memory-delete-confirm", optional: true }
   - mac: { gone: "Replaced by: Staging deploys on Friday.", timeout_ms: 8000 }
-  - mac: { press: "=central-memory-close" }
+  # It was the last one: the list closes by itself.
   - mac: { gone: "=central-memory-close", timeout_ms: 5000 }
+  - daemon: { get: "/api/memories?status=active&closed=true", as: closed }
+  - check: { daemon: "vars.closed.json.memories.length === 0", blocking: true }
   # Dark, with the largest text of the Mac app.
   - daemon: { send: "Last one\n/learn\ncode review: Every change is read by a second person before it ships." }
   - daemon: { settings: { theme: "dark" } }

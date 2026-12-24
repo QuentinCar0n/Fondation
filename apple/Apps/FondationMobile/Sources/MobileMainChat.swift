@@ -67,7 +67,7 @@ struct MobileMainChatRow: View {
     }
 }
 
-/// Settings > Agents: the main chat, on or off. Nothing on a Mac whose daemon has none.
+/// Settings > Chat defaults: the main chat, on or off. Nothing on a Mac whose daemon has none.
 struct MobileMainChatSection: View {
     private var center: MainChatCenter { .shared }
 

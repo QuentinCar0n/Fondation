@@ -1955,7 +1955,8 @@ struct FondationMacRootView: View {
                     ChromeIcon(symbol: "sidebar.left", size: 13) { showSidebar.toggle() }
                     NoticeInboxButton(size: 13) // [notices] la cloche reste visible sans la barre latérale
                 }
-                if columnPage == nil, page != .bot, let project = (store.selectedThreadId == nil ? draftProject : store.activeProject) {
+                if columnPage == nil, page != .bot, store.selectedThreadId != MainChat.threadId, // #28: it follows every project
+                   let project = (store.selectedThreadId == nil ? draftProject : store.activeProject) {
                     // Brouillon : le projet choisi dans le titre (« What should we build in <projet>? »).
                     // Le fil d'Ariane projet ouvre les réglages du projet ; "+" = nouveau thread dans ce projet.
                     Button { openSettings(.projects) } label: {

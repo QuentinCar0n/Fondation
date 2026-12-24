@@ -177,28 +177,34 @@ public struct ChatRefDTO: Codable, Sendable, Equatable, Identifiable {
 }
 
 extension ChatUpdateDTO {
+    func requestItem(fetched: TurnItem?) -> TurnItem? {
+        guard isOpen else { return nil }
+        return decision?.requestItem(fetched: fetched, threadId: threadId, runId: runId, atMs: atMs)
+    }
+}
+
+extension ChatDecisionDTO {
     /// The request as an item of the chat that asks, for the request cards. `fetched` is the real
-    /// item; without it, an approval or one question is rebuilt from the entry, which holds all
+    /// item; without it, an approval or one question is rebuilt from the decision, which holds all
     /// their card needs. A form, a secret, a plan waits for the real one, and so does every request
     /// about a saved secret: what is rebuilt could offer an answer it does not take.
-    func requestItem(fetched: TurnItem?) -> TurnItem? {
-        guard isOpen, let decision else { return nil }
+    func requestItem(fetched: TurnItem?, threadId: String, runId: String = "", atMs: Int64) -> TurnItem? {
         if let fetched { return fetched }
-        guard !SecretApprovalID.matches(decision.requestId) else { return nil }
-        var kind: [String: Any] = ["request_id": decision.requestId]
-        switch decision.kind {
+        guard !SecretApprovalID.matches(requestId) else { return nil }
+        var kind: [String: Any] = ["request_id": requestId]
+        switch self.kind {
         case "approval":
             kind["type"] = "approval_request"
-            kind["title"] = decision.question
-            kind["command"] = decision.command
-        case "user_input" where decision.questionCount == 1:
+            kind["title"] = question
+            kind["command"] = command
+        case "user_input" where questionCount == 1:
             kind["type"] = "user_input_request"
-            kind["prompt"] = decision.question
-            kind["options"] = decision.options
+            kind["prompt"] = question
+            kind["options"] = options
         default:
             return nil
         }
-        let item: [String: Any] = ["id": decision.requestId, "thread_id": threadId, "run_id": runId, "ordinal": 0,
+        let item: [String: Any] = ["id": requestId, "thread_id": threadId, "run_id": runId, "ordinal": 0,
                                    "created_at_ms": atMs, "updated_at_ms": atMs, "kind": kind]
         guard let data = try? JSONSerialization.data(withJSONObject: item) else { return nil }
         return try? JSONDecoder().decode(TurnItem.self, from: data)

@@ -269,14 +269,18 @@ public struct NoticeContext: Equatable, Sendable {
     public var appActive: Bool
     /// The thread on screen in this app.
     public var viewingThreadId: String?
+    /// The thread on screen is the main chat (#28), which itself says what happens in the others.
+    public var viewingMainChat: Bool
     /// Other devices of the user.
     public var peers: [NoticePeer]
     /// Quiet hours: system notifications arrive without sound.
     public var quiet: Bool
 
-    public init(appActive: Bool, viewingThreadId: String? = nil, peers: [NoticePeer] = [], quiet: Bool = false) {
+    public init(appActive: Bool, viewingThreadId: String? = nil, viewingMainChat: Bool = false, peers: [NoticePeer] = [],
+                quiet: Bool = false) {
         self.appActive = appActive
         self.viewingThreadId = viewingThreadId
+        self.viewingMainChat = viewingMainChat
         self.peers = peers
         self.quiet = quiet
     }
@@ -473,7 +477,7 @@ public struct NoticeEngine: Equatable, Sendable {
         if c.appActive {
             insertHistory(record)
             var surfaces: Set<NoticeSurface> = [.history, .badge]
-            if p.inApp {
+            if p.inApp, !(c.viewingMainChat && d.threadId != nil) {
                 showBanner(record, now: now)
                 surfaces.insert(.banner)
                 if record.priority >= .high { surfaces.insert(.haptic) }

@@ -93,6 +93,17 @@ struct NoticeEngineTests {
         #expect(e.history.isEmpty)
     }
 
+    /// The main chat on screen already says it, with the request to answer (#28).
+    @Test func mainChatOnScreenShowsNoBannerForAnotherChat() {
+        var e = NoticeEngine()
+        let ctx = NoticeContext(appActive: true, viewingThreadId: "main", viewingMainChat: true)
+        let d = e.submit(finished(), preferences: .default, context: ctx, now: t0)
+        #expect(d.surfaces == [.history, .badge])
+        #expect(e.orderedBanners.isEmpty)
+        let machine = NoticeDraft(key: "host", category: .hostHealth, title: "Mac", body: "Disk almost full")
+        #expect(e.submit(machine, preferences: .default, context: ctx, now: t0).surfaces.contains(.banner))
+    }
+
     @Test func viewingThreadInBackgroundStillNotifies() {
         var e = NoticeEngine()
         let ctx = NoticeContext(appActive: false, viewingThreadId: "t1")

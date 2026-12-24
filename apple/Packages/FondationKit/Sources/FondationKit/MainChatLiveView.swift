@@ -51,7 +51,7 @@ extension MainChatOverview.Chat {
         switch phase {
         case .waiting: waitsFor.first.flatMap(MainChatWords.ask)
         case .blocked: resetAtMs.map(MainChatWords.resets) ?? detail
-        case .failed: detail
+        case .failed: MainChatWords.failure(detail)
         case .running, .queued, .finished: nil
         }
     }
@@ -151,55 +151,8 @@ struct MainChatLiveButton<Label: View>: View {
     }
 }
 
-/// Above the composer of the main chat: how many chats need the person, run or failed, and the
-/// decisions the conversation does not show on its own (asked before the part that is loaded, or in a
-/// chat open on another device).
-struct MainChatComposerStack: View {
-    let store: FondationStoreViewModel
-    @State private var contentHeight: CGFloat = 1
-    private var center: MainChatCenter { .shared }
-
-    var body: some View {
-        let rest = Self.unlisted(Array(center.requests.values), page: store.currentPage)
-        VStack(spacing: 8) {
-            if !rest.isEmpty {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(rest) { entry in
-                            MainChatLine(status: .needsYou, title: entry.title, spoken: "\(entry.title), Needs you") { center.openChat(entry.threadId) }
-                            MainChatRequestCard(item: entry.item, store: store)
-                        }
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: max(1, min(contentHeight, 320)))
-                .padding(.horizontal, 14)
-                #if os(macOS)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                #endif
-                .environment(\.timelineStore, store)
-            }
-            if let counts = center.overview?.counts, let summary = MainChatWords.summary(counts) {
-                MainChatStatusStrip(text: summary, needsYou: (counts["waiting"] ?? 0) > 0)
-            }
-        }
-        #if os(iOS)
-        .padding(.bottom, 8)
-        #endif
-    }
-
-    /// Oldest first, without those an open entry of the page already shows.
-    static func unlisted(_ requests: [ChildRequestEntry], page: TimelinePage?) -> [ChildRequestEntry] {
-        guard let page, page.thread.id == MainChat.threadId else { return [] }
-        let shown = Set(page.items.flatMap { $0.kind.updates?.all ?? [] }.filter(\.isOpen).compactMap(\.decision?.requestId))
-        return requests.filter { !shown.contains($0.item.kind.requestId ?? "") }
-            .sorted { ($0.item.createdAtMs, $0.id) < ($1.item.createdAtMs, $1.id) }
-    }
-}
-
 /// The same capsule as the chat's status line (ThreadStatusStrip).
-private struct MainChatStatusStrip: View {
+struct MainChatStatusStrip: View {
     let text: String
     let needsYou: Bool
     @Environment(\.colorScheme) private var scheme

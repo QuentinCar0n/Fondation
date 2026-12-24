@@ -130,7 +130,8 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.artifact.ask` / `.send` | "Ask for a change" field and its send button | |
 | `fd.artifact.status` | Pill over the page while the agent updates it, or when it failed | |
 | `fd.mainChat.row` | First row of the chats list (iPhone, iPad, Mac): the main chat, or the offer to open it | |
-| `fd.mainChat.updates` / `.update` | Main chat: one `chat_updates` item, one line per chat in it (repeated). Its request is the usual `fd.question.card` or `fd.approval.card` | |
+| `fd.mainChat.updates` / `.update` | Main chat: one `chat_updates` item, one line per chat in it (repeated) | |
+| `fd.mainChat.request` / `.next` / `.fold` | Main chat, above the message field: the chat whose request waits, the next request (from two on), hide or show the card. The card is the usual `fd.question.card`, `fd.approval.card` or `fd.plan.card` | |
 | `fd.mainChat.status` | Main chat: the line above the message field, opens the live view | |
 | `fd.mainChat.live.section` | Live view: header of one state | `<state> <count>` |
 | `fd.mainChat.live.chat` / `.close` / `.empty` | Live view: one chat (repeated), Close, no chat active | |

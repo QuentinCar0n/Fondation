@@ -81,9 +81,8 @@ struct MacMainChatRow: View {
         }
         .buttonStyle(FRowButtonStyle())
         .padding(.horizontal, 8)
-        .accessibilityElement(children: .ignore)
+        // The label alone: a replaced accessibility element loses the press of the button.
         .accessibilityLabel([name, said].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("fd.mainChat.row")
     }
 }

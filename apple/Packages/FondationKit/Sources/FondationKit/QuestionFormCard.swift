@@ -226,6 +226,7 @@ public struct QuestionFormCard: View {
         .disabled(locked || responding)
         .onHover { hovered = $0 ? key : (hovered == key ? nil : hovered) }
         .accessibilityLabel(opt.shownDescription.map { "\(opt.label), \($0)" } ?? opt.label)
+        .accessibilityIdentifier("fd.question.option.\(n + 1)") // E2E contract
         .accessibilityValue(q.multiSelect ? (on ? "checked" : "unchecked") : "")
         .accessibilityAddTraits(on ? [.isSelected] : [])
         .accessibilityHint(!phone && n < 9 ? "Press \(n + 1)" : "")

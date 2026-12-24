@@ -6,6 +6,11 @@ devices: [ios]
 # Issue #28, docs/specs/2026-12-23-main-chat.md. The main chat is opened from its row, a chat of
 # another project asks a question, the person answers it in the main chat, and the first chat goes on.
 steps:
+  # The seed has a question and a command that already wait. They leave first, so one card is one request.
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${seed.question}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${seed.approval}", reason: "bench" } }
+  # The main chat starts with the default agent: one the bench has.
+  - daemon: { settings: { default_provider_instance_id: "replay" } }
   - simulator: { appearance: "light", content_size: "large" }
   - daemon: { settings: { theme: "light" } }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
@@ -16,19 +21,33 @@ steps:
   - ios: { tap: "fd.mainChat.row" }
   - ios: { value: "fd.thread.view", equals: "thr_main_chat", timeout_ms: 15000 }
   - sleep: 1500
+  # What waited before the chat was opened is there, in full.
+  - ios: { visible: "fd.plan.card", timeout_ms: 10000 }
+  - ios: { above: "fd.plan.approve", below: "fd.mainChat.status" }
   - ios: { screenshot: "MC1-empty-light" }
+  # A second attempt finds the chat where the first one left it: go to its end.
+  - ios: { swipe: "up", on: "fd.thread.view" }
+  - ios: { swipe: "up", on: "fd.thread.view" }
   # A chat of another project asks. Its question comes to the main chat with its own card.
   - daemon: { create_thread: { title: "Mobile network", project: "long-docs", mode: supervised }, as: asker }
   - daemon: { send: "/question", thread: "${asker}" }
   - set: { thread: "thr_main_chat" }
   - wait: { daemon: "count(items where kind=='chat_updates') >= 1", timeout_ms: 20000 }
-  - ios: { visible: "fd.question.card", timeout_ms: 15000 }
+  # The plan stays on screen, and "1 of 2" says that another request waits.
+  - ios: { visible: "fd.mainChat.request.next", timeout_ms: 15000 }
+  - ios: { visible: "fd.plan.card" }
+  - sleep: 1000
+  - ios: { screenshot: "MC1-two-wait-light" }
+  - ios: { tap: "fd.mainChat.request.next" }
+  - ios: { visible: "fd.question.card", timeout_ms: 5000 }
   - ios: { visible: "fd.mainChat.update" }
   - ios: { count: "fd.question.card", equals: 1 }
   - sleep: 1200
+  # In full, without a scroll: the last button ends above the line of the composer.
+  - ios: { above: "fd.question.submit", below: "fd.mainChat.status" }
   - ios: { screenshot: "MC1-question-light" }
   - ios: { dump: "MC1-question" }
-  - ios: { tap: "QUIC 0-RTT (Recommandé)" }
+  - ios: { tap: "fd.question.option.1" }
   - sleep: 600
   - ios: { tap: "fd.question.submit" }
   - set: { thread: "${asker}" }
@@ -37,6 +56,59 @@ steps:
   - ios: { gone: "fd.question.card", timeout_ms: 10000 }
   - sleep: 1500
   - ios: { screenshot: "MC1-answered-light" }
+  # Its line opens that chat, which went on with the answer.
+  - ios: { tap: "Mobile network, long-docs, Finished" }
+  - ios: { value: "fd.thread.view", equals: "${asker}", timeout_ms: 10000 }
+  - sleep: 2000
+  - ios: { screenshot: "MC1-first-chat-light" }
+  - ios: { tap: "#BackButton" }
+  - ios: { value: "fd.thread.view", equals: "thr_main_chat", timeout_ms: 10000 }
+  - sleep: 1000
+  # The seed has a plan that waits: it is approved here too.
+  - ios: { tap: "fd.plan.approve" }
+  - ios: { gone: "fd.plan.card", timeout_ms: 10000 }
+  # A chat makes a picture, a film and a sound while it works: they show in the main chat.
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "make", "${root}/media"]
+  - daemon: { create_thread: { title: "New drafts", project: "notes-app" }, as: drafts }
+  - daemon: { send: "/longturn 6", thread: "${drafts}" }
+  - daemon:
+      post: "/mcp"
+      as: sent1
+      body:
+        jsonrpc: "2.0"
+        id: 1
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${drafts}", path: "${root}/media/draft-b.png", alt: "The home screen in light mode", caption: "Draft" }
+  - daemon:
+      post: "/mcp"
+      as: sent2
+      body:
+        jsonrpc: "2.0"
+        id: 2
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${drafts}", path: "${root}/media/film.mp4", alt: "The home screen in motion", caption: "The film" }
+  - daemon:
+      post: "/mcp"
+      as: sent3
+      body:
+        jsonrpc: "2.0"
+        id: 3
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${drafts}", path: "${root}/media/note.m4a", caption: "Voice note" }
+  - let: { refused: "[vars.sent1, vars.sent2, vars.sent3].map((r) => r.json && r.json.error && r.json.error.message).filter(Boolean).join('; ')" }
+  - check: { daemon: "vars.refused === ''", blocking: true }
+  - set: { thread: "thr_main_chat" }
+  - wait: { daemon: "count(items where kind=='chat_updates' && JSON.stringify(updates).includes('note.m4a')) >= 1", timeout_ms: 20000 }
+  - ios: { visible: "fd.message.media", timeout_ms: 10000 }
+  - sleep: 2500
+  - ios: { screenshot: "MC1-media-light" }
+  - ios: { dump: "MC1-media" }
   # A command to approve, a chat that fails and a chat that works: the live view.
   - daemon: { create_thread: { title: "Ship the route", project: "notes-app", mode: supervised }, as: ship }
   - daemon: { send: "/approve", thread: "${ship}" }
@@ -45,8 +117,22 @@ steps:
   - daemon: { create_thread: { title: "Index the docs", project: "long-docs" }, as: index }
   - daemon: { send: "/hang", thread: "${index}" }
   - ios: { visible: "fd.approval.card", timeout_ms: 15000 }
-  - sleep: 1500
+  # The updates of the two other chats come after the request: it stays.
+  - sleep: 4000
+  - ios: { above: "fd.approval.approve", below: "fd.mainChat.status" }
   - ios: { screenshot: "MC1-approval-light" }
+  # Higher up in the chat, then with the keyboard open: still there.
+  - ios: { swipe: "down", on: "fd.thread.view" }
+  - sleep: 1000
+  - ios: { above: "fd.approval.approve", below: "fd.mainChat.status" }
+  - ios: { screenshot: "MC1-approval-higher-up-light" }
+  - ios: { tap: "fd.composer.field" }
+  - sleep: 1500
+  - ios: { above: "fd.mainChat.request", below: "fd.mainChat.status" }
+  - ios: { screenshot: "MC1-approval-keyboard-light" }
+  - ios: { dump: "MC1-keyboard" }
+  - ios: { swipe: "down-to-edge" }
+  - sleep: 1000
   - ios: { tap: "fd.mainChat.status" }
   - ios: { visible: "fd.mainChat.live.chat", timeout_ms: 8000 }
   - sleep: 1200
@@ -60,7 +146,9 @@ steps:
   - ios: { screenshot: "MC1-approval-dark" }
   - simulator: { content_size: "accessibility-extra-extra-extra-large" }
   - sleep: 1500
+  - ios: { above: "fd.mainChat.request", below: "fd.mainChat.status" }
   - ios: { screenshot: "MC1-approval-dark-largest" }
+  - ios: { dump: "MC1-largest" }
   - simulator: { content_size: "large" }
   - sleep: 1000
   - ios: { tap: "fd.approval.approve" }
@@ -79,11 +167,30 @@ steps:
   - ios: { screenshot: "MC1-list-dark-largest" }
   - simulator: { content_size: "large" }
   # Off in Settings: the row goes, the switch stays.
-  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Agents", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Threads", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3000
+  - ios: { swipe: "up" }
   - ios: { visible: "fd.settings.mainChat", timeout_ms: 15000 }
   - sleep: 1000
   - ios: { screenshot: "MC1-settings-dark" }
+  - ios: { dump: "MC1-settings" }
+  # The row holds its name, then the switch.
+  - ios: { tap: { id: "fd.settings.mainChat", index: 1 } }
+  - sleep: 1500
+  - ios: { screenshot: "MC1-settings-off-dark" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Archived chats", timeout_ms: 20000 }
+  - sleep: 2500
+  - ios: { count: "fd.mainChat.row", equals: 0 }
+  - ios: { screenshot: "MC1-off-dark" }
 teardown:
+  - daemon: { settings: { default_provider_instance_id: "claude-default" } }
+  - daemon: { send: "/question which file?", thread: "${seed.question}" }
+  - daemon: { send: "/approve push", thread: "${seed.approval}" }
+  - daemon: { send: "/plan split calc.py", thread: "${seed.plan}" }
+  - daemon: { post: "/api/main-chat/open", optional: true }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${asker}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${ship}", reason: "bench" } }
   - daemon: { dispatch: { type: cancel_run, thread_id: "${index}", reason: "bench" } }
   - daemon: { settings: { theme: "dark" } }
   - simulator: { appearance: "dark", content_size: "large" }

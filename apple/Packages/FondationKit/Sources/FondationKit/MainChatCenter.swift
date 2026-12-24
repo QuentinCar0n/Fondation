@@ -191,8 +191,18 @@ public final class MainChatCenter {
         await readRequests()
     }
 
+    /// The requests that wait, oldest first: the card above the composer shows them one at a time.
+    var asks: [MainChatAsk] { MainChatAsk.all(overview, requests: Array(requests.values), items: items) }
+
     /// The real items behind the open requests: their cards need all their fields.
-    func readRequests() async {
+    private func readRequests() async {
+        await readChildRequests()
+        for chat in overview?.chats ?? [] {
+            for decision in chat.waitsFor { await find(decision, in: chat.threadId) }
+        }
+    }
+
+    private func readChildRequests() async {
         guard overview?.chats.contains(where: { !$0.waitsFor.isEmpty }) == true else {
             if !requests.isEmpty { requests = [:] }
             return
@@ -204,14 +214,14 @@ public final class MainChatCenter {
     }
 
     /// The item behind a decision, once it is here.
-    func item(for decision: ChatDecisionDTO) -> TurnItem? {
+    private func item(for decision: ChatDecisionDTO) -> TurnItem? {
         requests[decision.requestId]?.item ?? items[decision.requestId]
     }
 
     /// Looks for the item of a decision in its own chat: a plan, a link, a move are not in `requests`.
-    func find(_ decision: ChatDecisionDTO, in threadId: String) async {
+    private func find(_ decision: ChatDecisionDTO, in threadId: String) async {
         let id = decision.requestId
-        guard item(for: decision) == nil, asked.insert(id).inserted else { return }
+        guard item(for: decision) == nil, decision.requestItem(fetched: nil, threadId: threadId, atMs: 0) == nil, asked.insert(id).inserted else { return }
         defer { asked.remove(id) }
         guard let answer = await get("api/threads/\(threadId)"), answer.status == 200,
               let page = try? JSONDecoder().decode(TimelinePage.self, from: answer.body),

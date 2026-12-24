@@ -2,8 +2,8 @@ import FondationWidgetCore
 import SwiftUI
 
 // A `chat_updates` item of the main chat (#28): one line per chat that needs the person, stopped,
-// failed or finished. The line opens the chat. A decision that waits shows the request card of that
-// chat under its line, and the answer goes to that chat: nothing here answers for the person.
+// failed or finished. The line opens the chat. A decision that waits is answered above the composer
+// (MainChatRequests.swift): a card in an entry left the screen with the next news.
 
 struct MainChatUpdatesRow: View {
     let item: TurnItem
@@ -31,34 +31,14 @@ private struct MainChatUpdateView: View {
     let update: ChatUpdateDTO
     let namesProject: Bool
     let onOpen: () -> Void
-    @Environment(\.timelineStore) private var store
-    private var center: MainChatCenter { .shared }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             MainChatLine(status: update.status, title: update.title, project: namesProject ? update.projectName : nil,
-                         detail: line, dim: update.clearedAtMs != nil, spoken: spoken, action: onOpen)
+                         detail: update.words, dim: update.clearedAtMs != nil, spoken: spoken, action: onOpen)
                 .accessibilityIdentifier("fd.mainChat.update")
-            if update.isOpen, let store {
-                if let decision = update.decision, let request = update.requestItem(fetched: center.item(for: decision)) {
-                    MainChatRequestCard(item: request, store: store).id(decision.requestId)
-                }
-            }
             MainChatRefs(refs: update.refs, threadId: update.threadId)
         }
-        .task(id: update.isOpen ? update.decision?.requestId : nil) {
-            guard update.isOpen, let decision = update.decision, center.item(for: decision) == nil,
-                  SecretApprovalID.matches(decision.requestId) || !["approval", "user_input"].contains(decision.kind) else { return }
-            await center.find(decision, in: update.threadId)
-        }
-    }
-
-    /// The card has the question: the line repeats it only when no card shows.
-    private var line: String? {
-        if update.isOpen, let decision = update.decision {
-            return update.requestItem(fetched: center.item(for: decision)) == nil ? MainChatWords.ask(decision) : nil
-        }
-        return update.words
     }
 
     private var spoken: String {
@@ -93,11 +73,23 @@ extension ChatUpdateDTO {
     var words: String? {
         if let decision { return MainChatWords.ask(decision) }
         if happened == .blocked, clearedAtMs == nil, let resetAtMs { return MainChatWords.resets(resetAtMs) }
-        return detail.flatMap { $0.isEmpty ? nil : $0 }
+        if happened == .failed { return MainChatWords.failure(detail) }
+        return detail.flatMap { $0.isEmpty ? nil : Self.unmarked($0) }
+    }
+
+    /// The start of an answer on one line: its bold and code marks would show as stars and ticks.
+    static func unmarked(_ text: String) -> String {
+        text.replacing(/\*\*(.+?)\*\*/) { $0.output.1 }.replacing(/`([^`]+)`/) { $0.output.1 }
     }
 }
 
 extension MainChatWords {
+    /// Why a chat failed, on one line. The daemon cuts long details: what is left of a JSON body says nothing.
+    static func failure(_ detail: String?) -> String? {
+        guard let said = HumanErrors.cause(from: detail ?? "") else { return nil }
+        return said.hasPrefix("{") || said.hasPrefix("[") ? "The provider returned an error." : said
+    }
+
     /// The question, and what it is about when that is a command.
     static func ask(_ decision: ChatDecisionDTO) -> String? {
         let text = SecretApprovalID.matches(decision.requestId) ? SecretApprovalWords.short(decision.question)
@@ -180,6 +172,11 @@ struct MainChatLine: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The Mac's approval card takes the width it is given, with no room for the conversation's icons.
+    @Entry var requestCardFills = false
+}
+
 /// The request of another chat, drawn by the card its own chat uses. The answer goes to that chat.
 struct MainChatRequestCard: View {
     let item: TurnItem
@@ -193,12 +190,17 @@ struct MainChatRequestCard: View {
             card
         }
         #else
-        card
+        if item.kind.type == "proposed_plan" {
+            MainChatPlanCard(item: item, callbacks: Self.callbacks(store, threadId: item.threadId))
+        } else {
+            card
+        }
         #endif
     }
 
     private var card: some View {
         TurnItemRow(item: item, callbacks: Self.callbacks(store, threadId: item.threadId))
+            .environment(\.requestCardFills, true)
     }
 
     static func callbacks(_ store: FondationStoreViewModel, threadId: String) -> TurnItemCallbacks {
@@ -217,6 +219,44 @@ struct MainChatRequestCard: View {
         )
     }
 }
+
+#if os(iOS)
+/// A plan of another chat on iPhone and iPad, where a chat's own plan is answered from its composer:
+/// the plan with the two answers of the Mac's card.
+struct MainChatPlanCard: View {
+    let item: TurnItem
+    let callbacks: TurnItemCallbacks
+    @State private var sent = false
+    @Environment(\.colorScheme) private var scheme
+
+    private var markdown: String { item.kind.markdown ?? "" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(MobilePlanText.title(markdown) ?? item.kind.title ?? "Proposed plan")
+                .textFont(16, weight: .bold)
+                .foregroundStyle(MThread.fg(scheme))
+                .accessibilityAddTraits(.isHeader)
+            MarkdownView(MobilePlanText.stripTitle(markdown), textSize: 15, onOpenFile: callbacks.onOpenFile)
+            HStack(spacing: 8) {
+                MThreadButton(label: "Revise", disabled: sent) { answer(false) }
+                    .accessibilityIdentifier("fd.plan.revise")
+                MThreadButton(label: "Approve and run", tone: .primary, disabled: sent) { answer(true) }
+                    .accessibilityIdentifier("fd.plan.approve")
+            }
+        }
+        .mThreadCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("fd.plan.card") // E2E contract
+    }
+
+    private func answer(_ approved: Bool) {
+        guard !sent else { return }
+        sent = true
+        callbacks.onApprovePlan(item.id, approved, approved ? nil : "Adjust the plan")
+    }
+}
+#endif
 
 #if os(macOS)
 /// A question of another chat on the Mac, where a chat's own questions sit in its composer's drawer:
@@ -242,11 +282,9 @@ struct MainChatQuestionForm: View {
                          responding: responding, error: error, dismissible: plain || item.kind.dismissible == true,
                          onSubmit: { submit($0) }, onDismiss: { dismiss() })
             .padding(14)
-            .frame(maxWidth: 480, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(FondationPalette.surfaceCard(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(FondationPalette.strongBorder(scheme)))
-            .padding(.leading, 26)
-            .padding(.vertical, 4)
             .accessibilityElement(children: .contain)
             .e2eMarker("fd.question.card", value: item.kind.requestId ?? "")
     }
@@ -280,19 +318,19 @@ struct MainChatQuestionForm: View {
 }
 #endif
 
-/// Files and pages the finished turn made. They stay in their chat, nothing is copied.
+/// Files and pages the finished turn made, on the cards of their own chat. Nothing is copied.
 private struct MainChatRefs: View {
     let refs: [ChatRefDTO]
     let threadId: String
+    @Environment(\.timelineStore) private var store
 
     var body: some View {
-        let files = refs.flatMap(\.media).map {
-            AssetRef(hashBlake3: $0.hashBlake3, filename: $0.filename, mime: $0.mime, sizeBytes: $0.sizeBytes)
-        }
-        if !files.isEmpty {
-            TimelineMessageAttachments(attachments: files, alignment: .leading)
+        let host = store?.baseURL ?? URL(string: "http://127.0.0.1:0")!
+        ForEach(refs.filter { !$0.media.isEmpty }) { ref in
+            MediaCards(files: ref.media.compactMap { MediaFile($0, base: host) }, name: ref.title, id: ref.itemId)
                 .padding(.leading, 26)
-                .padding(.bottom, 6)
+                .accessibilityElement(children: .contain)
+                .e2eMarker("fd.message.media", value: ref.itemId)
         }
         MainChatArtifacts(refs: refs.filter { $0.artifact != nil }, threadId: threadId)
     }

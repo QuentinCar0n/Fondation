@@ -90,7 +90,9 @@ public final class NoticeCenter {
     public var banners: [NoticeBannerItem] { engine.orderedBanners }
 
     public func context() -> NoticeContext {
-        NoticeContext(appActive: appActive(), viewingThreadId: viewingThreadId(), peers: peers, quiet: quiet())
+        let thread = viewingThreadId()
+        return NoticeContext(appActive: appActive(), viewingThreadId: thread,
+                             viewingMainChat: thread == MainChat.threadId && MainChatCenter.shared.isOn, peers: peers, quiet: quiet())
     }
 
     // MARK: Submitting

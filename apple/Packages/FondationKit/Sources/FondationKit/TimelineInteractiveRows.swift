@@ -71,6 +71,7 @@ public struct TimelineApprovalRow: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.timelineContext) private var context
     @Environment(\.timelineBotApprovalItem) private var botItem
+    @Environment(\.requestCardFills) private var fills
     let item: TurnItem
     let callbacks: TurnItemCallbacks
     @State private var responding = false
@@ -131,10 +132,10 @@ public struct TimelineApprovalRow: View {
             responding = true
             callbacks.onApprove(reqId, answer.scope.mode, answer.feedback)
         }
-        .frame(maxWidth: 480, alignment: .leading)
+        .frame(maxWidth: fills ? .infinity : 480, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 26)
-        .padding(.vertical, 4)
+        .padding(.leading, fills ? 0 : 26)
+        .padding(.vertical, fills ? 0 : 4)
         .accessibilityLabel(bot ? ApprovalWords.header : k.label)
         .e2eMarker("fd.approval.card", value: item.kind.requestId ?? "")
         // An answer that did not land gives the buttons back after a while.

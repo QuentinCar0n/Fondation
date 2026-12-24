@@ -74,6 +74,18 @@ struct MainChatDecodingTests {
         #expect(u.clearedAtMs == 9)
     }
 
+    @Test func theLineShowsNoMarkdownMarks() {
+        #expect(ChatUpdateDTO.unmarked("Saved: **QUIC 0-RTT** in `net.rs`.") == "Saved: QUIC 0-RTT in net.rs.")
+        #expect(ChatUpdateDTO.unmarked("2 ** 3 and a ` alone") == "2 ** 3 and a ` alone")
+    }
+
+    @Test func aFailureNeverShowsJSON() {
+        #expect(MainChatWords.failure(#"{"error":{"message":"Rate limited"}}"#) == "Rate limited")
+        #expect(MainChatWords.failure(#"{"error":{"details":{"hint":"This is"#) == "The provider returned an error.")
+        #expect(MainChatWords.failure("Folder missing") == "Folder missing")
+        #expect(MainChatWords.failure(nil) == nil)
+    }
+
     @Test func anUnknownEventKeepsItsTitleAndDetail() throws {
         let u = try #require(try Self.item(updates: #"{"key":"k","event":"moved","thread_id":"t","title":"T","project_id":"p","project_name":"P","run_id":"r","at_ms":5,"detail":"To the other Mac"}"#).kind.updates?.all.first)
         #expect(u.happened == .other)
@@ -157,6 +169,59 @@ struct MainChatDecodingTests {
         #expect(item.kind.prompt == "Which database?")
         #expect(item.kind.options == ["sqlite", "postgres"])
         #expect(ChildQuestion.of(item) == .row(question: nil))
+    }
+}
+
+/// The card above the composer: it holds every request that waits, whatever the conversation shows.
+struct MainChatAskTests {
+    private func overview(_ chats: String) throws -> MainChatOverview {
+        try JSONDecoder().decode(MainChatOverview.self, from: Data(#"{"at_ms":9,"rev":"a","counts":{},"chats":[\#(chats)]}"#.utf8))
+    }
+
+    private func chat(_ id: String, since: Int, waits: String) -> String {
+        #"{"thread_id":"\#(id)","title":"Chat \#(id)","project_name":"Api","state":"waiting","since_ms":\#(since),"waits_for":[\#(waits)]}"#
+    }
+
+    private func entry(_ request: String, chat: String, at ms: Int) throws -> ChildRequestEntry {
+        try JSONDecoder().decode(ChildRequestEntry.self, from: Data(#"{"thread_id":"\#(chat)","title":"Chat \#(chat)","item":{"id":"i_\#(request)","thread_id":"\#(chat)","run_id":"r","ordinal":1,"created_at_ms":\#(ms),"updated_at_ms":\#(ms),"kind":{"type":"user_input_request","request_id":"\#(request)","prompt":"The real one"}}}"#.utf8))
+    }
+
+    private let command = #"{"kind":"approval","request_id":"apr","question":"Run a command","command":"git push"}"#
+    private let question = #"{"kind":"user_input","request_id":"ask","question":"Which database?","options":["sqlite"]}"#
+    private let plan = #"{"kind":"plan","request_id":"itm_plan","question":"Split the file"}"#
+
+    @Test func everyRequestThatWaitsHasItsCardOldestFirst() throws {
+        let now = try overview([chat("b", since: 20, waits: command), chat("a", since: 10, waits: question)].joined(separator: ","))
+        let asks = MainChatAsk.all(now, requests: [], items: [:])
+        #expect(asks.map(\.id) == ["ask", "apr"])
+        #expect(asks.map(\.threadId) == ["a", "b"])
+        #expect(asks[1].item.kind.command == "git push")
+    }
+
+    @Test func theRealRequestTakesThePlaceOfTheRebuiltOne() throws {
+        let asks = MainChatAsk.all(try overview(chat("a", since: 10, waits: question)), requests: [try entry("ask", chat: "a", at: 11)], items: [:])
+        #expect(asks.map(\.item.kind.prompt) == ["The real one"])
+    }
+
+    @Test func aPlanWaitsForItsItemThenShows() throws {
+        let now = try overview(chat("a", since: 10, waits: plan))
+        #expect(MainChatAsk.all(now, requests: [], items: [:]).isEmpty)
+        let item = try MainChatDecodingTests.item(#"{"id":"itm_plan","thread_id":"a","run_id":"r","ordinal":1,"created_at_ms":1,"updated_at_ms":1,"kind":{"type":"proposed_plan","markdown":"1. Split"}}"#)
+        #expect(MainChatAsk.all(now, requests: [], items: ["itm_plan": item]).map(\.item.id) == ["itm_plan"])
+    }
+
+    @Test func aRequestTheLiveViewLeavesOutStillShows() throws {
+        #expect(MainChatAsk.all(try overview(""), requests: [try entry("q", chat: "sub", at: 5)], items: [:]).map(\.id) == ["q"])
+        #expect(MainChatAsk.all(nil, requests: [], items: [:]).isEmpty)
+    }
+
+    @Test func theCardOnScreenStaysUntilItIsAnswered() throws {
+        let one = MainChatAsk.all(try overview(chat("b", since: 20, waits: command)), requests: [], items: [:])
+        #expect(MainChatAsk.index(one, shown: nil) == 0)
+        let two = MainChatAsk.all(try overview([chat("b", since: 20, waits: command), chat("a", since: 10, waits: question)].joined(separator: ",")), requests: [], items: [:])
+        #expect(MainChatAsk.index(two, shown: "apr") == 1, "an older request that comes late does not take its place")
+        #expect(MainChatAsk.index(two, shown: "answered") == 0)
+        #expect(MainChatAsk.index([], shown: "apr") == nil)
     }
 }
 

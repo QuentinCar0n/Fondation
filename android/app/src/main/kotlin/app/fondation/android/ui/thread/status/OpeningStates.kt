@@ -27,15 +27,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -71,7 +66,7 @@ private val Script = listOf(
 
 /**
  * The shape of a conversation while the first page of a thread comes, from the composer up. It waits
- * 150 ms: a fast load shows nothing. Drawn in one layer, a sweep of light crosses it.
+ * 150 ms: a fast load shows nothing. A sweep of light crosses it.
  */
 @Composable
 fun ThreadSkeleton(modifier: Modifier = Modifier) {
@@ -83,44 +78,37 @@ fun ThreadSkeleton(modifier: Modifier = Modifier) {
     else rememberInfiniteTransition(label = "sweep").animateFloat(-1f, 1f, infiniteRepeatable(tween(2_200, easing = LinearEasing)), label = "sweep")
     val label = stringResource(R.string.opening_thread)
     val state = stringResource(R.string.loading_conversation)
-    val ink = Fondation.colors.fg
+    val c = Fondation.colors
     Canvas(
-        modifier.fillMaxSize().testTag("fd.thread.skeleton").clearAndSetSemantics { contentDescription = label; stateDescription = state }
-            .graphicsLayer { alpha = shown; compositingStrategy = CompositingStrategy.Offscreen },
+        modifier.fillMaxSize().testTag("fd.thread.skeleton").clearAndSetSemantics { contentDescription = label; stateDescription = state }.graphicsLayer { alpha = shown },
     ) {
-        drawRect(ink.copy(alpha = 0.11f))
-        sweep?.let {
+        val quiet = c.fg.copy(alpha = 0.11f)
+        val ink = if (sweep == null) SolidColor(quiet) else {
             val w = size.width * 0.9f
-            val x = size.width / 2 + it.value * size.width - w / 2
-            drawRect(
-                Brush.horizontalGradient(0f to Color.Transparent, 0.35f to ink.copy(alpha = 0.07f), 0.5f to ink.copy(alpha = 0.11f), 0.65f to ink.copy(alpha = 0.07f), 1f to Color.Transparent, startX = x, endX = x + w),
-            )
+            val x = size.width / 2 + sweep.value * size.width - w / 2
+            Brush.horizontalGradient(0f to quiet, 0.35f to c.fg.copy(alpha = 0.17f), 0.5f to c.fg.copy(alpha = 0.21f), 0.65f to c.fg.copy(alpha = 0.17f), 1f to quiet, startX = x, endX = x + w)
         }
-        // What was drawn stays only where the conversation is.
-        drawIntoCanvas { canvas ->
-            canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { blendMode = BlendMode.DstIn })
-            conversation()
-            canvas.restore()
-        }
-        drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.22f to Color.Black, 1f to Color.Black), blendMode = BlendMode.DstIn)
+        conversation(ink)
+        // The oldest lines fade in the page.
+        drawRect(Brush.verticalGradient(0f to c.screen, 0.22f to c.screen.copy(alpha = 0f), endY = size.height))
     }
 }
 
-private fun DrawScope.conversation() {
+private fun DrawScope.conversation(ink: Brush) {
     val column = minOf(size.width - 24.dp.toPx(), FeedColumn.toPx())
     val left = (size.width - column) / 2
     var bottom = size.height
     var i = Script.lastIndex
     while (bottom > 0) {
-        bottom -= block(Script[i], left, bottom, column) + 24.dp.toPx()
+        bottom -= block(Script[i], ink, left, bottom, column) + 24.dp.toPx()
         i = if (i == 0) Script.lastIndex else i - 1
     }
 }
 
 /** Draws a block that ends at [bottom] and gives its height. */
-private fun DrawScope.block(shape: Shape, left: Float, bottom: Float, column: Float): Float {
+private fun DrawScope.block(shape: Shape, ink: Brush, left: Float, bottom: Float, column: Float): Float {
     fun line(x: Float, y: Float, w: Float, h: Float, alpha: Float) =
-        drawRoundRect(Color.Black, Offset(x, y), Size(maxOf(24.dp.toPx(), w), h), CornerRadius(h / 2), alpha = alpha)
+        drawRoundRect(ink, Offset(x, y), Size(maxOf(24.dp.toPx(), w), h), CornerRadius(h / 2), alpha = alpha)
     val gap = 10.dp.toPx()
     fun height(n: Int, h: Float) = n * h + (n - 1) * gap
     return when (shape) {
@@ -130,7 +118,7 @@ private fun DrawScope.block(shape: Shape, left: Float, bottom: Float, column: Fl
             val w = column * 0.62f * shape.lines.max() + 32.dp.toPx()
             val all = inner + 28.dp.toPx()
             val x = left + column - w
-            drawRoundRect(Color.Black, Offset(x, bottom - all), Size(w, all), CornerRadius(20.dp.toPx()), alpha = 0.5f)
+            drawRoundRect(ink, Offset(x, bottom - all), Size(w, all), CornerRadius(20.dp.toPx()), alpha = 0.5f)
             shape.lines.forEachIndexed { n, l -> line(x + 16.dp.toPx(), bottom - all + 14.dp.toPx() + n * (h + gap), column * 0.62f * l, h, 1f) }
             all
         }
@@ -144,7 +132,7 @@ private fun DrawScope.block(shape: Shape, left: Float, bottom: Float, column: Fl
             val side = 14.dp.toPx()
             val h = 9.dp.toPx()
             val y = bottom - side + (side - h) / 2
-            drawRoundRect(Color.Black, Offset(left, bottom - side), Size(side, side), CornerRadius(4.dp.toPx()), alpha = 0.6f)
+            drawRoundRect(ink, Offset(left, bottom - side), Size(side, side), CornerRadius(4.dp.toPx()), alpha = 0.6f)
             line(left + side + gap, y, column * shape.line, h, 0.6f)
             line(left + side + gap * 2 + column * shape.line, y, column * 0.12f, h, 0.35f)
             side
@@ -153,7 +141,7 @@ private fun DrawScope.block(shape: Shape, left: Float, bottom: Float, column: Fl
             val h = 8.dp.toPx()
             val pad = 16.dp.toPx()
             val all = height(shape.lines.size, h) + pad * 2
-            drawRoundRect(Color.Black, Offset(left, bottom - all), Size(column, all), CornerRadius(14.dp.toPx()), alpha = 0.32f)
+            drawRoundRect(ink, Offset(left, bottom - all), Size(column, all), CornerRadius(14.dp.toPx()), alpha = 0.32f)
             shape.lines.forEachIndexed { n, l -> line(left + pad + if (n == 1 || n == 2) 18.dp.toPx() else 0f, bottom - all + pad + n * (h + gap), (column - pad * 2) * l, h, 0.7f) }
             all
         }

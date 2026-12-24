@@ -2,11 +2,8 @@ package app.fondation.android.ui.thread.rows
 
 import android.text.format.DateFormat
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +17,6 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -46,7 +41,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.fondation.android.R
 import app.fondation.android.data.rememberSetting
@@ -66,9 +60,7 @@ import app.fondation.android.ui.message.markdown.shareText
 import app.fondation.android.ui.symbols.Sym
 import app.fondation.android.ui.theme.Dimens
 import app.fondation.android.ui.theme.Fondation
-import app.fondation.android.ui.theme.HapticLevel
 import app.fondation.android.ui.theme.Type
-import app.fondation.android.ui.theme.rememberHaptics
 import app.fondation.android.ui.theme.tabular
 import app.fondation.android.ui.thread.TimelineActions
 import app.fondation.android.ui.thread.feed.ReplyItem
@@ -129,14 +121,12 @@ fun FoldedReply(entry: TimelineEntry, reply: TimelineReply, actions: TimelineAct
     if (reply.text.isNotEmpty()) ReplyFrame(entry, reply, actions, Modifier, bar = false) { MarkdownText(reply.text) }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ReplyFrame(entry: TimelineEntry, reply: TimelineReply, actions: TimelineActions, modifier: Modifier, bar: Boolean, content: @Composable () -> Unit) {
     var nothing by remember { mutableStateOf(false) }
     val all = rememberReplyActions(entry, reply, actions) { nothing = true }
-    val haptics = rememberHaptics()
-    var menu by remember { mutableStateOf(false) }
-    // The latest reply has its bar; the others keep the same actions behind a long press.
+    // The latest reply has its bar; a long press on the others selects a word, and the menu of the
+    // selection has the same actions.
     val hidden = !reply.streaming && !reply.showsActions
     val selection = remember(entry.itemId, actions, all, hidden) {
         object : ReplyActions {
@@ -145,27 +135,12 @@ private fun ReplyFrame(entry: TimelineEntry, reply: TimelineReply, actions: Time
             override val message = if (hidden) all else emptyList()
         }
     }
-    Box(modifier.fillMaxWidth()) {
-        Column(
-            Modifier.fillMaxWidth()
-                .then(
-                    if (hidden) Modifier.combinedClickable(remember { MutableInteractionSource() }, null, onLongClick = { haptics.play(HapticLevel.Tap); menu = true }) {}
-                        .semantics { customActions = all.map { a -> CustomAccessibilityAction(a.label) { a.run(); true } } }
-                    else Modifier,
-                ),
-            Arrangement.spacedBy(Dimens.replyActionsGap),
-        ) {
-            CompositionLocalProvider(LocalReplyActions provides selection) { content() }
-            if (bar && !reply.streaming && reply.showsActions) ReplyBar(entry, reply, actions, all)
-        }
-        DropdownMenu(menu, { menu = false }, containerColor = Fondation.colors.popover) {
-            all.zip(listOf(Sym.Copy, Sym.Share, Sym.Branch, Sym.Speaker, Sym.Reply)).forEach { (a, symbol) ->
-                DropdownMenuItem(
-                    text = { Text(a.label, style = Type.scaled(16), color = Fondation.colors.fg) }, leadingIcon = { Symbol(symbol, 16, tint = Fondation.colors.fg) },
-                    onClick = { menu = false; a.run() },
-                )
-            }
-        }
+    Column(
+        modifier.fillMaxWidth().then(if (hidden) Modifier.semantics { customActions = all.map { a -> CustomAccessibilityAction(a.label) { a.run(); true } } } else Modifier),
+        Arrangement.spacedBy(Dimens.replyActionsGap),
+    ) {
+        CompositionLocalProvider(LocalReplyActions provides selection) { content() }
+        if (bar && !reply.streaming && reply.showsActions) ReplyBar(entry, reply, actions, all)
     }
     if (nothing) InfoAlert(stringResource(R.string.read_aloud_failed), stringResource(R.string.read_aloud_nothing)) { nothing = false }
 }

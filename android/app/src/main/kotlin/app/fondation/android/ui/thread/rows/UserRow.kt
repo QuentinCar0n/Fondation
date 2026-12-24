@@ -116,7 +116,7 @@ private fun BubbleContent(entry: TimelineEntry, message: TimelineUserMessage, ac
             else SkillText(message.text, message.skills, text, limit, actions)
         }
         if (message.isLong) LinkButton(
-            stringResource(if (limit != null) R.string.show_full_message else R.string.show_less), { actions.setMessageOpen(entry.itemId, limit != null) },
+            stringResource(if (limit != null) R.string.show_full_message else R.string.show_less), { actions.setMessageOpen(entry.itemId, limit != null) }, Modifier.heightIn(max = 28.dp),
             size = 12, weight = FontWeight.Medium, color = Fondation.colors.muted,
         )
     }
@@ -183,8 +183,8 @@ private fun SenderLine(sender: TimelineSender) {
 @Composable
 private fun SenderLinks(sender: TimelineSender, actions: TimelineActions) {
     val muted = Fondation.colors.muted
-    sender.threadId?.let { id -> LinkButton(stringResource(R.string.open_thread), { actions.openThread(id) }, size = 12, weight = FontWeight.Normal, color = muted) }
-    if (sender.opensAutomation) LinkButton(stringResource(R.string.open_automation), actions::openAutomations, size = 12, weight = FontWeight.Normal, color = muted)
+    sender.threadId?.let { id -> LinkButton(stringResource(R.string.open_thread), { actions.openThread(id) }, Modifier.heightIn(max = 28.dp), size = 12, weight = FontWeight.Normal, color = muted) }
+    if (sender.opensAutomation) LinkButton(stringResource(R.string.open_automation), actions::openAutomations, Modifier.heightIn(max = 28.dp), size = 12, weight = FontWeight.Normal, color = muted)
 }
 
 /** A quote sent with the message: a tap shows it whole. */

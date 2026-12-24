@@ -1,5 +1,4 @@
-//! Lines of the open thread that follow its life: the snooze at the end of the list
-//! (`MobileLifecycleLine`), and what the end of a turn feels like (`Haptics.Moment.turnEnd`).
+//! The snooze at the end of the list of an open thread (`MobileLifecycleLine`).
 
 /// A snooze without an end is stored as a date more than this far away.
 const FOREVER_S: i64 = 100 * 365 * 86_400;
@@ -34,37 +33,6 @@ pub fn snooze_line(until_ms: i64, now_ms: i64) -> SnoozeLine {
     line(label, "Wake now", "Waking...")
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum TurnEnd {
-    Done,
-    Failed,
-}
-
-/// What a change of the state of the open thread tells: a turn ended well, or failed. None while it
-/// works or waits, and when the user stopped it.
-#[uniffi::export]
-pub fn turn_end(from: String, to: String) -> Option<TurnEnd> {
-    let works = |s: &str| {
-        matches!(
-            s,
-            "starting"
-                | "running"
-                | "compacting"
-                | "awaiting_checkpoint"
-                | "awaiting_input"
-                | "awaiting_approval"
-        )
-    };
-    if !works(&from) || works(&to) {
-        return None;
-    }
-    match to.as_str() {
-        "idle" | "completed" | "settled" => Some(TurnEnd::Done),
-        "failed" | "errored" => Some(TurnEnd::Failed),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,15 +50,5 @@ mod tests {
             (woke.label.as_str(), woke.action.as_str()),
             ("Woke from snooze", "Dismiss")
         );
-    }
-
-    #[test]
-    fn a_turn_ends_once_well_or_not() {
-        let end = |a: &str, b: &str| turn_end(a.into(), b.into());
-        assert_eq!(end("running", "completed"), Some(TurnEnd::Done));
-        assert_eq!(end("awaiting_input", "failed"), Some(TurnEnd::Failed));
-        assert_eq!(end("running", "cancelled"), None);
-        assert_eq!(end("running", "compacting"), None);
-        assert_eq!(end("idle", "completed"), None);
     }
 }

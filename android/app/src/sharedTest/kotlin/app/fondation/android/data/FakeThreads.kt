@@ -54,9 +54,10 @@ class FakeThread(@Volatile var view: ThreadView, items: List<FakeItem>, private 
     }
 
     fun feed(model: TimelineModel): TimelineFeed {
-        val done = seen[model] ?: run { model.load(page(items, hasEarlier), TimelineLoad.Recent, cached); events.size }
-        for (i in done until events.size) events[i](model)
-        seen[model] = maxOf(done, events.size)
+        val known = events.size
+        val done = seen[model] ?: run { model.load(page(items, hasEarlier), TimelineLoad.Recent, cached); known }
+        for (i in done until known) events[i](model)
+        seen[model] = maxOf(done, known)
         return TimelineFeed(open = true, cached = cached)
     }
 
@@ -105,7 +106,7 @@ class FakeThreadCalls : ThreadCalls {
     override fun threadPage(threadId: String): ThreadPageView? = threads[threadId]?.pageView()
         ?: view(threadId)?.let { ThreadPageView(it, false, views(threadId).size.toULong(), emptyList(), false, emptyList(), emptyList()) }
 
-    override suspend fun loadEarlier(threadId: String): Boolean { earlierLoads += threadId; gate?.await(); return threads[threadId]?.loadEarlier() == true }
+    override suspend fun loadEarlier(threadId: String): Boolean { gate?.await(); return (threads[threadId]?.loadEarlier() == true).also { earlierLoads += threadId } }
     override suspend fun loadGap(threadId: String, itemId: String) = Unit
     override suspend fun loadAround(threadId: String, ordinal: ULong) = Unit
     override suspend fun requestBytes(method: RequestMethod, path: String, query: List<QueryItem>, body: RequestBody?, options: BytesOptions, transfer: Transfer?): BytesResponse {

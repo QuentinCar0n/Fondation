@@ -24,6 +24,7 @@ import uniffi.fondation_client_core.TimelineFeed
 import uniffi.fondation_client_core.TimelineFolds
 import uniffi.fondation_client_core.TimelineModel
 import uniffi.fondation_client_core.TimelineOptions
+import uniffi.fondation_client_core.TimelineRow
 import uniffi.fondation_client_core.TimelineRowContent
 import uniffi.fondation_client_core.TimelineStatus
 import uniffi.fondation_client_core.TimelineUpdate
@@ -38,6 +39,8 @@ data class FeedState(
     val items: List<FeedItem> = emptyList(),
     /** A page is there, from the machine or from the offline copy. */
     val ready: Boolean = false,
+    /** False: older rows, already here, join the list in a moment. */
+    val complete: Boolean = true,
     /** From the offline copy: shown, not to act on. */
     val cached: Boolean = false,
     val page: ThreadPageView? = null,
@@ -71,6 +74,8 @@ class ThreadFeed(
     // Touched by the feed coroutine only.
     private val cells = ArrayList<Cell>()
     private var frame = FeedFrame()
+    /** The rows before this one are not read yet: a long thread shows its end first. */
+    private var shownFrom = 0
 
     @Volatile private var wanted: FeedSettings? = null
     @Volatile private var setup: Pair<Boolean, String?> = false to null
@@ -87,7 +92,9 @@ class ThreadFeed(
         scope.launch(context) {
             for (u in trigger) {
                 step()
-                delay(MIN_INTERVAL_MS)
+                // The older rows join a few hundred at a time, news of the machine in between.
+                while (shownFrom > 0 && trigger.isEmpty) readOlder()
+                if (shownFrom > 0) trigger.trySend(Unit) else delay(MIN_INTERVAL_MS)
             }
         }
         scope.launch { repo.changes(threadId).collect { trigger.trySend(Unit) } }
@@ -136,42 +143,68 @@ class ThreadFeed(
 
     private fun publish(m: TimelineModel, u: TimelineUpdate, feed: TimelineFeed, page: ThreadPageView?, readAgain: Boolean) {
         val zone = zone()
-        val fresh = u.rows.map { cellOf(it, zone, ::replyDoc) }
         val from = u.from.toInt()
         val removed = u.removed.toInt()
+        moveWindow(u.rows, from, removed)
+        val fresh = u.rows.mapIndexed { i, row -> if (from + i < shownFrom) Cell(row, null, emptyList()) else cellOf(row, zone, ::replyDoc) }
         // The usual case while a reply is written: the same rows, one of them with more text.
         val replaced = fresh.size == removed && fresh.indices.all { fresh[it].sameShape(cells[from + it]) }
         val gone = if (replaced) emptyList() else cells.subList(from, from + removed).map { it.row.firstItemId() }
         cells.subList(from, from + removed).clear()
         cells.addAll(from, fresh)
-        if (readAgain) for (i in cells.indices) cells[i] = cellOf(cells[i].row, zone, ::replyDoc)
+        if (readAgain) for (i in shownFrom until cells.size) cells[i] = cellOf(cells[i].row, zone, ::replyDoc)
         if (gone.isNotEmpty()) docs.keepOnly(cells.mapTo(HashSet()) { it.row.firstItemId() })
         val thread = page?.thread
         val next = FeedFrame(
-            hasEarlier = u.hasEarlier, working = u.working != null, compacting = u.compacting,
+            hasEarlier = u.hasEarlier && shownFrom == 0, working = u.working != null, compacting = u.compacting,
             settled = thread?.settledAtMs != null, snoozed = thread?.snoozedUntilMs != null, handoffPending = handoffPending, marks = marks,
         )
         val before = _state.value
         val items = when {
             before.ready && replaced && !readAgain && next == frame -> replace(before.items, fresh)
-            else -> assemble(cells, next, today(zone))
+            else -> assemble(cells.subList(shownFrom, cells.size), next, today(zone))
         }
         frame = next
         _state.value = FeedState(
-            items = items, ready = true, cached = feed.cached, page = page, working = u.working,
+            items = items, ready = true, complete = shownFrom == 0, cached = feed.cached, page = page, working = u.working,
             status = m.status(readOnly = wanted?.timeline?.canOperate == false, awayFromEnd = true),
-            lastUserRow = cells.asReversed().firstOrNull { (it.row.content as? TimelineRowContent.Item)?.entry?.card is TimelineCard.User }?.row?.id,
+            lastUserRow = cells.asReversed().firstOrNull { it.row.isUser() }?.row?.id,
             firstOrdinal = u.firstOrdinal, worktree = m.worktreeSetup(setupScript),
         )
     }
 
-    private fun replyDoc(row: uniffi.fondation_client_core.TimelineRow, text: String): ReplyDoc {
+    /** Which rows show at first: the last ones, from the last message of the user at least. Later changes keep what shows. */
+    private fun moveWindow(rows: List<TimelineRow>, from: Int, removed: Int) {
+        val size = cells.size - removed + rows.size
+        shownFrom = when {
+            cells.isEmpty() -> minOf(size - FIRST_ROWS, rows.indexOfLast { it.isUser() }.let { if (it < 0) size else it }).coerceAtLeast(0)
+            shownFrom == 0 || from >= shownFrom -> shownFrom
+            from + removed <= shownFrom -> shownFrom + rows.size - removed
+            else -> (size - (cells.size - shownFrom)).coerceAtLeast(0)
+        }
+    }
+
+    private fun readOlder() {
+        val zone = zone()
+        val start = (shownFrom - OLDER_ROWS).coerceAtLeast(0)
+        for (i in start until shownFrom) cells[i] = cellOf(cells[i].row, zone, ::replyDoc)
+        shownFrom = start
+        val before = _state.value
+        if (start == 0) frame = frame.copy(hasEarlier = before.page?.hasEarlier == true)
+        _state.value = before.copy(items = assemble(cells.subList(start, cells.size), frame, today(zone)), complete = start == 0)
+    }
+
+    private fun TimelineRow.isUser() = (content as? TimelineRowContent.Item)?.entry?.card is TimelineCard.User
+
+    private fun replyDoc(row: TimelineRow, text: String): ReplyDoc {
         val entry = (row.content as TimelineRowContent.Item).entry
         return docs.doc(entry.itemId, text, (entry.card as TimelineCard.Assistant).reply.streaming)
     }
 
     private companion object {
         const val MIN_INTERVAL_MS = 40L
+        const val FIRST_ROWS = 40
+        const val OLDER_ROWS = 150
         val DEFAULTS = defaultTimelineOptions()
     }
 }

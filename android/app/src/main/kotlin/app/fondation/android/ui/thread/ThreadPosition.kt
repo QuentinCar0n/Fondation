@@ -13,7 +13,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.fondation.android.AppGraph
 import app.fondation.android.data.LocalSettings
-import app.fondation.android.ui.theme.HapticMoment
+import app.fondation.android.ui.theme.HapticMoment as Moment
 import app.fondation.android.ui.theme.rememberHaptics
 import app.fondation.android.ui.thread.feed.FeedItem
 import app.fondation.android.ui.thread.feed.ReplyItem
@@ -32,9 +32,9 @@ import uniffi.fondation_client_core.ScrollRestorePlan
 import uniffi.fondation_client_core.ThreadScrollPosition
 import uniffi.fondation_client_core.TimelineRow
 import uniffi.fondation_client_core.TimelineRowContent
-import uniffi.fondation_client_core.TurnEnd
+import uniffi.fondation_client_core.HapticMoment
 import uniffi.fondation_client_core.scrollRestorePlan
-import uniffi.fondation_client_core.turnEnd
+import uniffi.fondation_client_core.hapticTurnEnd
 
 private val FeedItem.row: TimelineRow? get() = when (this) { is RowItem -> row; is ReplyItem -> row; else -> null }
 
@@ -95,7 +95,8 @@ private suspend fun restore(vm: ThreadViewModel, scroll: FeedScroll, saved: Thre
             if (scroll.opened && !scroll.following) return
             val rows = withContext(Dispatchers.Default) { vm.feed.scrollRows() }
             when (val plan = scrollRestorePlan(saved, ScrollRestorePage(rows, feed.firstOrdinal, feed.page?.hasEarlier == true, feed.cached, waited, loads))) {
-                is ScrollRestorePlan.Row -> {
+                // The row is here, its text is still being read.
+                is ScrollRestorePlan.Row -> if (!feed.complete && feed.items.none { it.key == plan.id }) Unit else {
                     snapshotFlow { scroll.opened }.first { it }
                     if (scroll.hold(plan.id, px(plan.offset.toFloat()))) return
                 }
@@ -111,6 +112,7 @@ private suspend fun restore(vm: ThreadViewModel, scroll: FeedScroll, saved: Thre
 /** Scrolls to a message, loading earlier pages when it is older than what is here. False: it is not in the thread. */
 internal suspend fun jump(vm: ThreadViewModel, scroll: FeedScroll, itemId: String, animated: Boolean): Boolean {
     repeat(6) {
+        if (vm.feed.state.value.items.keyOf(itemId) == null) vm.feed.state.first { it.complete }
         val key = vm.feed.state.value.items.keyOf(itemId) ?: withContext(Dispatchers.Default) { vm.feed.scrollRows().firstOrNull { itemId in it.itemIds }?.id }
         if (key != null) { scroll.center(key, animated); return true }
         if (vm.feed.state.value.page?.hasEarlier != true) return false
@@ -131,10 +133,10 @@ fun TurnEndHaptics(status: String?, runId: String?) {
         val (old, run) = before
         before = status to runId
         if (old == null || status == null || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
-        val end = turnEnd(old, status) ?: return@LaunchedEffect
+        val end = hapticTurnEnd(old, status) ?: return@LaunchedEffect
         val id = run ?: runId
         if (id != null && id == felt) return@LaunchedEffect
         felt = id
-        haptics.play(if (end == TurnEnd.DONE) HapticMoment.TurnDone else HapticMoment.Failure)
+        haptics.play(if (end == HapticMoment.TURN_DONE) Moment.TurnDone else Moment.Failure)
     }
 }

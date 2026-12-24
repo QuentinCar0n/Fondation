@@ -37,10 +37,10 @@ import app.fondation.android.R
 import app.fondation.android.data.LocalSettings
 import app.fondation.android.data.SettingKeys
 import app.fondation.android.data.rememberSetting
-import app.fondation.android.ui.components.EmptyState
 import app.fondation.android.ui.components.LocalHeaderExtras
 import app.fondation.android.ui.components.RoundBarButton
 import app.fondation.android.ui.symbols.Sym
+import app.fondation.android.ui.thread.ThreadNotFoundScreen
 import app.fondation.android.ui.theme.Dimens
 import app.fondation.android.ui.theme.Fondation
 import app.fondation.android.ui.theme.LocalMotion
@@ -120,7 +120,7 @@ private fun ChatsDetail(shell: ShellModel, root: Route, navigator: Navigator) {
     if (root != Route.ChatsRoot) {
         RouteContent(root, navigator)
     } else if (gone != null) {
-        ThreadNotFound(graph)
+        ThreadNotFoundScreen(graph, gone, navigator, onBack = null)
     } else {
         val share by graph.share.current.collectAsStateWithLifecycle()
         if (share != null) RouteContent(Route.ChooseProject, navigator)
@@ -128,16 +128,6 @@ private fun ChatsDetail(shell: ShellModel, root: Route, navigator: Navigator) {
             Box(Modifier.widthIn(max = Dimens.homeMaxWidth).fillMaxHeight()) { RouteContent(Route.ChatsRoot, navigator) }
         }
     }
-}
-
-/** The machine does not know the thread. The thread area adds the other reasons and their actions. */
-@Composable
-fun ThreadNotFound(graph: app.fondation.android.AppGraph) {
-    val shell by graph.repository.shell.collectAsStateWithLifecycle()
-    EmptyState(
-        stringResource(R.string.thread_not_found), Modifier.background(Fondation.colors.screen).safeDrawingPadding(),
-        message = stringResource(R.string.thread_not_found_detail, shell?.environmentName?.ifBlank { null } ?: stringResource(R.string.this_device)),
-    )
 }
 
 /**

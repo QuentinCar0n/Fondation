@@ -20,6 +20,9 @@ object Shots {
     /** The whole screen, with the sheets and dialogs over the app. */
     fun screen(name: String) {
         Thread.sleep(250)
-        save("$device-$name", InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        // The system gives none while it is busy: asked again.
+        var picture: Bitmap? = null
+        repeat(6) { if (picture == null) picture = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: run { Thread.sleep(500); null } }
+        save("$device-$name", checkNotNull(picture) { "no screenshot" })
     }
 }

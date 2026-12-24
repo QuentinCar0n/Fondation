@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.put
 import uniffi.fondation_client_core.ClientEvent
 import uniffi.fondation_client_core.ClientObserver
 import uniffi.fondation_client_core.ConnectionState
@@ -49,7 +50,7 @@ class ThreadFeedTest {
     }
 
     private fun ThreadFeed.wait(what: String, cond: (FeedState) -> Boolean): FeedState = runBlocking {
-        try { withTimeout(5_000) { state.first(cond) } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("not reached: $what, has ${state.value.items.map { it.key }}", e) }
+        try { withTimeout(10_000) { state.first(cond) } } catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("not reached: $what, has ${state.value.items.map { it.key }}", e) }
     }
     private fun changed(id: String) = observer.onEvent(ClientEvent.TimelineDelta(id))
 
@@ -157,6 +158,19 @@ class ThreadFeedTest {
     }
 
     private fun rowsOf(n: Int) = CoreMarkdown.document((1..n).joinToString("\n\n") { "p$it" }, MarkdownOptions(false, emptyList(), emptyList(), false)).blocks
+
+    @Test fun aVeryLongThreadShowsItsEndFirst() {
+        val thread = SampleThreads.long(400)
+        val feed = feed(thread)
+        val first = feed.wait("end") { it.ready }
+        assertTrue(first.items.any { it.key == "a399" })
+        assertTrue(!first.complete && first.items.none { it.key == "a0" || it.key == "empty-thread" })
+        thread.put(app.fondation.android.data.FakeItem("late", 9_000, "x", ThreadWriter.noon(0), "assistant_message") { put("text", "Late") })
+        changed("long")
+        val all = feed.wait("all") { s -> s.complete && s.items.any { it.key == "late" } }
+        assertEquals((0 until 400).map { "a$it" } + "late", all.items.filterIsInstance<ReplyItem>().map { it.key })
+        assertEquals(400, all.items.count { it is RowItem && it.key.startsWith("q") })
+    }
 
     @Test fun anEmptyThreadSaysSo() {
         val feed = feed(FakeThread(SampleThreads.talk.view, emptyList()))

@@ -160,7 +160,7 @@ struct MobileBackgroundWorkSheet: View {
                     ForEach(items) { t in
                         // [w4] Demande ouverte dans le sous-agent (« Open approval » / « Open question »),
                         // titre « Waiting on you · <demande> ».
-                        let request: String? = t.pendingApprovals > 0 ? "Open approval" : t.runState.isAwaitingInput ? "Open question" : nil
+                        let request: String? = t.waitsOnAnswer ? ChildWaitingWords.action(t) : nil
                         Button { onOpen(t.id) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: request != nil ? "person.crop.circle.badge.exclamationmark" : "person.2")

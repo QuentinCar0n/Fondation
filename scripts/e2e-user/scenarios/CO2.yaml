@@ -31,7 +31,24 @@ steps:
   - mac: { screenshot: "CO2-slot-light" }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
-  - sleep: 3000
+  # The end of the chat: the question card is opaque, under the last message, and the pill says "question".
+  - ios: { visible: "fd.child.question.field", timeout_ms: 15000 }
+  - ios: { visible: "Subagent has a question", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { screenshot: "CO2-question-light" }
+  - simulator: { appearance: "dark" }
+  - sleep: 1500
+  - ios: { screenshot: "CO2-question-dark" }
+  - simulator: { content_size: "accessibility-extra-large" }
+  - sleep: 1500
+  - ios: { screenshot: "CO2-question-dark-large" }
+  - simulator: { appearance: "light", content_size: "large" }
+  - sleep: 1500
+  - ios: { swipe: "down" }
+  - sleep: 1500
+  - ios: { tap: "Show 1 more", timeout_ms: 2000, optional: true }
+  - sleep: 800
+  - ios: { visible: "Waiting for a slot", timeout_ms: 5000 }
   - ios: { dump: "CO2" }
   - ios: { screenshot: "CO2-cards-light" }
   - simulator: { appearance: "dark" }

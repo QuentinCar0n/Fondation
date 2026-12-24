@@ -41,10 +41,13 @@ public struct MobileThreadAChildApprovals: View {
                             }
                         }
                     }
+                    .padding(.vertical, 6)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(height: max(1, min(contentHeight, 320, UIScreen.main.bounds.height / 2)))
+                .modifier(ChildRequestsSurface())
+                .padding(.bottom, 8)
             }
         }
         .task(id: threadId) {

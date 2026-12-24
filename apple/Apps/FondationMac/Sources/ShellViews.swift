@@ -341,15 +341,17 @@ struct ThreadBannerStack: View {
         // Pas de bannière pour l'approbation ou la question du thread lui-même
         // (rangée de la timeline et tiroir du composer) ; seulement pour les fils enfants, ci-dessous.
         // "Subagent waiting" (ou "Side chat waiting" si tous sont des side chats), titres listés,
-        // action "Open approval" / "Open question" sur le premier.
+        // action "Open approval" / "Open question" sur le premier. A question says that it is one
+        // ("Subagent has a question", ChildWaitingWords.swift).
         // A request answered inline above the composer (#12) needs no banner: the banner is the fallback.
-        let waiting = children.filter { ($0.pendingApprovals > 0 || $0.runState.isAwaitingInput)
+        let waiting = children.filter { $0.waitsOnAnswer
             && !ChildRequestsInline.shared.isShown($0.id, in: t.id) }
         if !t.runState.isAwaitingInput, let child = waiting.first {
-            ShellBanner(tone: .neutral, icon: child.pendingApprovals > 0 ? "shield.lefthalf.filled" : "questionmark.bubble",
-                        title: waiting.allSatisfy { $0.isSideChat == true } ? "Side chat waiting" : "Subagent waiting",
+            ShellBanner(tone: .neutral, icon: child.waitsOnApproval ? "shield.lefthalf.filled" : ChildWaitingWords.questionSymbol,
+                        title: !waiting.contains(where: \.waitsOnApproval) ? ChildWaitingWords.title(waiting)
+                            : waiting.allSatisfy { $0.isSideChat == true } ? "Side chat waiting" : "Subagent waiting",
                         detail: waiting.map(\.title).joined(separator: ", "),
-                        actions: [(child.pendingApprovals > 0 ? "Open approval" : "Open question", { onOpenThread(child) })])
+                        actions: [(ChildWaitingWords.action(child), { onOpenThread(child) })])
         }
     }
 

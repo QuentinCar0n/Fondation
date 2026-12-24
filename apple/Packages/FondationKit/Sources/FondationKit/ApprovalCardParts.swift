@@ -179,6 +179,7 @@ struct ApprovalCommandBox: View {
 
 /// The card surface: solid (reading matters here, no blur), one hairline, no shadow.
 struct ApprovalCardSurface: ViewModifier {
+    var padding = ApprovalMetrics.padding
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -196,7 +197,7 @@ struct ApprovalCardSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: ApprovalMetrics.radius, style: .continuous)
         content
-            .padding(ApprovalMetrics.padding)
+            .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(fill, in: shape)
             .overlay(shape.strokeBorder(stroke, lineWidth: contrast == .increased ? 1 : 0.5))

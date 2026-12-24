@@ -58,6 +58,16 @@ public final class ChildRequestsInline {
     public func isShown(_ child: String, in parent: String) -> Bool { shown[parent]?.contains(child) == true }
 }
 
+/// The surface of both lists: the opaque one of the approval card. The list floats over the chat on
+/// the iPhone and iPad, and rows that scroll stay inside its corners.
+struct ChildRequestsSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .clipShape(RoundedRectangle(cornerRadius: ApprovalMetrics.radius, style: .continuous))
+            .modifier(ApprovalCardSurface(padding: 0))
+    }
+}
+
 #if os(macOS)
 /// The Mac list: above the composer, at most 320 pt, scrolling past that.
 public struct MacChildRequestsInline: View {
@@ -90,11 +100,12 @@ public struct MacChildRequestsInline: View {
                             }
                         }
                     }
+                    .padding(.vertical, 6)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(height: max(1, min(contentHeight, 320)))
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .modifier(ChildRequestsSurface())
             }
         }
         .task(id: threadId) {

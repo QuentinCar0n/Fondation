@@ -16,8 +16,8 @@ struct MobileThreadSideChatsRow: View {
     enum Need { case approval, input }
 
     static func need(_ t: ThreadSummary) -> Need? {
-        if t.pendingApprovals > 0 { return .approval }
-        if t.runState.isAwaitingInput { return .input }
+        if t.waitsOnApproval { return .approval }
+        if t.waitsOnAnswer { return .input }
         return nil
     }
 

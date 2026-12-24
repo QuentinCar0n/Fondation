@@ -3,6 +3,12 @@
 
 const LINE = /^( *)([A-Z][A-Za-z]+), 0x[0-9a-f]+, .*?\{\{(-?[\d.]+), (-?[\d.]+)\}, \{([\d.]+), ([\d.]+)\}\}(.*)$/;
 
+/// The frame of the app's main window, null without one.
+export function screenFrame(text) {
+  const m = /^ *Window \(Main\), .*?\{\{(-?[\d.]+), (-?[\d.]+)\}, \{([\d.]+), ([\d.]+)\}\}/m.exec(String(text ?? ""));
+  return m ? { x: +m[1], y: +m[2], width: +m[3], height: +m[4] } : null;
+}
+
 /// The elements of a tree (`app.debugDescription`), each with its children.
 export function parseTree(text) {
   const root = { depth: -1, children: [] };

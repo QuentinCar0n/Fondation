@@ -1,5 +1,5 @@
 id: MEM1
-title: Memory page, add, search, edit, delete, approve, bring back, in light, dark and the largest text (iPhone and Mac)
+title: Memory page, add, search, edit, delete from every list, approve, bring back, in light, dark and the largest text (iPhone and Mac)
 persona: P4
 lane: [nightly]
 # Issue #15, docs/specs/2026-12-21-central-memory.md. The page is Settings > Memory. `/learn` makes the
@@ -121,6 +121,61 @@ steps:
   - ios: { tap: "#central-memory-close" }
   - ios: { gone: "Replaced by:", timeout_ms: 5000 }
 
+  # A memory of more than two lines: the question shows two and an ellipsis, and its label holds the whole text.
+  # The wiki line is hidden as after 90 days without use, which only the store of this daemon can do now.
+  - daemon: { post: "/api/memories", body: { scope: "user", text: "Old wiki pages are read only." } }
+  - sh: "sqlite3 '${root}/data/memory.sqlite' \"UPDATE memories SET hidden_at = 1000 * strftime('%s', 'now') WHERE text LIKE 'Old wiki%'; SELECT changes();\""
+  - check: { daemon: "vars.sh === '1'", blocking: true }
+  - daemon: { post: "/api/memories", body: { scope: "project:${pid}", subject: "invoice day", text: "Invoices go out on the first working day of the month, after Ana has read the totals and the customer list, and a copy stays in the shared folder for ten years." } }
+  - ios: { visible: "for ten years.", timeout_ms: 8000 }
+  - ios: { gone: "Old wiki pages are read only.", timeout_ms: 5000 }
+  - ios: { type: "#central-memory-search", text: "invoic" }
+  - ios: { gone: "Answer in short sentences.", timeout_ms: 5000 }
+  - ios: { tap: "Memory actions" }
+  - ios: { tap: "#trash" }
+  - ios: { visible: { id: "central-memory-delete-text", label: "Invoices go out on the first working day of the month, after Ana has read the totals and the customer list, and a copy stays in the shared folder for ten years." }, timeout_ms: 5000 }
+  - sleep: 400
+  - ios: { screenshot: "MEM1-delete-long-light" }
+  - ios: { dump: "MEM1-delete-long" }
+  - ios: { tap: { label: "Cancel" } }
+  - ios: { gone: "#central-memory-delete-text", timeout_ms: 5000 }
+  - ios: { tap: "Clear search" }
+  # The history of a memory: its past version has the same question, at its row.
+  - ios: { type: "#central-memory-search", text: "stagi" }
+  - ios: { gone: "Answer in short sentences.", timeout_ms: 5000 }
+  - ios: { tap: "Memory actions" }
+  - ios: { tap: { label: "History", exact: true } }
+  - ios: { visible: "#central-memory-unused-actions", timeout_ms: 5000 }
+  - ios: { visible: "Staging deploys on Tuesday." }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-history-light" }
+  - ios: { tap: "#central-memory-unused-actions" }
+  - ios: { tap: "#trash" }
+  - ios: { visible: { id: "central-memory-delete-text", label: "Staging deploys on Tuesday." }, timeout_ms: 5000 }
+  - sleep: 400
+  - ios: { above: "#central-memory-close", below: "#central-memory-delete-confirm" }
+  - ios: { screenshot: "MEM1-history-delete-light" }
+  - ios: { tap: { label: "Cancel" } }
+  - ios: { gone: "#central-memory-delete-text", timeout_ms: 5000 }
+  - ios: { tap: "#central-memory-close" }
+  - ios: { gone: "#central-memory-close", timeout_ms: 5000 }
+  - ios: { tap: "Clear search" }
+  # The hidden list: the last one goes, and the list closes by itself.
+  - ios: { tap: "#central-memory-hidden", timeout_ms: 5000 }
+  - ios: { visible: "Hidden since", timeout_ms: 5000 }
+  - ios: { tap: "#central-memory-unused-actions" }
+  - ios: { tap: "#trash" }
+  - ios: { visible: { id: "central-memory-delete-text", label: "Old wiki pages are read only." }, timeout_ms: 5000 }
+  - sleep: 400
+  - ios: { above: "#central-memory-close", below: "#central-memory-delete-confirm" }
+  - ios: { screenshot: "MEM1-hidden-delete-light" }
+  - ios: { tap: "#central-memory-delete-confirm" }
+  - ios: { gone: "#central-memory-close", timeout_ms: 8000 }
+  - ios: { gone: "#central-memory-hidden", timeout_ms: 5000 }
+  - daemon: { get: "/api/memories?status=active&hidden=true", as: hidden }
+  - let: { wiki: "vars.hidden.json.memories.filter((m) => m.text.startsWith('Old wiki')).length" }
+  - check: { daemon: "vars.wiki === 0", blocking: true }
+
   # Dark, then the largest text: nothing is cut, the buttons stay on screen.
   - daemon: { send: "One more\n/learn\nrelease notes: Release notes are written before the build, never after it." }
   - simulator: { appearance: "dark" }
@@ -140,6 +195,20 @@ steps:
   - simulator: { appearance: "light" }
   - sleep: 800
   - ios: { screenshot: "MEM1-pending-light-largest" }
+  # The question before a deletion is a sheet here: no room for it around a row. Cancel keeps the memory.
+  - ios: { tap: { label: "Memories" } }
+  - ios: { tap: "Memory actions" }
+  - ios: { tap: "#trash" }
+  - ios: { visible: "#central-memory-delete-text", timeout_ms: 5000 }
+  - ios: { visible: "Answer in short sentences." }
+  - sleep: 800
+  - ios: { screenshot: "MEM1-delete-light-largest" }
+  - ios: { dump: "MEM1-delete-largest" }
+  - ios: { min_size: "#central-memory-delete-confirm" }
+  - ios: { inside: "#central-memory-delete-confirm", of: "screen" }
+  - ios: { tap: { label: "Cancel" } }
+  - ios: { gone: "#central-memory-delete-text", timeout_ms: 5000 }
+  - ios: { visible: "Answer in short sentences." }
   - simulator: { content_size: "large" }
 
   # The Mac, light: the same page, the memory that waits is approved here.
@@ -191,6 +260,53 @@ steps:
   - mac: { visible: "No memory matches this search.", timeout_ms: 8000 }
   - mac: { press: "Clear search" }
   - mac: { visible: "Answer in short sentences.", timeout_ms: 5000 }
+  # The same three questions as on the iPhone: a long memory, the history, the hidden list.
+  - daemon: { post: "/api/memories", body: { scope: "user", text: "Old wiki pages are read only." } }
+  - sh: "sqlite3 '${root}/data/memory.sqlite' \"UPDATE memories SET hidden_at = 1000 * strftime('%s', 'now') WHERE text LIKE 'Old wiki%'; SELECT changes();\""
+  - check: { daemon: "vars.sh === '1'", blocking: true }
+  - daemon: { post: "/api/memories", body: { scope: "user", text: "Meetings start on time." } }
+  - mac: { visible: "Meetings start on time.", timeout_ms: 8000 }
+  - mac: { type: "=central-memory-search", text: "invoic" }
+  - mac: { gone: "Answer in short sentences.", timeout_ms: 5000 }
+  - mac: { press: "Memory actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|Delete" }
+  - mac: { visible: "=central-memory-delete-text", timeout_ms: 5000 }
+  - sleep: 400
+  - mac: { screenshot: "MEM1-delete-long-light" }
+  - mac: { dump: "MEM1-delete-long" }
+  - mac: { press: "AXButton||Cancel", optional: true } # The question closes during the press, as below.
+  - mac: { gone: "=central-memory-delete-text", timeout_ms: 5000 }
+  - mac: { press: "Clear search" }
+  - mac: { type: "=central-memory-search", text: "stagi" }
+  - mac: { gone: "Answer in short sentences.", timeout_ms: 5000 }
+  - mac: { press: "Memory actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|History" }
+  - mac: { visible: "=central-memory-unused-actions", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-unused-actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|Delete" }
+  - mac: { visible: "=central-memory-delete-text", timeout_ms: 5000 }
+  - sleep: 400
+  - mac: { screenshot: "MEM1-history-delete-light" }
+  - mac: { press: "AXButton||Cancel", optional: true }
+  - mac: { gone: "=central-memory-delete-text", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-close" }
+  - mac: { gone: "=central-memory-close", timeout_ms: 5000 }
+  - mac: { press: "Clear search" }
+  - mac: { visible: "Answer in short sentences.", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-hidden" }
+  - mac: { visible: "Hidden since", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-unused-actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|Delete" }
+  - mac: { visible: "=central-memory-delete-text", timeout_ms: 5000 }
+  - sleep: 400
+  - mac: { screenshot: "MEM1-hidden-delete-light" }
+  - mac: { press: "=central-memory-delete-confirm", optional: true }
+  - mac: { gone: "=central-memory-close", timeout_ms: 8000 }
+  - mac: { gone: "=central-memory-hidden", timeout_ms: 5000 }
   - mac: { press: "=central-memory-past" }
   - mac: { visible: "Replaced by: Staging deploys on Friday.", timeout_ms: 5000 }
   - sleep: 600

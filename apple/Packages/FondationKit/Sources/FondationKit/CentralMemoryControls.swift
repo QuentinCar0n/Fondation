@@ -118,9 +118,10 @@ struct CentralMemoryActions<Items: View>: View {
                 asking = false
                 if yes { Task { await model.delete(memory) } }
             }
-            // At the accessibility sizes the question is taller than the room around a row.
+            // At the accessibility sizes the question is taller than the room around a row, and than half
+            // the screen, where "Delete" was cut.
             .presentationCompactAdaptation(typeSize.isAccessibilitySize ? .sheet : .popover)
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.large])
         }
     }
 }

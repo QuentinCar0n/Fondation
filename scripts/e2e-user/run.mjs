@@ -39,7 +39,7 @@ import { MacDriver, appExecutable, findApp } from "./lib/mac.mjs";
 import { IOSDriver, SIMULATOR, SIMULATORS, simulatorState } from "./lib/ios.mjs";
 import { CutProxy } from "./lib/proxy.mjs";
 import { linesOnScreen } from "./lib/lines.mjs";
-import { appInFront, rowsApart } from "./lib/rows.mjs";
+import { appInFront, rowsApart, screenFrame } from "./lib/rows.mjs";
 import { place, samePlace } from "./lib/place.mjs";
 import { menuShot } from "./lib/menu-shot.mjs";
 import { scrollRounds } from "./lib/scroll-rounds.mjs";
@@ -357,8 +357,10 @@ async function uiAction(name, drv, a, vars, mark) {
     r = { ok: !!f && f.width >= want - 0.5 && f.height >= want - 0.5, value: f, error: `${a.min_size}: ${f ? `${Math.round(f.width)}x${Math.round(f.height)}` : "not found"}, wanted ${want}x${want}` };
   }
   else if (a.inside !== undefined) {
-    // `inside: <target>, of: <target>`: the first one is not cut by the top or the bottom of the second one (MC1).
-    const frame = async (t) => (await drv.cmd({ op: "query", ...(t.startsWith("fd.") ? { id: t } : { label: t }) }))?.value?.frame;
+    // `inside: <target>, of: <target>`: the first one is not cut by the top or the bottom of the second one (MC1),
+    // or of the screen with `of: "screen"` (MEM1).
+    const frame = async (t) => t === "screen" ? screenFrame((await drv.tree())?.value)
+      : (await drv.cmd({ op: "query", ...(t.startsWith("fd.") ? { id: t } : t.startsWith("#") ? { id: t.slice(1) } : { label: t }) }))?.value?.frame;
     const f = name === "ios" ? await frame(a.inside) : null, o = name === "ios" ? await frame(a.of) : null;
     const read = (x) => (x ? `${Math.round(x.y)} to ${Math.round(x.y + x.height)}` : "not found");
     r = { ok: !!f && !!o && f.y >= o.y - 1 && f.y + f.height <= o.y + o.height + 1, value: { f, o }, error: name === "ios" ? `${a.inside} is at ${read(f)}, ${a.of} at ${read(o)}` : "inside: iOS only" };

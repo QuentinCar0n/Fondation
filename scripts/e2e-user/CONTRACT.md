@@ -380,7 +380,7 @@ whose own `mac-ax` is older than a command the scenario needs.
 element's frame is at least that wide and tall (BT1).
 
 **A cut control** (iOS step). `inside: <target>` with `of: <target>` fails when the first one goes past the top or
-the bottom of the second one: a button that a panel cuts (MC1).
+the bottom of the second one: a button that a panel cuts (MC1). `of: "screen"` is the whole screen (MEM1).
 
 **Rows over each other** (iOS step). `above: <target>` with `below: <target>` fails unless the first
 element ends before the second one starts. The timeline places its rows itself, so a row with a wrong

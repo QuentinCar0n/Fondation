@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { appInFront, chatRows, overlaps, rowsApart } from "./rows.mjs";
+import { appInFront, chatRows, overlaps, rowsApart, screenFrame } from "./rows.mjs";
 
 /// A chat as `app.debugDescription` gives it, from a real run: a message, the fold of its turn, the answer. `up`: how
 /// far the answer is drawn over the place of its row.
@@ -54,4 +54,10 @@ test("the check runs only while the app is in front", () => {
   assert.equal(appInFront([{ ios: { launch: [] } }, { ios: { background: true } }]), false);
   assert.equal(appInFront([{ ios: { terminate: true } }, { both: { visible: "x" } }]), true);
   assert.equal(appInFront([{ mac: { visible: "x" } }]), false);
+});
+
+test("the frame of the screen is the one of the main window", () => {
+  const tree = " →Application, 0x1, pid: 1, label: 'Fondation'\n    Window (Main), 0x2, {{0.0, 0.0}, {402.0, 874.0}}\n      Other, 0x3, {{-402.0, -874.0}, {1206.0, 2622.0}}";
+  assert.deepEqual(screenFrame(tree), { x: 0, y: 0, width: 402, height: 874 });
+  assert.equal(screenFrame(undefined), null);
 });

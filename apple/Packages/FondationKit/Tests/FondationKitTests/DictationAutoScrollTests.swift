@@ -48,9 +48,9 @@ struct DictationAutoScrollTests {
             let text = (1...lines).map { "Line \($0)" }.joined(separator: "\n")
             let before = height
             DictationAutoScroll.follow { composer.stringValue = text }
-            // The editor grows, then glides to its end: both wait for the main actor, which other tests keep busy.
-            let limit = ContinuousClock.now + .seconds(5)
-            while height <= before || hidden >= 5, ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(10)) }
+            // The editor grows, then glides to its end: both wait for the main actor, which other tests keep busy
+            // for seconds. So the limit counts turns of the main actor, not time.
+            for _ in 0..<500 where height <= before || hidden >= 5 { try await Task.sleep(for: .milliseconds(10)) }
             #expect(height > before, "the new lines are in the editor")
         }
 

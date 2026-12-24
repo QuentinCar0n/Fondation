@@ -1,6 +1,6 @@
 //! What the Memory page asks for (#15).
 
-use fondation_memory::{Kind, NewMemory};
+use fondation_memory::{Kind, NewMemory, Status};
 use serde_json::{Value, json};
 
 use super::inject_tests::{runtime, thread};
@@ -70,4 +70,53 @@ async fn deleting_a_memory_deletes_the_versions_it_replaced() {
     c.store.delete(&last).unwrap();
     let left = c.store.export_all().unwrap();
     assert_eq!(left.len(), 1, "{left:?}");
+}
+
+#[tokio::test]
+async fn a_replaced_memory_is_listed_with_its_successor_and_can_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    let c = shared(&rt).unwrap();
+    let says = |text: &str| {
+        let m = NewMemory::new("user", Kind::Semantic, text).subject("city");
+        c.write(m).unwrap().memory
+    };
+    let (old, new) = (says("Lives in Lyon."), says("Lives in Nantes."));
+    let app = api::router(rt.clone());
+    let closed = "/api/memories?status=active&closed=true";
+    let (_, v) = call(&app, "GET", closed, None).await;
+    assert_eq!(texts(&v), ["Lives in Lyon."]);
+    assert_eq!(v["newer"][&old.id], json!("Lives in Nantes."), "{v}");
+    let uri = format!("/api/memories/{}/approve", old.id);
+    call(&app, "POST", &uri, Some(json!({}))).await;
+    let (_, v) = call(&app, "GET", "/api/memories?status=active", None).await;
+    assert_eq!(texts(&v), ["Lives in Lyon."]);
+    let (_, v) = call(&app, "GET", closed, None).await;
+    assert_eq!(v["newer"][&new.id], json!("Lives in Lyon."), "{v}");
+}
+
+#[tokio::test]
+async fn an_open_page_hears_of_new_memories_once_for_a_burst_and_without_their_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    let c = shared(&rt).unwrap();
+    let mut events = rt.events_tx.subscribe();
+    for n in 0..5 {
+        let m = NewMemory::new(
+            "user",
+            Kind::Semantic,
+            format!("Fact number {n} about teas."),
+        );
+        c.write(m.source("thr_x").status(Status::Pending)).unwrap();
+    }
+    let wait = std::time::Duration::from_secs(5);
+    let told = tokio::time::timeout(wait, events.recv()).await;
+    let (seq, event) = told.expect("told in time").unwrap();
+    assert_eq!(seq, 0, "live only");
+    assert_eq!(
+        serde_json::to_value(event).unwrap(),
+        json!({ "type": "memories.updated", "active": 0, "pending": 5 })
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    assert!(events.try_recv().is_err(), "once for the five");
 }

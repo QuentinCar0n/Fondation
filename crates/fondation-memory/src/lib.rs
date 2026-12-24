@@ -31,6 +31,8 @@ pub mod store;
 pub mod text;
 
 #[cfg(test)]
+mod closed_tests;
+#[cfg(test)]
 mod correction_tests;
 #[cfg(test)]
 mod guard_tests;

@@ -78,6 +78,9 @@ impl MemoryStore {
             params![now, now - DECAY_MS],
         )?;
         tx.commit()?;
+        if out != Upkeep::default() {
+            self.changed();
+        }
         Ok(out)
     }
 }

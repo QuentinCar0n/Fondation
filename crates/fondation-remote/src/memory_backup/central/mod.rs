@@ -56,7 +56,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use fondation_memory::embed::{self, EmbedPhase, Embedder};
 use fondation_memory::maintain::DUPLICATE_SIMILARITY;
@@ -66,6 +66,8 @@ use fondation_memory::text::{share_most_words, subject_key};
 use fondation_memory::{
     ListFilter, Memory, MemoryStore, NewMemory, RecallHit, Scope, Status, guard,
 };
+use fondation_protocol::DomainEvent;
+use fondation_protocol::memories::MemoryCounts;
 use fondation_runtime::thread::no_project::NO_PROJECT_ID;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -76,6 +78,8 @@ use crate::FondationRuntime;
 pub const KV_CONFIG: &str = "central_memory.config";
 /// Close memories shown to an agent after its write, at most.
 const MAX_SIMILAR: usize = 3;
+/// Writes that follow each other closer than this are told to the apps once.
+const TELL_AFTER: Duration = Duration::from_millis(200);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -104,6 +108,8 @@ pub struct Central {
     rt: Weak<FondationRuntime>,
     downloading: AtomicBool,
     backfilling: AtomicBool,
+    /// A `memories.updated` is about to go out.
+    telling: AtomicBool,
     pub learning: Mutex<extract::Learning>,
     /// Why the encrypted copy is not whole, shown with the state of the backup.
     pub backup_problem: Mutex<Option<String>>,
@@ -169,8 +175,15 @@ pub fn shared(rt: &Arc<FondationRuntime>) -> Option<Arc<Central>> {
         rt: Arc::downgrade(rt),
         downloading: AtomicBool::new(false),
         backfilling: AtomicBool::new(false),
+        telling: AtomicBool::new(false),
         learning: Mutex::default(),
         backup_problem: Mutex::default(),
+    });
+    let weak = Arc::downgrade(&c);
+    c.store.on_change(move || {
+        if let Some(c) = weak.upgrade() {
+            c.tell();
+        }
     });
     map.insert(dir, Arc::clone(&c));
     drop(map);
@@ -186,6 +199,29 @@ pub fn shared(rt: &Arc<FondationRuntime>) -> Option<Arc<Central>> {
 impl Central {
     fn rt(&self) -> Option<Arc<FondationRuntime>> {
         self.rt.upgrade()
+    }
+
+    /// Tells the open apps that the memories changed: one live event for a burst of writes, as an
+    /// import makes.
+    pub fn tell(self: &Arc<Self>) {
+        if self.telling.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let Ok(tokio) = tokio::runtime::Handle::try_current() else {
+            self.telling.store(false, Ordering::SeqCst);
+            return;
+        };
+        let me = Arc::clone(self);
+        tokio.spawn(async move {
+            tokio::time::sleep(TELL_AFTER).await;
+            me.telling.store(false, Ordering::SeqCst);
+            let c = Arc::clone(&me);
+            let counts = tokio::task::spawn_blocking(move || c.store.counts()).await;
+            if let (Some(rt), Ok(Ok((active, pending)))) = (me.rt(), counts) {
+                let event = DomainEvent::MemoriesUpdated(MemoryCounts { active, pending });
+                let _ = rt.events_tx.send((0, event));
+            }
+        });
     }
 
     pub fn config(&self) -> CentralConfig {

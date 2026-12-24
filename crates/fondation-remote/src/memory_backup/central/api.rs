@@ -1,9 +1,10 @@
 //! HTTP API of the central memory (Memory page on Mac, iPhone and iPad):
 //!
-//! - `GET /api/memories` (filters `scope`, `status`, `kind`, `history`, `hidden`, `q`, `limit`),
-//!   `POST /api/memories` (the user's write), `DELETE /api/memories?scope=` (forget a scope)
-//! - `PATCH`, `DELETE /api/memories/{id}`, `POST /api/memories/{id}/approve|reject`,
-//!   `GET /api/memories/{id}/history`
+//! - `GET /api/memories` (filters `scope`, `status`, `kind`, `history`, `hidden`, `closed`,
+//!   `q`, `limit`), `POST /api/memories` (the user's write), `DELETE /api/memories?scope=`
+//!   (forget a scope)
+//! - `PATCH`, `DELETE /api/memories/{id}`, `POST /api/memories/{id}/approve|reject` (a closed
+//!   memory that is approved comes back), `GET /api/memories/{id}/history`
 //! - `GET /api/memories/search` (hybrid recall), `GET /api/memories/export`
 //! - `GET`, `PUT /api/memories/config`, `POST /api/memories/model/download`
 //! - `POST /api/memories/import` (`apply: false` previews what is new)
@@ -109,6 +110,7 @@ struct ListQuery {
     kind: Option<String>,
     history: Option<bool>,
     hidden: Option<bool>,
+    closed: Option<bool>,
     q: Option<String>,
     limit: Option<usize>,
 }
@@ -122,11 +124,12 @@ async fn api_list(State(ctx): State<Ctx>, Query(q): Query<ListQuery>) -> ApiResu
         kind: q.kind.as_deref().and_then(Kind::parse),
         include_history: q.history.unwrap_or(false),
         hidden: q.hidden.unwrap_or(false),
+        closed: q.closed.unwrap_or(false),
         query: q.q.filter(|s| !s.trim().is_empty()),
         limit: q.limit,
     };
     let c2 = Arc::clone(&c);
-    let (list, counts) = blocking(move || {
+    let (list, newer, counts) = blocking(move || {
         let mut list = c2.store.list(&filter).map_err(mem_err)?;
         // What an approval closes today, a memory newer than the proposal too.
         for m in list.iter_mut().filter(|m| m.status == Status::Pending) {
@@ -137,6 +140,7 @@ async fn api_list(State(ctx): State<Ctx>, Query(q): Query<ListQuery>) -> ApiResu
         if let Some(q) = &filter.query
             && filter.status == Some(Status::Active)
             && !filter.include_history
+            && !filter.closed
         {
             let scopes = match &filter.scope {
                 Some(s) => vec![s.clone()],
@@ -149,8 +153,15 @@ async fn api_list(State(ctx): State<Ctx>, Query(q): Query<ListQuery>) -> ApiResu
                 }
             }
         }
+        // What took the place of a closed one, and goes when it comes back.
+        let mut newer = HashMap::new();
+        for m in list.iter().filter(|m| !m.is_live()) {
+            if let Some(n) = c2.store.successor(m).map_err(mem_err)? {
+                newer.insert(m.id.clone(), n.text);
+            }
+        }
         let counts = c2.store.counts().map_err(mem_err)?;
-        Ok((list, counts))
+        Ok((list, newer, counts))
     })
     .await?;
     let names = names_of(&ctx.rt, &list);
@@ -159,6 +170,7 @@ async fn api_list(State(ctx): State<Ctx>, Query(q): Query<ListQuery>) -> ApiResu
         "counts": { "active": counts.0, "pending": counts.1 },
         "projects": projects,
         "names": names,
+        "newer": newer,
         "model": c.model_status(), "learning": c.learning.lock().failure,
         "config": c.config(),
     })))

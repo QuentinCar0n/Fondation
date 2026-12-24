@@ -9,6 +9,7 @@ pub mod ext_ui;
 mod follow_up;
 mod lenient;
 pub mod main_chat;
+pub mod memories;
 mod settings_patch;
 mod wire;
 pub use accounts::*;
@@ -1967,6 +1968,9 @@ pub enum DomainEvent {
     /// The main chat opens a chat (#28). Pushed live with sequence 0, never stored.
     #[serde(rename = "main_chat.open")]
     MainChatOpen(MainChatOpen),
+    /// The central memory changed (#15). Pushed live with sequence 0, never stored.
+    #[serde(rename = "memories.updated")]
+    MemoriesUpdated(memories::MemoryCounts),
     /// An event from a newer peer. Clients and the projector skip it.
     #[serde(other)]
     Unknown,

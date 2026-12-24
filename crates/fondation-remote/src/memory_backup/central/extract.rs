@@ -166,6 +166,7 @@ fn failed(rt: &Arc<FondationRuntime>, reason: &str) {
             failed_at: crate::now_ms(),
             reason: clip(reason, 200),
         });
+        c.tell();
     }
 }
 
@@ -480,7 +481,9 @@ pub async fn run_on(
     {
         let mut l = c.learning.lock();
         l.read.insert(thread_id.into(), last);
-        l.failure = None;
+        if l.failure.take().is_some() {
+            c.tell();
+        }
     }
     let ops = parse_ops(&text);
     let proposed = ops.len();

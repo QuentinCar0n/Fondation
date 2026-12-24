@@ -2,6 +2,7 @@
 //! vector lookups.
 
 use std::path::Path;
+use std::sync::OnceLock;
 
 use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
@@ -20,6 +21,7 @@ const COLUMNS: &str = "id, scope, kind, text, subject, source, status, valid_fro
 
 pub struct MemoryStore {
     pub(crate) conn: Mutex<Connection>,
+    on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 /// What a write did.
@@ -45,6 +47,8 @@ pub struct ListFilter {
     pub include_history: bool,
     /// Only the memories the nightly pass hid.
     pub hidden: bool,
+    /// Only the memories that were true once: replaced, or marked no longer true.
+    pub closed: bool,
     /// Keyword search (FTS5).
     pub query: Option<String>,
     pub limit: Option<usize>,
@@ -102,7 +106,20 @@ impl MemoryStore {
         schema::migrate(&conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
+            on_change: OnceLock::new(),
         })
+    }
+
+    /// Called after every change a list of memories can show; a use is not one. It runs on the
+    /// writing thread and must not call the store. The first one set stays.
+    pub fn on_change(&self, f: impl Fn() + Send + Sync + 'static) {
+        let _ = self.on_change.set(Box::new(f));
+    }
+
+    pub(crate) fn changed(&self) {
+        if let Some(f) = self.on_change.get() {
+            f();
+        }
     }
 
     pub fn get(&self, id: &str) -> Result<Memory> {
@@ -227,6 +244,7 @@ impl MemoryStore {
                 }
                 let memory = get_in(&tx, &id)?.ok_or(MemoryError::NotFound)?;
                 tx.commit()?;
+                self.changed();
                 return Ok(AddOutcome {
                     memory,
                     superseded: closes.first().map(|o| o.id.clone()),
@@ -281,6 +299,7 @@ impl MemoryStore {
         }
         let memory = get_in(&tx, &id)?.ok_or(MemoryError::NotFound)?;
         tx.commit()?;
+        self.changed();
         Ok(AddOutcome {
             memory,
             superseded,
@@ -289,7 +308,8 @@ impl MemoryStore {
     }
 
     /// Pending to active: it closes the live memories on its subject, the one it was written to
-    /// replace and any other copy of its text.
+    /// replace and any other copy of its text. A closed memory comes back the same way, and
+    /// closes the one that took its place; its file no longer decides about it.
     pub fn approve(&self, id: &str, now: i64) -> Result<AddOutcome> {
         let mut c = self.conn.lock();
         let tx = c.transaction()?;
@@ -297,6 +317,7 @@ impl MemoryStore {
         no_secret(&m.subject, &m.text)?;
         tx.execute(
             "UPDATE memories SET status = 'active', valid_from = ?2, updated_at = ?2, \
+             import_path = CASE WHEN valid_to IS NULL THEN import_path END, \
              valid_to = NULL, superseded_by = NULL, hidden_at = NULL WHERE id = ?1",
             params![id, now],
         )?;
@@ -311,6 +332,7 @@ impl MemoryStore {
         }
         let memory = get_in(&tx, id)?.ok_or(MemoryError::NotFound)?;
         tx.commit()?;
+        self.changed();
         Ok(AddOutcome {
             memory,
             superseded: closes.first().map(|o| o.id.clone()),
@@ -326,6 +348,11 @@ impl MemoryStore {
         closed_by_in(&c, &m)
     }
 
+    /// The live memory that took the place of a closed one.
+    pub fn successor(&self, m: &Memory) -> Result<Option<Memory>> {
+        successor_in(&self.conn.lock(), m)
+    }
+
     /// Active to Pending: no agent reads it until the person approves it.
     pub fn hold(&self, id: &str, now: i64) -> Result<Memory> {
         let c = self.conn.lock();
@@ -334,6 +361,7 @@ impl MemoryStore {
              WHERE id = ?1 AND status = 'active'",
             params![id, now],
         )?;
+        self.changed();
         get_in(&c, id)?.ok_or(MemoryError::NotFound)
     }
 
@@ -380,6 +408,7 @@ impl MemoryStore {
         if n == 0 {
             return Err(MemoryError::NotFound);
         }
+        self.changed();
         get_in(&c, id)?.ok_or(MemoryError::NotFound)
     }
 
@@ -451,6 +480,7 @@ impl MemoryStore {
         }
         let out = get_in(&tx, id)?.ok_or(MemoryError::NotFound)?;
         tx.commit()?;
+        self.changed();
         Ok(out)
     }
 
@@ -464,6 +494,7 @@ impl MemoryStore {
         if n == 0 && get_in(&c, id)?.is_none() {
             return Err(MemoryError::NotFound);
         }
+        self.changed();
         get_in(&c, id)?.ok_or(MemoryError::NotFound)
     }
 
@@ -495,6 +526,7 @@ impl MemoryStore {
             delete_in(&tx, older)?;
         }
         tx.commit()?;
+        self.changed();
         Ok(())
     }
 
@@ -511,6 +543,7 @@ impl MemoryStore {
             delete_in(&tx, id)?;
         }
         tx.commit()?;
+        self.changed();
         Ok(ids.len())
     }
 
@@ -533,6 +566,9 @@ impl MemoryStore {
             gone += usize::from(delete_in(&tx, key)?);
         }
         tx.commit()?;
+        if gone > 0 {
+            self.changed();
+        }
         Ok(gone)
     }
 
@@ -567,7 +603,9 @@ impl MemoryStore {
             args.push(k.as_str().into());
             sql.push_str(&format!(" AND m.kind = ?{}", args.len()));
         }
-        if f.hidden {
+        if f.closed {
+            sql.push_str(" AND m.valid_to IS NOT NULL");
+        } else if f.hidden {
             sql.push_str(" AND m.valid_to IS NULL AND m.hidden_at IS NOT NULL");
         } else if !f.include_history {
             sql.push_str(" AND m.valid_to IS NULL AND m.hidden_at IS NULL");
@@ -832,6 +870,9 @@ impl MemoryStore {
             added += n;
         }
         tx.commit()?;
+        if added > 0 {
+            self.changed();
+        }
         Ok(added)
     }
 
@@ -882,6 +923,7 @@ impl MemoryStore {
             "UPDATE memories SET valid_to = ?2, updated_at = ?2, import_key = NULL WHERE id = ?1",
             params![id, now],
         )?;
+        self.changed();
         Ok(())
     }
 
@@ -1010,8 +1052,28 @@ fn closed_by_in(c: &Connection, m: &Memory) -> Result<Vec<Memory>> {
     {
         v.push(old);
     }
+    if let Some(newer) = successor_in(c, m)?
+        && v.iter().all(|x| x.id != newer.id)
+    {
+        v.push(newer);
+    }
     v.sort_by_key(|x| std::cmp::Reverse(x.updated_at));
     Ok(v)
+}
+
+/// The live memory at the end of those that took the place of `m`, one after the other.
+fn successor_in(c: &Connection, m: &Memory) -> Result<Option<Memory>> {
+    let mut seen = vec![m.id.clone()];
+    let mut next = m.superseded_by.clone();
+    while let Some(id) = next.filter(|id| !seen.contains(id)) {
+        let Some(newer) = get_in(c, &id)? else { break };
+        if newer.is_live() {
+            return Ok(Some(newer));
+        }
+        next = newer.superseded_by;
+        seen.push(id);
+    }
+    Ok(None)
 }
 
 /// Live memories of a scope with this very text, whatever their status.

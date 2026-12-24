@@ -154,6 +154,8 @@ FTS + links only.
 ### 3.4 User control: Memory page (Mac and iOS)
 
 - List by scope with search, filters by kind and source, "Show history" (superseded facts).
+- One row opens the past memories (replaced, or no longer true). "Use again" brings one back and
+  closes the one that took its place.
 - Each memory: text, scope, kind, source link (opens the thread at the turn), last used, pin,
   edit, delete (hard delete, also from embeddings and FTS).
 - "Pending" tab when the owner wants review before automatic memories become active (open
@@ -169,7 +171,8 @@ FTS + links only.
 - ACP adapter: prepend notes to `prompt_text` (`crates/fondation-providers/src/acp.rs:909-912`).
 - HTTP: `GET/POST/PATCH/DELETE /api/memories`, `GET /api/memories/search`,
   `POST /api/memories/import`, `GET /api/memories/{id}/history`.
-- Protocol events `MemoryChanged { id, op }` so open Memory pages update live.
+- Live event `memories.updated { active, pending }` (counts only, one for a burst of writes), so
+  open Memory pages update without polling.
 - Logs: `memory_written`, `memory_recalled` with counts, scopes and `duration_ms`; never text.
 
 ## 5. Migration

@@ -166,6 +166,7 @@ struct MobileAutomationsList: View {
         .background(MStyle.screen.ignoresSafeArea())
         .pageInfoNote("", "Let the night shift fix bugs: an automation picks labeled issues and fixes them while you sleep.")
         .msPageInfo()
+        .mobileConnectionStatus(store, visible: !automations.automations.isEmpty) // the list stays through a cut (issue #8)
         .navigationTitle("Automations")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -264,6 +265,7 @@ struct MobileAutomationPage: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(MStyle.screen.ignoresSafeArea())
+        .mobileConnectionStatus(store, visible: detail != nil)
         .navigationTitle(detail?.automation.name ?? "Automation")
         .navigationBarTitleDisplayMode(.inline)
         .quickLookPreview($previewURL)

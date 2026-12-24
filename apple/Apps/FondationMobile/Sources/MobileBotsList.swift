@@ -62,6 +62,7 @@ struct MobileBotsList: View {
             .frame(maxWidth: .infinity)
         }
         .background(DataSurface.page(scheme).ignoresSafeArea())
+        .mobileConnectionStatus(store, visible: !store.bots.isEmpty) // the bots stay through a cut (issue #8)
         .navigationTitle("Bots")
         .navigationBarTitleDisplayMode(.inline)
         .mobileFadingHeader()

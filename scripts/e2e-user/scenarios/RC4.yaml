@@ -1,0 +1,41 @@
+id: RC4
+title: A 10 s cut keeps the content of the two Automations pages (iPhone) and says that the Mac is away
+persona: P3
+lane: [nightly]
+devices: [ios]
+# Issue #8, as RC3 on the list of the automations and on the page of one. The automation looks at no project, so it
+# reads no issue on GitHub and has nothing to run. The launch names one paired Mac, as in RC3. The status chip pushes the
+# page down while it shows, so the place is compared before the cut and after the chip has left.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { post: "/api/automations", body: { template: "nightly_issue_fixer", name: "Bench nights", scope: { kind: "projects", project_ids: ["none"] } }, as: nights }
+  - ios: { launch: ["-FONDATION_SCREEN", "automations", "-fondation.mobile.colorScheme", "system", "-fondation.mobile.environments", "<5b7b226964223a22726331222c226c6162656c223a224d6163222c2275726c223a22687474703a2f2f3132372e302e302e313a31222c2270696e6e6564223a66616c73657d5d>"] }
+  - ios: { visible: "Bench nights", timeout_ms: 15000 }
+  - sleep: 2000
+  - ios: { place: "Bench nights", as: list }
+  - ios: { screenshot: "RC4-list-before" }
+  - net: { cut_ms: 10000 }
+  - ios: { visible: "Reconnecting", timeout_ms: 8000 }
+  - ios: { visible: "Bench nights" }
+  - ios: { count: "Couldn't load automations", equals: 0 }
+  - ios: { screenshot: "RC4-list-cut" }
+  - ios: { gone: "fd.connection.banner", timeout_ms: 25000 }
+  - sleep: 1000
+  - ios: { same_place: list }
+  - ios: { screenshot: "RC4-list-after" }
+  - ios: { launch: ["-FONDATION_SCREEN", "automation:${nights.json.id}", "-fondation.mobile.colorScheme", "system", "-fondation.mobile.environments", "<5b7b226964223a22726331222c226c6162656c223a224d6163222c2275726c223a22687474703a2f2f3132372e302e302e313a31222c2270696e6e6564223a66616c73657d5d>"] }
+  - ios: { visible: "Nothing to review", timeout_ms: 15000 }
+  - sleep: 2000
+  - ios: { place: "Nothing to review", as: page }
+  - ios: { screenshot: "RC4-page-before" }
+  - net: { cut_ms: 10000 }
+  - ios: { visible: "Reconnecting", timeout_ms: 8000 }
+  - ios: { visible: "Nothing to review" }
+  - ios: { screenshot: "RC4-page-cut" }
+  - ios: { gone: "fd.connection.banner", timeout_ms: 25000 }
+  - sleep: 1000
+  - ios: { same_place: page }
+  - ios: { screenshot: "RC4-page-after" }
+teardown:
+  - daemon: { delete: "/api/automations/${nights.json.id}" }
+  - simulator: { appearance: "dark", content_size: "large" }

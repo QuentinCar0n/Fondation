@@ -137,7 +137,11 @@ public sealed class AppDriver : IDisposable
     /// <summary>A real click: UI Automation reaches a button the title bar would keep the mouse from.</summary>
     public void MouseClick(string id)
     {
-        Mouse.Click(Find(id).GetClickablePoint());
+        // What still travels to its place (the composer, from the home to a thread) is not where it says a moment later.
+        var e = Find(id);
+        var before = e.BoundingRectangle;
+        Until($"{id} at rest", () => { Thread.Sleep(80); var now = e.BoundingRectangle; var still = now == before; before = now; return still; });
+        Mouse.Click(e.GetClickablePoint());
         Thread.Sleep(300);
     }
 

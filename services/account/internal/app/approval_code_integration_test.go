@@ -63,6 +63,8 @@ func TestLinkByThirteenCharacters(t *testing.T) {
 	loose := url.PathEscape(strings.ToLower(strings.ReplaceAll(long, "-", " ")))
 	if st, info := e.do("GET", "/v1/host-links/"+loose, bearer(sess), nil); st != 200 || info["id"] != certs.HostID(h.pub) {
 		t.Fatalf("loose lookup: %d %v", st, info)
+	} else if info["online"] != false { // the apps read this field in every machine they receive
+		t.Fatalf("online: %v", info["online"])
 	}
 	if st, b := approveLink(e, sess, root, h, long); st != 200 {
 		t.Fatalf("approve: %d %v", st, b)

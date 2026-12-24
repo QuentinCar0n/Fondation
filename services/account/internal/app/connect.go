@@ -224,7 +224,7 @@ func (s *Server) getHostLink(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": l.HostID, "name": l.Name, "os": l.OS, "arch": l.Arch, "version": l.Version,
 		"noise_pub": b64(l.Noise), "sign_pub": b64(l.Sign), "code": certs.ApprovalCode(l.Sign, l.Noise), "code_v2": certs.ApprovalCodeV2(l.Sign, l.Noise), "requested_ip": l.IP,
-		"created_at": l.Created, "expires_at": l.Expires, "host_limit": s.cfg.HostLimit(), "hosts_used": used,
+		"online": false, "created_at": l.Created, "expires_at": l.Expires, "host_limit": s.cfg.HostLimit(), "hosts_used": used,
 	})
 }
 

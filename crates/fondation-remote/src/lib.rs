@@ -54,6 +54,7 @@ pub(crate) mod main_chat;
 pub(crate) mod managed_policy;
 pub(crate) mod mcp_bridge;
 pub(crate) mod mcp_oauth;
+pub(crate) mod mcp_servers;
 mod mcp_tools_attachments;
 mod mcp_tools_issues;
 mod mcp_tools_prs;
@@ -173,11 +174,11 @@ use fondation_git::GitError;
 use fondation_protocol::{
     AssetRef, AuthScope, CommandEnvelope, CommandReceipt, ContentSearchMatch, DeviceInfo,
     DiagnosticsReport, EnvironmentDescriptor, FileContent, FileEntry, FramePayload, GitBranchRef,
-    GitCommitInfo, GitStatusInfo, InteractionMode, IssueSummary, McpServerConfig,
-    OrchestrationCommand, OutboxEffect, PROTOCOL_VERSION, PreviewTabInfo, ProviderInstanceConfig,
-    ProviderInstanceStatus, PullRequestDetail, PullRequestSummary, ReviewComment, ScheduledTask,
-    SearchHit, ServerSettings, ShellSnapshot, TerminalSnapshot, ThreadSummary, TimelinePage,
-    TurnItem, TurnItemKind, WireFrame, WorktreeInfo,
+    GitCommitInfo, GitStatusInfo, InteractionMode, IssueSummary, OrchestrationCommand,
+    OutboxEffect, PROTOCOL_VERSION, PreviewTabInfo, ProviderInstanceConfig, ProviderInstanceStatus,
+    PullRequestDetail, PullRequestSummary, ReviewComment, ScheduledTask, SearchHit, ServerSettings,
+    ShellSnapshot, TerminalSnapshot, ThreadSummary, TimelinePage, TurnItem, TurnItemKind,
+    WireFrame, WorktreeInfo,
 };
 use fondation_providers::{ProviderEvent, ProviderRegistry, TurnRequest, default_acp_registry};
 use fondation_store::FondationStore;
@@ -1597,9 +1598,12 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/import/settings/undo", post(api_import_settings_undo))
         .route(
             "/api/mcp-servers",
-            get(api_list_mcp_servers).post(api_upsert_mcp_server),
+            get(mcp_servers::api_list).post(mcp_servers::api_save),
         )
-        .route("/api/mcp-servers/{name}", delete(api_delete_mcp_server))
+        .route(
+            "/api/mcp-servers/{name}",
+            delete(mcp_servers::api_delete).put(mcp_servers::api_replace),
+        )
         .route(
             "/api/schedules",
             get(api_list_schedules).post(api_upsert_schedule),
@@ -3226,48 +3230,6 @@ async fn api_put_settings(
     coordinator::apply_limits(&s);
     coordinator::release_waiting(&rt);
     Ok(Json(s))
-}
-
-async fn api_list_mcp_servers(
-    State(rt): State<Arc<FondationRuntime>>,
-) -> Result<Json<Vec<McpServerConfig>>, (StatusCode, String)> {
-    rt.store
-        .list_mcp_servers()
-        .map(|v| Json(v.iter().map(McpServerConfig::redacted).collect()))
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
-}
-
-async fn api_upsert_mcp_server(
-    State(rt): State<Arc<FondationRuntime>>,
-    Json(mut cfg): Json<McpServerConfig>,
-) -> Result<Json<Value>, (StatusCode, String)> {
-    if let Some(stored) = rt
-        .store
-        .list_mcp_servers()
-        .unwrap_or_default()
-        .into_iter()
-        .find(|s| s.name == cfg.name)
-    {
-        cfg.keep_secrets_from(&stored);
-    }
-    rt.store
-        .upsert_mcp_server(&cfg, now_ms())
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "saved": cfg.name })))
-}
-
-async fn api_delete_mcp_server(
-    State(rt): State<Arc<FondationRuntime>>,
-    AxumPath(name): AxumPath<String>,
-) -> Result<Json<Value>, (StatusCode, String)> {
-    mcp_oauth::shared(rt.store.data_dir())
-        .sign_out(&name)
-        .await
-        .ok();
-    rt.store
-        .delete_mcp_server(&name)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "deleted": name })))
 }
 
 async fn api_list_schedules(

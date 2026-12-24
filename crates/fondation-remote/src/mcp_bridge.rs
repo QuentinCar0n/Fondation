@@ -695,21 +695,9 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 Ok(serde_json::to_value(servers).unwrap_or_default())
             }
             "fondation_mcp_server_update" => {
-                let mut cfg: McpServerConfig =
+                let cfg: McpServerConfig =
                     serde_json::from_value(args).map_err(|e| e.to_string())?;
-                if let Some(stored) = rt
-                    .store
-                    .list_mcp_servers()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .find(|s| s.name == cfg.name)
-                {
-                    cfg.keep_secrets_from(&stored);
-                }
-                rt.store
-                    .upsert_mcp_server(&cfg, now_ms())
-                    .map_err(|e| e.to_string())?;
-                Ok(json!({ "saved": cfg.name }))
+                crate::mcp_servers::save(rt, cfg).map_err(|e| e.to_string())
             }
             "fondation_environment_links" => {
                 let peers = rt.store.list_peer_links().map_err(|e| e.to_string())?;

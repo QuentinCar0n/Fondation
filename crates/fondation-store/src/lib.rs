@@ -1,6 +1,7 @@
 mod accounts;
 pub mod ext_schema;
 mod kv_list;
+mod mcp_servers;
 pub mod migrations;
 pub mod queue_ops;
 mod read_pool;
@@ -12,6 +13,7 @@ mod thread_kv;
 
 pub use accounts::AccountRow;
 pub use kv_list::KvList;
+pub use mcp_servers::McpRename;
 use state_cache::StateDelta;
 pub(crate) use state_index::migrate_state_index;
 use state_index::{absorb_state_item, item_state_kind, load_thread_runs, record_thread_run};
@@ -26,9 +28,9 @@ use std::time::{Duration, Instant};
 
 use fondation_orchestrator::{Decision, OrchestratorState};
 use fondation_protocol::{
-    CommandReceipt, DomainEvent, EnvironmentDescriptor, McpServerConfig, OutboxEffect, PeerLink,
-    Project, ProviderInstanceConfig, QueuedTurn, ReviewComment, ScheduledTask, SearchHit,
-    ServerSettings, ShellSnapshot, ThreadSummary, TimelinePage, TurnItem, TurnItemKind,
+    CommandReceipt, DomainEvent, EnvironmentDescriptor, OutboxEffect, PeerLink, Project,
+    ProviderInstanceConfig, QueuedTurn, ReviewComment, ScheduledTask, SearchHit, ServerSettings,
+    ShellSnapshot, ThreadSummary, TimelinePage, TurnItem, TurnItemKind,
 };
 use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -1845,32 +1847,6 @@ impl FondationStore {
             "DELETE FROM provider_configs WHERE instance_id = ?1",
             params![instance_id],
         )?;
-        Ok(())
-    }
-
-    pub fn list_mcp_servers(&self) -> Result<Vec<McpServerConfig>, StoreError> {
-        let conn = self.readers.get()?;
-        let mut stmt = conn.prepare("SELECT json FROM mcp_servers ORDER BY name ASC")?;
-        let mut out = Vec::new();
-        for r in stmt.query_map([], |r| r.get::<_, String>(0))? {
-            out.extend(decode_json_row("mcp_servers", &r?));
-        }
-        Ok(out)
-    }
-
-    pub fn upsert_mcp_server(&self, cfg: &McpServerConfig, now_ms: i64) -> Result<(), StoreError> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "INSERT INTO mcp_servers(name, json, updated_at) VALUES(?1, ?2, ?3)
-             ON CONFLICT(name) DO UPDATE SET json=excluded.json, updated_at=excluded.updated_at",
-            params![cfg.name, serde_json::to_string(cfg)?, now_ms],
-        )?;
-        Ok(())
-    }
-
-    pub fn delete_mcp_server(&self, name: &str) -> Result<(), StoreError> {
-        let conn = self.conn.lock();
-        conn.execute("DELETE FROM mcp_servers WHERE name = ?1", params![name])?;
         Ok(())
     }
 

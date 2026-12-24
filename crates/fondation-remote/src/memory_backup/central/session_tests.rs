@@ -100,3 +100,15 @@ async fn a_turn_that_never_started_received_nothing() {
     inject::turn_not_started(tid);
     assert!(inject::for_turn(&rt, tid, ASK, false).is_some());
 }
+
+#[tokio::test]
+async fn a_command_goes_first_and_the_memories_wait_for_the_next_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    let tid = "thr_command";
+    thread(&rt, dir.path(), "prj_a", tid);
+    let m = NewMemory::new("user", Kind::Semantic, "Always answer in French.").pinned(true);
+    shared(&rt).unwrap().write(m).unwrap();
+    assert!(inject::for_turn(&rt, tid, "/release 1.2", true).is_none());
+    assert!(inject::for_turn(&rt, tid, "and now?", false).is_some());
+}

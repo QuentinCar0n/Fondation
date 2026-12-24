@@ -71,7 +71,7 @@ fn a_bullet_keeps_all_its_lines_and_a_list_keeps_its_heading_line() {
 #[tokio::test]
 async fn a_whole_claude_file_is_kept_and_a_long_one_is_split() {
     let p = Place::new();
-    let folder = import::claude_folder(&p.proj("").to_string_lossy().trim_end_matches('/'));
+    let folder = import::claude_folder(p.proj("").to_string_lossy().trim_end_matches('/'));
     claude_file(
         &p.home(),
         &folder,

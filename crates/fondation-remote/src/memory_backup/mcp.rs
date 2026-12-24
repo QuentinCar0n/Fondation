@@ -62,7 +62,7 @@ fn backup_tool_list() -> Value {
         },
         {
             "name": "memory_note",
-            "description": "Save a durable note (a decision, a fact about the user's setup) in notes/ of the memory repository. Never put secrets in a note: they are masked anyway.",
+            "description": "Save the summary of a session in notes/ of the memory repository. Other agents find it with memory_search only: a fact, a decision or a preference goes to memory_remember. Never put secrets in a note: they are masked anyway.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

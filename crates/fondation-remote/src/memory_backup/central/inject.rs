@@ -150,6 +150,10 @@ pub fn for_turn(
     if fresh_session {
         session_lost(thread_id);
     }
+    // Claude Code runs a command only at the very start of a message.
+    if text.trim_start().starts_with('/') {
+        return None;
+    }
     let c = shared(rt)?;
     let cfg = c.config();
     if !cfg.inject {

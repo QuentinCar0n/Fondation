@@ -34,7 +34,7 @@ pub fn note(rt: &Arc<FondationRuntime>) -> String {
         "memory_remember saves one durable fact with a short subject, only when the user asks you to remember it"
     };
     format!(
-        "Fondation memory, shared by every agent and provider: {read}{save}, memory_forget marks a wrong one. With a conversation backup, memory_search, memory_get and memory_recent search past conversations and memory_note saves a note. Never store secrets or health information."
+        "Fondation memory, shared by every agent and provider: {read}{save}, memory_forget marks a wrong one. With a conversation backup, memory_search, memory_get and memory_recent search past conversations and memory_note saves the summary of a session. Never store secrets or health information."
     )
 }
 

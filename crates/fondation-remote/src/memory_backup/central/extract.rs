@@ -189,6 +189,7 @@ fn target_for(rt: &Arc<FondationRuntime>, thread_id: &str) -> Option<Target> {
 }
 
 /// The last run's user message and final answer, or `None` when the turn must not be read.
+#[cfg(test)]
 pub fn last_turn(items: &[TurnItem]) -> Option<(String, String)> {
     let run = &items.last()?.run_id;
     let turn: Vec<&TurnItem> = items.iter().filter(|i| i.run_id == *run).collect();

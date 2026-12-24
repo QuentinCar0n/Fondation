@@ -56,6 +56,7 @@ final class MobileScreensUploadQueue {
     @ObservationIgnored private var justShown = false
     private let showDelay: Duration
     private let minVisible: Duration
+    @ObservationIgnored private let audio: W4RawAudio
 
     private static var byDraft: [String: MobileScreensUploadQueue] = [:]
     /// The composer on screen: its draft, and which one it is (one rebuilt in place shows before the old one goes).
@@ -69,8 +70,9 @@ final class MobileScreensUploadQueue {
         return queue
     }
 
-    init(draft: String, showDelay: Duration = .milliseconds(400), minVisible: Duration = .milliseconds(500)) {
+    init(draft: String, showDelay: Duration = .milliseconds(400), minVisible: Duration = .milliseconds(500), audio: W4RawAudio = .shared) {
         self.draft = draft
+        self.audio = audio
         self.showDelay = showDelay
         self.minVisible = minVisible
         files = Self.kept(draft)
@@ -164,7 +166,7 @@ final class MobileScreensUploadQueue {
             ready.append(ref)
         }
         if !ready.isEmpty { keep(Self.kept(draft) + ready) }
-        for name in names { W4RawAudio.shared.done(name) } // the draft has it: the file of a recording can go (#18)
+        for name in names { audio.done(name) } // the draft has it: the file of a recording can go (#18)
         leave()
     }
 
@@ -172,7 +174,7 @@ final class MobileScreensUploadQueue {
         // Retirée pendant l'envoi : la pièce n'entre pas dans le brouillon.
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         if (Self.kept(draft) + items.compactMap(\.ref)).contains(where: { $0.isSameFile(as: ref) }) {
-            W4RawAudio.shared.done(items[i].filename)
+            audio.done(items[i].filename)
             items.remove(at: i) // added twice: one file for the daemon, so one chip (#25)
         } else {
             MobileAttachmentMedia.shared.promote(upload: id, ref: ref, data: items[i].data)
@@ -194,7 +196,7 @@ final class MobileScreensUploadQueue {
     }
 
     func remove(_ asset: AssetRef) {
-        for i in items where i.ref == asset { W4RawAudio.shared.done(i.filename) }
+        for i in items where i.ref == asset { audio.done(i.filename) }
         items.removeAll { $0.ref == asset }
         keep(files.filter { $0 != asset })
         settle()
@@ -244,7 +246,7 @@ final class MobileScreensUploadQueue {
     @discardableResult
     func move(to other: MobileScreensUploadQueue) -> String? {
         guard other !== self else { return nil }
-        W4RawAudio.shared.move(from: draft, to: other.draft)
+        audio.move(from: draft, to: other.draft)
         release()
         let words = other.release()
         other.items += items

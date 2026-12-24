@@ -58,12 +58,16 @@ final class MobileThreadAComposerState {
         return providerId?.split(separator: "-").first.map(String.init)
     }
 
-    func sendFeedback(store: FondationStoreViewModel, threadId: String, command: String, reason: String) {
+    /// Called as the field empties. When it does not reach the provider, the command comes back to its draft,
+    /// before what was typed since, with the audio of its dictations (#18).
+    @discardableResult
+    func sendFeedback(store: FondationStoreViewModel, threadId: String, command: String, reason: String) -> Task<Void, Never> {
         let vendor = Self.vendor(for: store.selectedThread?.providerInstanceId, providers: store.providers)
         var sub = MobileThreadAFeedbackSubmission(command: command, vendor: vendor, status: .uploading)
         feedback[threadId, default: []].append(sub)
         let id = sub.id
-        Task { @MainActor in
+        let takes = DictationDraftTakes.shared.setAside(threadId)
+        return Task { @MainActor in
             var req = URLRequest(url: store.baseURL.appendingPathComponent("api/threads/\(threadId)/provider-feedback"))
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -71,14 +75,18 @@ final class MobileThreadAComposerState {
             let result = try? await DaemonClient.shared.data(for: req)
             let code = (result?.1 as? HTTPURLResponse)?.statusCode ?? 0
             let body = result?.0 ?? Data()
+            var sent = false
             if code == 200, let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
                let fid = j["feedback_id"] as? String {
                 sub.vendor = (j["vendor"] as? String) ?? vendor
                 sub.status = .sent(fid)
+                sent = true
             } else {
                 let msg = String(data: body, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 sub.status = .failed(msg.isEmpty ? "The request failed." : msg)
+                MessageOutbox.shared.reject(threadId, RejectedMessage(text: command, reason: "")) // the notice says why
             }
+            DictationDraftTakes.shared.settle(takes, delivered: sent, backTo: threadId)
             if let i = feedback[threadId]?.firstIndex(where: { $0.id == id }) { feedback[threadId]?[i] = sub }
         }
     }

@@ -817,6 +817,15 @@ struct MobileEmbeddedChrome: ViewModifier {
                                 // the folder's corners off and the icon read as a broken rectangle.
                                 Button(action: onFiles) { MobileThreadToolbarGlyph(symbol: filesActive ? "folder.fill" : "folder").mobileZoomSource(.preview("panel"), cornerRadius: 8) } // [motion]
                                     .accessibilityLabel(filesActive ? "Close files" : "Open files")
+                                // The rest of the iPhone's menu, Coordinator Mode first (#12).
+                                if menuTop != nil || menuBottom != nil {
+                                    Menu {
+                                        if let menuTop { Section { menuTop } }
+                                        if let menuBottom { Section { menuBottom } }
+                                    } label: { MobileThreadToolbarGlyph(symbol: "ellipsis") }
+                                        .accessibilityLabel("Chat actions")
+                                        .accessibilityIdentifier("fd.thread.menu") // E2E contract
+                                }
                             }
                         } else {
                             // iPhone: one "more" menu (Files, Terminal, Git) in place of the three-icon capsule,

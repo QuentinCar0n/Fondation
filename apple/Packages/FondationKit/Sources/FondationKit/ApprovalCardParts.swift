@@ -182,6 +182,10 @@ struct ApprovalCardSurface: ViewModifier {
     var padding = ApprovalMetrics.padding
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.displayScale) private var displayScale
+
+    /// One pixel at least: on a 1x screen a thinner line has no left and no top edge.
+    private var lineWidth: CGFloat { contrast == .increased ? 1 : max(0.5, 1 / displayScale) }
 
     private var fill: Color {
         if FondationThemeStore.shared.palette(scheme) != nil { return FStyle.cardBg(scheme) }
@@ -200,6 +204,6 @@ struct ApprovalCardSurface: ViewModifier {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(fill, in: shape)
-            .overlay(shape.strokeBorder(stroke, lineWidth: contrast == .increased ? 1 : 0.5))
+            .overlay(shape.strokeBorder(stroke, lineWidth: lineWidth))
     }
 }

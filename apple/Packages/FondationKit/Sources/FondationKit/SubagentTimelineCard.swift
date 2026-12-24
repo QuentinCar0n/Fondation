@@ -29,6 +29,8 @@ struct SubagentTimelineCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Subagent, \(card.title)")
+        // The label replaces the words of the row, so the state is said here, without the running clock.
+        .accessibilityValue(AgentRunText.status(card.state, startedAt: nil, endedAt: nil, now: Date(), note: card.note))
         // [ios-parity2] Thread-work-log: agent row, long press to copy.
         .accessibilityHint(item.kind.childThreadId != nil ? "Opens this agent's chat. Long press for more." : "Long press to copy.")
         // Long press or right click: Stop, Retry, "Open as Chat" (#12) and Copy.

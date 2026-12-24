@@ -12,7 +12,7 @@ steps:
   - daemon: { post: "/api/bots/${relay.json.id}/inbox", body: { body: "/echo turn 1" } }
   - sleep: 2000
   - daemon: { get: "/api/bots/${relay.json.id}", as: bot }
-  - let: { thread: "vars.bot.json.homeThreadId" }
+  - let: { thread: "vars.bot.json.bot.homeThreadId" }
   - daemon: { settle: true }
   - daemon: { seed_turns: 14 }
   - ios: { launch: ["-FONDATION_SCREEN", "bot:${relay.json.id}/conversation", "-fondation.mobile.colorScheme", "system"] }
@@ -32,8 +32,11 @@ steps:
   - sleep: 1500
   - ios: { same_place: read }
   - ios: { screenshot: "RC1-after" }
-  - ios: { swipe: "up" }
-  - ios: { swipe: "up" }
+  # The list still follows the finger after the cut, and the button leads to the answer.
+  - ios: { swipe: "down" }
+  - ios: { screenshot: "RC1-scroll" }
+  - ios: { tap: "fd.thread.newMessages" }
+  - sleep: 1500
   - ios: { visible: "written during the cut", timeout_ms: 5000 }
   - ios: { screenshot: "RC1-end" }
 teardown:

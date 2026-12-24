@@ -180,7 +180,8 @@ public struct AppNotice: Codable, Equatable, Identifiable, Sendable {
 
 /// Stable ids, so a source and the other surfaces agree on which notice is which.
 public enum AppNoticeID {
-    public static func accountDevice(_ deviceId: String) -> String { "device:\(deviceId)" }
+    /// `code`: the one the notice shows. A device whose keys changed is another request.
+    public static func accountDevice(_ deviceId: String, code: String) -> String { "device:\(deviceId):\(code)" }
     public static func pairRequest(_ requestId: String) -> String { "pair:\(requestId)" }
     public static func remoteDesktop(_ requestId: String) -> String { "desktop:\(requestId)" }
     public static func connection(_ machine: String) -> String { "connection:\(machine)" }

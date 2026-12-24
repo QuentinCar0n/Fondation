@@ -133,6 +133,7 @@ public struct AppNoticeCard: View {
                             .textFont(12.5)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel(ApprovalCode.spoken(in: notice.body))
                     }
                     if let error = center.answerErrors[notice.id] {
                         Text(error).textFont(12).foregroundStyle(.red)

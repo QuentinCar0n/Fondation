@@ -30,7 +30,7 @@ import Testing
         #expect(list[0].isCurrent && list[0].symbol == "iphone")
         #expect(list[1].symbol == "server.rack" && list[1].device == nil)
         #expect(list[2].host?.id == "h1" && list[2].device?.id == "d1" && list[2].symbol == "laptopcomputer")
-        #expect(list[3].isPending && list[3].detail(phase: nil).hasPrefix("Waiting for approval"))
+        #expect(list[3].isPending && list[3].detail(phase: nil) == ApprovalCandidate.Problem.missingKeys.text)
         #expect(list[1].detail(phase: nil).hasPrefix("Offline · Linked"))
         #expect(list[2].detail(phase: .online).hasPrefix("Connected · Linked"))
     }

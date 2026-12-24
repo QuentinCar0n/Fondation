@@ -43,21 +43,13 @@ public enum AccountCerts {
         Data("fondation-pop/1\n\(purpose)\n\(id)\n\(AccountB64.encode(nonce))".utf8)
     }
 
-    /// Format: first 40 bits of a SHA-256, Crockford base32, "XXXX-XXXX".
+    /// The code a person compares before an approval: 65 bits of a SHA-256 over both public keys.
     public static func approvalCode(signPub: Data, noisePub: Data) -> String {
-        var h = SHA256()
-        h.update(data: Data("fondation-code/1".utf8))
-        h.update(data: signPub)
-        h.update(data: noisePub)
-        let s = Array(h.finalize())
-        let v = (UInt64(s[0]) << 32) | (UInt64(s[1]) << 24) | (UInt64(s[2]) << 16) | (UInt64(s[3]) << 8) | UInt64(s[4])
-        let alphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
-        var out = ""
-        for i in stride(from: 7, through: 0, by: -1) {
-            out.append(alphabet[Int((v >> (UInt64(i) * 5)) & 31)])
-            if i == 4 { out.append("-") }
-        }
-        return out
+        ApprovalCode.text(hash: codeHash("fondation-code/2", signPub: signPub, noisePub: noisePub), count: ApprovalCode.length)
+    }
+
+    static func codeHash(_ label: String, signPub: Data, noisePub: Data) -> Data {
+        sha256(Data(label.utf8) + signPub + noisePub)
     }
 
     public static func verify(signPub: Data, message: Data, signature: Data) -> Bool {

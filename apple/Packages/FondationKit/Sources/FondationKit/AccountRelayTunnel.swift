@@ -29,7 +29,7 @@ import os
 public final class AccountRelayTunnel: @unchecked Sendable {
     public enum Phase: Equatable, Sendable {
         case idle, connecting, online
-        case approvalRequired(code: String, host: String)
+        case approvalRequired(host: String)
         case failed(String)
     }
 
@@ -563,10 +563,9 @@ public final class AccountRelayTunnel: @unchecked Sendable {
                 return
             }
             if hs.info["status"] as? String == "approval_required" {
-                let code = hs.info["code"] as? String ?? ""
                 let host = hs.info["host"] as? String ?? self.target.hostName
                 self.link = newLink
-                self.phase = .approvalRequired(code: code, host: host)
+                self.phase = .approvalRequired(host: host)
                 // Ask again every few seconds: the Mac may approve at any moment.
                 self.drop(gen, "Waiting for approval on \(host).", retryAfter: 5)
                 return

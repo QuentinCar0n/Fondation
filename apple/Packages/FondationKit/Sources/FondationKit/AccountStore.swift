@@ -97,6 +97,7 @@ public final class AccountStore {
     /// A recheck of the Keychain is running.
     public private(set) var rechecking = false
 
+    @ObservationIgnored private var approvals = ApprovalMemory()
     @ObservationIgnored private let secrets: any AccountSecretStore
     @ObservationIgnored private let snapshotFolder: URL?
     @ObservationIgnored private let autoRetry: Bool
@@ -216,6 +217,7 @@ public final class AccountStore {
     public var api: AccountAPI { AccountAPI(base: serviceURL) }
     public var isSignedIn: Bool { session != nil }
     public var isApproved: Bool { (profile?.device.status ?? session?.deviceStatus) == "approved" }
+    /// The code of this device's own keys, whatever the service answers.
     public var approvalCode: String { keys.approvalCode }
     public var pendingDevices: [AccountDeviceRecord] { devices.filter { $0.status == "pending" } }
     public var activeDevices: [AccountDeviceRecord] { devices.filter { $0.status == "approved" } }
@@ -480,6 +482,7 @@ public final class AccountStore {
         hosts = []
         hostRequests = []
         awaitingHosts = []
+        approvals = ApprovalMemory()
         avatarImage = nil
         avatarETag = nil
         avatarError = nil
@@ -634,6 +637,7 @@ public final class AccountStore {
             await syncAvatar(p)
             let devs = try JSONSerialization.jsonObject(with: try await authed("GET", "v1/devices")) as? [String: Any]
             devices = try api.decode([AccountDeviceRecord].self, JSONSerialization.data(withJSONObject: devs?["devices"] ?? []))
+            noteWaiting()
             await syncOwnDeviceName(p.device.id)
             // Cache the identity as soon as it is known: a device waiting for approval, or a
             // machines list that fails to load, must not leave the next launch without a name.
@@ -653,6 +657,7 @@ public final class AccountStore {
             pruneVerifiedHosts()
             saveSnapshot()
             hostRequests = try decodeList("requests", try await authed("GET", "v1/host-requests"))
+            noteWaiting()
             // Une machine ajoutée attend tant qu'elle n'est pas en ligne sur le relais.
             awaitingHosts.removeAll { a in hosts.contains { $0.id == a.id && $0.online } || hostRequests.contains { $0.id == a.id } }
         }
@@ -789,12 +794,31 @@ public final class AccountStore {
               let data = try? JSONSerialization.data(withJSONObject: obj["devices"] ?? []),
               let list = try? api.decode([AccountDeviceRecord].self, data) else { return }
         devices = list
+        noteWaiting()
     }
 
+    private func noteWaiting() {
+        for d in pendingDevices { approvals.note(d.candidate) }
+        for h in hostRequests { approvals.note(h.candidate) }
+    }
+
+    /// The keys to sign, or nil with `errorMessage` set: the request has no code, or its keys
+    /// changed since the person read the code.
+    private func keysToSign(read: Result<ApprovalCandidate, ApprovalCandidate.Problem>,
+                            latest: Result<ApprovalCandidate, ApprovalCandidate.Problem>?, changed: String) -> ApprovalCandidate? {
+        switch approvals.decide(read: read, latest: latest) {
+        case .sign(let c): return c
+        case .changed: errorMessage = changed
+        case .refused(let p): errorMessage = p.text
+        }
+        return nil
+    }
+
+    /// `d`: the record whose code was on screen.
     public func approve(_ d: AccountDeviceRecord) async {
-        guard let noise = AccountB64.decode(d.noisePub), let sign = AccountB64.decode(d.signPub),
-              AccountCerts.deviceID(signPub: sign) == d.id else { errorMessage = "This device's keys do not match. Deny it."; return }
-        let sig = keys.sign(AccountCerts.deviceCert(id: d.id, noise: noise, sign: sign, issuer: keys.deviceID))
+        guard let c = keysToSign(read: d.candidate, latest: devices.first { $0.id == d.id }?.candidate,
+                                 changed: ApprovalCode.deviceChanged) else { return }
+        let sig = keys.sign(AccountCerts.deviceCert(id: c.id, noise: c.noise, sign: c.sign, issuer: keys.deviceID))
         await run { _ = try await authed("POST", "v1/devices/\(d.id)/approve", body: ["cert_sig": AccountB64.encode(sig)]) }
         await reload()
     }
@@ -812,13 +836,9 @@ public final class AccountStore {
     }
 
     public func approveHostRequest(_ h: AccountHostRecord) async {
-        guard let noise = AccountB64.decode(h.noisePub), let sign = AccountB64.decode(h.signPub),
-              AccountCerts.hostID(signPub: sign) == h.id,
-              AccountCerts.approvalCode(signPub: sign, noisePub: noise) == h.code else {
-            errorMessage = "This request's key does not match. Reject it."
-            return
-        }
-        let sig = keys.sign(AccountCerts.hostCert(id: h.id, noise: noise, sign: sign, issuer: keys.deviceID))
+        guard let c = keysToSign(read: h.candidate, latest: hostRequests.first { $0.id == h.id }?.candidate,
+                                 changed: ApprovalCode.machineChanged) else { return }
+        let sig = keys.sign(AccountCerts.hostCert(id: c.id, noise: c.noise, sign: c.sign, issuer: keys.deviceID))
         if await attempt(failureTitle: "Could not add machine", fallback: "Try again in a moment.", {
             _ = try await authed("POST", "v1/host-requests/\(h.id)/approve", body: ["cert_sig": AccountB64.encode(sig)])
         }) {
@@ -884,16 +904,17 @@ public final class AccountStore {
     /// The machine waiting with a code shown by `fondationd connect link`. Its keys must hash to
     /// the code, as for a host request, so the service cannot swap in another machine.
     public func lookupLinkCode(_ raw: String) async -> AccountHostRecord? {
-        let code = raw.uppercased().filter { $0.isLetter || $0.isNumber }
-        guard code.count == 8 else { errorMessage = "Enter the 8-character code shown by `fondationd connect link`."; return nil }
-        let pretty = String(code.prefix(4)) + "-" + String(code.suffix(4))
+        let code: String
+        switch ApprovalCode.typed(raw) {
+        case .code(let c): code = c
+        case .short: errorMessage = ApprovalCode.olderMachine; return nil
+        case .incomplete: errorMessage = ApprovalCode.enterCode; return nil
+        }
         var found: AccountHostRecord?
         await run {
-            let h = try api.decode(AccountHostRecord.self, try await authed("GET", "v1/host-links/\(pretty)"))
-            guard let noise = AccountB64.decode(h.noisePub), let sign = AccountB64.decode(h.signPub),
-                  AccountCerts.hostID(signPub: sign) == h.id,
-                  AccountCerts.approvalCode(signPub: sign, noisePub: noise) == pretty else {
-                throw AccountAPIError(status: 0, code: "key_mismatch", message: "This machine's keys do not match the code. Do not link it.")
+            let h = try api.decode(AccountHostRecord.self, try await authed("GET", "v1/host-links/\(code)"))
+            guard h.approvalCode == code else {
+                throw AccountAPIError(status: 0, code: "key_mismatch", message: ApprovalCode.wrongMachine)
             }
             found = h
         }
@@ -901,11 +922,14 @@ public final class AccountStore {
     }
 
     /// Signs the machine's certificate and adds it to the account in one of its host spaces.
-    public func approveLinkCode(_ h: AccountHostRecord) async -> Bool {
-        guard let noise = AccountB64.decode(h.noisePub), let sign = AccountB64.decode(h.signPub),
-              let me = session?.deviceID else { return false }
-        let code = h.code
-        let sig = keys.sign(AccountCerts.hostCert(id: h.id, noise: noise, sign: sign, issuer: me))
+    /// `typed`: what the person typed. The machine's keys must still give that code.
+    public func approveLinkCode(_ h: AccountHostRecord, typed: String) async -> Bool {
+        guard let me = session?.deviceID else { return false }
+        guard case .code(let code) = ApprovalCode.typed(typed), case .success(let c) = h.candidate, c.code == code else {
+            errorMessage = ApprovalCode.wrongMachine
+            return false
+        }
+        let sig = keys.sign(AccountCerts.hostCert(id: c.id, noise: c.noise, sign: c.sign, issuer: me))
         await run { _ = try await authed("POST", "v1/host-links/\(code)/approve", body: ["cert_sig": AccountB64.encode(sig)]) }
         let ok = errorMessage == nil
         if ok { connectNotice = "\(h.name) is linked. It connects to Fondation Connect within a few seconds." }
@@ -1013,6 +1037,7 @@ public final class AccountStore {
             var body = ident
             body.removeValue(forKey: "host_id")
             body.removeValue(forKey: "code")
+            body.removeValue(forKey: "code_v2")
             body["cert_sig"] = AccountB64.encode(keys.sign(AccountCerts.hostCert(id: hid, noise: noise, sign: sign, issuer: me)))
             let enrolled = try JSONSerialization.jsonObject(with: try await authed("POST", "v1/hosts/enroll", body: body)) as? [String: Any]
             guard let token = enrolled?["host_token"] as? String else { throw AccountAPIError(status: 0, code: "enroll", message: "The machine could not be added.") }

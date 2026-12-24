@@ -248,6 +248,7 @@ struct NoticeRequestRow: View {
                     if !notice.body.isEmpty {
                         Text(notice.body).font(.subheadline).foregroundStyle(FStyle.fgMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel(ApprovalCode.spoken(in: notice.body))
                     }
                     if let error = center.answerErrors[notice.id] {
                         Text(error).font(.subheadline).foregroundStyle(.red)

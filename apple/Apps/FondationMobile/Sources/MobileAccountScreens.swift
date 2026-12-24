@@ -26,7 +26,7 @@ enum MobileAccountPresentation {
         switch phase {
         case .online?: return "Connected · Relay online"
         case .connecting?: return "Available · Checking relay status..."
-        case .approvalRequired(let code, let host)?: return "Approve this device on \(host). It shows code \(code)."
+        case .approvalRequired(let host)?: return "Approve this device on \(host) if it shows code \(AccountStore.shared.approvalCode). If it shows a shorter code, update Fondation there."
         case .failed(let m)?: return m + " On \(h.name), check Settings > Fondation Connect or run `fondationd connect status`."
         default: return h.online ? "Available · Relay online" : "Relay is offline: other devices cannot reach this environment. On \(h.name), check Settings > Fondation Connect or run `fondationd connect status`. It stays on your Fondation Connect account and keeps its host space. Deregister it under Fondation Account → Registered servers to free it."
         }
@@ -217,10 +217,10 @@ struct MobileAccountWaiting: View {
 
     var body: some View {
         MSPage(spacing: 20) {
-            MSSection("Waiting for approval", footer: "Approve this iPhone on a device already signed in.",
+            MSSection("Waiting for approval", footer: "Approve this iPhone on a device already signed in. " + ApprovalCode.waitingHint,
                       info: "Open Settings > Fondation Connect on your Mac, or Fondation Account on another device, and approve this iPhone. It shows this code.") {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(account.approvalCode)
+                    ApprovalCodeText(account.approvalCode)
                         .textFont(28, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.fg)
                         .accessibilityIdentifier("account.approvalCode")
                 }
@@ -339,7 +339,7 @@ struct MobileAccountProfile: View {
                                         connect: { h in MobileAccountConnect.connect(h, store: store) },
                                         approve: { d in
                                             // [notices] Through the notice center: banner, bell and notification follow.
-                                            Task { await NoticeCenter.shared.answer(AppNoticeID.accountDevice(d.id), action: AppNoticeAction.approve.id) { await account.approve(d) } }
+                                            Task { await NoticeCenter.shared.answer(d.approvalNoticeID, action: AppNoticeAction.approve.id) { await account.approve(d) } }
                                         },
                                         deregister: { deregistering = $0 },
                                         revoke: { revoking = $0 })
@@ -443,12 +443,18 @@ struct MobileAccountMachineRow: View {
                 }
                 let detail = machine.detail(phase: phase)
                 if !detail.isEmpty {
-                    Text(detail).textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+                    Text(detail).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                        .lineLimit(machine.isPending ? nil : 1)
+                }
+                if machine.isPending, let code = machine.device?.approvalCode {
+                    ApprovalCodeText(code).textFont(16, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.fg)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let d = machine.device, machine.isPending {
-                Button(ApprovalVerb.allow.title()) { approve(d) }.textFont(15, weight: .medium)
+                if d.approvalCode != nil {
+                    Button(ApprovalVerb.allow.title()) { approve(d) }.textFont(15, weight: .medium)
+                }
             } else if hasActions {
                 Menu {
                     if let h = machine.host {
@@ -490,22 +496,31 @@ struct MobileAccountLinkSheet: View {
                 if let h = candidate {
                     MSSection {
                         MSRowLayout(icon: AccountMachine(host: h, device: nil).symbol, label: h.name,
-                                    description: "\(h.os) \(h.arch) · Fondation \(h.version)" + (h.requestedIP.map { " · \($0)" } ?? ""),
-                                    detail: h.code)
+                                    description: "\(h.os) \(h.arch) · Fondation \(h.version)" + (h.requestedIP.map { " · \($0)" } ?? ""))
+                        if let shown = h.approvalCode {
+                            ApprovalCodeText(shown).textFont(22, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.fg)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16).padding(.bottom, 12)
+                        }
                     }
                     MSTextButton(label: "Link \(h.name)", disabled: account.busy || account.hostSpacesLeft == 0, fullWidth: true) {
-                        Task { if await account.approveLinkCode(h) { dismiss() } }
+                        Task { if await account.approveLinkCode(h, typed: code) { dismiss() } }
                     }
                     .msCard()
                 } else {
                     MSSection {
-                        TextField("XXXX-XXXX", text: $code)
+                        // Vertical: a long code goes to a second line instead of out of the field.
+                        TextField(ApprovalCode.placeholder, text: $code, axis: .vertical)
                             .textFont(22, weight: .medium, design: .monospaced)
                             .multilineTextAlignment(.center)
                             .textInputAutocapitalization(.characters).autocorrectionDisabled()
                             .focused($focused)
                             .submitLabel(.search)
-                            .onSubmit(find)
+                            .onChange(of: code) { _, now in
+                                guard now.contains("\n") else { return }
+                                code = now.replacingOccurrences(of: "\n", with: "")
+                                find()
+                            }
                             .padding(.vertical, 14)
                             .accessibilityLabel("Link code")
                     }
@@ -540,7 +555,6 @@ struct MobileAccountHostRequests: View {
                     if i > 0 { MSSeparator() }
                     VStack(alignment: .leading, spacing: 6) {
                         Text(h.name).textFont(MSType.body).foregroundStyle(MStyle.fg)
-                        Text(h.code).textFont(22, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.muted)
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
                             Text("Waiting for the machine to connect").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
@@ -557,12 +571,15 @@ struct MobileAccountHostRequests: View {
                         Text("Reported: \(h.os) \(h.arch), Fondation \(h.version)").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         if let ip = h.requestedIP { Text("Seen from \(ip)").textFont(MSType.footnote).foregroundStyle(MStyle.muted) }
                         Text("Requested \(h.createdAt.formatted(.relative(presentation: .named)))").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
-                        Text(h.code).textFont(22, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.fg)
-                        Text("Add it only if the machine shows this code.").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                        if let code = h.approvalCode {
+                            ApprovalCodeText(code).textFont(22, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.fg)
+                        }
+                        Text(h.approvalProblem ?? ApprovalCode.machineHint).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         HStack {
                             Button("Reject") { Task { await account.rejectHostRequest(h) } }.foregroundStyle(MStyle.danger)
                             Spacer()
                             Button("Add machine") { Task { await account.approveHostRequest(h) } }.fontWeight(.semibold)
+                                .disabled(h.approvalCode == nil)
                         }
                         .textFont(16)
                         .padding(.top, 4)
@@ -690,13 +707,15 @@ struct MobileAccountEnvironmentsSection: View {
                 }
                 ForEach(Array(account.hosts.enumerated()), id: \.element.id) { i, h in
                     if i > 0 { MSSeparator(icon: true) }
+                    let status = MobileAccountPresentation.hostStatus(h, phase: account.tunnelPhases[h.id])
                     Button { MobileAccountConnect.connect(h, store: store) } label: {
-                        MSRowLayout(icon: "globe", label: h.name, description: MobileAccountPresentation.hostStatus(h, phase: account.tunnelPhases[h.id])) {
+                        MSRowLayout(icon: "globe", label: h.name, description: status) {
                             if account.tunnelPhases[h.id] == .online { Image(systemName: "checkmark").foregroundStyle(MStyle.emerald) }
                         }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(MSPressStyle())
+                    .accessibilityLabel("\(h.name), \(ApprovalCode.spoken(in: status))")
                     .accessibilityIdentifier("account.host.\(h.name)")
                     .overlay(alignment: .trailing) {
                         // CloudEnvironmentRows « Manage <environnement> » : fiche du compte.

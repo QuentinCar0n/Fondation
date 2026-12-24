@@ -34,9 +34,7 @@ private func hex(_ s: String) -> Data {
     payload = Data()
 }
 
-@Test func certificatesMatchTheServiceVectors() {
+@Test func identifiersMatchTheServiceVectors() {
     let sign = Data((0..<32).map { UInt8($0) })
-    let noise = Data((0..<32).map { UInt8(255 - $0) })
-    #expect(AccountCerts.approvalCode(signPub: sign, noisePub: noise) == "QYBE-BVNM")
     #expect(AccountCerts.deviceID(signPub: sign) == "dev_630dcd2966c4336691125448")
 }

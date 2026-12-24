@@ -125,9 +125,9 @@ struct AccountConnectSettingsPage: View {
             } else if !account.isSignedIn {
                 signIn
             } else if !account.isApproved {
-                SRow("Waiting for approval", "Approve this device on a device already signed in to your Fondation account. It shows code \(account.approvalCode).") {
+                SRow("Waiting for approval", "Approve this device on a device already signed in to your Fondation account. " + ApprovalCode.waitingHint) {
                     HStack(spacing: 8) {
-                        SMuted(account.approvalCode, mono: true)
+                        codeText(account.approvalCode)
                         SSmallButton("Refresh") { Task { await account.reload() } }
                         SSmallButton("Sign out") { Task { await account.signOut() } }
                     }
@@ -263,7 +263,7 @@ struct AccountConnectSettingsPage: View {
         switch connectState {
         case .unreadable: return "Could not read Fondation Connect link state. On \(host), check Settings > Fondation Connect or run `fondationd connect status`."
         case .unlinked: return ""
-        case .pending: return "Waiting for approval on one of your devices. It shows code \(daemon["code"] as? String ?? "")."
+        case .pending: return "Waiting for approval on one of your devices."
         case .revoked: return "It's no longer on your Fondation Connect account. Turn Fondation Connect on to add it again."
         case .outOfSync: return "Fondation Connect is out of sync: this environment and your account disagree, so other devices cannot reach it. Turn Fondation Connect on to repair it."
         case .off: return "Fondation Connect is off for this environment."
@@ -332,6 +332,13 @@ struct AccountConnectSettingsPage: View {
                 }), label: "Enable Fondation Connect")
                 .disabled(relayBusy)
             }
+            if connectState == .pending {
+                if let code = ApprovalCode.printed(daemon["code_v2"]) {
+                    SRow("Approval code", ApprovalCode.waitingHint) { codeText(code) }
+                } else {
+                    SRow("Approval code", "This Mac's server is an older version. Update Fondation to see the code.") { EmptyView() }
+                }
+            }
             if [.outOfSync, .unreachable, .revoked, .unreadable].contains(connectState) && daemon["host_id"] != nil {
                 SRow(connectState == .unreachable ? "Retry Fondation Connect" : "Repair Fondation Connect",
                      info: connectState == .unreachable ? "Reconnects this environment to the relay." : "Links this environment to your account again with a new certificate.") {
@@ -383,8 +390,12 @@ struct AccountConnectSettingsPage: View {
                 ForEach(account.hostRequests) { h in
                     SStackRow(h.name, "Reported: \(h.os) \(h.arch), Fondation \(h.version)" + (h.requestedIP.map { " · Seen from \($0)" } ?? "") + " · Requested \(h.createdAt.formatted(.relative(presentation: .named)))") {
                         HStack(spacing: 12) {
-                            Text(h.code).textFont(15, weight: .semibold, design: .monospaced).foregroundStyle(SettingsColors.strong(scheme))
-                            SMuted("Add it only if the machine shows this code.")
+                            if let code = h.approvalCode {
+                                codeText(code, size: 15)
+                                SMuted(ApprovalCode.machineHint)
+                            } else {
+                                SMuted(h.approvalProblem ?? "")
+                            }
                             Spacer()
                             SSmallButton("Reject", destructive: true) {
                                 guard !HelperEventGuard.ignoresCurrentEvent() else { return }
@@ -397,11 +408,17 @@ struct AccountConnectSettingsPage: View {
                                     await account.approveHostRequest(h)
                                 }
                             }
+                            .disabled(h.approvalCode == nil)
                         }
                     }
                 }
             }
         }
+    }
+
+    private func codeText(_ code: String, size: CGFloat = 13) -> some View {
+        ApprovalCodeText(code).textFont(size, weight: .semibold, design: .monospaced)
+            .foregroundStyle(SettingsColors.strong(scheme)).textSelection(.enabled)
     }
 
     // MARK: Machines (registered servers and app installs, merged)
@@ -465,20 +482,21 @@ struct AccountConnectSettingsPage: View {
     @ViewBuilder private func machineActions(_ m: AccountMachine) -> some View {
         if let d = m.device, m.isPending {
             HStack(spacing: 8) {
-                SMuted(d.approvalCode, mono: true)
+                if let code = d.approvalCode { codeText(code) }
                 // [notices] Answered through the notice center: banner, bell and notification follow.
                 SSmallButton(ApprovalVerb.notNow.title(), destructive: true) {
                     guard !HelperEventGuard.ignoresCurrentEvent() else { return }
-                    Task { await NoticeCenter.shared.answer(AppNoticeID.accountDevice(d.id), action: AppNoticeAction.deny.id) { await account.deny(d) } }
+                    Task { await NoticeCenter.shared.answer(d.approvalNoticeID, action: AppNoticeAction.deny.id) { await account.deny(d) } }
                 }
                 SSmallButton(ApprovalVerb.allow.title(), prominent: true) {
                     // Helper or remote desktop click: nothing. Otherwise Touch ID first (NoticeCenter.confirmOwner).
                     guard !HelperEventGuard.ignoresCurrentEvent() else { return }
                     Task {
-                        await NoticeCenter.shared.answer(AppNoticeID.accountDevice(d.id), action: AppNoticeAction.approve.id,
+                        await NoticeCenter.shared.answer(d.approvalNoticeID, action: AppNoticeAction.approve.id,
                                                          kind: .deviceApproval) { await account.approve(d) }
                     }
                 }
+                .disabled(d.approvalCode == nil)
             }
         } else {
             let canRevoke = m.device.map { !$0.isCurrent && $0.id != account.profile?.rootDeviceID } ?? false
@@ -649,11 +667,15 @@ struct MacAccountLinkSheet: View {
             if let h = candidate {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(h.name).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
-                    Text("\(h.os) \(h.arch) · Fondation \(h.version)" + (h.requestedIP.map { " · \($0)" } ?? "") + " · Code \(h.code)")
+                    Text("\(h.os) \(h.arch) · Fondation \(h.version)" + (h.requestedIP.map { " · \($0)" } ?? ""))
                         .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
+                    if let shown = h.approvalCode {
+                        ApprovalCodeText(shown).textFont(13, weight: .semibold, design: .monospaced)
+                            .foregroundStyle(SettingsColors.strong(scheme))
+                    }
                 }
             } else {
-                STextField(placeholder: "XXXX-XXXX", text: $code, width: nil, mono: true) { find() }
+                STextField(placeholder: ApprovalCode.placeholder, text: $code, width: nil, mono: true) { find() }
             }
             if let err = account.failureAlert?.message ?? account.errorMessage {
                 Text(err).settingsFont(12).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
@@ -666,7 +688,7 @@ struct MacAccountLinkSheet: View {
                         guard !HelperEventGuard.ignoresCurrentEvent() else { return }
                         Task {
                             guard await OwnerAuthentication.confirm(reason: "add \(h.name) to your Fondation account") else { return }
-                            if await account.approveLinkCode(h) { dismiss() }
+                            if await account.approveLinkCode(h, typed: code) { dismiss() }
                         }
                     }
                     .disabled(account.busy || account.hostSpacesLeft == 0)

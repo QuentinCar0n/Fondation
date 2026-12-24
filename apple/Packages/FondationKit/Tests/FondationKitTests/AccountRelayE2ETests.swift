@@ -104,10 +104,9 @@ import Testing
         // 3. The phone signs in: pending until the Mac approves it.
         var phoneSession = try await signIn(api, email, phone, "E2E iPhone", "ios", mailDir: mail)
         #expect(phoneSession.deviceStatus == "pending")
-        #expect(phoneSession.approvalCode == phone.approvalCode)
         let devs = try json(try await api.send("GET", "v1/devices", token: macSession.accessToken))["devices"] as! [[String: Any]]
         let pending = try #require(devs.first { $0["id"] as? String == phone.deviceID })
-        #expect(pending["approval_code"] as? String == phone.approvalCode)
+        #expect(pending["approval_code_v2"] as? String == phone.approvalCode)
         let cert = mac.sign(AccountCerts.deviceCert(id: phone.deviceID, noise: phone.noisePub, sign: phone.signPub, issuer: mac.deviceID))
         _ = try await api.send("POST", "v1/devices/\(phone.deviceID)/approve", body: ["cert_sig": AccountB64.encode(cert)], token: macSession.accessToken)
         phoneSession = try await api.refresh(phoneSession.refreshToken)

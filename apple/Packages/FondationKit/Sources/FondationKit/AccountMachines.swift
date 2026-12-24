@@ -35,7 +35,7 @@ public struct AccountMachine: Identifiable, Equatable, Sendable {
 
     /// Short secondary line: connection state of a host, then when it was linked or seen.
     public func detail(phase: AccountRelayTunnel.Phase?, now: Date = Date()) -> String {
-        if let d = device, d.status == "pending" { return "Waiting for approval · code \(d.approvalCode)" }
+        if let d = device, d.status == "pending" { return d.approvalProblem ?? "Waiting for approval" }
         var parts: [String] = []
         if let h = host {
             switch phase {

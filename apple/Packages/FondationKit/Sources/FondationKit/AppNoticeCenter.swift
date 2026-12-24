@@ -82,7 +82,7 @@ public extension NoticeCenter {
         answering.remove(id)
         if ok {
             resolve(notice: id, outcome: actionId)
-        } else if appBook.notice(id)?.state == .pending, actionId != AppNoticeAction.retry.id {
+        } else if appBook.notice(id)?.state == .pending, actionId != AppNoticeAction.retry.id, answerErrors[id] == nil {
             // Retry keeps the notice open until the condition clears: not a failure.
             answerErrors[id] = "That did not go through. Try again."
         }

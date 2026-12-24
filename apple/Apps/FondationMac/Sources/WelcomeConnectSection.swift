@@ -39,8 +39,12 @@ struct WelcomeConnectSection: View {
     @ViewBuilder private func signIn(_ a: AccountStore) -> some View {
         if a.isSignedIn {
             Text(a.isApproved ? "Sign in to the iPhone app with the same account to reach this Mac."
-                              : "Approve this Mac from a device already on your account, code \(a.approvalCode).")
+                              : "Approve this Mac from a device already on your account.")
                 .font(.callout).foregroundStyle(OnbColor.muted(scheme))
+            if !a.isApproved {
+                ApprovalCodeText(a.approvalCode).font(.title3.monospaced().weight(.semibold))
+                    .foregroundStyle(OnbColor.strong(scheme))
+            }
         } else {
             Text("Reach this Mac from anywhere. Use the same account in the iPhone app.")
                 .font(.body).foregroundStyle(OnbColor.strong(scheme))

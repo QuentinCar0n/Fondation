@@ -14,9 +14,9 @@ import Testing
         center.post(AppNotice(id: AppNoticeID.remoteDesktop("r1"), kind: .remoteDesktopConsent,
                               title: "Alex's iPhone wants to control this Mac",
                               body: "Through Fondation Connect. Screen, pointer and keyboard.", source: "Alex's iPhone"))
-        center.post(AppNotice(id: AppNoticeID.accountDevice("d1"), kind: .deviceApproval,
+        center.post(AppNotice(id: AppNoticeID.accountDevice("d1", code: "783A-MRRV-TGP8-1"), kind: .deviceApproval,
                               title: "iPad wants to join your Fondation account",
-                              body: "Approve only if it shows code 482-913.", source: "iPad"))
+                              body: "Approve only if it shows code 783A-MRRV-TGP8-1.", source: "iPad"))
         center.post(AppNotice(id: AppNoticeID.pairRequest("p1"), kind: .pairingRequest,
                               title: "Pixel 9 wants to connect to Studio", body: "Approve only if it shows code 120-554."))
         center.resolve(notice: AppNoticeID.pairRequest("p1"), outcome: AppNoticeAction.deny.id)

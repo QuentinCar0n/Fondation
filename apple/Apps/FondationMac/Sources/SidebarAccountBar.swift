@@ -97,7 +97,7 @@ struct SidebarAccountSummary {
         }
         if pending {
             s.detail = "Waiting for approval"
-            s.approvalCode = p?.device.approvalCode ?? account.session?.approvalCode
+            s.approvalCode = account.approvalCode
             s.presence = .pending
         } else {
             s.presence = account.errorMessage == nil && p != nil ? .online : .offline
@@ -571,7 +571,9 @@ struct SidebarAccountMenu: View {
                 }
                 HStack(spacing: 6) {
                     Circle().fill(statusColor).frame(width: 6, height: 6)
-                    Text(statusText).textFont(11).foregroundStyle(muted).lineLimit(1)
+                    Text(statusText).textFont(11).foregroundStyle(muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel(ApprovalCode.spoken(in: statusText))
                 }
                 .padding(.top, 2)
                 .help(summary.deviceName)
@@ -794,7 +796,7 @@ enum SidebarAccountBarSnapshots {
         pending.state = .pending
         pending.detail = "Waiting for approval"
         pending.presence = .pending
-        pending.approvalCode = "482-913"
+        pending.approvalCode = "783A-MRRV-TGP8-1"
         let signedOut = SidebarAccountSummary(state: .signedOut, name: "Sign in", detail: "Sync across your devices")
         var loadingProfile = SidebarAccountSummary(state: .signedIn, name: "Fondation account", detail: "Loading profile…")
         loadingProfile.profileLoading = true

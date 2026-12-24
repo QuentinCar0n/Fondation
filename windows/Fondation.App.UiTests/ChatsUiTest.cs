@@ -368,8 +368,8 @@ public sealed class ChatsUiTest(ITestOutputHelper output)
         app.Click("fd.projectIcon.save");
         AppDriver.Until("the sheet closed", () => !app.Shows("fd.projectIcon.save"));
         AppDriver.Shot("chats-33-icons-dark", app.Window);
+        // No click on the title bar here: the long title of the thread is under it, and opens its menu.
         app.SetMode("Light");
-        AppDriver.ToFront(app.Window);
         AppDriver.Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.F9);
         app.Find("fd.projectIcon.letters");
         AppDriver.Shot("chats-34-project-icon-light", app.Window);

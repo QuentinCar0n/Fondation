@@ -43,7 +43,7 @@ public sealed partial class QuitGuard(TimeProvider time, Func<string> mode, Acti
     public void KeyUp()
     {
         holding?.Cancel();
-        if (Hint is null) return;
+        if (Hint is null || ended) return;
         hiding?.Cancel();
         hiding = After(mode() == DoublePress ? TimeSpan.Zero : Linger, () => Hint = null);
     }
@@ -59,12 +59,22 @@ public sealed partial class QuitGuard(TimeProvider time, Func<string> mode, Acti
         hiding = After(MenuHint, () => Hint = null);
     }
 
+    /// <summary>The window is gone: a key that goes up later shows and hides nothing.</summary>
+    public void End()
+    {
+        ended = true;
+        holding?.Cancel();
+        hiding?.Cancel();
+    }
+
+    private bool ended;
+
     private CancellationTokenSource After(TimeSpan delay, Action act)
     {
         var stop = new CancellationTokenSource();
         _ = Task.Delay(delay, time, stop.Token).ContinueWith(_ =>
         {
-            void Go() { if (!stop.IsCancellationRequested) act(); }
+            void Go() { if (!stop.IsCancellationRequested && !ended) act(); }
             if (home is null) Go(); else home.Post(_ => Go(), null);
         }, CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         return stop;

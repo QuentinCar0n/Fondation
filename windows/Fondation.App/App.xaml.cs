@@ -54,6 +54,7 @@ public partial class App : Application
             // What runs after this point and throws ends the app with a code and without a word: it is written here.
             AppDomain.CurrentDomain.FirstChanceException += (_, e) => log.Write($"after the end: {e.Exception.GetType().Name} {e.Exception.Message} {new System.Diagnostics.StackTrace(1)}");
 #endif
+            services.Quit.End();
             services.Launch.End();
             services.CloseSurfaceWindows();
             session.Dispose();

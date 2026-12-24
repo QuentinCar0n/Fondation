@@ -42,18 +42,18 @@ pub struct DictationStart {
 pub trait DictationApp: Send + Sync {
     /// Opens the microphone, mono, and gives its sound to `Dictation::audio`, at once.
     /// `live`: also starts the recognition of the system, in this language with these words.
-    fn open(
+    fn open_microphone(
         &self,
         live: bool,
         locale: DictationLanguage,
         vocabulary: Vec<String>,
     ) -> DictationStart;
     /// Another try with the device of now, the live recognition goes on. `false`: it cannot.
-    fn reopen(&self) -> bool;
-    fn pause(&self);
-    fn resume(&self) -> bool;
-    /// Closes the microphone and keeps the app awake: the last segments are transcribed.
-    fn close(&self);
+    fn reopen_microphone(&self) -> bool;
+    fn pause_microphone(&self);
+    fn resume_microphone(&self) -> bool;
+    /// Keeps the app awake: the last segments are transcribed.
+    fn close_microphone(&self);
     /// The text is final: the sound goes back to the other apps.
     fn release(&self);
     /// Ends the live recognition: last `live_words`, then `live_finished`.
@@ -254,14 +254,14 @@ impl Inner {
         }
 
         let lease = Lease::take(&self.arbiter);
-        let opened = self.app.open(
+        let opened = self.app.open_microphone(
             speech_allowed,
             settings.language,
             settings.vocabulary.clone(),
         );
         let deaf = engine == DictationEngine::Device && !opened.live;
         if !opened.microphone || deaf {
-            self.app.close();
+            self.app.close_microphone();
             self.app.release();
             drop(lease);
             let error = if opened.microphone {
@@ -302,7 +302,7 @@ impl Inner {
             } else {
                 drop(running);
                 take.cancel();
-                self.app.close();
+                self.app.close_microphone();
                 self.app.release();
                 return;
             }
@@ -340,12 +340,14 @@ impl Inner {
                 self.show(view);
                 for e in effects {
                     match e {
-                        Effect::Reopen => events.push(Event::Reopened(self.app.reopen())),
-                        Effect::PauseMicrophone => self.app.pause(),
-                        Effect::ResumeMicrophone => {
-                            events.push(Event::Resumed(self.app.resume()));
+                        Effect::Reopen => {
+                            events.push(Event::Reopened(self.app.reopen_microphone()))
                         }
-                        Effect::StopMicrophone => self.app.close(),
+                        Effect::PauseMicrophone => self.app.pause_microphone(),
+                        Effect::ResumeMicrophone => {
+                            events.push(Event::Resumed(self.app.resume_microphone()));
+                        }
+                        Effect::StopMicrophone => self.app.close_microphone(),
                         Effect::FinishLive => self.app.finish_live(),
                         Effect::Transcribe(c) => drop(jobs.send(Job::Chunk(c))),
                         Effect::Language(l) => drop(jobs.send(Job::Language(l))),
@@ -578,7 +580,7 @@ impl Dictation {
         if let Some(take) = lock(&r.take).take() {
             take.cancel();
         }
-        self.inner.app.close();
+        self.inner.app.close_microphone();
         self.inner.app.release();
         self.inner.show(DictationView::default());
     }

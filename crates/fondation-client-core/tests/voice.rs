@@ -96,7 +96,7 @@ impl Phone {
 }
 
 impl DictationApp for Phone {
-    fn open(&self, live: bool, _: DictationLanguage, _: Vec<String>) -> DictationStart {
+    fn open_microphone(&self, live: bool, _: DictationLanguage, _: Vec<String>) -> DictationStart {
         self.say("open");
         if self.cancels {
             self.dictation.lock().unwrap().upgrade().unwrap().cancel();
@@ -106,18 +106,18 @@ impl DictationApp for Phone {
             live,
         }
     }
-    fn reopen(&self) -> bool {
+    fn reopen_microphone(&self) -> bool {
         self.say("reopen");
         true
     }
-    fn pause(&self) {
+    fn pause_microphone(&self) {
         self.say("pause");
     }
-    fn resume(&self) -> bool {
+    fn resume_microphone(&self) -> bool {
         self.say("resume");
         true
     }
-    fn close(&self) {
+    fn close_microphone(&self) {
         self.say("close");
     }
     fn release(&self) {

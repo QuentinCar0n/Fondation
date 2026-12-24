@@ -11,7 +11,7 @@ struct MobileThreadB2ThinkingRow: View {
 
     var body: some View {
         // The line comes and goes smoothly, and the row of the list follows its height (issue #23).
-        LiveTurnRow(page: page, closedSteps: AgentThinkingIndicator.hasClosedSteps(page, shown: Self.shown(page))) {
+        LiveTurnRow(page: page) {
             MobileThreadB2ThinkingLine(page: $0, connected: connected)
         }
     }

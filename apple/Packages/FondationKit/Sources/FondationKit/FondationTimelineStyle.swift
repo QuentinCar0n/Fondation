@@ -273,7 +273,6 @@ public struct FActivityRow: View {
     let label: String
     let startedAt: Date?
     let isOpen: Bool
-    let chevronOnly: Bool
     let onToggle: (() -> Void)?
     @TextSize private var fontSize: CGFloat
     #if os(iOS)
@@ -282,11 +281,9 @@ public struct FActivityRow: View {
     private static let minHeight: CGFloat = 28
     #endif
 
-    /// `onToggle` nil: the turn has no step to show yet, so there is no chevron and nothing to press.
-    public init(label: String, startedAtMs: Int64?, fontSize: CGFloat = 13, isOpen: Bool = false, chevronOnly: Bool = false,
-                onToggle: (() -> Void)? = nil) {
+    /// `onToggle` nil: this line opens no steps (`TimelinePlanRows.lineOpensSteps`), so there is no chevron and nothing to press.
+    public init(label: String, startedAtMs: Int64?, fontSize: CGFloat = 13, isOpen: Bool = false, onToggle: (() -> Void)? = nil) {
         self.label = label
-        self.chevronOnly = chevronOnly
         self.startedAt = startedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) }
         self.isOpen = isOpen
         self.onToggle = onToggle
@@ -305,18 +302,16 @@ public struct FActivityRow: View {
         .buttonStyle(.plain)
         .allowsHitTesting(onToggle != nil)
         .accessibilityRemoveTraits(onToggle == nil ? .isButton : [])
-        .accessibilityLabel(chevronOnly ? "Steps" : label)
+        .accessibilityLabel(label)
         .accessibilityValue(onToggle == nil ? "" : isOpen ? "Expanded" : "Collapsed")
     }
 
     private var line: some View {
         HStack(spacing: 7) {
             // The live sign of the turn: mark, step in words, timer (issue #23).
-            if !chevronOnly {
-                FondationWorkingStatus(label: label, startedAt: startedAt, fontSize: fontSize,
-                                       word: FStyle.textMuted(scheme), highlight: FStyle.fg(scheme),
-                                       dim: FStyle.textDim(scheme))
-            }
+            FondationWorkingStatus(label: label, startedAt: startedAt, fontSize: fontSize,
+                                   word: FStyle.textMuted(scheme), highlight: FStyle.fg(scheme),
+                                   dim: FStyle.textDim(scheme))
             if onToggle != nil {
                 StepsChevron(isOpen: isOpen)
             }
@@ -355,7 +350,7 @@ public struct FStepsToggle<Line: View>: View {
     public var body: some View {
         let runId = page.thread.runState.runId
         let open = folds.isActivityOpen(runId: runId)
-        if FActivity.usesActivityRow(mode), !flat, open || TimelinePlanRows.hasSteps(shownItems, runId: runId) {
+        if FActivity.usesActivityRow(mode), !flat, TimelinePlanRows.lineOpensSteps(shownItems, runId: runId, open: open) {
             Button {
                 withAnimation(.snappy(duration: 0.22)) { folds.setActivityOpen(!open, runId: runId) }
             } label: {
@@ -399,8 +394,7 @@ public struct FPageActivityRow: View {
         let open = folds.isActivityOpen(runId: runId)
         FActivityRow(label: words ?? (starting ? "Setting up" : look == .textStopped ? "Working" : FActivity.label(in: page.items, runId: runId, naming: !open && !flat)),
                      startedAtMs: page.thread.runState.startedAtMs, fontSize: fontSize, isOpen: open,
-                     chevronOnly: look == .chevron,
-                     onToggle: !flat && (open || TimelinePlanRows.hasSteps(shownItems, runId: runId))
+                     onToggle: !flat && TimelinePlanRows.lineOpensSteps(shownItems, runId: runId, open: open)
                          ? { folds.setActivityOpen(!open, runId: runId) } : nil)
     }
 }
@@ -442,6 +436,12 @@ public enum TimelinePlanRows {
             if it.kind.type == "assistant_message" { notes += 1 }
         }
         return notes > 1
+    }
+
+    /// The live line has the chevron of the steps. Not under an answer: the fold above it has the chevron then (#23).
+    public static func lineOpensSteps(_ items: [TurnItem], runId: String?, open: Bool) -> Bool {
+        if let last = items.last, last.kind.type == "assistant_message", last.runId == runId { return false }
+        return open || hasSteps(items, runId: runId)
     }
 
     /// Keeps only the latest `todo_list` item of each run (a turn may post its plan many times).

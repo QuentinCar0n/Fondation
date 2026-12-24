@@ -42,15 +42,26 @@ struct LiveTurnRowTests {
         #expect(AgentThinkingIndicator.presence(Self.page("awaiting_checkpoint", last: Self.answer(streaming: false))) == .hidden)
     }
 
-    @Test func whileAnAnswerIsWrittenClosedStepsKeepTheirChevron() {
-        #expect(AgentThinkingIndicator.presence(Self.page("running", last: Self.answer(streaming: true))) == .writing)
+    /// One chevron at a time (#7, #23): the fold above an answer has it, the live line has it before and after.
+    @Test func theLiveLineOpensTheStepsOnlyWhileNoAnswerEndsTheChat() {
         let command = ThreadStatusLineTests.item("c", run: "r1", ordinal: 1, ["type": "command_execution", "command": "ls"])
         let answer = ThreadStatusLineTests.item("a", run: "r1", ordinal: 2, Self.answer(streaming: true))
-        let page = Self.page("running", last: Self.answer(streaming: true))
-        // The rule is the one of Simple mode: in Advanced the steps have their own header.
-        let simple = FActivity.usesActivityRow(UIMode.current)
-        #expect(AgentThinkingIndicator.hasClosedSteps(page, shown: [command, answer]) == simple)
-        #expect(!AgentThinkingIndicator.hasClosedSteps(page, shown: [answer]))
+        let next = ThreadStatusLineTests.item("d", run: "r1", ordinal: 3, ["type": "command_execution", "command": "pwd"])
+        let before = ThreadStatusLineTests.item("b", run: "r0", ordinal: 0, Self.answer(streaming: false))
+        for open in [false, true] {
+            #expect(TimelinePlanRows.lineOpensSteps([before, command], runId: "r1", open: open))
+            #expect(!TimelinePlanRows.lineOpensSteps([before, command, answer], runId: "r1", open: open))
+            #expect(TimelinePlanRows.lineOpensSteps([before, command, answer, next], runId: "r1", open: open))
+        }
+        #expect(!TimelinePlanRows.lineOpensSteps([before], runId: "r1", open: false))
+    }
+
+    @Test func openedStepsDoNotKeepTheLineUnderAnAnswerBeingWritten() {
+        let folds = WorkFoldExpansion.shared
+        folds.setActivityOpen(true, runId: "r1")
+        defer { folds.setActivityOpen(false, runId: "r1") }
+        #expect(AgentThinkingIndicator.presence(Self.page("running", last: Self.answer(streaming: true))) == .writing)
+        #expect(AgentThinkingIndicator.presence(Self.page("running", last: Self.answer(streaming: false))) == .afterPause)
     }
 
     /// The text of a streamed answer grows outside of the page: a long answer is not one that stopped (#7).

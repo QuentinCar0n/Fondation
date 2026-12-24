@@ -219,6 +219,9 @@ private struct WorkedForLabelStyle: LabelStyle {
 }
 
 struct WorkedForRow: View {
+    /// The header is 28 pt high and is touched over 44 pt: the rest is the empty space above the row, so it takes
+    /// nothing from the message before it nor from the links of the answer under it.
+    static let touchLead: CGFloat = 18
     static func hint(expanded: Bool, count: Int) -> String {
         let noun = count == 1 ? "tool call" : "tool calls"
         return "Double tap to \(expanded ? "hide" : "show") \(count) \(noun)."
@@ -300,9 +303,11 @@ struct WorkedForRow: View {
                     .padding(.vertical, 6)
                     // Toute la largeur de la ligne ouvre le pli (zone exposée à l'accessibilité, fil UIKit compris).
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, Self.touchLead)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padding(.top, -Self.touchLead)
                 // [ios-threads] Thread-work-log.tsx group header hint.
                 .accessibilityHint(Self.hint(expanded: expanded, count: items.count))
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")

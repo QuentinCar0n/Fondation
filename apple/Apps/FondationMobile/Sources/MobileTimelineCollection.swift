@@ -57,17 +57,22 @@ struct MobileTimelineRowSpec {
     let id: String
     let block: Int
     let fixed: (() -> AnyView)?
+    /// How far the view of the row reaches up into the empty space above it. A touch there goes to the row; the row
+    /// takes no more room. At most the space between two rows (`ReadingMetrics.timelineGap`).
+    let lead: CGFloat
     init(id: String, content: @escaping @autoclosure () -> AnyView) {
         self.id = id
         self.block = -1
         self.fixed = content
+        self.lead = 0
     }
-    private init(blockId: String, index: Int) {
+    private init(blockId: String, index: Int, lead: CGFloat) {
         self.id = blockId
         self.block = index
         self.fixed = nil
+        self.lead = lead
     }
-    static func block(_ id: String, index: Int) -> MobileTimelineRowSpec { .init(blockId: id, index: index) }
+    static func block(_ id: String, index: Int, lead: CGFloat = 0) -> MobileTimelineRowSpec { .init(blockId: id, index: index, lead: lead) }
 }
 
 /// Lignes du fil et fonctions partagées qui construisent la vue et le jeton d'une ligne de bloc.
@@ -444,7 +449,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
 
         private func configuration(id: String, content: AnyView) -> UIHostingConfiguration<MobileTimelineHosted, EmptyView> {
             UIHostingConfiguration {
-                MobileTimelineHosted(id: id, content: content) { [weak self] id, h in self?.reported(id: id, height: h) }
+                MobileTimelineHosted(id: id, content: content, lead: lead(id)) { [weak self] id, h in self?.reported(id: id, height: h) }
             }
             .margins(.all, 0)
         }
@@ -491,6 +496,14 @@ struct MobileTimelineCollection: UIViewRepresentable {
             for id in victims { dropHost(id) }
         }
 
+        private func lead(_ id: String) -> CGFloat { specs[id]?.lead ?? 0 }
+
+        /// Where the view of row `i` stands: its place in the list, and its reach above it.
+        private func frame(_ i: Int, width: CGFloat) -> CGRect {
+            let lead = lead(ids[i])
+            return CGRect(x: 0, y: ys[i] - lead, width: width, height: hs[i] + lead)
+        }
+
         private func y(of id: String) -> CGFloat {
             guard let i = index[id], i < ys.count else { return 0 }
             return ys[i]
@@ -531,7 +544,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
             }
             for id in mounted {
                 guard let i = index[id], let host = hosts[id] else { continue }
-                let f = CGRect(x: 0, y: ys[i], width: w, height: hs[i])
+                let f = frame(i, width: w)
                 if host.view.frame != f { host.view.frame = f }
             }
         }
@@ -581,7 +594,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
             for i in want where !mounted.contains(ids[i]) {
                 let id = ids[i]
                 let host = host(for: id)
-                host.view.frame = CGRect(x: 0, y: ys[i], width: w, height: hs[i])
+                host.view.frame = frame(i, width: w)
                 sv.addSubview(host.view)
                 mounted.insert(id)
             }
@@ -626,7 +639,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
                                                          withHorizontalFittingPriority: .required,
                                                          verticalFittingPriority: .fittingSizeLevel)
             timelineSignposter.endInterval("measure", state)
-            let h = max(1, ceil(size.height))
+            let h = max(1, ceil(size.height - lead(id)))
             setHeight(id, h)
             measuredSum += h
             measuredCount += 1
@@ -710,7 +723,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
             }
             for id in mounted {
                 guard let i = index[id], i < ys.count, let host = hosts[id] else { continue }
-                let f = CGRect(x: 0, y: ys[i], width: w, height: hs[i])
+                let f = frame(i, width: w)
                 if host.view.frame != f { host.view.frame = f }
             }
             if !pendingEnd && keepHeldAnchor(sv) {
@@ -936,7 +949,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 if CACurrentMediaTime() - mountStart > 0.004 { more = true; break }
                 let id = ids[i]
                 let host = host(for: id)
-                host.view.frame = CGRect(x: 0, y: ys[i], width: b.width, height: hs[i])
+                host.view.frame = frame(i, width: b.width)
                 host.view.isHidden = true
                 sv.addSubview(host.view)
                 mounted.insert(id)
@@ -1155,10 +1168,12 @@ final class MobileTimelineHost {
 struct MobileTimelineHosted: View {
     let id: String
     let content: AnyView
+    let lead: CGFloat
     let report: (String, CGFloat) -> Void
 
     var body: some View {
         MobileTimelineHeightLayout(id: id, report: report) { content.id(id) }
+            .padding(.top, lead)
             // Conteneur d'accessibilité : sans lui, la vue hôte (comportement de cellule de
             // UIHostingConfiguration) donne au premier élément de la ligne le cadre de toute la ligne. Un pli
             // "Worked for" ouvert avait ainsi un bouton couvrant son contenu déplié (perf.md 10.7).

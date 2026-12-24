@@ -1822,7 +1822,7 @@ struct MobileShellView: View {
                 rows.append(.init(id: "gap-" + block.id, content: wrap(MobileTimelineGapRow(store: store, block: block, items: page.items, threadId: threadId))))
             }
             // Ligne de bloc : un index, sans fermeture par ligne (un fil de 3 000 tours en a 9 000).
-            rows.append(.block(block.id, index: i))
+            rows.append(.block(block.id, index: i, lead: { if case .work = block { WorkedForRow.touchLead } else { 0 } }()))
             // [threads-B] ThreadMovedDivider after the messages a moved thread brought with it.
             if let arrival = MobileThreadBMoveModel.shared.states[threadId]?.arrival, arrival.afterOrdinal > 0,
                block.lastOrdinalB == arrival.afterOrdinal {

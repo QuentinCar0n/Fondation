@@ -587,6 +587,7 @@ async fn several_machines_stay_paired_until_they_are_forgotten() {
     let up = c.machine_health(format!("{a}/")).await;
     assert_eq!((up.status, up.error), (Some(200), None));
     assert!(up.version.is_some());
+    assert_eq!(up.environment_id, Some(id(&rt_a)));
     let down = c.machine_health("http://127.0.0.1:9".into()).await;
     assert_eq!(down.status, None);
     assert!(!down.error.unwrap().contains("127.0.0.1"));
@@ -604,10 +605,18 @@ async fn several_machines_stay_paired_until_they_are_forgotten() {
     );
 
     // The current one moved to another address of the same machine; `b` is taken.
-    assert!(!c.move_paired_machine(a.clone(), b.clone()));
-    assert!(!c.move_paired_machine("http://192.0.2.1:1".into(), "http://192.0.2.2:1".into()));
+    assert!(!c.move_paired_machine(a.clone(), b.clone()).await);
+    let nobody = "http://127.0.0.1:9".to_string();
+    assert!(!c.move_paired_machine(nobody.clone(), a.clone()).await);
+    assert!(!c.move_paired_machine(a.clone(), nobody).await, "no answer");
+    let other = b.replace("127.0.0.1", "localhost");
+    assert!(
+        !c.move_paired_machine(a.clone(), other).await,
+        "another machine answers"
+    );
+    assert_eq!(store.get("current_endpoint".into()), Some(a.clone()));
     let moved = a.replace("127.0.0.1", "localhost");
-    assert!(c.move_paired_machine(a.clone(), format!("{moved}/")));
+    assert!(c.move_paired_machine(a.clone(), format!("{moved}/")).await);
     assert_eq!(store.get("current_endpoint".into()), Some(moved.clone()));
     c.attach(moved, None).await.unwrap();
     assert_eq!(project_names(&c), ["alpha"], "the token moved with it");

@@ -2,6 +2,8 @@
 //! current one, which `attach` and the next launch use. The list lives in the secure store with
 //! the tokens, since a token is of no use without the place it is for.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use crate::client::{FondationClient, normalize};
@@ -83,6 +85,8 @@ pub struct MachineHealth {
     pub status: Option<u16>,
     /// Of the fondationd that runs there.
     pub version: Option<String>,
+    /// Which machine it says it is.
+    pub environment_id: Option<String>,
     /// Why there is no good answer, for the diagnosis.
     pub error: Option<String>,
 }
@@ -97,7 +101,8 @@ async fn health(address: &str) -> Result<MachineHealth, reqwest::Error> {
     let body: serde_json::Value = answer.json().await.unwrap_or_default();
     Ok(MachineHealth {
         status: Some(status),
-        version: body["version"].as_str().map(Into::into),
+        version: body["daemon_version"].as_str().map(Into::into),
+        environment_id: body["environment_id"].as_str().map(Into::into),
         error: (status != 200).then(|| format!("HTTP {status}")),
     })
 }
@@ -141,22 +146,41 @@ impl FondationClient {
     }
 
     /// The same machine answers at another address (`http://host:port`): its token moves with it.
-    /// `false`: no machine is paired at `from`, or another one already is at `to`.
-    pub fn move_paired_machine(&self, from: String, to: String) -> bool {
-        let store = &*self.platform.secure_store;
-        let mut list = paired(store);
+    /// `false`: no machine is paired at `from`, another one is known at `to`, or what answers there
+    /// is not this machine. The token never goes to an address that was not checked.
+    pub async fn move_paired_machine(&self, from: String, to: String) -> bool {
+        let store = Arc::clone(&self.platform.secure_store);
+        let list = paired(&*store);
         let taken = |m: &PairedMachine| same_place(&m.endpoint, &to);
         if !same_place(&from, &to) && list.iter().any(taken) {
             return false;
         }
-        let Some(m) = list.iter_mut().find(|m| same_place(&m.endpoint, &from)) else {
+        let Some(id) = list
+            .into_iter()
+            .find(|m| same_place(&m.endpoint, &from))
+            .map(|m| m.environment_id)
+        else {
+            return false;
+        };
+        if self
+            .machine_health(to.clone())
+            .await
+            .environment_id
+            .as_ref()
+            != Some(&id)
+        {
+            return false;
+        }
+        // Read again: another pairing may have ended meanwhile.
+        let mut list = paired(&*store);
+        let Some(m) = list.iter_mut().find(|m| m.environment_id == id) else {
             return false;
         };
         m.endpoint = normalize(&to);
-        if store.get(CURRENT_ENV_KEY.into()).as_deref() == Some(&m.environment_id) {
+        if store.get(CURRENT_ENV_KEY.into()).as_ref() == Some(&id) {
             store.set(CURRENT_ENDPOINT_KEY.into(), m.endpoint.clone());
         }
-        save(store, &list);
+        save(&*store, &list);
         true
     }
 

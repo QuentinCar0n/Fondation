@@ -183,7 +183,7 @@ public enum SourceSyntaxHighlighter {
             }
             // Number.
             if ch.isNumber, i == line.startIndex || !isIdent(line[line.index(before: i)]) {
-                var j = i
+                var j = line.index(after: i) // ½ is a number but not a digit: always move on
                 while j < line.endIndex, line[j].isHexDigit || line[j] == "." || line[j] == "_" || line[j] == "x" {
                     j = line.index(after: j)
                 }
@@ -191,7 +191,7 @@ public enum SourceSyntaxHighlighter {
             }
             // Word: keyword or type.
             if isIdentStart(ch), i == line.startIndex || !isIdent(line[line.index(before: i)]) {
-                var j = i
+                var j = line.index(after: i) // @ and # only start a word: always move on
                 while j < line.endIndex, isIdent(line[j]) { j = line.index(after: j) }
                 let word = line[i..<j]
                 if language.keywords.contains(String(word)) {

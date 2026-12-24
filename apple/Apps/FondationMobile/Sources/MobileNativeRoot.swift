@@ -1119,11 +1119,12 @@ struct MobileHidesDock: ViewModifier {
 struct MobileGlassNavBar: ViewModifier {
     /// Thread screen (kept for its callers): every page now shares the one fading header.
     var translucent = false
+    @Environment(\.mobileBotChrome) private var botChrome
 
     func body(content: Content) -> some View {
         // No band anywhere (owner review 2026-12-20): the page fades under the title and buttons
-        // (MobileFadingHeader.swift).
-        content.mobileFadingHeader()
+        // (MobileFadingHeader.swift). A bot's chat sits under the bot's own header, which stays clear.
+        content.modifier(MobileFadingHeader(fades: botChrome == nil))
     }
 }
 

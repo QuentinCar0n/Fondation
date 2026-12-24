@@ -48,7 +48,8 @@ public struct AgentRunRow<Trailing: View>: View {
     public var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             AgentRunGlyph(state: state, titleSize: titleSize, statusSize: statusSize)
-                .frame(width: 18, height: titleSize)
+                .frame(height: titleSize)
+                .glyphColumn(18)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + titleSize * 0.32 }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)

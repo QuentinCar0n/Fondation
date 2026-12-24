@@ -110,7 +110,8 @@ public struct TimelineHandoffRow: View {
             Image(systemName: "arrow.left.arrow.right")
                 .font(.system(size: textSize - 1, weight: .regular))
                 .foregroundStyle(failed ? AnyShapeStyle(tint) : AnyShapeStyle(.tertiary))
-                .frame(width: 24, height: 24)
+                .frame(height: 24)
+                .glyphColumn(24)
                 .accessibilityHidden(true)
             WrappingHStack(spacing: 6, lineSpacing: 2) {
                 Text(title)

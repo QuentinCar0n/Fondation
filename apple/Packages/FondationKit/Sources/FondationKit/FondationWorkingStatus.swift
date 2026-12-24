@@ -31,7 +31,7 @@ public struct FondationWorkingStatus: View {
             let t = ctx.date.timeIntervalSinceReferenceDate
             HStack(spacing: 8) {
                 FondationWorkingMark(t: t, size: fontSize + 3, color: word, animated: !reduceMotion)
-                    .frame(width: 16)
+                    .glyphColumn(16)
                 FondationWorkingWord(text: label, t: t, base: word, highlight: highlight,
                                      font: .system(size: fontSize), animated: !reduceMotion)
                     .id(label)

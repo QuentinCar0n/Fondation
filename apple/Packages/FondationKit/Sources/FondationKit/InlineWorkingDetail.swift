@@ -51,7 +51,7 @@ public struct InlineLastSeenWorking: View {
 
     public var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: "clock").font(.system(size: fontSize - 1.5)).frame(width: 16)
+            Image(systemName: "clock").font(.system(size: fontSize - 1.5)).glyphColumn(16)
             Text("Last seen working").font(.system(size: fontSize - 0.5))
         }
         .foregroundStyle(color)

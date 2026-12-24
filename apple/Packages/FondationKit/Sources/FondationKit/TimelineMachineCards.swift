@@ -602,7 +602,7 @@ public struct WorktreeSetupCard: View {
             }
             .textFont(10, weight: .semibold)
             .foregroundStyle(.secondary)
-            .frame(width: 18)
+            .glyphColumn(18)
             Text(label).textFont(12.5).lineLimit(1)
                 .foregroundStyle(st.status == "failed" ? FondationPalette.diffRed : .primary)
             if let trailing { Text(trailing).textFont(11).foregroundStyle(.secondary).lineLimit(1) }

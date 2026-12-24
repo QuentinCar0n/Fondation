@@ -194,6 +194,18 @@ extension View {
     public func glyphFont(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design? = nil) -> some View {
         modifier(TextFontModifier(font: TextFont(size, weight: weight, design: design, growth: .glyph)))
     }
+
+    /// The column of a symbol that grows with the text without a limit: `width` points at the default
+    /// text size, wider with the text, so the symbol never reaches the words beside it.
+    public func glyphColumn(_ width: CGFloat) -> some View { modifier(GlyphColumn(width: width)) }
+}
+
+private struct GlyphColumn: ViewModifier {
+    @TextSize var width: CGFloat
+
+    init(width: CGFloat) { _width = TextSize(wrappedValue: width) }
+
+    func body(content: Content) -> some View { content.frame(width: width) }
 }
 
 /// What a row does at the accessibility text sizes: lines that wrap instead of ending in "…", and a

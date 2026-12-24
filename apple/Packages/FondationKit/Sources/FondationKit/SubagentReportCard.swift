@@ -53,6 +53,8 @@ struct SubagentReportCard: View {
     let item: TurnItem
     let onOpen: (String) -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @TextSize private var glyphWidth: CGFloat = 18
     #if os(iOS)
     @TextSize private var titleSize: CGFloat = 16
     @TextSize private var bodySize: CGFloat = 15
@@ -72,21 +74,25 @@ struct SubagentReportCard: View {
     private var failed: Bool { item.kind.outcome == "failed" }
 
     var body: some View {
-        Button {
+        // The accessibility text sizes leave no room beside the title: the ending goes under it, and
+        // the summary takes the whole width.
+        let large = typeSize.isAccessibilitySize
+        return Button {
             if let cid = item.kind.childThreadId { onOpen(cid) }
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    glyph
-                    Text(title)
-                        .font(.system(size: titleSize, weight: .medium))
-                        .foregroundStyle(FStyle.fg(scheme))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
+                    glyph.frame(width: glyphWidth)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .font(.system(size: titleSize, weight: .medium))
+                            .foregroundStyle(FStyle.fg(scheme))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        if large { ending }
+                    }
                     Spacer(minLength: 8)
-                    Text(outcome)
-                        .font(.system(size: bodySize - 1.5))
-                        .foregroundStyle(failed ? FStyle.stop : FStyle.textMuted(scheme))
+                    if !large { ending }
                     if item.kind.childThreadId != nil {
                         Image(systemName: "chevron.right")
                             .glyphFont(11, weight: .semibold)
@@ -100,7 +106,7 @@ struct SubagentReportCard: View {
                         .lineLimit(5)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 28)
+                        .padding(.leading, large ? 0 : glyphWidth + 10)
                 }
             }
             .padding(.horizontal, 14)
@@ -119,17 +125,23 @@ struct SubagentReportCard: View {
         }
     }
 
+    private var ending: some View {
+        Text(outcome)
+            .font(.system(size: bodySize - 1.5))
+            .foregroundStyle(failed ? FStyle.stop : FStyle.textMuted(scheme))
+    }
+
     @ViewBuilder private var glyph: some View {
         switch item.kind.outcome {
         case "failed":
             Image(systemName: "exclamationmark.circle").foregroundStyle(FStyle.stop)
-                .font(.system(size: titleSize - 2, weight: .medium)).frame(width: 18)
+                .font(.system(size: titleSize - 2, weight: .medium))
         case "cancelled":
             Image(systemName: "stop.circle").foregroundStyle(FStyle.textDim(scheme))
-                .font(.system(size: titleSize - 2)).frame(width: 18)
+                .font(.system(size: titleSize - 2))
         default:
             Image(systemName: "checkmark.circle").foregroundStyle(FStyle.textMuted(scheme))
-                .font(.system(size: titleSize - 2)).frame(width: 18)
+                .font(.system(size: titleSize - 2))
         }
     }
 

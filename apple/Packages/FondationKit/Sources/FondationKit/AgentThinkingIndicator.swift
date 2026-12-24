@@ -182,7 +182,7 @@ public struct AgentWorkingRow: View {
             Text(frame)
                 .font(.system(size: fontSize + 2, weight: .semibold, design: .monospaced))
                 .foregroundStyle(Self.claudeOrange)
-                .frame(width: 16)
+                .glyphColumn(16)
             shimmer(Text("\(verb)…"), base: Self.claudeOrange.opacity(0.78), highlight: Self.claudeGlow,
                     font: .system(size: fontSize, weight: .medium), period: 2.0)
             interruptHint(parts)
@@ -221,7 +221,7 @@ public struct AgentWorkingRow: View {
         let breathe = animated ? 0.35 + 0.65 * (0.5 + 0.5 * cos(t * .pi * 2 / 1.6)) : 1
         return HStack(spacing: 7) {
             Text("•").font(mono).foregroundStyle(palette.fg).opacity(breathe)
-                .frame(width: 16)
+                .glyphColumn(16)
             shimmer(Text("Working"), base: palette.muted, highlight: palette.fg, font: mono, period: 2.2, width: 0.18)
             Text(Self.codexHint(elapsed))
                 .font(.system(size: fontSize - 1, design: .monospaced))
@@ -293,7 +293,7 @@ public struct AgentWorkingRow: View {
                     .rotationEffect(.degrees(angle))
             }
             .frame(width: fontSize - 2, height: fontSize - 2)
-            .frame(width: 16)
+            .glyphColumn(16)
             Text("Working").font(.system(size: fontSize - 0.5)).foregroundStyle(palette.muted)
             if let e = elapsed {
                 Text(Self.format(e)).font(.system(size: fontSize - 1.5)).foregroundStyle(palette.tertiary).monospacedDigit()
@@ -306,7 +306,7 @@ public struct AgentWorkingRow: View {
     private var fondationRow: some View {
         HStack(spacing: 7) {
             FondationWorkingMark(t: t, size: fontSize + 4, color: palette.fg, animated: animated)
-                .frame(width: 16)
+                .glyphColumn(16)
             shimmer(Text("Working"), base: palette.muted, highlight: palette.fg,
                     font: .system(size: fontSize - 0.5, weight: .medium), period: 2.4, width: 0.2)
             if let e = elapsed {

@@ -16,7 +16,9 @@ pub mod review_guide_replay;
 pub mod session_mcp;
 pub mod turn_usage;
 
-pub use session_mcp::{MAIL_SERVER_NAME, SessionMcp, SessionMcpServer, SessionMcpStdio};
+pub use session_mcp::{
+    MAIL_SERVER_NAME, SessionMcp, SessionMcpServer, SessionMcpStdio, notes_mark,
+};
 pub use turn_usage::TurnUsage;
 
 /// 96x54 PNG (four colour bands) used by the replay agent's `/image` answer.
@@ -265,6 +267,13 @@ pub trait ProviderAdapter: Send + Sync {
     fn session_resumable(&self, _session_id: &str, _env: &[(String, String)]) -> Option<bool> {
         None
     }
+    /// Mark ([`notes_mark`]) of the session notes `session_id` got last, for an agent that gets
+    /// them in its prompt (ACP). The daemon keeps it, and gives it back after a restart (#12, #15).
+    fn session_notes_mark(&self, _session_id: &str) -> Option<String> {
+        None
+    }
+    /// What the daemon kept of an earlier run; what this adapter already knows wins.
+    fn restore_session_notes_mark(&self, _session_id: &str, _mark: String) {}
     /// Delivers `text` into the turn running for `thread_id`. `Ok` only when the live agent
     /// received it. Adapters that cannot steer return `Unavailable`; the daemon then queues the
     /// message as the next turn instead of marking it delivered.

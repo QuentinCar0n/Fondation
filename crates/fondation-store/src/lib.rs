@@ -8,12 +8,14 @@ mod search_rebuild;
 mod state_cache;
 mod state_index;
 pub mod thread_archive;
+mod thread_kv;
 
 pub use accounts::AccountRow;
 pub use kv_list::KvList;
 use state_cache::StateDelta;
 pub(crate) use state_index::migrate_state_index;
 use state_index::{absorb_state_item, item_state_kind, load_thread_runs, record_thread_run};
+pub use thread_kv::{FOLLOW_UPS_KEY, SESSION_NOTES_KEY};
 
 use std::collections::HashSet;
 use std::fs;
@@ -215,8 +217,6 @@ CREATE TABLE IF NOT EXISTS thread_external_links (
 /// background thread, woken only by a pending write, flushes what is left, and `search()`
 /// flushes before querying.
 const SEARCH_COMMIT_INTERVAL: Duration = Duration::from_secs(1);
-/// KV row of the messages a person sent during the turns of a chat, before its id (#11).
-pub const FOLLOW_UPS_KEY: &str = "follow_up_routes/";
 
 pub struct FondationStore {
     db_path: PathBuf,
@@ -922,8 +922,7 @@ impl FondationStore {
                         "DELETE FROM turn_queue WHERE thread_id = ?1",
                         params![thread_id],
                     )?;
-                    let sent = format!("kv:{FOLLOW_UPS_KEY}{thread_id}");
-                    tx.execute("DELETE FROM kv_settings WHERE key = ?1", params![sent])?;
+                    thread_kv::delete(&tx, thread_id)?;
                 }
                 DomainEvent::TurnItemUpserted(item) => {
                     delta.item_threads.insert(item.thread_id.clone());

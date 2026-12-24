@@ -41,8 +41,8 @@ pub struct AcpStdioAdapter {
     refresh_lock: Arc<tokio::sync::Mutex<()>>,
     /// Permission requests of running turns waiting for the user.
     permissions: acp_permissions::AcpPermissionRegistry,
-    /// Session notes each agent session got last (`acp_prompt_text`).
-    sent_notes: Mutex<HashMap<String, Vec<String>>>,
+    /// Mark of the session notes each agent session got last (`acp_prompt_text`).
+    sent_notes: Mutex<HashMap<String, String>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -356,6 +356,13 @@ impl ProviderAdapter for AcpStdioAdapter {
     }
     fn driver_kind(&self) -> &str {
         "acp"
+    }
+    fn session_notes_mark(&self, session_id: &str) -> Option<String> {
+        self.sent_notes.lock().get(session_id).cloned()
+    }
+    fn restore_session_notes_mark(&self, session_id: &str, mark: String) {
+        let mut sent = self.sent_notes.lock();
+        sent.entry(session_id.to_string()).or_insert(mark);
     }
     fn brand(&self) -> Option<String> {
         acp_brand(&self.command)
@@ -913,7 +920,7 @@ impl AcpStdioAdapter {
                     return AcpEnding::Exited;
                 };
                 let sent = if fresh_session {
-                    Some(vec![])
+                    Some(String::new())
                 } else {
                     self.sent_notes.lock().get(&sid).cloned()
                 };
@@ -930,8 +937,8 @@ impl AcpStdioAdapter {
                 if !acp_write(stdin, &prompt).await {
                     return AcpEnding::Exited;
                 }
-                let notes = req.session_mcp.notes.clone();
-                self.sent_notes.lock().insert(sid, notes);
+                let mark = notes_mark(&req.session_mcp.notes);
+                self.sent_notes.lock().insert(sid, mark);
             } else if is_reply(3) {
                 if v.get("error").is_some() {
                     return AcpEnding::failed(
@@ -1063,16 +1070,17 @@ impl AcpStdioAdapter {
 
 /// ACP has no system prompt: a session gets the daemon's session notes (memory tools, browser
 /// access...) before the prompt, as Claude and Codex get them as instructions (#15). `sent`: the
-/// notes this session has, `None` when a daemon restart forgot them. They go again when they
-/// changed: Coordinator Mode is turned on and off in a chat that already has its session (#12).
-fn acp_prompt_text(req: &TurnRequest, sent: Option<&[String]>) -> String {
+/// mark of the notes this session has. They go again when they changed: Coordinator Mode is
+/// turned on and off in a chat that already has its session (#12). `None`: nobody knows, so the
+/// session keeps the notes it got when it started.
+fn acp_prompt_text(req: &TurnRequest, sent: Option<&str>) -> String {
     let text = req.prompt_text();
     let notes = &req.session_mcp.notes;
     let notes = match sent {
-        Some(sent) if sent == notes.as_slice() => return text,
-        None if notes.is_empty() => return text,
+        None => return text,
+        Some(sent) if sent == notes_mark(notes) => return text,
         _ if notes.is_empty() => "The earlier session notes no longer apply.".to_string(),
-        Some([]) => notes.join("\n\n"),
+        Some("") => notes.join("\n\n"),
         _ => format!(
             "These notes replace any earlier ones.\n\n{}",
             notes.join("\n\n")

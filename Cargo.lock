@@ -1647,6 +1647,7 @@ dependencies = [
  "fondation-protocol",
  "parking_lot 0.12.5",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

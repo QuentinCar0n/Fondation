@@ -74,7 +74,7 @@ pub fn session_for(rt: &Arc<FondationRuntime>, ctx: &TurnCtx) -> SessionMcp {
 }
 
 /// The main chat (#28) has its own note and tools on the same server.
-fn note_of(thread_id: &str) -> &'static str {
+pub(crate) fn note_of(thread_id: &str) -> &'static str {
     if thread_id == MAIN_CHAT_ID {
         main_chat::tools::NOTE
     } else {

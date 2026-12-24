@@ -106,6 +106,7 @@ pub mod secret_providers;
 pub(crate) mod secret_requests;
 pub mod self_update;
 pub(crate) mod session_hooks;
+mod session_notes;
 pub(crate) mod settings_extras;
 pub mod settings_import;
 mod settings_import_legacy;
@@ -1098,6 +1099,7 @@ impl FondationRuntime {
                     drop(awake_guard);
                     return;
                 }
+                session_notes::restore(&self.store, &*adapter, &req);
                 let result = adapter.run_turn(req, tx).await;
                 if let Some(w) = watchdog {
                     w.abort();
@@ -1122,6 +1124,7 @@ impl FondationRuntime {
                 if let Err(e) = feeder.await {
                     error!(thread_id = %thread_id, run_id = %run_id, error = %e, "provider_event_feeder_panicked");
                 }
+                session_notes::save(&self.store, &*adapter, &thread_id);
                 // B5: the adapter returned and every event was handled; a run still open now
                 // would stay "working" forever. A native bot turn is closed by its run host
                 // (bots_native.rs), which cancels a lost job itself.

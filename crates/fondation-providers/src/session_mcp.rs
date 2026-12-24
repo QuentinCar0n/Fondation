@@ -188,6 +188,21 @@ pub fn acp_servers(servers: &[SessionMcpServer]) -> Value {
     )
 }
 
+/// Names a set of session notes without keeping its text: a note can hold facts of the user's
+/// memory, which must not stay in a second place once they are deleted. Empty for no notes.
+pub fn notes_mark(notes: &[String]) -> String {
+    use sha2::{Digest, Sha256};
+    if notes.is_empty() {
+        return String::new();
+    }
+    let mut hash = Sha256::new();
+    for note in notes {
+        hash.update((note.len() as u64).to_le_bytes());
+        hash.update(note.as_bytes());
+    }
+    format!("{:x}", hash.finalize())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

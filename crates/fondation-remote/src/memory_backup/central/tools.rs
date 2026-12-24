@@ -1,6 +1,7 @@
 //! Central memory tools of the `fondation-memory` MCP server, for every provider:
-//! `memory_recall` (hybrid search), `memory_remember` (explicit write), `memory_forget`
-//! (marks a memory no longer true; the user's own memories are theirs to change).
+//! `memory_recall` (hybrid search), `memory_remember` (explicit write, active at once only
+//! when the person asked for it), `memory_forget` (marks a memory no longer true, when the person
+//! asks; the user's own memories are theirs to change).
 
 use std::sync::Arc;
 
@@ -8,8 +9,9 @@ use fondation_memory::store::AddOutcome;
 use fondation_memory::{Kind, Memory, NewMemory, Scope, Status};
 use serde_json::{Value, json};
 
+use super::audience::{self, Ask};
 use super::inject::{agent_of, turn_scopes};
-use super::{audience, shared};
+use super::shared;
 use crate::FondationRuntime;
 
 pub const NAMES: &[&str] = &["memory_recall", "memory_remember", "memory_forget"];
@@ -30,7 +32,7 @@ pub fn tool_list() -> Vec<Value> {
         }),
         json!({
             "name": "memory_remember",
-            "description": "Save one durable, self-contained fact, preference or procedure for every future agent (not a summary of the conversation). The subject says what it is about (\"test command\", \"reply language\"): a newer memory on the same subject replaces the old one, so two facts that are both true need two subjects (\"staging port\", \"production port\"). To correct a memory you have read, give its id in replaces. Never secrets, never health information.",
+            "description": "Save one durable, self-contained fact, preference or procedure for every future agent (not a summary of the conversation). The subject says what it is about (\"test command\", \"reply language\"): a newer memory on the same subject replaces the old one, so two facts that are both true need two subjects (\"staging port\", \"production port\"). To correct a memory you have read, give its id in replaces. What the user did not ask you to remember waits for their approval. Never secrets, never health information.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -45,7 +47,7 @@ pub fn tool_list() -> Vec<Value> {
         }),
         json!({
             "name": "memory_forget",
-            "description": "Mark a memory (by id, from memory_recall or the injected memory block) as no longer true. It stays in the history; memories the user wrote can only be changed by the user.",
+            "description": "Mark a memory (by id, from memory_recall or the injected memory block) as no longer true, when the user asks to forget it or when it is a proposal of this thread that still waits. It stays in the history; memories the user wrote can only be changed by the user.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "id": { "type": "string" } },
@@ -70,9 +72,13 @@ fn remembered(out: &AddOutcome, similar: &[Memory]) -> String {
             return format!("Not saved: the user declined this memory ({id}).");
         }
         (Status::Pending, _, _) => {
-            return format!(
-                "Saved as {id}, waiting for the user's approval: it would replace a memory the user wrote."
-            );
+            let replaces = match &out.memory.replaces {
+                Some(old) => format!(" Once approved, it replaces {old}."),
+                None => String::new(),
+            };
+            format!(
+                "Saved as {id}, waiting for the user's approval in Memory. No agent gets it before.{replaces}"
+            )
         }
         (_, Some(old), _) => format!("Saved as {id}; it replaces {old}."),
         (_, None, true) => format!("Already remembered as {id}."),
@@ -171,12 +177,27 @@ pub fn run(
                 .source(thread_id)
                 .confidence(0.7);
             m.replaces = replaced.map(|old| old.id);
-            let out = c.write(m)?;
+            // Owner decision 2: active at once only when the person asked for it in this turn.
+            if !audience::person_asks(rt, thread_id, Ask::Remember) {
+                m.status = Status::Pending;
+            }
+            let mut out = c.write(m)?;
             log(&format!("{} ({})", out.memory.id, out.memory.scope), 1);
             let similar = match out.memory.status {
-                Status::Active => c.similar(&out.memory, &scopes),
-                _ => Vec::new(),
+                Status::Rejected => Vec::new(),
+                _ => c.similar(&out.memory, &scopes),
             };
+            // Close to one the person wrote, which it may contradict: the person decides.
+            if out.memory.status == Status::Active
+                && !out.duplicate
+                && out.superseded.is_none()
+                && similar.iter().any(Memory::written_by_user)
+            {
+                out.memory = c
+                    .store
+                    .hold(&out.memory.id, crate::now_ms())
+                    .map_err(|e| e.to_string())?;
+            }
             Ok(remembered(&out, &similar))
         }
         "memory_forget" => {
@@ -187,6 +208,11 @@ pub fn run(
             }
             if m.written_by_user() {
                 return Err("The user wrote this memory: ask them to change it in Memory.".into());
+            }
+            // What is active, the person approved or asked for.
+            let own_proposal = m.status == Status::Pending && m.source == thread_id;
+            if !own_proposal && !audience::person_asks(rt, thread_id, Ask::Forget) {
+                return Err("The user approved this memory: only they decide to drop it. If it is outdated, call memory_remember with the new fact and this id in replaces, and the user reviews it.".into());
             }
             c.store
                 .forget(id, crate::now_ms())

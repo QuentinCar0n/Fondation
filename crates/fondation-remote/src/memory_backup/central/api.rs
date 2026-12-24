@@ -98,7 +98,12 @@ async fn api_list(State(ctx): State<Ctx>, Query(q): Query<ListQuery>) -> ApiResu
     };
     let c2 = Arc::clone(&c);
     let (list, counts) = blocking(move || {
-        let list = c2.store.list(&filter).map_err(mem_err)?;
+        let mut list = c2.store.list(&filter).map_err(mem_err)?;
+        // What an approval closes today, a memory newer than the proposal too.
+        for m in list.iter_mut().filter(|m| m.status == Status::Pending) {
+            let closes = c2.store.closed_by(&m.id).map_err(mem_err)?;
+            m.replaces = closes.into_iter().next().map(|o| o.id);
+        }
         let counts = c2.store.counts().map_err(mem_err)?;
         Ok((list, counts))
     })

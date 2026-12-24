@@ -180,17 +180,22 @@ impl MemoryStore {
         let protected = !by_user && closes.iter().any(Memory::written_by_user);
 
         if let Some(known) = same.first() {
-            // A proposal adds nothing to a text already there, and an agent does not bring back
-            // what the user declined.
-            if !by_user && (m.status != Status::Active || known.status == Status::Rejected) {
-                let id = known.id.clone();
-                return duplicate(&tx, &id);
+            // A proposal adds nothing to a text already there, but what it corrects; and an agent
+            // does not bring back what the user declined.
+            let new_link = m.replaces.is_some() && !closes.is_empty();
+            if !by_user
+                && (known.status == Status::Rejected
+                    || (m.status != Status::Active
+                        && !(new_link && known.status == Status::Active)))
+            {
+                let known = known.clone();
+                return said_again(tx, &known, m.replaces.as_deref());
             }
-            // The user's memory stands in the way: the change waits in Pending.
-            if protected {
+            // The user's memory stands in the way, or it is a proposal: the change waits.
+            if protected || m.status != Status::Active {
                 if let Some(p) = same.iter().find(|x| x.status == Status::Pending) {
-                    let id = p.id.clone();
-                    return duplicate(&tx, &id);
+                    let known = p.clone();
+                    return said_again(tx, &known, m.replaces.as_deref());
                 }
             } else {
                 // Said again: this one is true now, whatever stood on its subject.
@@ -232,6 +237,12 @@ impl MemoryStore {
         } else {
             m.status
         };
+        // The page shows what an approval closes, the one on its subject too.
+        let replaces = m.replaces.or_else(|| {
+            (status == Status::Pending)
+                .then(|| closes.first().map(|o| o.id.clone()))
+                .flatten()
+        });
         let id = new_id();
         let confidence = if by_user {
             1.0
@@ -254,7 +265,7 @@ impl MemoryStore {
                 m.pinned as i64,
                 f64::from(confidence),
                 m.import_key,
-                m.replaces,
+                replaces,
             ],
         )?;
         let mut superseded = None;
@@ -285,13 +296,7 @@ impl MemoryStore {
              valid_to = NULL, superseded_by = NULL, hidden_at = NULL WHERE id = ?1",
             params![id, now],
         )?;
-        let mut closes = live_on_subject(&tx, &m.scope, &m.subject, id)?;
-        if let Some(named) = m.replaces.as_deref()
-            && let Some(old) = get_in(&tx, named)?
-            && old.is_live()
-        {
-            closes.push(old);
-        }
+        let mut closes = closed_by_in(&tx, &m)?;
         closes.extend(
             same_text(&tx, &m.scope, &m.text)?
                 .into_iter()
@@ -307,6 +312,25 @@ impl MemoryStore {
             superseded: closes.first().map(|o| o.id.clone()),
             duplicate: false,
         })
+    }
+
+    /// What the approval of this memory closes, newest first: the live memories on its subject and
+    /// the one it was written to replace.
+    pub fn closed_by(&self, id: &str) -> Result<Vec<Memory>> {
+        let c = self.conn.lock();
+        let m = get_in(&c, id)?.ok_or(MemoryError::NotFound)?;
+        closed_by_in(&c, &m)
+    }
+
+    /// Active to Pending: no agent reads it until the person approves it.
+    pub fn hold(&self, id: &str, now: i64) -> Result<Memory> {
+        let c = self.conn.lock();
+        c.execute(
+            "UPDATE memories SET status = 'pending', updated_at = ?2 \
+             WHERE id = ?1 AND status = 'active'",
+            params![id, now],
+        )?;
+        get_in(&c, id)?.ok_or(MemoryError::NotFound)
     }
 
     /// Active memories that hold a secret, written before the check existed: back to Pending,
@@ -846,12 +870,42 @@ fn live_on_subject(
     Ok(v)
 }
 
+fn closed_by_in(c: &Connection, m: &Memory) -> Result<Vec<Memory>> {
+    let mut v = live_on_subject(c, &m.scope, &m.subject, &m.id)?;
+    if let Some(named) = m.replaces.as_deref()
+        && let Some(old) = get_in(c, named)?
+        && old.is_live()
+        && v.iter().all(|x| x.id != old.id)
+    {
+        v.push(old);
+    }
+    v.sort_by_key(|x| std::cmp::Reverse(x.updated_at));
+    Ok(v)
+}
+
 /// Live memories of a scope with this very text, whatever their status.
 fn same_text(c: &Connection, scope: &str, text: &str) -> Result<Vec<Memory>> {
     let norm = normalize_text(text);
     let mut v = in_scope(c, scope, "valid_to IS NULL")?;
     v.retain(|m| normalize_text(&m.text) == norm);
     Ok(v)
+}
+
+/// A text that is already there: only what a waiting one corrects can be new.
+fn said_again(
+    tx: rusqlite::Transaction<'_>,
+    known: &Memory,
+    replaces: Option<&str>,
+) -> Result<AddOutcome> {
+    if let (Status::Pending, Some(old)) = (known.status, replaces) {
+        tx.execute(
+            "UPDATE memories SET replaces = ?2 WHERE id = ?1",
+            params![known.id, old],
+        )?;
+    }
+    let out = duplicate(&tx, &known.id)?;
+    tx.commit()?;
+    Ok(out)
 }
 
 fn duplicate(c: &Connection, id: &str) -> Result<AddOutcome> {

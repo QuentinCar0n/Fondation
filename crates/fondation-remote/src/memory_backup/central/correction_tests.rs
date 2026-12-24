@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use super::audience_tests::says;
 use super::inject_tests::{runtime, thread};
 use super::{inject, shared, tools};
 use crate::FondationRuntime;
@@ -22,7 +23,9 @@ fn with_real_model(dir: &Path) -> bool {
     true
 }
 
+/// The person asks for it, so the memory is active at once.
 fn remember(rt: &Arc<FondationRuntime>, tid: &str, args: Value) -> String {
+    says(rt, tid, "Remember this for the next chats.");
     tools::run(rt, tid, "memory_remember", &args).unwrap()
 }
 
@@ -179,6 +182,7 @@ async fn a_subject_is_required_unless_the_replaced_memory_has_one() {
     );
     let by_id = json!({ "text": "Run tests with B.", "replaces": id_in(&a) });
     assert!(run("thr_b", by_id.clone()).is_err(), "another project");
+    says(&rt, "thr_codex", "Remember that it is B now.");
     assert!(run("thr_codex", by_id).unwrap().contains("it replaces"));
     assert_eq!(recalled(&rt, "thr_opencode"), ["Run tests with B."]);
 }

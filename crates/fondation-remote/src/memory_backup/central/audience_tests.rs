@@ -12,12 +12,28 @@ use crate::FondationRuntime;
 
 fn send(rt: &Arc<FondationRuntime>, tid: &str, n: u32, sender: Option<(&str, &str)>) {
     let run = format!("run_{tid}_{n}");
+    turn(rt, tid, run, "where does the owner live?", sender);
+}
+
+/// One finished turn that the person starts with these words.
+pub(super) fn says(rt: &Arc<FondationRuntime>, tid: &str, text: &str) {
+    let run = format!("run_{}", uuid::Uuid::now_v7().simple());
+    turn(rt, tid, run, text, None);
+}
+
+fn turn(
+    rt: &Arc<FondationRuntime>,
+    tid: &str,
+    run: String,
+    text: &str,
+    sender: Option<(&str, &str)>,
+) {
     rt.dispatch(CommandEnvelope {
         idempotency_key: run.clone(),
         command: OrchestrationCommand::SendTurn {
             thread_id: tid.into(),
             run_id: run.clone(),
-            text: "where does the owner live?".into(),
+            text: text.into(),
             attachments: vec![],
             model_id: None,
             provider_instance_id: None,

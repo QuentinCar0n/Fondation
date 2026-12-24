@@ -10,6 +10,7 @@ use fondation_providers::ProviderRegistry;
 use fondation_store::FondationStore;
 use serde_json::json;
 
+use super::audience_tests::says;
 use super::{inject, shared, tools};
 use crate::FondationRuntime;
 
@@ -111,6 +112,7 @@ async fn correction_from_another_provider_replaces_the_fact() {
     thread(&rt, dir.path(), "prj_a", "thr_codex");
     thread(&rt, dir.path(), "prj_a", "thr_opencode");
     let remember = |tid: &str, text: &str| {
+        says(&rt, tid, "Remember how we run the tests.");
         tools::run(
             &rt,
             tid,
@@ -153,6 +155,7 @@ async fn tools_guard_scope_and_user_memories() {
         .unwrap()
         .memory;
     assert!(tools::run(&rt, "thr_a", "memory_forget", &json!({ "id": other.id })).is_err());
+    says(&rt, "thr_b", "Forget that we use yarn.");
     assert!(tools::run(&rt, "thr_b", "memory_forget", &json!({ "id": other.id })).is_ok());
     assert!(
         tools::run(

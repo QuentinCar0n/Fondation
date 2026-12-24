@@ -82,6 +82,44 @@ extension ChatReliabilityClientTests {
             #expect(edit.text == "typed")
             #expect(s.fileEdit(projectId: "p2", path: "a.txt") == nil, "the same path of another project is another file")
         }
+
+        // MARK: A file the app does not hold whole
+
+        /// The machine sends 512 KiB at most, and replaces what is not UTF-8.
+        static let partial = [
+            FileContent(path: "a.txt", content: "the first part", sizeBytes: 600_000, isBinary: false),
+            FileContent(path: "a.txt", content: "caf\u{FFFD}", sizeBytes: 4, isBinary: false),
+            FileContent(path: "a.txt", content: "", sizeBytes: 4, isBinary: true),
+        ]
+
+        @Test func onlyAWholeFileCanBeEdited() {
+            #expect(Self.partial.map(\.editRefusal) == [
+                "This file is too large to edit here", "This file is not UTF-8 text", "This file is not UTF-8 text"])
+            #expect(FileContent(path: "a.txt", content: "caf\u{E9}\r\n", sizeBytes: 7, isBinary: false).editRefusal == nil)
+            #expect(FileContent(path: "a.txt", content: "", sizeBytes: 0, isBinary: false).editRefusal == nil)
+            let s = ChatReliabilityClientTests().store()
+            for file in Self.partial {
+                s.startFileEdit(projectId: "p1", file: file)
+                #expect(s.fileEdits.isEmpty)
+            }
+        }
+
+        @Test func aSaveOfAPartIsRefusedWhateverTheScreenDid() async {
+            let disk = FileSaveDisk()
+            ChatReliabilityStub.reset { disk.answer($0) }
+            let s = ChatReliabilityClientTests().store()
+            for file in Self.partial {
+                let edit = FileEdit(projectId: "p1", file: file)
+                edit.text += "typed"
+                s.fileEdits = [edit]
+                await s.saveFileEdit(edit)
+                #expect(edit.failure == file.editRefusal)
+                #expect(s.fileEdits.first === edit)
+                #expect(edit.text == file.content + "typed")
+            }
+            #expect(puts() == 0)
+            #expect(disk.text == "old", "the file on the machine is whole")
+        }
     }
 }
 
@@ -99,8 +137,12 @@ final class FileSaveDisk: @unchecked Sendable {
             text = body?["content"] ?? ""
             return (200, Data(#"{"ok":true}"#.utf8))
         }
-        return (200, try! JSONSerialization.data(withJSONObject: [
-            "path": "a.txt", "content": text, "size_bytes": text.utf8.count, "is_binary": false] as [String: Any]))
+        return (200, Self.file(text))
+    }
+
+    static func file(_ text: String) -> Data {
+        try! JSONSerialization.data(withJSONObject: [
+            "path": "a.txt", "content": text, "size_bytes": text.utf8.count, "is_binary": false] as [String: Any])
     }
 }
 

@@ -1570,7 +1570,7 @@ public struct FilesExplorerView: View {
                         if !file.isBinary {
                             Button("Copy contents") { fondationCopyToPasteboard(file.content) }
                             Divider()
-                            if let pid { Button("Edit file") { store.startFileEdit(projectId: pid, file: file) } }
+                            if let pid { FileEditMenuItem(store: store, projectId: pid, file: file) }
                         }
                         Button("Refresh") { openPreview(file.path) }
                         hostMenu(file.path, isDir: false)

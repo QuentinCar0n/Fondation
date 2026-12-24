@@ -1,4 +1,5 @@
 pub mod conflicts;
+mod edit;
 pub mod forge;
 mod network;
 mod paths;
@@ -1025,7 +1026,7 @@ impl GitService {
         let path = resolve_safe_path(root, rel_path)?;
         let bytes = fs::read(&path)?;
         let size_bytes = bytes.len() as u64;
-        if bytes.iter().take(1024).any(|&b| b == 0) {
+        if edit::is_binary(&bytes) {
             return Ok(FileContent {
                 path: rel_path.to_string(),
                 content: String::new(),
@@ -1034,7 +1035,7 @@ impl GitService {
             });
         }
         // Cap read at 512 KiB for crisp UI performance
-        let cap = bytes.len().min(512 * 1024);
+        let cap = bytes.len().min(edit::READ_LIMIT);
         let content = String::from_utf8_lossy(&bytes[..cap]).to_string();
         Ok(FileContent {
             path: rel_path.to_string(),
@@ -1167,6 +1168,7 @@ impl GitService {
 
     pub fn write_file(&self, root: &Path, rel_path: &str, content: &str) -> Result<(), GitError> {
         let path = resolve_safe_path(root, rel_path)?;
+        edit::check_loaded_whole(&path)?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }

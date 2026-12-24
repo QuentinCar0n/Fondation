@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 
 /// The text a person types over a project file. The store holds it until it is saved or cancelled:
 /// opening another file, closing the panel or a failed save never drops it.
@@ -12,12 +13,25 @@ import Observation
     public fileprivate(set) var isSaving = false
     /// Why the last save did not happen, in one line.
     public fileprivate(set) var failure: String?
+    /// Set when the app holds only a part of the file: a save would cut the rest.
+    fileprivate let refusal: String?
 
-    init(projectId: String, path: String, text: String) {
+    init(projectId: String, file: FileContent) {
         self.projectId = projectId
-        self.path = path
-        self.text = text
-        savedText = text
+        path = file.path
+        text = file.content
+        savedText = file.content
+        refusal = file.editRefusal
+    }
+}
+
+extension FileContent {
+    /// Why this file cannot be edited, in one line. Nil when the app holds every byte of it.
+    /// The machine sends the first 512 KiB, and puts a sign in place of what is not UTF-8.
+    public var editRefusal: String? {
+        let held = UInt64(content.utf8.count)
+        if !isBinary, held == sizeBytes { return nil }
+        return !isBinary && held < sizeBytes ? "This file is too large to edit here" : "This file is not UTF-8 text"
     }
 }
 
@@ -28,8 +42,8 @@ extension FondationStoreViewModel {
     }
 
     public func startFileEdit(projectId: String, file: FileContent) {
-        guard fileEdit(projectId: projectId, path: file.path) == nil else { return }
-        fileEdits.append(FileEdit(projectId: projectId, path: file.path, text: file.content))
+        guard file.editRefusal == nil, fileEdit(projectId: projectId, path: file.path) == nil else { return }
+        fileEdits.append(FileEdit(projectId: projectId, file: file))
     }
 
     public func cancelFileEdit(_ edit: FileEdit) {
@@ -45,6 +59,10 @@ extension FondationStoreViewModel {
     /// text changed while the save was on its way.
     public func saveFileEdit(_ edit: FileEdit) async {
         guard !edit.isSaving else { return }
+        if let refusal = edit.refusal {
+            edit.failure = refusal
+            return
+        }
         edit.isSaving = true
         edit.failure = nil
         defer { edit.isSaving = false }
@@ -72,5 +90,18 @@ extension FondationStoreViewModel {
         }
         if let tid = selectedThreadId { await refreshDiff(threadId: tid) }
         return nil
+    }
+}
+
+/// "Edit file" in the file menu. When the app does not hold the whole file, the line below says why.
+struct FileEditMenuItem: View {
+    let store: FondationStoreViewModel
+    let projectId: String
+    let file: FileContent
+
+    var body: some View {
+        Button("Edit file") { store.startFileEdit(projectId: projectId, file: file) }
+            .disabled(file.editRefusal != nil)
+        if let why = file.editRefusal { Text(why) }
     }
 }

@@ -41,6 +41,8 @@ mod inject_tests;
 mod learn_tests;
 pub mod maintain;
 #[cfg(test)]
+mod page_tests;
+#[cfg(test)]
 mod reach_tests;
 #[cfg(test)]
 mod session_tests;

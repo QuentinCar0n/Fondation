@@ -43,6 +43,8 @@ pub struct ListFilter {
     pub kind: Option<Kind>,
     /// Superseded and forgotten memories too.
     pub include_history: bool,
+    /// Only the memories the nightly pass hid.
+    pub hidden: bool,
     /// Keyword search (FTS5).
     pub query: Option<String>,
     pub limit: Option<usize>,
@@ -465,13 +467,32 @@ impl MemoryStore {
         get_in(&c, id)?.ok_or(MemoryError::NotFound)
     }
 
-    /// Hard delete: the row, its FTS entry (trigger) and its vector. Its id and its import key
-    /// are remembered, so that it does not come back.
+    /// Hard delete: the row, its FTS entry (trigger) and its vector, and those of the versions it
+    /// replaced, which no page shows. Their ids and import keys are remembered, so that they do
+    /// not come back.
     pub fn delete(&self, id: &str) -> Result<()> {
         let mut c = self.conn.lock();
         let tx = c.transaction()?;
+        let mut ids = vec![id.to_string()];
+        let mut next = 0;
+        while next < ids.len() {
+            let mut st = tx.prepare("SELECT id FROM memories WHERE superseded_by = ?1")?;
+            let older: Vec<String> = st
+                .query_map([&ids[next]], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            ids.extend(
+                older
+                    .into_iter()
+                    .filter(|o| !ids.contains(o))
+                    .collect::<Vec<_>>(),
+            );
+            next += 1;
+        }
         if !delete_in(&tx, id)? {
             return Err(MemoryError::NotFound);
+        }
+        for older in &ids[1..] {
+            delete_in(&tx, older)?;
         }
         tx.commit()?;
         Ok(())
@@ -519,7 +540,10 @@ impl MemoryStore {
         let c = self.conn.lock();
         let mut sql = format!("SELECT {COLUMNS} FROM memories m WHERE 1 = 1");
         let mut args: Vec<String> = Vec::new();
-        if let Some(q) = f.query.as_deref().and_then(crate::text::fts_query) {
+        if let Some(typed) = f.query.as_deref().filter(|q| !q.trim().is_empty()) {
+            let Some(q) = crate::text::search_query(typed) else {
+                return Ok(Vec::new());
+            };
             args.push(q);
             sql.push_str(&format!(
                 " AND m.rowid IN (SELECT rowid FROM memories_fts WHERE memories_fts MATCH ?{})",
@@ -543,7 +567,9 @@ impl MemoryStore {
             args.push(k.as_str().into());
             sql.push_str(&format!(" AND m.kind = ?{}", args.len()));
         }
-        if !f.include_history {
+        if f.hidden {
+            sql.push_str(" AND m.valid_to IS NULL AND m.hidden_at IS NOT NULL");
+        } else if !f.include_history {
             sql.push_str(" AND m.valid_to IS NULL AND m.hidden_at IS NULL");
         }
         sql.push_str(&format!(

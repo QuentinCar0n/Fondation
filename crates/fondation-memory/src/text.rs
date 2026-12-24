@@ -128,6 +128,18 @@ pub fn fts_query(text: &str) -> Option<String> {
     )
 }
 
+/// FTS5 query of what a person types in a search field: every word, by its start, short ones too.
+/// `None` when there is no word.
+pub fn search_query(text: &str) -> Option<String> {
+    let words: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .take(24)
+        .map(|w| format!("\"{}\"*", w.to_lowercase()))
+        .collect();
+    (!words.is_empty()).then(|| words.join(" AND "))
+}
+
 /// Rough token count of a text (4 characters a token), enough for a budget.
 pub fn estimate_tokens(s: &str) -> usize {
     s.chars().count().div_ceil(4)

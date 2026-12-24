@@ -52,7 +52,6 @@ import app.fondation.android.ui.chats.PagedMenu
 import app.fondation.android.ui.components.CapsuleTone
 import app.fondation.android.ui.components.Spinner
 import app.fondation.android.ui.components.StatusCapsule
-import app.fondation.android.ui.components.StatusMark
 import app.fondation.android.ui.components.Tone
 import app.fondation.android.ui.components.color
 import app.fondation.android.ui.components.pressable
@@ -182,23 +181,6 @@ private fun ChipButton(text: String, enabled: Boolean, onClick: () -> Unit) =
     Box(Modifier.pressable(onClick, enabled = enabled).heightIn(min = 30.dp).padding(horizontal = 10.dp), Alignment.Center) {
         Text(text, style = Type.scaled(13, FontWeight.SemiBold), color = Fondation.colors.primary, maxLines = 1)
     }
-
-/** One word beside a title, which opens Computers. */
-@Composable
-fun ConnectionPill(graph: AppGraph, navigator: Navigator, modifier: Modifier = Modifier) {
-    val p by graph.presence.state.collectAsStateWithLifecycle()
-    AnimatedVisibility(p.level != ConnectionLevel.CALM && !p.unpaired, modifier, enter = fadeIn(), exit = fadeOut()) {
-        val opens = stringResource(R.string.connection_opens_computers)
-        val title = p.title.orEmpty()
-        Row(
-            Modifier.pressable({ navigator.open(Route.Environments) }, label = opens).semantics(mergeDescendants = true) { contentDescription = title }.heightIn(min = 44.dp).padding(horizontal = 4.dp),
-            Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
-        ) {
-            StatusMark(if (p.level == ConnectionLevel.OFFLINE) CapsuleTone.Failure else CapsuleTone.Progress)
-            Text(p.short.orEmpty(), Modifier.clearAndSetSemantics { }, style = Type.scaled(12, FontWeight.Medium), color = Fondation.colors.muted, maxLines = 1)
-        }
-    }
-}
 
 /** What a full screen waits for. */
 enum class WaitingFor(val word: String) { Preview("preview"), Review("review"), Terminal("terminal") }

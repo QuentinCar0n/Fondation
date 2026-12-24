@@ -88,11 +88,10 @@ class MachineBook(private val repo: FondationRepository, private val settings: D
         val before = _state.value.saved
         val after = change(before)
         if (after == before) return@withLock
-        _state.value = _state.value.copy(saved = after)
-        if (!save) return@withLock
+        if (!save) { _state.value = _state.value.copy(saved = after); return@withLock }
         val store = settings.await()
         val kept = store.save(KEY) { store.state.setSetting(KEY, SettingValue.Json(json.encodeToString(after))) }
-        _state.value = _state.value.copy(error = if (kept) null else "Could not encode the local connection catalog: the phone refused to save it")
+        _state.value = _state.value.copy(saved = after, error = if (kept) null else "Could not encode the local connection catalog: the phone refused to save it")
     }
 
     /** Adds a machine of the account under its name. An address is in the list once. */

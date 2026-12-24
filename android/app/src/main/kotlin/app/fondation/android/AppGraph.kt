@@ -19,6 +19,7 @@ import app.fondation.android.data.SavedMachine
 import app.fondation.android.data.SettingsStore
 import app.fondation.android.data.MediaLoader
 import app.fondation.android.data.ReadAloud
+import app.fondation.android.data.TaskQueue
 import app.fondation.android.data.UniffiCoreClient
 import app.fondation.android.push.ApprovalAnswerJob
 import app.fondation.android.push.ApprovalAnswering
@@ -120,6 +121,9 @@ class AppGraph(
     /** The app and the service of the machine in use. */
     val host = HostControl(repository, daemon, scope)
 
+    /** New chats that wait for the machine, and unsent drafts. */
+    val tasks = TaskQueue(repository, settings, scope)
+
     val triage = Triage(repository, daemon)
 
     /** Where the next new chat starts. */
@@ -183,6 +187,7 @@ class AppGraph(
     init {
         outbox.start()
         approvalAnswering.start()
+        tasks.start()
         scope.launch { ConnectFollower(this@AppGraph).run() }
         scope.launch { MachineSync(repository, daemon, settings.await()).run() }
         if (BuildConfig.PUSH_ENABLED) {

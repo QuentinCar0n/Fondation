@@ -123,6 +123,7 @@ fun HomeScreen(viewModel: HomeViewModel, graph: AppGraph, navigator: Navigator, 
                 if (landing) AnimatedVisibility(!typing && state.recents.isNotEmpty(), enter = fadeIn(), exit = fadeOut()) {
                     RecentChats(if (few) state.recents.take(3) else state.recents, navigator::openThread, Modifier.padding(bottom = 6.dp))
                 } else state.goOn?.let { ContinueLine(it, { navigator.openThread(it.threadId) }) }
+                if (state.queued) Text(stringResource(R.string.unsent_waits), Modifier.padding(horizontal = 24.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = Type.scaled(13), color = Fondation.colors.muted)
                 waits?.let { Text(stringResource(it), Modifier.padding(horizontal = 24.dp), style = Type.scaled(13), color = Fondation.colors.muted) }
                 Composer(
                     state.draft, state.sending, running = false, viewModel::onDraft, viewModel::send, onStop = {}, canSend = waits == null, focus = focus,
@@ -142,6 +143,7 @@ fun HomeScreen(viewModel: HomeViewModel, graph: AppGraph, navigator: Navigator, 
     }
     // The sheet of the branches says it itself.
     if (shellState.sheets.none { it.first() is Route.BranchPicker }) place.failure?.let { InfoAlert(stringResource(R.string.home_switch_failed), it, graph.newChat::failureSeen) }
+    if (state.notQueued) InfoAlert(stringResource(R.string.unsent_not_saved), stringResource(R.string.unsent_not_saved_detail), viewModel::notQueuedSeen)
     state.startFailure?.let { InfoAlert(stringResource(R.string.start_without_project_failed), it, viewModel::startFailureSeen) }
     place.cloneFailure?.let { (what, why) ->
         val title = when (what) { CloneAct.Cancel -> R.string.home_cancel_clone_failed; CloneAct.Retry -> R.string.home_retry_clone_failed; CloneAct.Remove -> R.string.home_remove_project_failed }

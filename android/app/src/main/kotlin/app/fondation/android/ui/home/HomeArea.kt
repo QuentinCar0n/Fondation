@@ -18,4 +18,4 @@ val HomeArea = Area("home") {
 
 @Composable
 private fun ScreenScope.NewChat(projectId: String?, root: Boolean = false) =
-    HomeScreen(areaViewModel { g -> HomeViewModel(g.repository, g.daemon, g.newChat).also { vm -> projectId?.let(vm::onProject) } }, graph, navigator, root = root, projectId = projectId)
+    HomeScreen(areaViewModel { g -> HomeViewModel(g.repository, g.daemon, g.newChat, g.tasks).also { vm -> projectId?.let(vm::onProject) } }, graph, navigator, root = root, projectId = projectId)

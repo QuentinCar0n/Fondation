@@ -42,6 +42,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.fondation.android.AppGraph
 import app.fondation.android.R
+import app.fondation.android.data.UnsentTask
+import app.fondation.android.ui.shell.PendingInsert
 import app.fondation.android.data.LocalSettings
 import app.fondation.android.data.SettingKeys
 import app.fondation.android.data.rememberSetting
@@ -99,6 +101,11 @@ class ChatsController(
     fun newChatOnBranch(projectId: String, branch: String) {
         graph.launch { newChat.switchTo(projectId, branch) }
         newChat(projectId)
+    }
+    /** A draft opens where it was written; a chat that waits becomes a draft again. */
+    fun openUnsent(t: UnsentTask) = graph.launch {
+        val text = t.task?.let { tasks.takeBack(it) }
+        navigator.shell.openDraft(t.projectId, text?.let { PendingInsert(null, t.projectId, it) })
     }
     fun filter(projectId: String?) = navigator.shell.filterProject(projectId)
     fun snooze(ids: List<String>, until: Long) {

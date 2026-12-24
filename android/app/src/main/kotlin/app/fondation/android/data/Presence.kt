@@ -42,8 +42,6 @@ data class PresenceState(
     val level: ConnectionLevel = ConnectionLevel.CALM,
     /** `Reconnecting to Studio`. */
     val title: String? = null,
-    /** One word, for a small mark beside a title. */
-    val short: String? = null,
     /** Why, and what to do. */
     val cause: String = "",
     val machine: String = "",
@@ -82,7 +80,7 @@ class Presence(
             while (true) {
                 val w = words(i.machine)
                 _state.value = PresenceState(
-                    w.level, w.title, w.short, connectionCause(trouble(i), i.online), i.machine, i.connected,
+                    w.level, w.title, connectionCause(trouble(i), i.online), i.machine, i.connected,
                     backOnline = i.connected && (shown || _state.value.backOnline), unpaired = i.chosen == null, networkAvailable = i.online,
                 )
                 if (_state.value.backOnline) { delay(BACK_ONLINE_MS); _state.update { it.copy(backOnline = false) } }

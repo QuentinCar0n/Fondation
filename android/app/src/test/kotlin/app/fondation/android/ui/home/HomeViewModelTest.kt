@@ -3,7 +3,10 @@ package app.fondation.android.ui.home
 import app.fondation.android.data.CoreDaemonApi
 import app.fondation.android.data.FakeCoreClient
 import app.fondation.android.data.FondationRepository
+import app.fondation.android.data.TaskQueue
 import app.fondation.android.data.UiError
+import app.fondation.android.data.testSettings
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -16,7 +19,10 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import app.fondation.android.support.endViewModels
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import uniffi.fondation_client_core.ClientEvent
 import uniffi.fondation_client_core.ClientException
+import uniffi.fondation_client_core.ClientObserver
+import uniffi.fondation_client_core.ConnectionState
 import uniffi.fondation_client_core.JsonResponse
 import uniffi.fondation_client_core.ProjectView
 import uniffi.fondation_client_core.SecureStore
@@ -40,18 +46,23 @@ private class MemStore : SecureStore {
 class HomeViewModelTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val fake = FakeCoreClient().apply {
+        state = ConnectionState.ONLINE
         shellValue = ShellView("Mac", listOf(ProjectView("p1", "One", "/a"), ProjectView("p2", "Two", "/b")), emptyList(), 0uL)
     }
-    private val repo = FondationRepository({ fake }, scope, MemStore())
+    private val repo = FondationRepository({ observer = it; fake }, scope, MemStore().apply { set("current_endpoint", "http://mac") })
     private val dispatcher = StandardTestDispatcher()
     private lateinit var vm: HomeViewModel
     private lateinit var place: NewChatPlace
+    private lateinit var tasks: TaskQueue
+    private val settings = testSettings()
+    private lateinit var observer: ClientObserver
 
     @BeforeTest fun setUp() {
         Dispatchers.setMain(dispatcher)
         val api = CoreDaemonApi(repo)
         place = NewChatPlace(repo, api)
-        vm = HomeViewModel(repo, api, place)
+        tasks = TaskQueue(repo, CompletableDeferred(settings), scope, retryMs = 50)
+        vm = HomeViewModel(repo, api, place, tasks)
     }
 
     @AfterTest fun tearDown() = endViewModels(dispatcher, scope, listOf(vm))
@@ -259,5 +270,42 @@ class HomeViewModelTest {
         assertTrue(!place.pick("fix"))
         assertEquals("Local changes", place.state.value.failure)
         assertEquals(null, place.state.value.draft.branch)
+    }
+
+    private fun go(state: ConnectionState) { fake.state = state; observer.onEvent(ClientEvent.ConnectionStateChanged(state)) }
+
+    @Test fun aChatWrittenWhileTheMachineIsAwayLeavesWhenItAnswers() = runTest(dispatcher) {
+        ready()
+        repo.ensureStarted()
+        tasks.start()
+        settle { repo.chosen.value != null }
+        go(ConnectionState.OFFLINE)
+        vm.onDraft("hello\nagain")
+        vm.send()
+        settle { tasks.unsent.value.isNotEmpty() && !vm.state.value.sending }
+        assertEquals("hello", tasks.unsent.value.single().title)
+        assertEquals("", vm.state.value.draft)
+        assertTrue(fake.newThreads.isEmpty() && fake.createCalls.isEmpty())
+        // Its create is answered, its message is lost: the same ids are used again.
+        fake.sendFailure = ClientException.Network("down")
+        go(ConnectionState.ONLINE)
+        settle { fake.sendCalls.size == 1 }
+        fake.sendFailure = null
+        settle { fake.sendCalls.size == 2 && tasks.unsent.value.isEmpty() }
+        assertEquals(1, fake.newThreads.map { it.threadId to it.idempotencyKey }.distinct().size)
+        assertEquals(1, fake.sendCalls.map { it.options.idempotencyKey }.distinct().size)
+        assertEquals("hello\nagain", fake.sendCalls.last().text)
+    }
+
+    @Test fun aChatThatWaitsCanBeTakenBack() = runTest(dispatcher) {
+        ready()
+        repo.ensureStarted()
+        settle { repo.chosen.value != null }
+        go(ConnectionState.OFFLINE)
+        vm.onDraft("hello")
+        vm.send()
+        settle { tasks.unsent.value.isNotEmpty() }
+        assertEquals("hello", tasks.takeBack(tasks.unsent.value.single().task!!))
+        assertTrue(tasks.unsent.value.isEmpty())
     }
 }

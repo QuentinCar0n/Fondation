@@ -68,7 +68,8 @@ class ShellTest {
         compose.onNode(hasSetTextAction()).assertIsDisplayed()
         compose.onRoot().performTouchInput { swipeRight() }
         compose.waitUntil(5_000) { h.shell.state.value.listOpen }
-        text("Fix the flaky login test").assertIsDisplayed()
+        // The new chat beside it names its latest chats too.
+        compose.onAllNodesWithText("Fix the flaky login test").onFirst().assertIsDisplayed()
         text("PR / Issues").assertIsDisplayed()
         Espresso.pressBack()
         compose.waitUntil(5_000) { !h.shell.state.value.listOpen }
@@ -82,13 +83,13 @@ class ShellTest {
     @Test fun aThreadOpensOverTheListAndBackReturnsToIt() {
         assumeTrue(phone)
         val h = host { shell.setListOpen(true) }
-        text("Fix the flaky login test").performClick()
+        compose.onAllNodesWithText("Fix the flaky login test").onFirst().performClick()
         waitFor("one time in five")
         compose.onNodeWithContentDescription("Thread actions").assertIsDisplayed()
         Espresso.pressBack()
         compose.waitForIdle()
         assertTrue(h.shell.state.value.listOpen)
-        text("Summary of the scheduler chapter").assertIsDisplayed()
+        compose.onAllNodesWithText("Summary of the scheduler chapter").onFirst().assertIsDisplayed()
     }
 
     @Test fun theTabsKeepTheirStackAndBackGoesToChats() {
@@ -217,7 +218,9 @@ class ShellTest {
     @Test fun thePaletteFindsRunsAndCloses() {
         val h = host { shell.setPalette(true) }
         compose.onNodeWithContentDescription("Search commands, projects, and threads").performTextInput("usage")
-        text("Ctrl+1").assertIsDisplayed()
+        // The rows of the empty field are still there for a moment.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Ctrl+9").fetchSemanticsNodes().isEmpty() && compose.onAllNodesWithText("Ctrl+1").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
         text("Ctrl+1").performClick()
         compose.waitUntil(5_000) { h.shell.state.value.tab == Tab.Usage }
         assertFalse(h.shell.state.value.palette)

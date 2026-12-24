@@ -4,9 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.fondation.android.data.DaemonApi
 import app.fondation.android.data.FondationRepository
+import app.fondation.android.data.TaskQueue
 import app.fondation.android.data.UiError
 import app.fondation.android.data.UiException
 import app.fondation.android.data.uiError
+import app.fondation.android.ui.components.NO_PROJECT_ID
 import app.fondation.android.ui.shell.PendingInsert
 import java.util.UUID
 import kotlinx.coroutines.channels.Channel
@@ -23,9 +25,11 @@ import uniffi.fondation_client_core.ConnectionState
 import uniffi.fondation_client_core.HomeChat
 import uniffi.fondation_client_core.NewThread
 import uniffi.fondation_client_core.NewThreadResult
+import uniffi.fondation_client_core.OutgoingTurn
 import uniffi.fondation_client_core.ProjectView
 import uniffi.fondation_client_core.SendOptions
 import uniffi.fondation_client_core.ShellView
+import uniffi.fondation_client_core.TurnOptions
 import uniffi.fondation_client_core.homeContinueChat
 import uniffi.fondation_client_core.homeRecentChats
 import uniffi.fondation_client_core.knownNoProject
@@ -45,6 +49,10 @@ data class HomeState(
     val goOn: HomeChat? = null,
     /** Why the machine has no folder for chats without a project. */
     val startFailure: String? = null,
+    /** The machine is away and the phone could not keep the message: it is still in the field. */
+    val notQueued: Boolean = false,
+    /** The last message waits for the machine. */
+    val queued: Boolean = false,
 ) {
     val selectedProjectId: String? get() = project?.id
 }
@@ -58,9 +66,10 @@ internal const val DEFAULT_PROVIDER_INSTANCE_ID = "claude-default"
 /** Most recent chats the page has room for. */
 private const val RECENTS = 5
 
-class HomeViewModel(private val repo: FondationRepository, private val api: DaemonApi, private val place: NewChatPlace) : ViewModel() {
+class HomeViewModel(private val repo: FondationRepository, private val api: DaemonApi, private val place: NewChatPlace, private val tasks: TaskQueue) : ViewModel() {
     private data class Local(
         val selected: String? = null, val draft: String = "", val sending: Boolean = false, val error: UiError? = null, val notice: String? = null, val startFailure: String? = null,
+        val notQueued: Boolean = false, val queued: Boolean = false,
     )
 
     private val local = MutableStateFlow(Local())
@@ -87,7 +96,7 @@ class HomeViewModel(private val repo: FondationRepository, private val api: Daem
         val threads = shell?.activeThreads.orEmpty()
         return HomeState(
             projects, projects.firstOrNull { it.id == l.selected }, l.draft, l.sending, l.error, l.notice,
-            homeRecentChats(threads, emptyList(), emptyList(), RECENTS.toUInt()), homeContinueChat(threads, online), l.startFailure,
+            homeRecentChats(threads, emptyList(), emptyList(), RECENTS.toUInt()), homeContinueChat(threads, online), l.startFailure, l.notQueued, l.queued && !online,
         )
     }
 
@@ -95,7 +104,7 @@ class HomeViewModel(private val repo: FondationRepository, private val api: Daem
 
     fun onDraft(text: String) {
         if (text != local.value.draft) renew()
-        local.update { it.copy(draft = text, error = null) }
+        local.update { it.copy(draft = text, error = null, queued = it.queued && text.isEmpty()) }
     }
 
     /** The text stays: it goes to the project chosen last. */
@@ -131,6 +140,8 @@ class HomeViewModel(private val repo: FondationRepository, private val api: Daem
         val key = idempotencyKey ?: UUID.randomUUID().toString().also { idempotencyKey = it }
         local.update { it.copy(sending = true, error = null) }
         viewModelScope.launch {
+            // Away: the chat waits on the phone and leaves by itself. The list shows it under "Unsent".
+            if (repo.connection.value != ConnectionState.ONLINE) return@launch wait(l, at.project?.id, branches?.baseBranch, branches != null, text)
             val project = at.project?.id ?: withoutProject()
             val opened = when {
                 project == null -> null
@@ -144,6 +155,15 @@ class HomeViewModel(private val repo: FondationRepository, private val api: Daem
             _openThread.send(opened)
         }
     }
+
+    private suspend fun wait(l: Local, project: String?, base: String?, worktree: Boolean, text: String) {
+        val new = NewThread(project ?: NO_PROJECT_ID, "", null, null, null, null, worktree, base, false, null, null, null)
+        val kept = tasks.queue(new, OutgoingTurn("", text, emptyList(), null, null, null, null, TurnOptions(null, null, null, null, null), null, null))
+        if (kept) renew()
+        local.update { it.copy(draft = if (kept && it.draft == l.draft) "" else it.draft, sending = false, notice = if (kept) null else it.notice, notQueued = !kept, queued = kept) }
+    }
+
+    fun notQueuedSeen() = local.update { it.copy(notQueued = false) }
 
     private suspend fun create(project: String, text: String, key: String): String? =
         repo.call { createThread(project, DEFAULT_PROVIDER_INSTANCE_ID, text, null, SendOptions(idempotencyKey = key)) }.fold({ it.threadId }) { e ->

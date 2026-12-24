@@ -219,7 +219,8 @@ class ConnectScreenTest {
         waitFor("Scan Mac QR code")
         shot("scan", look)
         field().performTextInput("fondation://pair?env=e&endpoint=http://192.0.2.7:7433&pk=k#secret=s")
-        compose.onNodeWithText("Pair now").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Pair now").performScrollTo().assertIsEnabled().performClick()
         waitFor("Approve on your Mac")
         shot("approve", look)
     }

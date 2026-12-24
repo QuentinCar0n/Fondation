@@ -194,4 +194,16 @@
     <string name="triage_copy">Copy command</string>
     <string name="triage_not_copied">Could not copy</string>
     <string name="triage_not_copied_detail">Type fondationd triage instead.</string>
+    <string name="unsent">Unsent</string>
+    <string name="unsent_draft">Draft</string>
+    <string name="unsent_waits">Sends on reconnect</string>
+    <string name="unsent_discard">Discard</string>
+    <string name="unsent_discard_title">Discard draft?</string>
+    <string name="unsent_delete_title">Delete pending task?</string>
+    <string name="unsent_discard_detail">“%1$s” will be removed.</string>
+    <string name="unsent_delete_detail">“%1$s” has not been sent yet and will be removed from the outbox.</string>
+    <string name="unsent_draft_hint">Opens the draft in the new task composer. Swipe left to discard.</string>
+    <string name="unsent_waits_hint">Sends when the environment reconnects. Opens the task for editing. Swipe left to delete.</string>
+    <string name="unsent_not_saved">Could not queue task</string>
+    <string name="unsent_not_saved_detail">The task could not be saved to the outbox.</string>
 </resources>

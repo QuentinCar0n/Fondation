@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.fondation.android.R
+import app.fondation.android.data.UnsentTask
 import app.fondation.android.ui.components.BrandTitle
 import app.fondation.android.ui.components.FondationPage
 import app.fondation.android.ui.components.FondationSheet
@@ -53,7 +54,6 @@ import app.fondation.android.ui.components.ToastAction
 import app.fondation.android.ui.shell.LocalSelectedDetail
 import app.fondation.android.ui.shell.LocalTabBarHeight
 import app.fondation.android.ui.pairing.ConnectionChip
-import app.fondation.android.ui.pairing.ConnectionPill
 import app.fondation.android.ui.shell.LocalGraph
 import app.fondation.android.ui.shell.LocalTablet
 import app.fondation.android.ui.shell.Navigator
@@ -82,6 +82,10 @@ fun ChatsScreen(viewModel: ChatsViewModel, navigator: Navigator, modifier: Modif
     var searching by rememberSaveable { mutableStateOf(false) }
     var ask by remember { mutableStateOf<ChatAsk?>(null) }
     val retry = stringResource(R.string.try_again)
+    val unsent by graph.tasks.unsent.collectAsStateWithLifecycle()
+    var discarding by remember { mutableStateOf<UnsentTask?>(null) }
+    LaunchedEffect(shell.listOpen, shell.chats) { graph.tasks.refresh() }
+    discarding?.let { t -> DiscardAlert(t, { discarding = null }) { graph.launch { tasks.drop(t) } } }
 
     LaunchedEffect(shell.projectFilter) { viewModel.filterProject(shell.projectFilter) }
     LaunchedEffect(viewModel) {
@@ -109,7 +113,7 @@ fun ChatsScreen(viewModel: ChatsViewModel, navigator: Navigator, modifier: Modif
     val density = LocalDensity.current
     FondationPage(
         modifier,
-        title = { if (tablet) { BrandTitle(); ConnectionPill(graph, navigator, Modifier.padding(start = 8.dp)) } else Box(Modifier.weight(1f), Alignment.Center) { PageTitle(stringResource(R.string.product)) } },
+        title = { if (tablet) BrandTitle() else Box(Modifier.weight(1f), Alignment.Center) { PageTitle(stringResource(R.string.product)) } },
         leading = {
             if (!tablet) {
                 RoundBarButton(Sym.Account, stringResource(R.string.settings), { navigator.shell.openSettings() }, size = 19)
@@ -137,7 +141,10 @@ fun ChatsScreen(viewModel: ChatsViewModel, navigator: Navigator, modifier: Modif
                     start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction), top = padding.calculateTopPadding() + underHeader,
                     bottom = padding.calculateBottomPadding() + LocalTabBarHeight.current + if (state.selection != null || state.undo != null) 150.dp else 12.dp,
                 ),
-            ) { chatsContent(state, controller, swipes, tablet, opened) }
+            ) {
+                if (state.shell != null && state.query.isBlank() && state.selection == null) unsentTasks(unsent.filter { state.projectFilter == null || it.projectId == state.projectFilter }, controller, swipes) { discarding = it }
+                chatsContent(state, controller, swipes, tablet, opened)
+            }
         }
         BottomBar(state, controller, Modifier.align(Alignment.BottomCenter).padding(bottom = padding.calculateBottomPadding() + LocalTabBarHeight.current + 12.dp))
     }

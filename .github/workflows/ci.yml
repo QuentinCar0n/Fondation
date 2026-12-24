@@ -231,7 +231,12 @@ jobs:
       - name: cargo build --workspace --bins
         run: cargo build --workspace --bins --locked
       - name: cargo test --workspace
-        run: cargo test --workspace --locked --no-fail-fast
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --workspace --locked --no-fail-fast 2>&1 | tee t.log && exit 0
+          grep -anE '\.\.\. FAILED|panicked at|^  left:|^ right:|test failed, to rerun|error: ' t.log | cut -c1-400 | head -40 | tr -d '\r' | paste -sd '~' - | fold -w 3500 | head -9 | sed 's/~/%0A/g; s/^/::error::/'
+          exit 1
 
   client-core-android:
     name: Client core (Android targets, JVM smoke)
@@ -371,7 +376,12 @@ jobs:
       - name: cargo build --workspace --bins
         run: cargo build --workspace --bins --locked
       - name: cargo test --workspace
-        run: cargo test --locked --workspace --no-fail-fast
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --locked --workspace --no-fail-fast 2>&1 | tee t.log && exit 0
+          grep -anE '\.\.\. FAILED|panicked at|^  left:|^ right:|test failed, to rerun|error: ' t.log | cut -c1-400 | head -40 | tr -d '\r' | paste -sd '~' - | fold -w 3500 | head -9 | sed 's/~/%0A/g; s/^/::error::/'
+          exit 1
       # As release.yml does at the tag: the static C runtime, both programs, the texts. Any crate
       # can break it, so it is built each time, after the tests and even when one failed. Without
       # the long link-time optimization of the real release, which takes twice the time.
@@ -411,7 +421,12 @@ jobs:
           brew install xcodegen
       - name: FondationKit tests
         working-directory: apple/Packages/FondationKit
-        run: swift test
+        shell: bash
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee t.log && exit 0
+          grep -anE 'error:|failed after|recorded an issue' t.log | cut -c1-400 | head -40 | tr -d '\r' | paste -sd '~' - | fold -w 3500 | head -9 | sed 's/~/%0A/g; s/^/::error::/'
+          exit 1
       - name: FondationComputerHelper tests
         working-directory: apple/Tools/FondationComputerHelper
         run: swift test

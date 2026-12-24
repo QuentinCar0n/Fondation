@@ -951,6 +951,9 @@ final class QueuedMessagesStore {
     /// An edit belongs to the chat of its message: another chat opened meanwhile sends its own message (#16).
     func editing(in threadId: String?) -> QueuedMessage? { editing?.threadId == threadId ? editing : nil }
 
+    /// What the turn does: a message can wait only because it is not ready to read one (#11).
+    func turn(_ threadId: String?) -> String? { store?.shell?.activeThreads.first { $0.id == threadId }?.runState.kind }
+
     func isHeld(_ threadId: String?) -> Bool { threadId.map(held.contains) ?? false }
 
     /// Relit la file du thread dans le daemon (changement de thread, de compteur ou d'état du tour).
@@ -1138,6 +1141,7 @@ struct QueuedMessagesView: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.bottom, 16)
+            .onChange(of: queue.turn(threadId)) { if let threadId { Task { await queue.refresh(threadId: threadId) } } }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(list.count == 1 ? "1 queued message" : "\(list.count) queued messages")
         }

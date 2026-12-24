@@ -70,7 +70,7 @@ struct SteerMarker: View {
 
     private var record: FollowUpRecord? { threadId.isEmpty ? nil : labels.steer(thread: threadId, text: text) }
     private var undelivered: Bool { record.map { labels.undelivered[threadId]?.contains($0.clientMsgId) == true } ?? false }
-    private var missed: Bool { !undelivered && record.map { labels.unread[threadId]?.contains($0.clientMsgId) == true } ?? false }
+    private var missed: Bool { !undelivered && record.map { $0.undelivered || labels.unread[threadId]?.contains($0.clientMsgId) == true } ?? false }
     /// Changes when a message enters or leaves the queue, from any device. Read only while it matters.
     private var queuedTurns: Int? {
         live ? store?.shell?.activeThreads.first { $0.id == threadId }.map { Int($0.queuedTurns ?? 0) } : nil
@@ -178,7 +178,7 @@ public struct QueuedFollowUpLabel: View {
     }
 
     static func text(record: FollowUpRecord?, blocked: String?, otherwise: String?) -> String? {
-        if let blocked, !blocked.isEmpty { return blocked }
+        if let words = QueuedTurnDTO.blockedText(blocked) { return words }
         if let record, record.decidedBy != "user" { return record.help }
         return otherwise
     }

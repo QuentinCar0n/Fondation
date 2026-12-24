@@ -12,6 +12,7 @@ struct MobileQueuedRow: View {
     @State private var sending = false
 
     private var last: QueuedTurnDTO? { queue?.queued.last }
+    private var state: RunStateDTO? { store.shell?.activeThreads.first { $0.id == threadId }?.runState }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -19,8 +20,9 @@ struct MobileQueuedRow: View {
             if let last { row(last) }
         }
         .padding(.bottom, 8)
-        // Read again when a message enters or leaves the queue, from any device.
-        .task(id: count) { queue = await store.loadTurnQueue(threadId: threadId) ?? queue }
+        // Read again when a message enters or leaves the queue, from any device, and when the turn becomes
+        // ready to read one.
+        .task(id: "\(count) \(state?.kind ?? "") \(state?.runId ?? "")") { queue = await store.loadTurnQueue(threadId: threadId) ?? queue }
     }
 
     private func row(_ run: QueuedTurnDTO) -> some View {

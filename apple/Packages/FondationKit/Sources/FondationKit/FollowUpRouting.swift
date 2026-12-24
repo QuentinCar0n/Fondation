@@ -17,6 +17,8 @@ public struct FollowUpRecord: Codable, Sendable, Equatable, Identifiable {
     public let atMs: Int64
     public var alsoQueued: Bool
     public var startedTurn: Bool
+    /// The agent did not read this steer: the daemon put a copy in the queue.
+    public var undelivered: Bool
 
     public var id: String { clientMsgId }
     public var isSteer: Bool { mode == "steer" }
@@ -24,7 +26,7 @@ public struct FollowUpRecord: Codable, Sendable, Equatable, Identifiable {
     public var help: String { "\(isSteer ? "Steered" : "Queued"): \(reason)" }
 
     public init(clientMsgId: String, mode: String, decidedBy: String, reason: String, text: String,
-                atMs: Int64 = 0, alsoQueued: Bool = false, startedTurn: Bool = false) {
+                atMs: Int64 = 0, alsoQueued: Bool = false, startedTurn: Bool = false, undelivered: Bool = false) {
         self.clientMsgId = clientMsgId
         self.mode = mode
         self.decidedBy = decidedBy
@@ -33,11 +35,12 @@ public struct FollowUpRecord: Codable, Sendable, Equatable, Identifiable {
         self.atMs = atMs
         self.alsoQueued = alsoQueued
         self.startedTurn = startedTurn
+        self.undelivered = undelivered
     }
 
     enum CodingKeys: String, CodingKey {
         case clientMsgId = "client_msg_id", mode, decidedBy = "decided_by", reason, text
-        case atMs = "at_ms", alsoQueued = "also_queued", startedTurn = "started_turn"
+        case atMs = "at_ms", alsoQueued = "also_queued", startedTurn = "started_turn", undelivered
     }
 
     public init(from decoder: Decoder) throws {
@@ -50,6 +53,7 @@ public struct FollowUpRecord: Codable, Sendable, Equatable, Identifiable {
         atMs = try c.decodeIfPresent(Int64.self, forKey: .atMs) ?? 0
         alsoQueued = try c.decodeIfPresent(Bool.self, forKey: .alsoQueued) ?? false
         startedTurn = try c.decodeIfPresent(Bool.self, forKey: .startedTurn) ?? false
+        undelivered = try c.decodeIfPresent(Bool.self, forKey: .undelivered) ?? false
     }
 }
 
@@ -124,6 +128,9 @@ public final class FollowUpLabels {
     /// the copy later.
     public private(set) var unread: [String: Set<String>] = [:]
 
+    /// The queue as last read: it is often there before the decisions.
+    @ObservationIgnored private var queues: [String: [QueuedTurnDTO]] = [:]
+
     /// Threads whose decisions were read once this session.
     @ObservationIgnored var loaded: Set<String> = []
     /// Queued messages without a decision here, already looked up once.
@@ -138,22 +145,28 @@ public final class FollowUpLabels {
     }
 
     public func set(_ records: [FollowUpRecord], thread: String) {
-        if byThread[thread] != records { byThread[thread] = records }
+        guard byThread[thread] != records else { return }
+        byThread[thread] = records
+        if let queued = queues[thread] { setQueue(queued, thread: thread) }
     }
 
     /// Compares the steers with the thread's queue.
     func setQueue(_ queued: [QueuedTurnDTO], thread: String) {
+        queues[thread] = queued
         let lost = Self.undelivered(byThread[thread] ?? [], queued: queued)
         let gone = (undelivered[thread] ?? []).subtracting(lost)
         if !gone.isEmpty { unread[thread, default: []].formUnion(gone) }
         if undelivered[thread] ?? [] != lost { undelivered[thread] = lost }
     }
 
-    /// A steer whose text waits in the queue although nobody queued a copy.
+    /// A steer whose copy waits in the queue although nobody queued one. The copy is found by its id, or by
+    /// its text with an older daemon.
     static func undelivered(_ records: [FollowUpRecord], queued: [QueuedTurnDTO]) -> Set<String> {
         func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let waiting = Set(queued.map { trimmed($0.text) })
-        return Set(records.filter { $0.isSteer && !$0.alsoQueued && waiting.contains(trimmed($0.text)) }.map(\.clientMsgId))
+        let texts = Set(queued.map { trimmed($0.text) }), ids = Set(queued.map(\.runId))
+        return Set(records.filter {
+            $0.isSteer && (ids.contains("str_\($0.clientMsgId)_unread") || !$0.alsoQueued && texts.contains(trimmed($0.text)))
+        }.map(\.clientMsgId))
     }
 
     public func upsert(_ record: FollowUpRecord, thread: String) {
@@ -224,8 +237,7 @@ extension FondationStoreViewModel {
     /// switched the message, or the agent did not get it.
     func refreshFollowUps(threadId: String) async {
         await loadFollowUps(threadId: threadId)
-        guard let queue = await loadTurnQueue(threadId: threadId) else { return }
-        FollowUpLabels.shared.setQueue(queue.queued, thread: threadId)
+        _ = await loadTurnQueue(threadId: threadId)
     }
 
     /// Reads a thread's decisions the first time it opens (sends from another device show too).

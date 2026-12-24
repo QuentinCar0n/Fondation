@@ -12,7 +12,7 @@ public struct QueuedTurnDTO: Codable, Sendable, Equatable, Identifiable {
     public let queuedAtMs: Int64
     /// Expéditeur quand ce n'est pas l'utilisateur.
     public let sender: QueuedSenderDTO?
-    /// Why "Send now" cannot work for this message (#11), in the daemon's words. Nil: it can go.
+    /// Why "Send now" cannot work for this message (#11), a code of the daemon. Nil: it can go.
     public let sendNowBlocked: String?
 
     public init(runId: String, text: String, attachments: [AssetRef] = [], queuedAtMs: Int64 = 0, sender: QueuedSenderDTO? = nil,
@@ -34,6 +34,17 @@ public struct QueuedTurnDTO: Codable, Sendable, Equatable, Identifiable {
 }
 
 extension QueuedTurnDTO {
+    /// The words of `sendNowBlocked`. Nil for a code this app does not know.
+    static func blockedText(_ code: String?) -> String? {
+        switch code {
+        case "agent_cannot_steer": "Queued: the agent reads it after this turn"
+        case "other_provider": "Queued: it goes to another provider"
+        case "files": "Queued: files go with the next turn"
+        case "not_ready": "Queued: the agent can't read it yet"
+        default: nil
+        }
+    }
+
     /// The words of the person: what the bubble of a sent message shows, without the encoded links of
     /// a quote, of a context or of an artifact.
     public static func shownText(_ text: String) -> String {
@@ -164,6 +175,7 @@ extension FondationStoreViewModel {
         guard let queue = try? JSONDecoder().decode(TurnQueueDTO.self, from: data) else { return nil }
         // Sent from another device: why it waits is read with it (#11).
         if FollowUpLabels.shared.hasNews(queue.queued, thread: threadId) { Task { await loadFollowUps(threadId: threadId) } }
+        FollowUpLabels.shared.setQueue(queue.queued, thread: threadId)
         return queue
     }
 

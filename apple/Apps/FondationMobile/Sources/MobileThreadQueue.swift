@@ -212,6 +212,8 @@ struct MobileThreadQueueSheet: View {
         .presentationDetents([.medium, .large])
         .presentationBackground(MStyle.card)
         .task(id: TurnQueueChanges.shared.revision(threadId)) { await reload() } // edited or moved on another device (#16)
+        // "Send now" depends on what the turn does.
+        .onChange(of: store.shell?.activeThreads.first { $0.id == threadId }?.runState.kind) { Task { await reload() } }
         .alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(failure?.message ?? "") }

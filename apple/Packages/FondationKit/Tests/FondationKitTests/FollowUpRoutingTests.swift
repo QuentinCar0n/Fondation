@@ -31,6 +31,19 @@ struct FollowUpRoutingTests {
             == FollowUpLine(text: "Not read"))
     }
 
+    /// The daemon marks the steer and names its copy after it: that holds after a restart of the app and for
+    /// a copy whose text was edited.
+    @Test func theDaemonSaysThatASteerWasNotRead() throws {
+        let json = #"[{"client_msg_id":"a","mode":"steer","decided_by":"user","reason":"","text":"Use staging","at_ms":1,"undelivered":true}]"#
+        let records = try JSONDecoder().decode([FollowUpRecord].self, from: Data(json.utf8))
+        #expect(records[0].undelivered)
+        let labels = FollowUpLabels()
+        // The queue is read before the decisions.
+        labels.setQueue([QueuedTurnDTO(runId: "str_a_unread", text: "Use staging, please")], thread: "t")
+        labels.set(records, thread: "t")
+        #expect(labels.undelivered["t"] == ["a"])
+    }
+
     @Test func aMessageQueuedFromAnotherDeviceIsLookedUpOnce() {
         let labels = FollowUpLabels()
         labels.set([FollowUpRecord(clientMsgId: "known", mode: "queue", decidedBy: "rule", reason: "x", text: "a")], thread: "t")

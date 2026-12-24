@@ -17,6 +17,8 @@ pub mod audience;
 mod audience_tests;
 pub mod backup;
 #[cfg(test)]
+mod backup_tests;
+#[cfg(test)]
 mod correction_tests;
 #[cfg(test)]
 mod deleted_tests;
@@ -101,6 +103,8 @@ pub struct Central {
     downloading: AtomicBool,
     backfilling: AtomicBool,
     pub learning: Mutex<extract::Learning>,
+    /// Why the encrypted copy is not whole, shown with the state of the backup.
+    pub backup_problem: Mutex<Option<String>>,
 }
 
 fn now_ms() -> i64 {
@@ -164,6 +168,7 @@ pub fn shared(rt: &Arc<FondationRuntime>) -> Option<Arc<Central>> {
         downloading: AtomicBool::new(false),
         backfilling: AtomicBool::new(false),
         learning: Mutex::default(),
+        backup_problem: Mutex::default(),
     });
     map.insert(dir, Arc::clone(&c));
     drop(map);

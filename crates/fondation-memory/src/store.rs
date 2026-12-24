@@ -758,11 +758,10 @@ impl MemoryStore {
 
     /// Every memory, for the encrypted backup and the JSON export.
     pub fn export_all(&self) -> Result<Vec<Memory>> {
-        self.list(&ListFilter {
-            include_history: true,
-            limit: Some(5000),
-            ..Default::default()
-        })
+        let c = self.conn.lock();
+        let mut st = c.prepare(&format!("SELECT {COLUMNS} FROM memories ORDER BY id"))?;
+        let rows = st.query_map([], row_memory)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Restores memories from a backup: unknown ids are inserted, known ones left alone, those

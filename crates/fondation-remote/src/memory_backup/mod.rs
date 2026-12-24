@@ -890,6 +890,7 @@ fn status_json(ctx: &Ctx) -> Value {
         "state": st,
         "dirtyThreads": ctx.svc.dirty_count(),
         "repoReady": ctx.svc.repo_ready(),
+        "memoriesProblem": central::shared(&ctx.rt).and_then(|c| c.backup_problem.lock().clone()),
         "localPath": ctx.svc.repo_dir().display().to_string(),
         "defaultRepoName": DEFAULT_REPO_NAME,
         "github": {

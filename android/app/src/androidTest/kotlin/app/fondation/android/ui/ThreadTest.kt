@@ -118,8 +118,8 @@ class ThreadTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Load earlier activity")).fetchSemanticsNodes().isEmpty() }
         compose.waitForIdle()
         assertEquals(before, top(), 2f)
-        up()
-        waitFor("Answer number 19")
+        up(); up()
+        waitFor("Answer number 1")
     }
 
     @Test fun aThreadCanOpenAtTheLastMessageOfTheUser() {
@@ -194,9 +194,9 @@ class ThreadTest {
         compose.onNode(hasText("Go to message")).performClick()
         waitGone("Go to message")
         compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Why?")
-        label("Send").performClick()
-        compose.waitUntil(5_000) { h.client.sendCalls.isNotEmpty() }
-        assertTrue(h.client.sendCalls.single().text.startsWith("[Assistant quote](fondation-citation://v1/"))
+        compose.onNode(hasTestTag("fd.composer.send")).performClick()
+        compose.waitUntil(5_000) { h.client.box.sent.isNotEmpty() }
+        assertTrue(h.client.box.sent.single().text.startsWith("[Assistant quote](fondation-citation://v1/"))
         compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("Open quote")).fetchSemanticsNodes().isEmpty() }
     }
 

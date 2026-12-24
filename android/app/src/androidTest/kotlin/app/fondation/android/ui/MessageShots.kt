@@ -104,12 +104,13 @@ class MessageShots {
     }
 
     @Test fun theMenuOfALinkAndOfATable() {
+        // On a tablet the line does not wrap: the place of the link is another one.
+        val phone = compose.activity.resources.configuration.smallestScreenWidthDp < 600
         open(SampleThreads.markdown, dark = false)
         scrollTo("long")
         val text = compose.onAllNodes(hasText("The test does not wait", substring = true)).onFirst()
-        text.performTouchInput { longClick(androidx.compose.ui.geometry.Offset(width * 0.93f, height * 0.5f)) }
-        shot("link-menu-light")
-        Espresso.pressBack()
+        if (phone) text.performTouchInput { longClick(androidx.compose.ui.geometry.Offset(width * 0.93f, height * 0.5f)) }
+        if (phone) { shot("link-menu-light"); Espresso.pressBack() }
         settle()
         scrollTo("long#1")
         compose.onAllNodes(hasContentDescription("11 to 50", substring = true)).onFirst().performTouchInput { longClick() }

@@ -6,6 +6,10 @@
 
 use std::collections::BTreeMap;
 
+use crate::ffi_types::ThreadView;
+use crate::logic::composer::send::is_run_working;
+use crate::logic::text::format::elapsed_short_between;
+
 /// A line of the menu "Show in thread details".
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ThreadDetailsItem {
@@ -207,9 +211,60 @@ pub fn thread_details_dropped(order: &str, id: &str, target: &str) -> String {
     kept(&all)
 }
 
+/// The state of a sub-agent beside its title (`SubagentStatus` of the Mac), asked again now and then.
+#[uniffi::export]
+pub fn thread_details_agent_status(agent: ThreadView, now_ms: i64) -> String {
+    let rest = if agent.settled_at_ms.is_none() {
+        "Idle · resumable"
+    } else {
+        "Completed"
+    };
+    match agent.status.as_str() {
+        s if is_run_working(s.into()) => match agent.run_started_at_ms {
+            Some(from) => format!("Working {}", elapsed_short_between(from, now_ms)),
+            None => "Working".into(),
+        },
+        "awaiting_input" => "Waiting".into(),
+        "failed" => "Failed".into(),
+        "idle" | "cancelled" => "Idle · resumable".into(),
+        _ => rest.into(),
+    }
+}
+
+/// "2 subagents running".
+#[uniffi::export]
+pub fn thread_details_agents_running(agents: &[ThreadView]) -> String {
+    let n = agents
+        .iter()
+        .filter(|a| is_run_working(a.status.clone()))
+        .count();
+    format!("{n} subagent{} running", if n == 1 { "" } else { "s" })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sub_agent_says_what_it_does() {
+        let agent = |status: &str, from: Option<i64>, settled: Option<i64>| ThreadView {
+            status: status.into(),
+            run_started_at_ms: from,
+            settled_at_ms: settled,
+            ..ThreadView::default()
+        };
+        let say = |a: &ThreadView| thread_details_agent_status(a.clone(), 250_000);
+        assert_eq!(say(&agent("running", Some(10_000), None)), "Working 4m");
+        assert_eq!(say(&agent("starting", None, None)), "Working");
+        assert_eq!(say(&agent("awaiting_input", None, None)), "Waiting");
+        assert_eq!(say(&agent("completed", None, None)), "Idle · resumable");
+        assert_eq!(say(&agent("completed", None, Some(1))), "Completed");
+        assert_eq!(say(&agent("cancelled", None, Some(1))), "Idle · resumable");
+        assert_eq!(say(&agent("failed", None, None)), "Failed");
+        let all = [agent("running", None, None), agent("idle", None, None)];
+        assert_eq!(thread_details_agents_running(&all), "1 subagent running");
+        assert_eq!(thread_details_agents_running(&[]), "0 subagents running");
+    }
 
     fn ids(items: &str, order: &str, facts: ThreadDetailsFacts) -> Vec<String> {
         thread_details_sections(items, order, facts)

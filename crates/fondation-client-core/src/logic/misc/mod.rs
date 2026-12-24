@@ -3,6 +3,7 @@
 
 pub mod guest_share;
 pub mod haptics;
+pub mod machine_load;
 pub mod refresh;
 pub mod schedules;
 pub mod sign_in_methods;

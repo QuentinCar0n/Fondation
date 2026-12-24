@@ -88,7 +88,7 @@ struct MSIssueTrackerProjectsSection: View {
             if let scopes, !scopes.isEmpty {
                 let noun = MSTrackerAPI.scopeNoun(kind)
                 MSSection("Projects",
-                          info: "Pick one or more \(label) \(noun)s for each project. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another.") {
+                          info: "Pick one or more \(label) \(noun)s for each project. Their issues list beside the repository's own.") {
                     ForEach(Array((store.shell?.projects ?? []).enumerated()), id: \.element.id) { i, p in
                         let value = bindings[p.id] ?? []
                         Menu {

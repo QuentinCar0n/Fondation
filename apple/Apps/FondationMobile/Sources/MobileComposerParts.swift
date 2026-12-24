@@ -74,8 +74,32 @@ struct MobileComposerPromptField: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
 
+    /// The system ends a placeholder in "…" after one line. At the accessibility text sizes one line
+    /// holds about 12 letters, so the words are drawn under the empty field and wrap (#21).
+    private var wrapsPlaceholder: Bool { typeSize.isAccessibilitySize }
+
     var body: some View {
-        TextField(placeholder, text: $text, axis: .vertical)
+        ZStack(alignment: .topLeading) {
+            if wrapsPlaceholder, text.isEmpty {
+                Text(ThreadStatusLine.largeTextPlaceholder(placeholder))
+                    .font(.body)
+                    .foregroundStyle(Color(uiColor: .placeholderText))
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { focused.wrappedValue = true }
+                    .padding(.horizontal, isPad ? 16 : 14)
+                    .padding(.top, isPad ? 14 : 13)
+                    .padding(.bottom, isPad ? 8 : 2)
+                    .accessibilityHidden(true) // the field says it as its hint
+            }
+            field
+        }
+    }
+
+    private var field: some View {
+        TextField(wrapsPlaceholder ? "" : placeholder, text: $text, axis: .vertical)
             .textFieldStyle(.plain)
             .font(.body) // the size of a message, on iPad too (#21)
             .foregroundStyle(FStyle.fg(scheme))
@@ -88,7 +112,7 @@ struct MobileComposerPromptField: View {
             .accessibilityLabel(label)
             .e2eMarker("fd.composer.field", value: text) // E2E contract
             .onAppear { MobileComposerAutocomplete.install() } // suggestions et prédictions du clavier
-            .accessibilityHint(hint)
+            .accessibilityHint(hint.isEmpty && wrapsPlaceholder && text.isEmpty ? placeholder : hint)
             .onChange(of: text) { old, new in onTextChange(old, new) }
             .dictationAutoScroll(text: text, active: MobileDictation.shared.recording || MobileDictation.shared.preparing) // #20
             // Settings > General > Send with: Return sends, Shift-Return (or Option-Return) inserts a line break.

@@ -135,13 +135,21 @@ public struct ThreadStatusLine: Equatable, Sendable {
         t.pendingRequestKind == "user_input"
     }
 
+    static let approvalPlaceholder = "Answer above, or type to redirect"
+
+    /// The same placeholder at the accessibility text sizes: a few words, or it takes three lines of
+    /// the screen that shows the request (#21).
+    public static func largeTextPlaceholder(_ placeholder: String) -> String {
+        placeholder == approvalPlaceholder ? "Answer above" : placeholder
+    }
+
     /// Composer placeholder while the thread waits for the user ([THR-1]). Nil: keep the usual one.
     public static func composerPlaceholder(_ thread: ThreadSummary?) -> String? {
         guard let t = thread else { return nil }
         // A request made outside any turn is answered on its card: text typed here is a new message.
         guard t.runState.isAwaitingInput else { return nil }
         if isQuestion(t) { return "Type your answer" }
-        return t.pendingApprovals > 0 || t.pendingRequestKind == "approval" ? "Answer above, or type to redirect" : "Type your answer"
+        return t.pendingApprovals > 0 || t.pendingRequestKind == "approval" ? approvalPlaceholder : "Type your answer"
     }
 
     // MARK: - Items

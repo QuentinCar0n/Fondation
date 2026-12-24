@@ -176,7 +176,7 @@ struct MobileThreadBWorkflowCard: View {
         Button { if stopPhase == 0 { stopPhase = 1 } } label: {
             Image(systemName: "stop.circle").glyphFont(18).foregroundStyle(MStyle.muted).frame(width: 44, height: 44)
         }
-        .buttonStyle(.plain)
+        .iconTouch(44)
         .disabled(stopPhase != 0)
         .accessibilityLabel(stopPhase == 2 ? "Stopping workflow \(label)" : "Stop workflow \(label)")
     }

@@ -54,7 +54,9 @@ struct MobileQueuedEditBanner: View {
                         }
                     }
                     .padding(.horizontal, 16)
+                    .padding(.vertical, 6) // a scroll view takes no touch out of its frame: 44 pt for the cross
                 }
+                .padding(.vertical, -6)
             }
             header
         }
@@ -102,8 +104,9 @@ struct MobileQueuedAttachmentChip: View {
             Text(name).textFont(12).foregroundStyle(MStyle.fg).textLines(1, large: 3) // [w4] « Audio »
             Button(action: onRemove) {
                 Image(systemName: "xmark.circle.fill").glyphFont(14).foregroundStyle(MStyle.muted)
+                    .frame(minWidth: 18, minHeight: 18)
             }
-            .buttonStyle(.plain)
+            .iconTouch(18)
             .disabled(disabled)
             .accessibilityLabel("Remove \(name)")
         }

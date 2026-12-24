@@ -177,7 +177,7 @@ struct MobileToastView: View {
                         .foregroundStyle(MStyle.muted)
                         .frame(width: 44, height: 44)
                 }
-                .buttonStyle(.plain)
+                .iconTouch(44)
                 .accessibilityLabel("Dismiss")
             }
         }

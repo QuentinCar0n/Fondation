@@ -53,7 +53,9 @@ struct MobileWave19QuestionAnswerField: View {
                     HStack(spacing: 8) {
                         ForEach(attachments, id: \.hashBlake3) { file in chip(file) }
                     }
+                    .padding(.vertical, 7) // a scroll view takes no touch out of its frame: 44 pt for the cross
                 }
+                .padding(.vertical, -7)
             }
             HStack(alignment: .center, spacing: 0) {
                 Menu {
@@ -116,8 +118,9 @@ struct MobileWave19QuestionAnswerField: View {
             Text(file.filename).textFont(13).lineLimit(1)
             Button { drafts.remove(requestId, hash: file.hashBlake3) } label: {
                 Image(systemName: "xmark").glyphFont(10, weight: .bold)
+                    .frame(minWidth: 14, minHeight: 14)
             }
-            .buttonStyle(.plain)
+            .iconTouch(14)
             .disabled(disabled)
             .accessibilityLabel("Remove \(file.filename)")
         }

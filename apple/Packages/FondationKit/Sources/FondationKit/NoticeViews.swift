@@ -99,9 +99,8 @@ public struct NoticeBanner: View {
                     .glyphFont(9, weight: .semibold)
                     .foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .iconTouch(22)
             .help("Dismiss")
             .accessibilityLabel("Dismiss notice")
         }

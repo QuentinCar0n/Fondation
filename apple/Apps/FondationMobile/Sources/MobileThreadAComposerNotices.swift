@@ -156,9 +156,9 @@ struct MobileThreadAComposerFeedbackNotice: View {
                 if submission.status != .uploading {
                     Button(action: onDismiss) {
                         Image(systemName: "xmark").glyphFont(14).foregroundStyle(FStyle.fgMuted(scheme))
-                            .padding(4).contentShape(Rectangle())
+                            .frame(minWidth: 22, minHeight: 22)
                     }
-                    .buttonStyle(.plain)
+                    .iconTouch(22)
                     .accessibilityLabel("Dismiss feedback notice")
                 }
             }
@@ -193,9 +193,9 @@ struct MobileThreadAComposerUsageLimits: View {
     private var close: some View {
         Button(action: onClose) {
             Image(systemName: "xmark").glyphFont(14).foregroundStyle(FStyle.fgMuted(scheme))
-                .padding(4).contentShape(Rectangle())
+                .frame(minWidth: 22, minHeight: 22)
         }
-        .buttonStyle(.plain)
+        .iconTouch(22)
         .accessibilityLabel("Dismiss usage limits")
     }
 

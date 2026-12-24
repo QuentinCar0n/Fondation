@@ -189,7 +189,7 @@ struct MobileScreensBrowserFloat: View {
                     Image(systemName: "xmark").glyphFont(10, weight: .bold).foregroundStyle(MStyle.fg)
                         .frame(width: 22, height: 22).background(.regularMaterial, in: Circle())
                 }
-                .buttonStyle(.plain)
+                .iconTouch(22)
                 .padding(5)
                 .accessibilityLabel("Close floating preview")
             }

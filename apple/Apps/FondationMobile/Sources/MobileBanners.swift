@@ -24,7 +24,7 @@ struct MobileErrorBanner: View {
                 Image(systemName: "doc.on.doc").glyphFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(.plain)
+            .iconTouch(28)
             .accessibilityLabel("Copy request for admin")
             if let onRetry {
                 Button("Try again", action: onRetry)
@@ -37,13 +37,13 @@ struct MobileErrorBanner: View {
             Button(action: onDismiss) {
                 FIcon(name: .x, size: 12, color: FStyle.fgMuted(scheme)).frame(width: 28, height: 28)
             }
-            .buttonStyle(.plain)
+            .iconTouch(28)
             .accessibilityLabel("Dismiss error")
         }
         .padding(.leading, 14)
         .padding(.trailing, 4)
-        .background(red.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        // No clip: the buttons take the touch a little outside of the banner.
+        .background(red.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(red.opacity(0.3), lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Error")
@@ -67,14 +67,13 @@ struct MobileFreshSessionBanner: View {
             Button(action: onKeep) {
                 FIcon(name: .x, size: 12, color: FStyle.fgMuted(scheme)).frame(width: 28, height: 28)
             }
-            .buttonStyle(.plain)
+            .iconTouch(28)
             .accessibilityLabel("Keep the current session")
         }
         .padding(.leading, 12)
         .padding(.trailing, 4)
         .padding(.vertical, 6)
-        .background(FStyle.pill(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 }

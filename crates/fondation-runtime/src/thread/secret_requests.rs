@@ -380,6 +380,7 @@ async fn from_managers(
     let site = wanted.site();
     let fields = wanted.wanted_fields();
     let approver = ThreadApprover {
+        standalone: false,
         rt: Arc::clone(rt),
         thread_id: thread_id.to_string(),
     };

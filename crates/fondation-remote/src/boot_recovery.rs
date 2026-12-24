@@ -21,7 +21,7 @@
 
 use std::sync::Arc;
 
-use fondation_orchestrator::current_run_id;
+use fondation_orchestrator::{OrchestratorState, current_run_id};
 use fondation_protocol::{CommandEnvelope, OrchestrationCommand, RunState, TurnItem, TurnItemKind};
 
 use crate::FondationRuntime;
@@ -182,6 +182,7 @@ pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
             return 0;
         }
     };
+    close_cards_outside_turns(rt, &state);
     let unreported = crate::coordinator::missing_reports(&rt.store, &state, crate::now_ms());
     let mut threads: Vec<_> = state.threads.iter().collect();
     threads.sort_by(|a, b| a.0.cmp(b.0));
@@ -226,6 +227,57 @@ pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
     crate::coordinator::release_waiting(rt);
     drain_stranded_queues(rt);
     ended
+}
+
+/// The cards that belonged to no turn: the request that waited for each one died with the daemon.
+fn close_cards_outside_turns(rt: &Arc<FondationRuntime>, state: &OrchestratorState) {
+    let now = crate::now_ms();
+    for item in state.open_requests.values() {
+        if item.run_id != fondation_orchestrator::STANDALONE_REQUEST_RUN_ID {
+            continue;
+        }
+        let thread_id = item.thread_id.clone();
+        // Closed as the user would close it: the count of the chat follows.
+        let close = match &item.kind {
+            TurnItemKind::ApprovalRequest { request_id, .. } => {
+                OrchestrationCommand::RespondApproval {
+                    thread_id,
+                    request_id: request_id.clone(),
+                    decision: fondation_protocol::ApprovalDecision::Deny {
+                        feedback: Some("stopped".into()),
+                    },
+                }
+            }
+            TurnItemKind::UserInputRequest { request_id, .. } => {
+                OrchestrationCommand::RespondUserInput {
+                    thread_id,
+                    request_id: request_id.clone(),
+                    answer: fondation_protocol::USER_INPUT_CLOSED.into(),
+                    attachments: vec![],
+                    answers: Default::default(),
+                }
+            }
+            TurnItemKind::SecretRequest { request_id, .. } => OrchestrationCommand::RespondSecret {
+                thread_id,
+                request_id: request_id.clone(),
+                delivered_via: "declined".into(),
+            },
+            _ => continue,
+        };
+        // Then the words of a card that ended without an answer.
+        let ended = cut_rows(std::slice::from_ref(item), &item.run_id, now)
+            .pop()
+            .map(|item| OrchestrationCommand::ProviderItemUpserted { item });
+        for command in [Some(close), ended].into_iter().flatten() {
+            let key = uuid::Uuid::now_v7().simple();
+            if let Err(e) = rt.dispatch(CommandEnvelope {
+                idempotency_key: format!("boot_card_{key}"),
+                command,
+            }) {
+                tracing::warn!(item_id = %item.id, error = %e, "boot_recovery_card_failed");
+            }
+        }
+    }
 }
 
 /// Sub-agents whose turn a restart cut and nothing resumed: their card fails and their parent
@@ -293,6 +345,7 @@ mod tests {
     use fondation_protocol::{InteractionMode, RuntimeMode};
     use fondation_providers::ProviderRegistry;
     use fondation_store::FondationStore;
+    use serde_json::json;
 
     fn runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
         let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
@@ -499,6 +552,58 @@ mod tests {
             ),
             Some(OrchestrationCommand::ProviderTurnFailed { ref code, .. }) if code == DAEMON_RESTARTED_CODE
         ));
+    }
+
+    /// Nobody waits any more for a card that a chat showed outside a turn.
+    #[tokio::test]
+    async fn cards_outside_a_turn_close_at_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        let root_path = dir.path().display().to_string();
+        commit(
+            &rt,
+            "project",
+            OrchestrationCommand::CreateProject {
+                project_id: "p1".into(),
+                name: "Fondation".into(),
+                root_path,
+            },
+        );
+        create_thread(&rt, "t1");
+        let approval = json!({ "type": "approval_request", "request_id": "secapr_1",
+            "title": "FakePass", "decision": null });
+        let question = json!({ "type": "user_input_request", "request_id": "secapr_2",
+            "prompt": "Which?", "options": [], "answer": null, "dismissible": true,
+            "questions": [{ "id": "item", "header": "Item", "question": "Which?",
+                "options": [], "required": true }] });
+        let secret = json!({ "type": "secret_request", "request_id": "sec_1", "label": "Key",
+            "delivery": "file", "answered": false, "status": "pending" });
+        for (n, kind) in [approval, question, secret].into_iter().enumerate() {
+            let run_id = fondation_orchestrator::STANDALONE_REQUEST_RUN_ID.to_string();
+            let item = TurnItem {
+                id: format!("itm_{n}"),
+                thread_id: "t1".into(),
+                run_id: run_id.clone(),
+                ordinal: 3 + n as u64,
+                created_at_ms: 1,
+                updated_at_ms: 1,
+                kind: serde_json::from_value(kind).unwrap(),
+            };
+            let opened = OrchestrationCommand::ProviderRequestOpened {
+                thread_id: "t1".into(),
+                run_id,
+                item,
+            };
+            commit(&rt, &format!("card_{n}"), opened);
+        }
+        assert_eq!(reconcile_interrupted_runs(&rt), 0);
+        let st = rt.store.load_orchestrator_state().unwrap();
+        assert!(st.open_requests.is_empty());
+        assert_eq!(st.threads["t1"].pending_approvals, 0);
+        let items = rt.store.load_items("t1", None).unwrap();
+        let shown = serde_json::to_value(&items).unwrap().to_string();
+        assert!(shown.contains("stopped") && shown.contains("cancelled"));
+        assert!(shown.contains(fondation_protocol::USER_INPUT_CLOSED));
     }
 
     #[tokio::test]

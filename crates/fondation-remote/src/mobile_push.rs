@@ -29,14 +29,16 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
 
-use fondation_protocol::{
-    DomainEvent, RunState, SECRET_APPROVAL_PREFIX, ThreadSummary, TurnItemKind,
-};
+use fondation_protocol::{DomainEvent, RunState, ThreadSummary, TurnItemKind};
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 use tracing::{debug, info, warn};
+
+mod cards;
+
+use cards::{open_request, secret_category, shape_secret, without_category};
 
 use crate::notice_presence::PresenceSnapshot;
 use crate::{FondationRuntime, cloud_relay, cloud_webhooks, notice_presence, now_ms};
@@ -155,60 +157,6 @@ fn clip(s: &str, max_chars: usize) -> String {
     let mut out: String = s.chars().take(max_chars.saturating_sub(1)).collect();
     out.push('…');
     out
-}
-
-// ── Secret cards ──
-
-/// Notification category of the approval of a saved secret, with "Allow once" and "Not now": no
-/// session button, because many of these cards do not offer it. The same strings as in
-/// `MobileSettingsNotifications.swift`.
-pub const SECRET_CATEGORY: &str = "fondation.approval.secret";
-/// The card that asks to unlock a password manager, with "Not now": the unlock needs the Mac.
-pub const UNLOCK_CATEGORY: &str = "fondation.approval.unlock";
-
-fn secret_category(request_id: &str) -> Option<&'static str> {
-    let card = request_id.strip_prefix(SECRET_APPROVAL_PREFIX)?;
-    Some(if card.starts_with("unlock_") {
-        UNLOCK_CATEGORY
-    } else {
-        SECRET_CATEGORY
-    })
-}
-
-/// Gives the approval alert of a secret card its own category. The card is the one the alert
-/// names, else `open`, the newest open card of the thread (a card outside any turn).
-fn shape_secret(req: &mut Value, open: Option<&str>) {
-    if req["kind"] != PushKind::Approval.wire() {
-        return;
-    }
-    let named = req["occurrence"]
-        .as_str()
-        .and_then(|o| o.strip_prefix("approval:").or(o.strip_prefix("card:")))
-        .map(String::from);
-    let Some(request_id) = named.as_deref().or(open) else {
-        return;
-    };
-    let Some(category) = secret_category(request_id) else {
-        return;
-    };
-    req["category"] = json!(category);
-    if named.is_none() {
-        req["occurrence"] = json!(format!("approval:{request_id}"));
-    }
-}
-
-/// The request to send after the account service refused the category of `req` (a service that
-/// does not know it yet). A bot's card takes the shared approval category, which answers the same
-/// card. A secret card takes none with buttons: the shared one offers the session.
-fn without_category(req: &mut Value) {
-    let secret =
-        [SECRET_CATEGORY, UNLOCK_CATEGORY].contains(&req["category"].as_str().unwrap_or(""));
-    if let Some(o) = req.as_object_mut() {
-        o.remove("category");
-        if secret {
-            o.insert("kind".into(), json!("info"));
-        }
-    }
 }
 
 // ── Bot cards ──
@@ -642,6 +590,8 @@ pub struct Change {
     pub alert: Option<PushKind>,
     /// `(event, phase, started_at_ms)`.
     pub activity: Option<(&'static str, &'static str, Option<i64>)>,
+    /// The request the alert is about, when it is not the one the turn waits for.
+    pub request: Option<String>,
 }
 
 /// Compares successive run states per thread (pure, unit tested).
@@ -697,20 +647,48 @@ impl Watcher {
         if let Some(k) = alert {
             // The same occurrence never alerts twice (a replayed update, a reconnect).
             let id = format!("{}|{}:{}", k.key(&t.id), after, run_id(&t.run_state));
-            if self.sent_set.contains(&id) {
+            if !self.first(id) {
                 alert = None;
-            } else {
-                self.sent_set.insert(id.clone());
-                self.sent.push_back(id);
-                if self.sent.len() > DEDUPE
-                    && let Some(old) = self.sent.pop_front()
-                {
-                    self.sent_set.remove(&old);
-                }
+            } else if let RunState::AwaitingInput { request_id, .. } = &t.run_state
+                && !self.first(format!("request|{request_id}"))
+            {
+                alert = None;
             }
         }
         let activity = activity_change(before, after).map(|(e, p)| (e, p, started));
-        (alert.is_some() || activity.is_some()).then_some(Change { alert, activity })
+        (alert.is_some() || activity.is_some()).then_some(Change {
+            alert,
+            activity,
+            request: None,
+        })
+    }
+
+    /// True the first time `id` is seen.
+    fn first(&mut self, id: String) -> bool {
+        if !self.sent_set.insert(id.clone()) {
+            return false;
+        }
+        self.sent.push_back(id);
+        if self.sent.len() > DEDUPE
+            && let Some(old) = self.sent.pop_front()
+        {
+            self.sent_set.remove(&old);
+        }
+        true
+    }
+
+    /// The alert of a request card that did not change the run state of `t`: another request of a
+    /// turn that waits already, or a card outside any turn.
+    pub fn request_opened(&mut self, t: &ThreadSummary, card: &TurnItemKind) -> Option<Change> {
+        let (kind, id) = open_request(card)?;
+        if t.archived_at_ms.is_some() || !self.first(format!("request|{id}")) {
+            return None;
+        }
+        Some(Change {
+            alert: Some(kind),
+            activity: None,
+            request: Some(id.into()),
+        })
     }
 }
 
@@ -762,7 +740,13 @@ pub fn plan(
     if let Some(kind) = change.alert
         && !user_present(presence)
     {
-        out.extend(alert_requests(kind, t, project, phones, now_ms));
+        let mut alerts = alert_requests(kind, t, project, phones, now_ms);
+        if let Some(id) = &change.request {
+            for a in &mut alerts {
+                a["occurrence"] = json!(format!("{}:{id}", kind.wire()));
+            }
+        }
+        out.extend(alerts);
     }
     out
 }
@@ -875,6 +859,15 @@ pub fn spawn(rt: Arc<FondationRuntime>) {
                         if linked {
                             tokio::spawn(deliver(Arc::clone(&rt), t, change));
                         }
+                    }
+                }
+                Ok((_, DomainEvent::TurnItemUpserted(i))) if open_request(&i.kind).is_some() => {
+                    let state = rt.store.load_orchestrator_state().ok();
+                    if let Some(t) = state.and_then(|s| s.threads.get(&i.thread_id).cloned())
+                        && let Some(change) = w.request_opened(&t, &i.kind)
+                        && cloud_relay::state(&rt).config().status == "linked"
+                    {
+                        tokio::spawn(deliver(Arc::clone(&rt), t, change));
                     }
                 }
                 Ok((_, DomainEvent::ThreadDeleted { thread_id })) => w.forget(&thread_id),
@@ -1033,6 +1026,59 @@ mod tests {
         assert_eq!(c.alert, None);
         // A thread first seen in a final state is only recorded.
         assert_eq!(w.update(&thread("thr_new", completed())), None);
+    }
+
+    /// Each request alerts once: the second of a turn, and one outside any turn, too.
+    #[test]
+    fn every_request_alerts_once() {
+        let card = |id: &str| TurnItemKind::ApprovalRequest {
+            request_id: id.into(),
+            title: "Allow".into(),
+            command: None,
+            hook_digest: None,
+            subagent_name: None,
+            decision: None,
+            preview_path: None,
+            preview_target: None,
+        };
+        let mut w = Watcher::default();
+        w.prime(&[thread("thr_a", running()), thread("thr_b", completed())]);
+        let mut a = thread("thr_a", awaiting());
+        a.pending_approvals = 1;
+        assert!(w.update(&a).unwrap().alert.is_some());
+        assert_eq!(w.request_opened(&a, &card("req_1")), None);
+        a.pending_approvals = 2;
+        let change = w.request_opened(&a, &card("req_2")).unwrap();
+        assert_eq!(
+            (change.alert, change.activity),
+            (Some(PushKind::Approval), None)
+        );
+        let nobody = PresenceSnapshot {
+            now_ms: 0,
+            stale_ms: 0,
+            devices: vec![],
+            reads: Default::default(),
+            remote_push: false,
+        };
+        let body = &plan(&a, &change, &[phone("p")], &nobody, "P", 0)[0];
+        assert_eq!(body["occurrence"], "approval:req_2");
+        assert_eq!(w.request_opened(&a, &card("req_2")), None);
+        // The turn goes on to wait for the second one: already told.
+        a.run_state = running();
+        w.update(&a);
+        a.run_state = awaiting();
+        assert_eq!(w.update(&a).unwrap().alert, None);
+
+        let mut b = thread("thr_b", completed());
+        b.pending_approvals = 1;
+        assert!(w.request_opened(&b, &card("secapr_1")).is_some());
+        let mut done = card("secapr_2");
+        if let TurnItemKind::ApprovalRequest { decision, .. } = &mut done {
+            *decision = Some(fondation_protocol::ApprovalDecision::ApproveOnce);
+        }
+        assert_eq!(w.request_opened(&b, &done), None);
+        b.archived_at_ms = Some(1);
+        assert_eq!(w.request_opened(&b, &card("secapr_3")), None);
     }
 
     #[test]

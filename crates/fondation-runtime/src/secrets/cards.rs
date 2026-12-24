@@ -127,6 +127,9 @@ pub fn thread_ask(
 pub struct ThreadApprover {
     pub rt: Arc<CoreRuntime>,
     pub thread_id: String,
+    /// The card belongs to no turn: it stays open when the turn that caused it ends. For a request
+    /// that no tool call waits for.
+    pub standalone: bool,
 }
 
 impl ThreadApprover {
@@ -138,7 +141,10 @@ impl ThreadApprover {
         timeout: Duration,
     ) -> Option<Answer> {
         let request_id = card.request_id.clone();
-        let (run_id, ordinal) = card_place(&self.rt, &self.thread_id);
+        let (mut run_id, ordinal) = card_place(&self.rt, &self.thread_id);
+        if self.standalone {
+            run_id = fondation_orchestrator::STANDALONE_REQUEST_RUN_ID.into();
+        }
         let now = now_ms();
         let events = self.rt.events_tx.subscribe();
         let (tx, rx) = oneshot::channel();
@@ -173,7 +179,8 @@ impl ThreadApprover {
             biased;
             answer = rx => {
                 open.waits = false;
-                answer.ok()
+                // Closed with its turn, or by Stop: nobody answered.
+                answer.ok().filter(|a| a.text.as_deref() != Some(USER_INPUT_CLOSED))
             }
             _ = closed_with_its_turn(events, request_id) => {
                 open.waits = false;
@@ -187,9 +194,12 @@ impl ThreadApprover {
     fn expire(&self, card: &SecretCard) {
         let (thread_id, request_id) = (self.thread_id.clone(), card.request_id.clone());
         let command = if card.kind == "choose" {
-            OrchestrationCommand::DismissUserInput {
+            OrchestrationCommand::RespondUserInput {
                 thread_id,
                 request_id,
+                answer: USER_INPUT_CLOSED.into(),
+                attachments: vec![],
+                answers: BTreeMap::new(),
             }
         } else {
             OrchestrationCommand::RespondApproval {
@@ -344,9 +354,6 @@ impl Approver for ThreadApprover {
         let Some(a) = self.ask(card, kind, timeout).await else {
             return Pick::NoAnswer;
         };
-        if a.text.as_deref() == Some(USER_INPUT_CLOSED) {
-            return Pick::NoAnswer;
-        }
         if !a.approved || a.text.as_deref() == Some(USER_INPUT_DISMISSED) {
             return Pick::Refused;
         }

@@ -220,9 +220,11 @@ async fn sign_in(rt: &Arc<FondationRuntime>, s: &Session, site: Site) -> Step {
         Destination::Page(site),
         WAIT,
     );
+    // No tool call waits for the answer: the agent can end its turn, and the user answers later.
     let approver = ThreadApprover {
         rt: Arc::clone(rt.core()),
         thread_id: s.thread_id.clone(),
+        standalone: true,
     };
     match rt.secrets.resolve(&ask, &approver).await {
         Outcome::Approved { values, .. } => {

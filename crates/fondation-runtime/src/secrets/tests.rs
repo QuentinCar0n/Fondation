@@ -1078,6 +1078,89 @@ async fn an_unanswered_card_closes_and_allows_nothing() {
     assert!(st.open_requests.is_empty());
 }
 
+fn start_turn(rt: &CoreRuntime) {
+    for command in [
+        OrchestrationCommand::SendTurn {
+            sender: None,
+            model_options: None,
+            thread_id: THREAD.into(),
+            run_id: "run_1".into(),
+            text: "Go".into(),
+            attachments: vec![],
+            model_id: None,
+            provider_instance_id: None,
+            runtime_mode: None,
+            interaction_mode: None,
+        },
+        OrchestrationCommand::ProviderTurnStarted {
+            thread_id: THREAD.into(),
+            run_id: "run_1".into(),
+        },
+    ] {
+        send(rt, command);
+    }
+}
+
+fn end_turn(rt: &CoreRuntime) {
+    send(
+        rt,
+        OrchestrationCommand::ProviderTurnCompleted {
+            thread_id: THREAD.into(),
+            run_id: "run_1".into(),
+        },
+    );
+}
+
+fn send(rt: &CoreRuntime, command: OrchestrationCommand) {
+    rt.dispatch(CommandEnvelope {
+        idempotency_key: uuid::Uuid::new_v4().to_string(),
+        command,
+    })
+    .unwrap();
+}
+
+/// The end of the turn is no answer of the user: nothing is remembered as refused.
+#[tokio::test]
+async fn a_card_closed_with_its_turn_is_not_a_refusal() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = FakeSource::with("fake", vec![supabase()]);
+    let rt = chat(dir.path(), &[&src]);
+    start_turn(&rt);
+    let mut events = rt.events_tx.subscribe();
+    let args = json!({ "label": "Supabase password", "url": "https://supabase.com" });
+    let asked = ask_in_chat(&rt, args);
+    next_card(&mut events).await;
+    end_turn(&rt);
+    let out = asked.await.unwrap().unwrap();
+    assert_eq!(out["status"], "timed_out", "{out}");
+}
+
+/// A card that belongs to no turn is still there, and can be answered, after the turn.
+#[tokio::test]
+async fn a_standalone_card_is_answered_after_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = FakeSource::with("fake", vec![supabase()]);
+    let rt = chat(dir.path(), &[&src]);
+    start_turn(&rt);
+    let mut events = rt.events_tx.subscribe();
+    let asked = tokio::spawn({
+        let rt = Arc::clone(&rt);
+        async move {
+            let approver = ThreadApprover {
+                rt: Arc::clone(&rt),
+                thread_id: THREAD.into(),
+                standalone: true,
+            };
+            let ask = login_ask("https://supabase.com/login");
+            rt.secrets.resolve(&ask, &approver).await
+        }
+    });
+    let card = next_card(&mut events).await;
+    end_turn(&rt);
+    respond(&rt, &card, ApprovalDecision::ApproveOnce);
+    assert!(approved(&asked.await.unwrap()));
+}
+
 #[tokio::test]
 async fn the_question_card_answers_with_the_picked_item() {
     let dir = tempfile::tempdir().unwrap();

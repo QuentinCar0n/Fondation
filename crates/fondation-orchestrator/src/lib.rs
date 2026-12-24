@@ -1227,7 +1227,6 @@ fn decide_inner(
                 // cancels the late process (see that arm).
                 RunState::Starting { run_id, .. } => {
                     let rid = run_id.clone();
-                    thread.pending_approvals = 0;
                     thread.run_state = RunState::Cancelled {
                         run_id: rid.clone(),
                     };
@@ -1241,7 +1240,6 @@ fn decide_inner(
                 // A `CheckpointCaptured` that still comes records the checkpoint (see that arm).
                 RunState::AwaitingCheckpoint { run_id, .. } => {
                     let rid = run_id.clone();
-                    thread.pending_approvals = 0;
                     thread.run_state = RunState::Cancelled {
                         run_id: rid.clone(),
                     };
@@ -1251,7 +1249,6 @@ fn decide_inner(
                 | RunState::AwaitingInput { run_id, .. }
                 | RunState::Compacting { run_id, .. } => {
                     let rid = run_id.clone();
-                    thread.pending_approvals = 0;
                     thread.run_state = RunState::Cancelled {
                         run_id: rid.clone(),
                     };
@@ -1265,18 +1262,28 @@ fn decide_inner(
                 // or the usage-limit ticker's) picks it up again.
                 RunState::PausedUsageLimit { run_id, .. } => {
                     let rid = run_id.clone();
-                    thread.pending_approvals = 0;
                     thread.run_state = RunState::Cancelled {
                         run_id: rid.clone(),
                     };
                     rid
                 }
-                _ => return Ok(d),
+                // No turn: Stop ends what the chat still asks (cards outside any turn).
+                _ => {
+                    if !open_run_requests(state, &thread_id, STANDALONE_REQUEST_RUN_ID).is_empty() {
+                        thread.pending_approvals = 0;
+                        thread.updated_at_ms = now_ms;
+                        d.events.push(DomainEvent::ThreadUpserted(thread));
+                        close_standalone_requests(state, &thread_id, now_ms, &mut d);
+                    }
+                    return Ok(d);
+                }
             };
 
+            thread.pending_approvals = 0;
             thread.updated_at_ms = now_ms;
             d.events.push(DomainEvent::ThreadUpserted(thread));
             close_run_requests(state, &thread_id, &run_id, REQUEST_STOPPED, now_ms, &mut d);
+            close_standalone_requests(state, &thread_id, now_ms, &mut d);
             d.events.push(DomainEvent::TurnItemUpserted(TurnItem {
                 id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
                 thread_id,
@@ -1442,13 +1449,7 @@ fn decide_inner(
                 if run_id != STANDALONE_REQUEST_RUN_ID {
                     // A request of a stopped, failed or replaced run: it would reopen
                     // `AwaitingInput` over the new run. The asking side is told no.
-                    d.effects.push(OutboxEffect::ResolveProviderRequest {
-                        thread_id,
-                        request_id: req_id,
-                        approved: false,
-                        text: None,
-                        answers: Default::default(),
-                    });
+                    d.effects.push(closed_unanswered(&thread_id, &req_id));
                     return Ok(d);
                 }
                 // A card asked outside any turn: shown and counted, the run state stays.
@@ -1583,7 +1584,10 @@ fn decide_inner(
                 Some(TurnItemKind::UserInputRequest { questions, .. }) => questions.clone(),
                 _ => vec![],
             };
-            let answer = if questions.is_empty() || answer == USER_INPUT_DISMISSED {
+            let answer = if questions.is_empty()
+                || [USER_INPUT_DISMISSED, fondation_protocol::USER_INPUT_CLOSED]
+                    .contains(&answer.as_str())
+            {
                 answer
             } else {
                 fondation_protocol::validate_user_input_answers(&questions, &answers)
@@ -1979,7 +1983,7 @@ fn decide_inner(
                 _ => now_ms,
             };
             thread.request_expired = matches!(thread.run_state, RunState::AwaitingInput { .. });
-            thread.pending_approvals = 0;
+            keep_standalone_requests(state, &mut thread);
             thread.run_state = RunState::AwaitingCheckpoint {
                 run_id: run_id.clone(),
                 started_at_ms: started,
@@ -2146,7 +2150,7 @@ fn decide_inner(
             }
             let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
             let pre_turn_cp = state.last_checkpoint_id.get(&thread_id).cloned();
-            thread.pending_approvals = 0;
+            keep_standalone_requests(state, &mut thread);
             let mut d = Decision::new(Some(thread_id.clone()));
             unread_steers::requeue_unread(state, &mut thread, now_ms, &mut d);
             let provider_instance_id = Some(thread.provider_instance_id.clone());
@@ -2499,15 +2503,44 @@ fn close_run_requests(
             continue;
         };
         if let Some(request_id) = request_id_of(&closed.kind) {
-            d.effects.push(OutboxEffect::ResolveProviderRequest {
-                thread_id: thread_id.to_string(),
-                request_id: request_id.to_string(),
-                approved: false,
-                text: None,
-                answers: Default::default(),
-            });
+            d.effects.push(closed_unanswered(thread_id, request_id));
         }
         d.events.push(DomainEvent::TurnItemUpserted(closed));
+    }
+}
+
+/// Tells the asking side that its card closed without an answer. The use of a saved secret reads
+/// the note: nobody refused it.
+fn closed_unanswered(thread_id: &str, request_id: &str) -> OutboxEffect {
+    OutboxEffect::ResolveProviderRequest {
+        thread_id: thread_id.to_string(),
+        request_id: request_id.to_string(),
+        approved: false,
+        text: request_id
+            .starts_with(fondation_protocol::SECRET_APPROVAL_PREFIX)
+            .then(|| fondation_protocol::USER_INPUT_CLOSED.to_string()),
+        answers: Default::default(),
+    }
+}
+
+/// Stop: closes the cards of `thread_id` that belong to no run.
+fn close_standalone_requests(
+    state: &OrchestratorState,
+    thread_id: &str,
+    now_ms: i64,
+    d: &mut Decision,
+) {
+    let run_id = STANDALONE_REQUEST_RUN_ID;
+    close_run_requests(state, thread_id, run_id, REQUEST_STOPPED, now_ms, d);
+}
+
+/// The run of `thread` ended by itself, and its requests with it: what still waits are the cards
+/// that belong to no run.
+fn keep_standalone_requests(state: &OrchestratorState, thread: &mut ThreadSummary) {
+    let open = open_run_requests(state, &thread.id, STANDALONE_REQUEST_RUN_ID);
+    thread.pending_approvals = open.len() as u32;
+    if let Some(newest) = open.last() {
+        thread.pending_request_kind = Some(request_kind_name(&newest.kind).into());
     }
 }
 
@@ -4783,6 +4816,84 @@ mod tests {
         );
         assert!(matches!(state_of(&s), RunState::Running { .. }));
         assert_eq!(s.threads["t1"].pending_approvals, 0);
+    }
+
+    /// The approval of a sign-in in the driven browser belongs to no run: the end of the turn
+    /// that opened the page leaves it open and counted. Stop closes it.
+    #[test]
+    fn a_standalone_card_outlives_the_turn_and_ends_with_stop() {
+        for end in [completed("r1"), failed("r1")] {
+            let mut s = base_state();
+            send_and_start(&mut s, "r1", 1000);
+            run(
+                &mut s,
+                open_req(STANDALONE_REQUEST_RUN_ID, 3, approval_kind("secapr_a")),
+                1010,
+            );
+            run(&mut s, open_req("r1", 4, question_kind("q1")), 1020);
+            assert_eq!(s.threads["t1"].pending_approvals, 2);
+            let d = run(&mut s, end, 1100);
+            assert_eq!(upserted_requests(&d), ["q1"]);
+            assert_eq!(s.threads["t1"].pending_approvals, 1);
+            assert_eq!(
+                s.threads["t1"].pending_request_kind.as_deref(),
+                Some("approval")
+            );
+            let d = run(&mut s, cancel(), 1200);
+            assert_eq!(upserted_requests(&d), ["secapr_a"]);
+            assert_eq!(s.threads["t1"].pending_approvals, 0);
+            assert!(s.open_requests.is_empty());
+        }
+        // Stop of a turn stops what the turn asked, on its own card too.
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        run(
+            &mut s,
+            open_req(STANDALONE_REQUEST_RUN_ID, 3, approval_kind("secapr_a")),
+            1010,
+        );
+        run(&mut s, cancel(), 1100);
+        assert_eq!(s.threads["t1"].pending_approvals, 0);
+        assert!(s.open_requests.is_empty());
+    }
+
+    /// The side that waits for a secret card reads that the card closed: nobody said no.
+    #[test]
+    fn a_secret_card_closed_with_its_turn_says_so() {
+        let mut s = base_state();
+        send_and_start(&mut s, "r1", 1000);
+        run(&mut s, open_req("r1", 3, approval_kind("secapr_a")), 1010);
+        run(&mut s, open_req("r1", 4, approval_kind("a1")), 1020);
+        let mut d = run(&mut s, completed("r1"), 1100);
+        // A card that comes after the end of its run is closed the same way.
+        let late = run(&mut s, open_req("r1", 5, approval_kind("secapr_b")), 1110);
+        d.effects.extend(late.effects);
+        let told: Vec<_> = d
+            .effects
+            .iter()
+            .filter_map(|e| match e {
+                OutboxEffect::ResolveProviderRequest {
+                    request_id, text, ..
+                } => Some((request_id.as_str(), text.as_deref())),
+                _ => None,
+            })
+            .collect();
+        let closed = Some(fondation_protocol::USER_INPUT_CLOSED);
+        assert_eq!(
+            told,
+            [("secapr_a", closed), ("a1", None), ("secapr_b", closed)]
+        );
+    }
+
+    /// The request cards a decision writes.
+    fn upserted_requests(d: &Decision) -> Vec<String> {
+        d.events
+            .iter()
+            .filter_map(|e| match e {
+                DomainEvent::TurnItemUpserted(i) => request_id_of(&i.kind).map(String::from),
+                _ => None,
+            })
+            .collect()
     }
 
     /// B8: Stop works while the checkpoint is captured; the capture still records its row.

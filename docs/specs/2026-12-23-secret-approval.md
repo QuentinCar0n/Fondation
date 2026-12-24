@@ -103,7 +103,15 @@ Buttons for a `secapr_` card:
 - The card never names a program. The daemon writes a file and does not see which command reads
   it, so a name could only be the agent's own text.
 - `approve_always` exists only for `secapr_` cards. Any other card reads it as once.
-- An unanswered card closes itself with `{"deny":{"feedback":"timeout"}}`.
+- An unanswered card closes itself with `{"deny":{"feedback":"timeout"}}`. A question that nobody
+  answered closes with the answer `The question closed before it was answered.`, never as skipped.
+- A card that a tool call waits for belongs to the turn, and closes with it. The requester reads
+  `timed_out`: the end of a turn is not a refusal.
+- The card of a sign-in in the driven browser belongs to no turn (`run_id` is `secret`): no tool
+  call waits for it. It stays open for its 10 minutes when the agent ends its turn, the chat keeps
+  counting it, and the login is typed when the user approves.
+- Stop closes the open cards of the chat, with or without a turn. The daemon closes the cards
+  outside a turn at its start, because the request that waited for them is gone.
 - Only the user answers this card. A parent agent cannot answer it for its sub-agent.
 - An app that does not know `approve_always` keeps working: today's decoder reads an unknown
   string as `approve_once`. After an "Always allow" it shows "Approved".
@@ -286,6 +294,10 @@ An extension card uses the notice of the extension approvals, with `Allow once` 
 wider `{"decision": "approve_session"}` counts as once.
 
 ## 6b. Notifications
+
+Each request sends one push: also the second one of a turn, and one outside any turn. Its
+`occurrence` is `approval:<request_id>`, or `question:<request_id>` for a question that is not the
+one the turn waits for.
 
 The push of a secret card has its own category, also when the chat is a bot's:
 

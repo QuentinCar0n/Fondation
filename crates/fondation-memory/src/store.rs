@@ -970,19 +970,20 @@ fn was_deleted(c: &Connection, key: &str) -> Result<bool> {
 
 /// Deletes a memory and remembers its id and its import key. False when there is none.
 fn delete_in(c: &Connection, id: &str) -> Result<bool> {
-    type Found = (i64, Option<String>, String, String);
+    type Found = (i64, Option<String>, String, String, bool);
     let found: Option<Found> = c
         .query_row(
-            "SELECT rowid, import_key, scope, text FROM memories WHERE id = ?1",
+            "SELECT rowid, import_key, scope, text, \
+             import_key IS NOT NULL OR source LIKE 'import:%' FROM memories WHERE id = ?1",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .optional()?;
-    let Some((rowid, import_key, scope, text)) = found else {
+    let Some((rowid, import_key, scope, text, imported)) = found else {
         return Ok(false);
     };
-    // The same line can be in another file.
-    let same_line = import_key.as_ref().map(|_| text_key(&scope, &text));
+    // The same line can be in another file, or come back in its own after it was closed.
+    let same_line = imported.then(|| text_key(&scope, &text));
     for key in [Some(id), import_key.as_deref(), same_line.as_deref()]
         .into_iter()
         .flatten()

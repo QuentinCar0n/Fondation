@@ -84,3 +84,44 @@ async fn a_deleted_line_is_not_imported_again() {
     assert_eq!(import::run_in(&rt, true, &[], &home).unwrap().added, 0);
     assert!(texts(&rt).is_empty());
 }
+
+#[tokio::test]
+async fn a_deleted_past_memory_does_not_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    let a = runtime(&dir.path().join("a"));
+    let proj = dir.path().join("proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    thread(&a, &proj, "prj_a", "thr_a");
+    let home = dir.path().join("home");
+    let line = |text: &str| {
+        std::fs::write(proj.join("AGENTS.md"), text).unwrap();
+        import::run_in(&a, true, &[], &home).unwrap();
+    };
+    line("- Staging deploys on Friday.\n");
+    line("- Staging deploys on Monday.\n");
+    let c = shared(&a).unwrap();
+    let closed = c.store.export_all().unwrap();
+    let closed = closed.iter().find(|m| m.valid_to.is_some()).unwrap();
+    assert_eq!(closed.text, "Staging deploys on Friday.");
+    // Nothing replaced this one: it was marked no longer true.
+    let forgotten = NewMemory::new("user", Kind::Semantic, "The API is frozen.");
+    let forgotten = c.write(forgotten).unwrap().memory.id;
+    c.store.forget(&forgotten, 5).unwrap();
+    backup::sync_repo(&a, &repo);
+    let b = runtime(&dir.path().join("b"));
+    backup::sync_repo(&b, &repo);
+    assert_eq!(texts(&b).len(), 3);
+
+    let app = api::router(a.clone());
+    for id in [&closed.id, &forgotten] {
+        call(&app, "DELETE", &format!("/api/memories/{id}"), None).await;
+    }
+    for rt in [&a, &b, &a] {
+        backup::sync_repo(rt, &repo);
+        assert_eq!(texts(rt), ["Staging deploys on Monday."]);
+    }
+    // The line is written in its file again: the person deleted it.
+    line("- Staging deploys on Friday.\n- Staging deploys on Monday.\n");
+    assert_eq!(texts(&a), ["Staging deploys on Monday."]);
+}

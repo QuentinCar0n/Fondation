@@ -24,7 +24,7 @@ use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use fondation_bots::api::RuntimeInboxSink;
 use fondation_bots::computer::gateway::SupervisorToolGate;
 use fondation_bots::computer::{
@@ -753,19 +753,8 @@ async fn bot_mcp(
             "No bot has this home thread.",
         );
     };
-    let state = fondation_mcp::McpState {
-        bridge: Arc::new(crate::mcp_bridge::RuntimeMcpBridge {
-            rt: Arc::clone(&rt),
-        }),
-    };
-    let call = as_calling_bot(bot.id, fondation_mcp::handle_mcp(State(state), body));
-    if app {
-        call.await.into_response()
-    } else {
-        crate::agent_tokens::as_calling_thread(thread_id, call)
-            .await
-            .into_response()
-    }
+    let agent = (!app).then_some(thread_id);
+    crate::agent_tokens::answer_mcp(rt, &headers, body, agent, Some(bot.id)).await
 }
 
 /// Helper that is turned off (`FONDATION_COMPUTER_HELPER=none`): every call is unavailable.

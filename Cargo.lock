@@ -1596,8 +1596,10 @@ version = "0.2.0"
 dependencies = [
  "async-trait",
  "axum",
+ "futures-util",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

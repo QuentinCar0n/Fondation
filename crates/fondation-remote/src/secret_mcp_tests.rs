@@ -139,6 +139,41 @@ async fn a_request_belongs_to_the_chat_of_its_path() {
     assert!(!text.contains("typed-value") && !text.contains("made-up"));
 }
 
+/// The main server has tools that wait too. The answer starts at once, and the tool still runs as
+/// the chat of the token once the handler has returned.
+#[tokio::test(start_paused = true)]
+async fn the_main_server_answers_in_time_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    let mut events = rt.events_tx.subscribe();
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "request_secret",
+        "arguments": { "label": "API key", "reason": "Deploy", "thread_id": "thr_sec_b" },
+        "_meta": { "progressToken": 7 },
+    } });
+    let req = axum::http::Request::post("/mcp")
+        .header("Host", "127.0.0.1")
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .header("Authorization", crate::agent_tokens::bearer_for(THREAD))
+        .body(axum::body::Body::from(body.to_string()))
+        .unwrap();
+    let app = crate::build_router(Arc::clone(&rt));
+    let response = tokio::time::timeout(Duration::from_secs(60), app.oneshot(req)).await;
+    let response = response.expect("the answer starts within 60 s").unwrap();
+    let read = axum::body::to_bytes(response.into_body(), 1 << 20);
+    let (body, ()) = tokio::join!(read, async {
+        let (thread, request, _) = card(&mut events).await;
+        assert_eq!(thread, THREAD);
+        tokio::time::sleep(Duration::from_secs(120)).await;
+        answer(&thread, &request, "typed-value");
+    });
+    let body = String::from_utf8(body.unwrap().to_vec()).unwrap();
+    assert!(body.contains(r#""progressToken":7"#), "{body}");
+    let last = body.lines().rfind(|l| l.starts_with("data: ")).unwrap();
+    assert!(last.contains("secretRef"), "{last}");
+}
+
 #[tokio::test]
 async fn a_native_bot_gets_a_file() {
     let dir = tempfile::tempdir().unwrap();

@@ -168,6 +168,17 @@ pub fn current_client() -> Option<Arc<ClientGrant>> {
     }
 }
 
+/// `f` with the `RequestAuth` of the request in progress, for an answer that is still made once
+/// its handler has returned (an event stream).
+pub fn with_auth<T: 'static>(
+    f: impl Future<Output = T> + Send + 'static,
+) -> std::pin::Pin<Box<dyn Future<Output = T> + Send>> {
+    match current_request_auth() {
+        Some(auth) => Box::pin(REQUEST_AUTH.scope(auth, f)),
+        None => Box::pin(f),
+    }
+}
+
 /// Wraps a WebSocket handler so the socket's task keeps the upgrade request's `RequestAuth`:
 /// `ws.on_upgrade(local_guard::keep_auth(move |socket| ...))`. The socket runs in its own task,
 /// where the task-local would otherwise be gone (a client's scopes would widen to the listener's).
@@ -675,6 +686,16 @@ mod tests {
     use fondation_protocol::AuthScope;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+    #[tokio::test]
+    async fn an_answer_made_later_keeps_its_request_auth() {
+        let later = REQUEST_AUTH.sync_scope(RequestAuth::Tunnel, || {
+            with_auth(async { current_request_auth() })
+        });
+        assert_eq!(current_request_auth(), None);
+        assert_eq!(later.await, Some(RequestAuth::Tunnel));
+        assert_eq!(with_auth(async { current_request_auth() }).await, None);
+    }
 
     fn guard() -> Guard {
         Guard::new(Some(TOKEN.into()), vec!["mac.example.lan".into()])

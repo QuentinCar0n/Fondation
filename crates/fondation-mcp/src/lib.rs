@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 pub mod secret_tool;
 pub mod visual_tools;
+pub mod wait;
 
 /// Bridge implemented by `FondationRuntime` so every catalog tool executes a real daemon operation.
 #[async_trait]

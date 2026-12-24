@@ -13,8 +13,8 @@ pub const HTTP_TOOL_TIMEOUT_SECS: u64 = 120;
 pub const COMPUTER_SERVER_NAME: &str = "fondation-computer";
 /// Codex tool timeout of [`COMPUTER_SERVER_NAME`]: longer than the daemon's wait for a tool
 /// call in a VM workspace (130 s), so a silent guest reaches the bot as `guest_unavailable`
-/// rather than as a Codex timeout.
-pub const COMPUTER_TOOL_TIMEOUT_SECS: u64 = 150;
+/// rather than as a Codex timeout, after an approval card that waits 30 minutes.
+pub const COMPUTER_TOOL_TIMEOUT_SECS: u64 = 35 * 60;
 
 /// The Apple Mail server (`fondation_remote::apple_mail`).
 pub const MAIL_SERVER_NAME: &str = "fondation-mail";
@@ -315,8 +315,8 @@ mod tests {
         assert_eq!(a[0]["headers"][0]["name"], "Authorization");
     }
 
-    /// VM tool calls take up to 130 s in the daemon: Codex waits longer for the computer
-    /// server, and keeps 120 s for the other HTTP servers.
+    /// An approval card waits 30 minutes: Codex waits longer for the computer server, and
+    /// keeps 120 s for the other HTTP servers.
     #[test]
     fn codex_waits_longer_for_the_computer_server() {
         let computer = SessionMcpServer {
@@ -329,7 +329,10 @@ mod tests {
             notes: vec![],
         })
         .unwrap();
-        assert_eq!(c["mcp_servers.fondation-computer"]["tool_timeout_sec"], 150);
+        assert_eq!(
+            c["mcp_servers.fondation-computer"]["tool_timeout_sec"],
+            2100
+        );
         assert_eq!(c["mcp_servers.fondation-browser"]["tool_timeout_sec"], 120);
     }
 }

@@ -13,11 +13,13 @@ use std::sync::{Arc, LazyLock};
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use futures_util::future::BoxFuture;
 use parking_lot::Mutex;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::FondationRuntime;
-use crate::local_guard::current_request_auth;
+use crate::local_guard::{current_request_auth, with_auth};
+use crate::mcp_wait::reply_when_ready;
 
 /// thread id -> token.
 static TOKENS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
@@ -136,15 +138,37 @@ pub async fn mcp_route(
     headers: HeaderMap,
     body: axum::Json<fondation_mcp::JsonRpcReq>,
 ) -> Response {
+    match mcp_caller(&headers) {
+        Some(McpCaller::App) => answer_mcp(rt, &headers, body, None, None).await,
+        Some(McpCaller::Agent(thread)) => answer_mcp(rt, &headers, body, Some(thread), None).await,
+        None => unauthorized(),
+    }
+}
+
+/// Runs one request to the Fondation MCP server as `agent`'s thread and as `bot`, when it is one
+/// of theirs. Some tools wait for the person.
+pub(crate) async fn answer_mcp(
+    rt: Arc<FondationRuntime>,
+    headers: &HeaderMap,
+    axum::Json(req): axum::Json<fondation_mcp::JsonRpcReq>,
+    agent: Option<String>,
+    bot: Option<String>,
+) -> Response {
+    let call = json!({ "params": req.params });
     let state = fondation_mcp::McpState {
         bridge: Arc::new(crate::mcp_bridge::RuntimeMcpBridge { rt }),
     };
-    let call = fondation_mcp::handle_mcp(State(state), body);
-    match mcp_caller(&headers) {
-        Some(McpCaller::App) => call.await.into_response(),
-        Some(McpCaller::Agent(thread)) => as_calling_thread(thread, call).await.into_response(),
-        None => unauthorized(),
+    let mut answer: BoxFuture<'static, Value> = Box::pin(async move {
+        let axum::Json(answer) = fondation_mcp::handle_mcp(State(state), axum::Json(req)).await;
+        json!(answer)
+    });
+    if let Some(bot) = bot {
+        answer = Box::pin(crate::bots_glue::as_calling_bot(bot, answer));
     }
+    if let Some(thread) = agent {
+        answer = Box::pin(as_calling_thread(thread, answer));
+    }
+    reply_when_ready(headers, &call, with_auth(answer)).await
 }
 
 /// 401 of an agent route called without its thread's token.

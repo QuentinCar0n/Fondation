@@ -123,6 +123,27 @@ public struct AccountHostRecord: Codable, Sendable, Identifiable, Hashable {
     }
 }
 
+extension AccountHostRecord {
+    /// A machine found by its link code comes without `online`: it is not on the account yet.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        os = try c.decode(String.self, forKey: .os)
+        arch = try c.decode(String.self, forKey: .arch)
+        version = try c.decode(String.self, forKey: .version)
+        noisePub = try c.decode(String.self, forKey: .noisePub)
+        signPub = try c.decode(String.self, forKey: .signPub)
+        issuer = try c.decodeIfPresent(String.self, forKey: .issuer)
+        certSig = try c.decodeIfPresent(String.self, forKey: .certSig)
+        online = try c.decodeIfPresent(Bool.self, forKey: .online) ?? false
+        requestedIP = try c.decodeIfPresent(String.self, forKey: .requestedIP)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        approvedAt = try c.decodeIfPresent(Date.self, forKey: .approvedAt)
+        lastSeenAt = try c.decodeIfPresent(Date.self, forKey: .lastSeenAt)
+    }
+}
+
 public struct AccountAPIError: Error, LocalizedError, Sendable {
     public var status: Int
     public var code: String

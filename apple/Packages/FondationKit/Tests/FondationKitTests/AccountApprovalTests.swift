@@ -71,7 +71,9 @@ import Testing
         private var _machines: [[String: Any]] = []
         private var _link: [String: Any]?
         private var _sent: [(String, [String: Any])] = []
+        private var _refuses: [[String: Any]]?
         let me: AccountDeviceKeys
+        static let refusal = "The approval signature is not valid."
 
         init(me: AccountDeviceKeys) {
             self.me = me
@@ -81,6 +83,8 @@ import Testing
         var devices: [[String: Any]] { get { lock.withLock { _devices } } set { lock.withLock { _devices = newValue } } }
         var machines: [[String: Any]] { get { lock.withLock { _machines } } set { lock.withLock { _machines = newValue } } }
         var link: [String: Any]? { get { lock.withLock { _link } } set { lock.withLock { _link = newValue } } }
+        /// Set: the next approval is refused, and these are the devices from then on.
+        var refuses: [[String: Any]]? { get { lock.withLock { _refuses } } set { lock.withLock { _refuses = newValue } } }
         /// "POST /v1/..." with the decoded body, reads left out.
         var posts: [(String, [String: Any])] { lock.withLock { _sent.filter { $0.0.hasPrefix("POST") && !$0.0.hasSuffix("/name") } } }
         var paths: [String] { lock.withLock { _sent.map(\.0) } }
@@ -96,6 +100,10 @@ import Testing
             case "/v1/hosts": return (200, ["hosts": [Any](), "host_limit": 10, "hosts_used": 0] as [String: Any])
             case "/v1/host-requests": return (200, ["requests": machines])
             default:
+                if method == "POST", path.hasSuffix("/approve"), let next = refuses {
+                    (devices, refuses) = (next, nil)
+                    return (400, ["error": ["code": "invalid_cert", "message": Self.refusal]])
+                }
                 if method == "GET", path.hasPrefix("/v1/host-links/") {
                     if let link { return (200, link) }
                     return (404, ["error": ["code": "not_found", "message": "No machine is waiting with this code."]])
@@ -118,6 +126,11 @@ import Testing
         ["id": AccountCerts.hostID(signPub: k.signPub), "name": "box", "os": "linux", "arch": "arm64", "version": "1", "online": false,
          "noise_pub": AccountB64.encode(noise ?? k.noisePub), "sign_pub": AccountB64.encode(k.signPub),
          "code": "0000-0000", "code_v2": "0000-0000-0000-0", "created_at": "2026-12-14T10:00:00Z"]
+    }
+
+    /// The answer to a link code: no `online`, the machine is not on the account yet.
+    static func linkAnswer(_ k: AccountDeviceKeys) -> [String: Any] {
+        machine(k).filter { $0.key != "online" }
     }
 
     func signedIn() throws -> (AccountStore, Service) {
@@ -169,6 +182,55 @@ import Testing
         #expect(service.posts.count == 1)
         let cert = AccountCerts.deviceCert(id: ipad.deviceID, noise: other.noisePub, sign: ipad.signPub, issuer: service.me.deviceID)
         #expect(AccountCerts.verify(signPub: service.me.signPub, message: cert, signature: try signature(service.posts[0])))
+    }
+
+    @Test func theQuestionStaysOnScreenWhenTheListReloads() async throws {
+        let (store, service) = try signedIn()
+        let ipad = Self.keys()
+        service.devices = [Self.device(ipad)]
+        await store.reload()
+        let read = try #require(store.pendingDevices.first)
+        service.devices = [Self.device(ipad, noise: Self.keys().noisePub)]
+        await store.refreshDevices()
+        await store.approve(read)
+        await store.reload()
+        #expect(store.errorMessage == ApprovalCode.deviceChanged)
+        // Answered: the question goes away.
+        await store.approve(try #require(store.pendingDevices.first))
+        #expect(service.posts.count == 1)
+        #expect(store.errorMessage == nil)
+        // So does it when nothing waits any more.
+        store.errorMessage = ApprovalCode.deviceChanged
+        service.devices = []
+        await store.reload()
+        #expect(store.errorMessage == nil)
+    }
+
+    @Test func keysThatChangeDuringTheApprovalShowTheNewCodeAndAskAgain() async throws {
+        let (store, service) = try signedIn()
+        let ipad = Self.keys(), other = Self.keys()
+        service.devices = [Self.device(ipad)]
+        await store.reload()
+        let read = try #require(store.pendingDevices.first)
+        service.refuses = [Self.device(ipad, noise: other.noisePub)]
+        await store.approve(read)
+        #expect(store.errorMessage == ApprovalCode.deviceChanged)
+        let now = try #require(store.pendingDevices.first)
+        #expect(now.approvalCode == AccountCerts.approvalCode(signPub: ipad.signPub, noisePub: other.noisePub))
+        await store.approve(now)
+        #expect(service.posts.count == 2)
+        let cert = AccountCerts.deviceCert(id: ipad.deviceID, noise: other.noisePub, sign: ipad.signPub, issuer: service.me.deviceID)
+        #expect(AccountCerts.verify(signPub: service.me.signPub, message: cert, signature: try signature(service.posts[1])))
+    }
+
+    @Test func aRefusedApprovalOfTheSameKeysSaysWhy() async throws {
+        let (store, service) = try signedIn()
+        let ipad = Self.keys()
+        service.devices = [Self.device(ipad)]
+        await store.reload()
+        service.refuses = service.devices
+        await store.approve(try #require(store.pendingDevices.first))
+        #expect(store.errorMessage == Service.refusal)
     }
 
     @Test func aRowRedrawnUnderTheFingerAsksAgain() async throws {
@@ -287,7 +349,7 @@ import Testing
 
     @Test func anEightCharacterLinkCodeAsksForAnUpdateWithoutALookup() async throws {
         let (store, service) = try signedIn()
-        service.link = Self.machine(Self.keys())
+        service.link = Self.linkAnswer(Self.keys())
         #expect(await store.lookupLinkCode("qybe-bvnm") == nil)
         #expect(store.errorMessage == "This machine runs an older version of Fondation. Update it, then run `fondationd connect link` again.")
         #expect(await store.lookupLinkCode("783A-MRRV-T") == nil)
@@ -295,10 +357,22 @@ import Testing
         #expect(service.paths.isEmpty)
     }
 
+    /// Services answer a link code with or without `online`; the app reads both.
+    @Test func aMachineWithoutOnlineIsReadAsOffline() throws {
+        func read(_ answer: [String: Any]) throws -> AccountHostRecord {
+            try AccountAPI.decoder.decode(AccountHostRecord.self, from: JSONSerialization.data(withJSONObject: answer))
+        }
+        let box = Self.keys()
+        let without = try read(Self.linkAnswer(box)), with = try read(Self.machine(box))
+        #expect(without.online == false)
+        #expect(without == with)
+        #expect(try read(Self.machine(box).merging(["online": true]) { $1 }).online)
+    }
+
     @Test func aTypedLinkCodeFindsAndSignsItsMachine() async throws {
         let (store, service) = try signedIn()
         let box = Self.keys()
-        service.link = Self.machine(box)
+        service.link = Self.linkAnswer(box)
         let typed = box.approvalCode.lowercased().replacingOccurrences(of: "-", with: " ")
         let h = try #require(await store.lookupLinkCode(typed))
         #expect(service.paths == ["GET /v1/host-links/\(box.approvalCode)"])
@@ -308,10 +382,20 @@ import Testing
         #expect(AccountCerts.verify(signPub: service.me.signPub, message: cert, signature: try signature(service.posts[0])))
     }
 
+    @Test func aRefusedLinkSaysWhy() async throws {
+        let (store, service) = try signedIn()
+        let box = Self.keys()
+        service.link = Self.linkAnswer(box)
+        let h = try #require(await store.lookupLinkCode(box.approvalCode))
+        service.refuses = []
+        #expect(await store.approveLinkCode(h, typed: box.approvalCode) == false)
+        #expect(store.errorMessage == Service.refusal)
+    }
+
     @Test func aMachineThatDoesNotGiveTheTypedCodeIsNeverLinked() async throws {
         let (store, service) = try signedIn()
         let box = Self.keys(), other = Self.keys()
-        service.link = Self.machine(other)
+        service.link = Self.linkAnswer(other)
         #expect(await store.lookupLinkCode(box.approvalCode) == nil)
         #expect(store.errorMessage == ApprovalCode.wrongMachine)
         let found = try AccountAPI.decoder.decode(AccountHostRecord.self, from: JSONSerialization.data(withJSONObject: Self.machine(other)))

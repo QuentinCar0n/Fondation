@@ -630,6 +630,8 @@ public final class AccountStore {
             try? await Task.sleep(for: .milliseconds(ms))
         }
         #endif
+        // "Compare the new code" stays on screen until the person answers or nothing waits.
+        let asked = [ApprovalCode.deviceChanged, ApprovalCode.machineChanged].first { $0 == errorMessage }
         await run {
             let p = try api.decode(AccountProfile.self, try await authed("GET", "v1/account"))
             try pinRoot(p)
@@ -661,6 +663,7 @@ public final class AccountStore {
             // Une machine ajoutée attend tant qu'elle n'est pas en ligne sur le relais.
             awaitingHosts.removeAll { a in hosts.contains { $0.id == a.id && $0.online } || hostRequests.contains { $0.id == a.id } }
         }
+        if errorMessage == nil, let asked, !pendingDevices.isEmpty || !hostRequests.isEmpty { errorMessage = asked }
     }
 
     private func decodeList(_ key: String, _ data: Data) throws -> [AccountHostRecord] {
@@ -820,7 +823,12 @@ public final class AccountStore {
                                  changed: ApprovalCode.deviceChanged) else { return }
         let sig = keys.sign(AccountCerts.deviceCert(id: c.id, noise: c.noise, sign: c.sign, issuer: keys.deviceID))
         await run { _ = try await authed("POST", "v1/devices/\(d.id)/approve", body: ["cert_sig": AccountB64.encode(sig)]) }
+        let failure = errorMessage
         await reload()
+        guard let failure else { return }
+        // Refused because the keys changed on the way: ask again. Any other refusal says why.
+        let latest = pendingDevices.first { $0.id == d.id }?.candidate
+        if keysToSign(read: d.candidate, latest: latest, changed: ApprovalCode.deviceChanged) != nil { errorMessage = failure }
     }
 
     public func deny(_ d: AccountDeviceRecord) async {
@@ -931,10 +939,11 @@ public final class AccountStore {
         }
         let sig = keys.sign(AccountCerts.hostCert(id: c.id, noise: c.noise, sign: c.sign, issuer: me))
         await run { _ = try await authed("POST", "v1/host-links/\(code)/approve", body: ["cert_sig": AccountB64.encode(sig)]) }
-        let ok = errorMessage == nil
-        if ok { connectNotice = "\(h.name) is linked. It connects to Fondation Connect within a few seconds." }
+        let failure = errorMessage
+        if failure == nil { connectNotice = "\(h.name) is linked. It connects to Fondation Connect within a few seconds." }
         await reload()
-        return ok
+        if let failure { errorMessage = failure }
+        return failure == nil
     }
 
     /// Adds a passkey to the signed-in account (`register` shows the system sheet).

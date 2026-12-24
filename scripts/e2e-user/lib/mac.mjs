@@ -30,6 +30,15 @@ export function textSizeArgs(value) {
   return ["-pref.appearance.uiFontSize", `<integer>${n}</integer>`];
 }
 
+/// What the bench app keeps of its daemon between two launches, in the caches folder that all apps share
+/// (FondationKit `DaemonIdentity.cacheKey`): the files of this bundle only, never the installed app's.
+export function cacheFiles(bundleId, base, home = os.homedir()) {
+  if (!bundleId.endsWith(".e2e")) throw new Error(`refusing the caches of ${bundleId}`);
+  const url = base.toLowerCase().replace(/^(https?:\/\/)(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?/, (_, scheme) => `${scheme}127.0.0.1`);
+  const key = `${url.replace(/[^\p{L}\p{N}]/gu, "_")}_${bundleId}`;
+  return ["shell-cache-v3", "providers-cache-v1"].map((k) => path.join(home, "Library/Caches", `fondation-${k}-${key}.json`));
+}
+
 export class MacDriver {
   constructor({ appPath, axBin, daemon, log, env = {} }) {
     this.appPath = appPath;
@@ -57,14 +66,12 @@ export class MacDriver {
       for (const k of ["onboarding.completed", "onboarding.inProgress", "onboarding.skippedSteps"]) {
         try { execFileSync("defaults", ["delete", bundleId, k], { stdio: "ignore" }); } catch { /* not set */ }
       }
-      // A first launch has no cached shell either. The app keeps one per daemon URL in
-      // ~/Library/Caches (FondationAPI shellCacheURL); the throwaway daemons reuse their port, so
-      // the cache of an earlier scenario's daemon ("1 project") made the app skip the guide (A7
-      // after A7). Only the file of this daemon's URL, never the installed app's.
-      const url = this.env.FONDATION_DAEMON_URL ?? this.daemon.base;
-      if (!/:50338\b/.test(url)) {
-        const key = url.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "_");
-        try { fs.rmSync(path.join(os.homedir(), "Library/Caches", `fondation-shell-cache-v3-${key}.json`)); } catch { /* none */ }
+    }
+    // A first launch has no cached chats either (the cache of an earlier scenario's daemon, "1 project", made the
+    // app skip the guide: A7 after A7). `E2E_FRESH_CACHE=1`: the same without the guide (SK2).
+    if (firstRun || this.env.E2E_FRESH_CACHE === "1") {
+      for (const file of cacheFiles(bundleId, this.env.FONDATION_DAEMON_URL ?? this.daemon.base)) {
+        try { fs.rmSync(file); } catch { /* none */ }
       }
     }
     // The bench app has the icon of the installed app: without this its scenarios' notices

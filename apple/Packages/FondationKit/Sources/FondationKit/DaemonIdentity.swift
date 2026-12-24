@@ -24,6 +24,19 @@ public enum DaemonIdentity {
         return (c.string ?? url.absoluteString).lowercased()
     }
 
+    /// `key` as a part of a file name in the caches folder. On the Mac every app of the user shares that folder, and
+    /// the port does not tell two daemons apart: each build of the app keeps its own cache. The installed app has the
+    /// plain name, every other build adds its bundle id. A new cache named after a daemon must use this, and be added
+    /// to the list of `DaemonIdentityTests`.
+    static func cacheKey(_ url: URL, bundleId: String? = Bundle.main.bundleIdentifier) -> String {
+        let name = String(key(url).map { $0.isLetter || $0.isNumber ? $0 : "_" })
+        #if os(macOS)
+        return bundleId == "com.ultra.fondation.mac" ? name : name + "_" + (bundleId ?? "fondation")
+        #else
+        return name
+        #endif
+    }
+
     public static func same(_ a: URL, _ b: URL) -> Bool { key(a) == key(b) }
 
     /// `stored` is a base URL written in a cache entry.

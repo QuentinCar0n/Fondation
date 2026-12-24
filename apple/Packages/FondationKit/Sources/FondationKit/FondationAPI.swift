@@ -258,11 +258,10 @@ public final class FondationStoreViewModel {
     }
 
     /// Un fichier de cache par démon : l'état d'un autre environnement n'est jamais affiché ici.
-    nonisolated static func shellCacheURL(for base: URL) -> URL {
+    nonisolated static func shellCacheURL(for base: URL, bundleId: String? = Bundle.main.bundleIdentifier) -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        let key = DaemonIdentity.key(base).map { $0.isLetter || $0.isNumber ? $0 : "_" }
-        return caches.appendingPathComponent("fondation-shell-cache-v3-\(String(key)).json")
+        return caches.appendingPathComponent("fondation-shell-cache-v3-\(DaemonIdentity.cacheKey(base, bundleId: bundleId)).json")
     }
 
     private struct CachedShell: Codable { let baseURL: String; let snapshot: ShellSnapshot }
@@ -1718,8 +1717,8 @@ public final class FondationStoreViewModel {
     }
 
     /// Last `GET /api/providers` body of one daemon, beside its shell cache.
-    nonisolated static func providersCacheURL(for base: URL) -> URL {
-        let shell = shellCacheURL(for: base)
+    nonisolated static func providersCacheURL(for base: URL, bundleId: String? = Bundle.main.bundleIdentifier) -> URL {
+        let shell = shellCacheURL(for: base, bundleId: bundleId)
         return shell.deletingLastPathComponent()
             .appendingPathComponent(shell.lastPathComponent.replacingOccurrences(of: "fondation-shell-cache-v3-", with: "fondation-providers-cache-v1-"))
     }

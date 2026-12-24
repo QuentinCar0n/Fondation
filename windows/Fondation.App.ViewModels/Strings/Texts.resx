@@ -2139,6 +2139,208 @@ New thread in current project: Shift+click</value></data>
   <data name="Labs_SuggestDetail" xml:space="preserve"><value>Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan.</value></data>
   <data name="Labs_Simlock" xml:space="preserve"><value>Simlock device hosts (alpha)</value></data>
   <data name="Labs_SimlockDetail" xml:space="preserve"><value>Let the Device panel lease simulators and emulators from your own Simlock pool, added in Devices. An alpha that may change or break. Fondation never installs Simlock.</value></data>
+  <data name="ProjectSet_Import" xml:space="preserve"><value>Import</value></data>
+  <data name="ProjectSet_ImportRow" xml:space="preserve"><value>Import projects and their threads</value></data>
+  <data name="ProjectSet_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="ProjectSet_Title" xml:space="preserve"><value>Projects</value></data>
+  <data name="ProjectSet_Add" xml:space="preserve"><value>Add project</value></data>
+  <data name="ProjectSet_AddDetail" xml:space="preserve"><value>Choose a folder on this PC.</value></data>
+  <data name="ProjectSet_ChooseFolder" xml:space="preserve"><value>Choose folder</value></data>
+  <data name="ProjectSet_Hint" xml:space="preserve"><value>Can't find a setting? Keep this project picked above and hop to any other settings page.</value></data>
+  <data name="ProjectSet_One" xml:space="preserve"><value>Project</value></data>
+  <data name="ProjectSet_Name" xml:space="preserve"><value>Name</value></data>
+  <data name="ProjectSet_NameDetail" xml:space="preserve"><value>The shared name for this project group in the sidebar and thread lists.</value></data>
+  <data name="ProjectSet_NameLabel" xml:space="preserve"><value>Project name</value></data>
+  <data name="ProjectSet_NameEmpty" xml:space="preserve"><value>Project title cannot be empty</value></data>
+  <data name="ProjectSet_RenameFailed" xml:space="preserve"><value>Failed to rename project</value></data>
+  <data name="ProjectSet_ChangeFailed" xml:space="preserve"><value>Failed to change project</value></data>
+  <data name="ProjectSet_Icon" xml:space="preserve"><value>Project icon</value></data>
+  <data name="ProjectSet_IconAuto" xml:space="preserve"><value>Automatic</value></data>
+  <data name="ProjectSet_IconEmoji" xml:space="preserve"><value>Emoji</value></data>
+  <data name="ProjectSet_IconMonogram" xml:space="preserve"><value>Monogram</value></data>
+  <data name="ProjectSet_IconChoose" xml:space="preserve"><value>Choose icon</value></data>
+  <data name="ProjectSet_IconChooseLabel" xml:space="preserve"><value>Choose a project icon</value></data>
+  <data name="ProjectSet_IconFile" xml:space="preserve"><value>Choose file</value></data>
+  <data name="ProjectSet_IconFileLabel" xml:space="preserve"><value>Choose a project icon file</value></data>
+  <data name="ProjectSet_IconReset" xml:space="preserve"><value>Reset project icon to default</value></data>
+  <data name="ProjectSet_ImageTitle" xml:space="preserve"><value>Image in this project</value></data>
+  <data name="ProjectSet_ImageSearch" xml:space="preserve"><value>Search image files…</value></data>
+  <data name="ProjectSet_ImageNone" xml:space="preserve"><value>No image files found.</value></data>
+  <data name="ProjectSet_Loading" xml:space="preserve"><value>Loading…</value></data>
+  <data name="ProjectSet_Browse" xml:space="preserve"><value>Browse…</value></data>
+  <data name="ProjectSet_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="ProjectSet_ImageFailed" xml:space="preserve"><value>Could not open image picker</value></data>
+  <data name="ProjectSet_ImageBad" xml:space="preserve"><value>{file} is not an image Fondation can read.</value></data>
+  <data name="ProjectSet_Pin" xml:space="preserve"><value>Pin</value></data>
+  <data name="ProjectSet_PinDetail" xml:space="preserve"><value>Pinned projects come first in project pickers.</value></data>
+  <data name="ProjectSet_PinLabel" xml:space="preserve"><value>Pin project</value></data>
+  <data name="ProjectSet_Archive" xml:space="preserve"><value>Archive</value></data>
+  <data name="ProjectSet_ArchiveDetail" xml:space="preserve"><value>Hides the project from project pickers. Threads and files are kept.</value></data>
+  <data name="ProjectSet_ArchivedDetail" xml:space="preserve"><value>Hidden from project pickers. Threads and files are kept.</value></data>
+  <data name="ProjectSet_Unarchive" xml:space="preserve"><value>Unarchive</value></data>
+  <data name="ProjectSet_Branch" xml:space="preserve"><value>Default branch</value></data>
+  <data name="ProjectSet_Pull" xml:space="preserve"><value>Automatically pull</value></data>
+  <data name="ProjectSet_PullDetail" xml:space="preserve"><value>Keeps the default branch current when the checkout has no local changes.</value></data>
+  <data name="ProjectSet_Setup" xml:space="preserve"><value>Setup script</value></data>
+  <data name="ProjectSet_SetupDetail" xml:space="preserve"><value>Runs in new worktrees of this project.</value></data>
+  <data name="ProjectSet_NewThreads" xml:space="preserve"><value>New threads</value></data>
+  <data name="ProjectSet_Model" xml:space="preserve"><value>Model</value></data>
+  <data name="ProjectSet_ModelDetail" xml:space="preserve"><value>Model for new threads in this project.</value></data>
+  <data name="ProjectSet_ModelLabel" xml:space="preserve"><value>Project model</value></data>
+  <data name="ProjectSet_Workspace" xml:space="preserve"><value>Workspace</value></data>
+  <data name="ProjectSet_WorkspaceDetail" xml:space="preserve"><value>Where new threads in this project start.</value></data>
+  <data name="ProjectSet_WorkspaceLabel" xml:space="preserve"><value>Project workspace</value></data>
+  <data name="ProjectSet_Repositories" xml:space="preserve"><value>Repositories</value></data>
+  <data name="ProjectSet_RepositoriesDetail" xml:space="preserve"><value>Repositories inside this folder are part of the project as soon as they are there. Add a folder to bring in one from somewhere else.</value></data>
+  <data name="ProjectSet_AddFolder" xml:space="preserve"><value>Add folder</value></data>
+  <data name="ProjectSet_Reveal" xml:space="preserve"><value>Reveal</value></data>
+  <data name="ProjectSet_Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="ProjectSet_InWorkspace" xml:space="preserve"><value>In workspace file</value></data>
+  <data name="ProjectSet_AddToProject" xml:space="preserve"><value>Add {name} to the project</value></data>
+  <data name="ProjectSet_AddFolderHelp" xml:space="preserve"><value>Track a repository or folder anywhere on this project's machine.</value></data>
+  <data name="ProjectSet_FolderPath" xml:space="preserve"><value>Folder path</value></data>
+  <data name="ProjectSet_FolderMore" xml:space="preserve"><value>{n} more. Keep typing to narrow the list.</value></data>
+  <data name="ProjectSet_FoldersLoading" xml:space="preserve"><value>Loading folders…</value></data>
+  <data name="ProjectSet_AddButton" xml:space="preserve"><value>Add</value></data>
+  <data name="ProjectSet_Checkouts" xml:space="preserve"><value>Checkouts</value></data>
+  <data name="ProjectSet_CheckoutsDetail" xml:space="preserve"><value>Grouping rule decides how each checkout joins project groups in the sidebar. Changing it can move a checkout to a different project.</value></data>
+  <data name="ProjectSet_GroupDefault" xml:space="preserve"><value>Default ({label})</value></data>
+  <data name="ProjectSet_GroupRepository" xml:space="preserve"><value>Group by repository</value></data>
+  <data name="ProjectSet_GroupPath" xml:space="preserve"><value>Group by repository path</value></data>
+  <data name="ProjectSet_GroupSeparate" xml:space="preserve"><value>Keep separate</value></data>
+  <data name="ProjectSet_GroupLabel" xml:space="preserve"><value>Grouping rule for {path} on {name} ({id})</value></data>
+  <data name="ProjectSet_Danger" xml:space="preserve"><value>Danger</value></data>
+  <data name="ProjectSet_RemoveCheckout" xml:space="preserve"><value>Remove checkout</value></data>
+  <data name="ProjectSet_RemoveCheckoutDetail" xml:space="preserve"><value>Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.</value></data>
+  <data name="ProjectSet_RemoveProject" xml:space="preserve"><value>Remove project</value></data>
+  <data name="ProjectSet_RemoveProjectDetail" xml:space="preserve"><value>Deletes the project entry and its threads. Files on disk are not touched.</value></data>
+  <data name="ProjectSet_RemoveTitle" xml:space="preserve"><value>Remove {name} from Fondation?</value></data>
+  <data name="ProjectSet_RemoveMessage" xml:space="preserve"><value>Its threads are removed from Fondation. Files on disk are kept.</value></data>
+  <data name="ProjectSet_RemoveFailed" xml:space="preserve"><value>Failed to remove project</value></data>
+  <data name="ProjectSet_Actions" xml:space="preserve"><value>Actions</value></data>
+  <data name="ProjectSet_ActionsDetail" xml:space="preserve"><value>Actions are project-scoped commands you can run from the top bar or keybindings.</value></data>
+  <data name="ProjectSet_ActionsReadOnly" xml:space="preserve"><value>This connection cannot change project actions.</value></data>
+  <data name="ProjectSet_ActionsRow" xml:space="preserve"><value>Commands that run in this project's checkout or its worktree, with optional shortcuts.</value></data>
+  <data name="ProjectSet_ImportScripts" xml:space="preserve"><value>Import scripts</value></data>
+  <data name="ProjectSet_ImportFrom" xml:space="preserve"><value>Import from fondation.json</value></data>
+  <data name="ProjectSet_ImportHelp" xml:space="preserve"><value>Add actions declared by this checkout without editing them first.</value></data>
+  <data name="ProjectSet_AddAction" xml:space="preserve"><value>Add action</value></data>
+  <data name="ProjectSet_NewAction" xml:space="preserve"><value>New action</value></data>
+  <data name="ProjectSet_NoActions" xml:space="preserve"><value>No actions configured.</value></data>
+  <data name="ProjectSet_Command" xml:space="preserve"><value>Command</value></data>
+  <data name="ProjectSet_Shortcut" xml:space="preserve"><value>Shortcut</value></data>
+  <data name="ProjectSet_Run" xml:space="preserve"><value>Run</value></data>
+  <data name="ProjectSet_DeleteAction" xml:space="preserve"><value>Delete action</value></data>
+  <data name="ProjectSet_CommandNeeded" xml:space="preserve"><value>Command is required.</value></data>
+  <data name="ProjectSet_DeleteTitle" xml:space="preserve"><value>Delete action "{name}"?</value></data>
+  <data name="ProjectSet_DeleteMessage" xml:space="preserve"><value>This action cannot be undone.</value></data>
+  <data name="ProjectSet_OnSettle" xml:space="preserve"><value>on settle</value></data>
+  <data name="ProjectSet_Preview" xml:space="preserve"><value>preview · desktop only</value></data>
+  <data name="ProjectSet_NoneAdvanced" xml:space="preserve"><value>Add a project from the sidebar to configure it here.</value></data>
+  <data name="ProjectSet_None" xml:space="preserve"><value>No projects yet.</value></data>
+  <data name="ProjectSet_ChooseAdvanced" xml:space="preserve"><value>Choose a project to manage its name, icon, checkouts and actions.</value></data>
+  <data name="ProjectSet_Choose" xml:space="preserve"><value>Choose a project to rename, pin or remove it.</value></data>
+  <data name="ProjectSet_Editor" xml:space="preserve"><value>Editor</value></data>
+  <data name="ProjectSet_Favorite" xml:space="preserve"><value>Favorite editor</value></data>
+  <data name="ProjectSet_FavoriteDetail" xml:space="preserve"><value>Opened by Editor: Open Favorite and the Open in editor buttons.</value></data>
+  <data name="ProjectSet_Refused403" xml:space="preserve"><value>This connection cannot change projects.</value></data>
+  <data name="WorkLayout_Title" xml:space="preserve"><value>Worktree layout</value></data>
+  <data name="WorkLayout_Note" xml:space="preserve"><value>This project's fondation.json sets up worktree threads with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again.</value></data>
+  <data name="WorkLayout_Create" xml:space="preserve"><value>Create command</value></data>
+  <data name="WorkLayout_Remove" xml:space="preserve"><value>Remove command</value></data>
+  <data name="WorkLayout_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="WorkLayout_Approved" xml:space="preserve"><value>Approved</value></data>
+  <data name="WorkLayout_Needs" xml:space="preserve"><value>Needs approval</value></data>
+  <data name="WorkLayout_Revoke" xml:space="preserve"><value>Revoke</value></data>
+  <data name="WorkLayout_Approve" xml:space="preserve"><value>Approve</value></data>
+  <data name="WorkLayout_RevokeLabel" xml:space="preserve"><value>Revoke approval of the {kind} command</value></data>
+  <data name="WorkLayout_ApproveLabel" xml:space="preserve"><value>Approve the {kind} command</value></data>
+  <data name="WorkLayout_CreateDetail" xml:space="preserve"><value>Runs in the project folder to lay out a new worktree thread's folder.</value></data>
+  <data name="WorkLayout_RemoveDetail" xml:space="preserve"><value>Runs to take a worktree thread's folder down again.</value></data>
+  <data name="WorkLayout_Failed" xml:space="preserve"><value>Could not load the worktree layout commands</value></data>
+  <data name="WorkLayout_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="WorkLayout_Forbidden" xml:space="preserve"><value>This connection cannot approve commands. Use a client that can use the terminal.</value></data>
+  <data name="WorkLayout_ApproveFailed" xml:space="preserve"><value>Could not approve the command</value></data>
+  <data name="WorkLayout_RevokeFailed" xml:space="preserve"><value>Could not revoke the approval</value></data>
+  <data name="Work_Creation" xml:space="preserve"><value>Creation</value></data>
+  <data name="Work_Branches" xml:space="preserve"><value>Branches</value></data>
+  <data name="Work_Cleanup" xml:space="preserve"><value>Cleanup</value></data>
+  <data name="Work_Location" xml:space="preserve"><value>Worktree location</value></data>
+  <data name="Work_LocationDetail" xml:space="preserve"><value>Folder where new worktrees are created, on any drive, such as %USERPROFILE%\worktrees. Existing worktrees stay where they are. Leave empty to use Fondation's worktrees folder, outside the repository. Applies to all projects.</value></data>
+  <data name="Work_Default" xml:space="preserve"><value>Default</value></data>
+  <data name="Work_LocationReset" xml:space="preserve"><value>Reset worktree location to default</value></data>
+  <data name="Work_Remote" xml:space="preserve"><value>Start from remote</value></data>
+  <data name="Work_RemoteDetail" xml:space="preserve"><value>Uses the latest commit of the base branch's tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.</value></data>
+  <data name="Work_RemoteLabel" xml:space="preserve"><value>Start new worktrees from remote by default</value></data>
+  <data name="Work_Submodules" xml:space="preserve"><value>Submodules</value></data>
+  <data name="Work_SubmodulesDetail" xml:space="preserve"><value>How new worktrees populate git submodules. Projects and their fondation.json can override it.</value></data>
+  <data name="Work_Recursive" xml:space="preserve"><value>Recursive</value></data>
+  <data name="Work_TopLevel" xml:space="preserve"><value>Top level only</value></data>
+  <data name="Work_Skip" xml:space="preserve"><value>Skip</value></data>
+  <data name="Work_SubmodulesReset" xml:space="preserve"><value>Reset worktree submodules to default</value></data>
+  <data name="Work_Prefix" xml:space="preserve"><value>Branch prefix</value></data>
+  <data name="Work_PrefixDetail" xml:space="preserve"><value>For example, fd or fd/ produces fd/add-search. Leave empty for no prefix.</value></data>
+  <data name="Work_NoPrefix" xml:space="preserve"><value>No prefix</value></data>
+  <data name="Work_PrefixReset" xml:space="preserve"><value>Reset branch prefix to default</value></data>
+  <data name="Work_Inactive" xml:space="preserve"><value>Delete inactive worktrees</value></data>
+  <data name="Work_InactiveDetail" xml:space="preserve"><value>Remove worktrees after their threads have been inactive for this many days. Branches and thread history are kept.</value></data>
+  <data name="Work_Days" xml:space="preserve"><value>days</value></data>
+  <data name="Work_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="Archive_Search" xml:space="preserve"><value>Search archived threads</value></data>
+  <data name="Archive_All" xml:space="preserve"><value>Unarchive all</value></data>
+  <data name="Archive_NoProject" xml:space="preserve"><value>No project</value></data>
+  <data name="Archive_Now" xml:space="preserve"><value>Archived just now</value></data>
+  <data name="Archive_Ago" xml:space="preserve"><value>Archived {time}</value></data>
+  <data name="Archive_Unarchive" xml:space="preserve"><value>Unarchive</value></data>
+  <data name="Archive_UnarchiveName" xml:space="preserve"><value>Unarchive {title}</value></data>
+  <data name="Archive_Delete" xml:space="preserve"><value>Delete permanently</value></data>
+  <data name="Archive_DeleteName" xml:space="preserve"><value>Delete {title}</value></data>
+  <data name="Archive_DeleteMenu" xml:space="preserve"><value>Delete permanently…</value></data>
+  <data name="Archive_Title" xml:space="preserve"><value>Archived chats</value></data>
+  <data name="Archive_Loading" xml:space="preserve"><value>Loading archived threads</value></data>
+  <data name="Archive_LoadingDetail" xml:space="preserve"><value>Checking connected environments.</value></data>
+  <data name="Archive_NoMatch" xml:space="preserve"><value>No matching archived threads</value></data>
+  <data name="Archive_NoMatchDetail" xml:space="preserve"><value>Try another title or project name.</value></data>
+  <data name="Archive_None" xml:space="preserve"><value>No archived threads</value></data>
+  <data name="Archive_NoneDetail" xml:space="preserve"><value>Archived threads will appear here.</value></data>
+  <data name="Archive_DeleteTitle" xml:space="preserve"><value>Delete {title}?</value></data>
+  <data name="Archive_DeleteMessage" xml:space="preserve"><value>The thread and its chat history are deleted. This cannot be undone.</value></data>
+  <data name="Archive_ActionFailed" xml:space="preserve"><value>Archived thread action failed</value></data>
+  <data name="Archive_OneFailed" xml:space="preserve"><value>Could not unarchive thread</value></data>
+  <data name="Archive_ManyFailed" xml:space="preserve"><value>Could not unarchive {n} threads</value></data>
+  <data name="Archive_OneDone" xml:space="preserve"><value>Thread unarchived</value></data>
+  <data name="Archive_ManyDone" xml:space="preserve"><value>Unarchived {n} threads</value></data>
+  <data name="Secrets_Title" xml:space="preserve"><value>Secret providers</value></data>
+  <data name="Secrets_Detail" xml:space="preserve"><value>Provider variables can read their values from these accounts when an agent starts.</value></data>
+  <data name="Secrets_Add" xml:space="preserve"><value>Add provider</value></data>
+  <data name="Secrets_Offline" xml:space="preserve"><value>Connect an environment to manage the secret providers its provider variables read from.</value></data>
+  <data name="Secrets_None" xml:space="preserve"><value>No secret providers configured.</value></data>
+  <data name="Secrets_NoneDetail" xml:space="preserve"><value>Add a 1Password account, then pick it as the source of a provider variable.</value></data>
+  <data name="Secrets_One" xml:space="preserve"><value>1Password · {account}</value></data>
+  <data name="Secrets_Unknown" xml:space="preserve"><value>Unsupported provider ({kind})</value></data>
+  <data name="Secrets_Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="Secrets_Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Secrets_NoOp" xml:space="preserve"><value>The 1Password CLI (op) is not installed on this environment. Variables that read from it stay unset until it is.</value></data>
+  <data name="Secrets_RemoveTitle" xml:space="preserve"><value>Remove {label}?</value></data>
+  <data name="Secrets_Unused" xml:space="preserve"><value>Nothing reads from {label}. The secrets themselves are untouched.</value></data>
+  <data name="Secrets_Used" xml:space="preserve"><value>These read from {label} and will be unset. The secrets themselves are untouched.</value></data>
+  <data name="Secrets_RemoveProvider" xml:space="preserve"><value>Remove provider</value></data>
+  <data name="Secrets_RemoveFailed" xml:space="preserve"><value>Could not remove the secret provider</value></data>
+  <data name="Secrets_AddTitle" xml:space="preserve"><value>Add a 1Password provider</value></data>
+  <data name="Secrets_EditTitle" xml:space="preserve"><value>Edit {label}</value></data>
+  <data name="Secrets_Name" xml:space="preserve"><value>Name</value></data>
+  <data name="Secrets_Account" xml:space="preserve"><value>Account</value></data>
+  <data name="Secrets_AccountHelp" xml:space="preserve"><value>The account shorthand, sign-in address without https://, or ID that op account list shows.</value></data>
+  <data name="Secrets_Value" xml:space="preserve"><value>Value</value></data>
+  <data name="Secrets_Source" xml:space="preserve"><value>{label} source</value></data>
+  <data name="Secrets_Reference" xml:space="preserve"><value>{label} reference</value></data>
+  <data name="Secrets_BadReference" xml:space="preserve"><value>Enter a valid secret reference.</value></data>
+  <data name="Secrets_CheckTip" xml:space="preserve"><value>Check that the secret resolves</value></data>
+  <data name="Secrets_Checking" xml:space="preserve"><value>Checking the secret</value></data>
+  <data name="Secrets_Resolved" xml:space="preserve"><value>Secret resolved</value></data>
+  <data name="Secrets_CheckName" xml:space="preserve"><value>Check {label}</value></data>
+  <data name="Secrets_ResolvedName" xml:space="preserve"><value>{label} resolved</value></data>
+  <data name="Secrets_FailedName" xml:space="preserve"><value>{label} failed: {detail}</value></data>
 
   <!-- area: providers -->
 

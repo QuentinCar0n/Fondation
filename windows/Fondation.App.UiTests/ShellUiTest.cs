@@ -195,6 +195,8 @@ public sealed class ShellUiTest(ITestOutputHelper output)
         app.SetMode("Light");
         AppDriver.Shot("12-folders-light", app.Window);
 
+        // The accents are in the advanced interface.
+        app.SetAdvanced(true);
         app.OpenSettings("general");
         app.Click("fd.accent.Rose");
         app.CloseSettings();

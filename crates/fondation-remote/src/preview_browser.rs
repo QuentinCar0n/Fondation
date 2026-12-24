@@ -361,12 +361,11 @@ fn spawn_watcher(rt: Arc<FondationRuntime>, s: Arc<Session>) {
             match n {
                 None => {}
                 Some(Notice::Intervention(i)) => {
+                    logins.page_needs(&i, &url);
                     page_reasons = i.reasons;
-                    if page_reasons.iter().any(|r| r == "password") {
-                        logins.page_asks(&url);
-                    }
                 }
                 Some(Notice::Dialog(d)) => {
+                    logins.dialog(d.as_ref());
                     dialog_open = d.is_some();
                 }
                 Some(Notice::Navigated { .. } | Notice::Viewport { .. }) => {
@@ -376,13 +375,7 @@ fn spawn_watcher(rt: Arc<FondationRuntime>, s: Arc<Session>) {
                 Some(Notice::Closed) => break,
                 Some(_) => continue,
             }
-            let mut reasons = page_reasons.clone();
-            if !logins.by_hand(&url) {
-                reasons.retain(|r| r != "password");
-            }
-            if dialog_open {
-                reasons.push("dialog".into());
-            }
+            let reasons = logins.reasons(page_reasons.clone(), &url, dialog_open);
             upsert_tab_info(&rt, &s);
             let (url, title) = preview_login::shown(&url, &title);
             update_card(&rt, &s, &mut card, reasons, &url, &title);
@@ -599,6 +592,8 @@ async fn run_tool(rt: &Arc<FondationRuntime>, tool: &str, args: &Value) -> Resul
                 match args.get("secretRef").and_then(Value::as_str) {
                     Some(r) if action == "type" => {
                         let url = preview_login::page_address(&s.page).await?;
+                        // A wrong target does not use up the reference.
+                        s.page.focus_for_typing(args).await?;
                         Some(crate::secret_requests::consume_ref(r, Some(&url)).map_err(
                             |code| crate::secret_requests::failure_message(code).to_string(),
                         )?)

@@ -134,6 +134,14 @@ async fn serve_fixtures() -> u16 {
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
                 let path = req.split_whitespace().nth(1).unwrap_or("/");
                 let path = path.split('?').next().unwrap_or("/");
+                // A site behind HTTP authentication.
+                let signed = req.to_lowercase().contains("authorization: basic");
+                if path == "/behind.html" && !signed {
+                    let refuse = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Staging\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = sock.write_all(refuse.as_bytes()).await;
+                    return;
+                }
+                let path = path.replace("behind.html", "login.html");
                 let body =
                     std::fs::read(root.join(path.trim_start_matches('/'))).unwrap_or_default();
                 let head = format!(
@@ -400,6 +408,135 @@ async fn a_password_in_the_address_of_the_next_page_is_not_shown() {
     assert!(told.contains("signin-get.html?user="), "{told}");
     assert!(!told.contains("fake-pass"), "{told}");
     call("fondation_preview_close", json!({ "tabId": tab })).await;
+}
+
+/// Opens `name`, says yes to the approval, and returns the tab once the login is typed.
+async fn signed_in(
+    http: &reqwest::Client,
+    host: &str,
+    rt: &Arc<FondationRuntime>,
+    page: &str,
+) -> Option<String> {
+    let status = mcp(http, host, "preview_status", json!({ "thread_id": THREAD })).await;
+    if status["available"] != true {
+        eprintln!("no Chromium on this host; skipping");
+        return None;
+    }
+    let mut events = rt.events_tx.subscribe();
+    let (client, at, open) = (
+        http.clone(),
+        host.to_string(),
+        json!({ "thread_id": THREAD, "url": page }),
+    );
+    // A page behind a dialog loads after the answer.
+    let opened = tokio::spawn(async move { mcp(&client, &at, "preview_open", open).await });
+    let request_id = loop {
+        let (_, ev) = tokio::time::timeout(Duration::from_secs(20), events.recv())
+            .await
+            .expect("an approval")
+            .unwrap();
+        if let DomainEvent::TurnItemUpserted(i) = ev
+            && let TurnItemKind::ApprovalRequest { request_id, .. } = i.kind
+        {
+            break request_id;
+        }
+    };
+    rt.dispatch(CommandEnvelope {
+        idempotency_key: "yes".into(),
+        command: OrchestrationCommand::RespondApproval {
+            thread_id: THREAD.into(),
+            request_id,
+            decision: ApprovalDecision::ApproveOnce,
+        },
+    })
+    .unwrap();
+    let tab = opened.await.unwrap()["tabId"].as_str().unwrap().to_string();
+    Some(tab)
+}
+
+async fn login_state(http: &reqwest::Client, host: &str, tab: &str, want: &str) -> Value {
+    let mut st = Value::Null;
+    for _ in 0..160 {
+        st = mcp(http, host, "preview_status", json!({ "tabId": tab })).await;
+        if st["login"]["state"] == want {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(st["login"]["state"], want, "{st}");
+    st
+}
+
+/// The site answers "wrong password" on the same page: the person is called, and the agent knows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_login_refused_on_the_same_page_calls_the_user() {
+    let (host, _dir, rt) = spawn_server().await;
+    let http = app_auth::http(rt.store.data_dir());
+    let page = format!(
+        "http://127.0.0.1:{}/signin-or-signup.html",
+        serve_fixtures().await
+    );
+    rt.secrets
+        .set_sources(vec![Arc::new(Fake { site: page.clone() })]);
+    let Some(tab) = signed_in(&http, &host, &rt, &page).await else {
+        return;
+    };
+    login_state(&http, &host, &tab, "filled").await;
+    let cards = |rt: &Arc<FondationRuntime>| {
+        let page = rt.store.get_thread_page(THREAD, None, 100).unwrap();
+        serde_json::to_string(&page)
+            .unwrap()
+            .matches("browser_intervention")
+            .count()
+    };
+    assert_eq!(cards(&rt), 0);
+    mcp(
+        &http,
+        &host,
+        "preview_act",
+        json!({ "tabId": tab, "action": "click", "locator": "#go" }),
+    )
+    .await;
+    let st = login_state(&http, &host, &tab, "by_hand").await;
+    let note = st["login"]["note"].as_str().unwrap();
+    assert!(note.contains("did not accept"), "{note}");
+    assert_eq!(cards(&rt), 1);
+    mcp(
+        &http,
+        &host,
+        "fondation_preview_close",
+        json!({ "tabId": tab }),
+    )
+    .await;
+}
+
+/// HTTP authentication asks in a dialog: the saved login answers it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_login_answers_the_sign_in_dialog() {
+    let (host, _dir, rt) = spawn_server().await;
+    let http = app_auth::http(rt.store.data_dir());
+    let page = format!("http://127.0.0.1:{}/behind.html", serve_fixtures().await);
+    rt.secrets
+        .set_sources(vec![Arc::new(Fake { site: page.clone() })]);
+    let Some(tab) = signed_in(&http, &host, &rt, &page).await else {
+        return;
+    };
+    let mut title = Value::Null;
+    for _ in 0..100 {
+        title = mcp(&http, &host, "preview_status", json!({ "tabId": tab })).await["title"].clone();
+        if title == "Fondation test login" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(title, "Fondation test login");
+    mcp(
+        &http,
+        &host,
+        "fondation_preview_close",
+        json!({ "tabId": tab }),
+    )
+    .await;
 }
 
 /// What the settings page reads.

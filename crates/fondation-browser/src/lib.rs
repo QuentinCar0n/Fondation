@@ -11,6 +11,7 @@
 //!   screencast frames and recordings.
 
 pub mod login;
+mod notices;
 pub mod page;
 pub mod scripts;
 

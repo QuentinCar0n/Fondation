@@ -1298,7 +1298,7 @@ pub enum TurnItemKind {
         tab_id: String,
         url: String,
         title: String,
-        /// "captcha" | "password" | "two_factor" | "dialog"
+        /// "captcha" | "password" | "two_factor" | "dialog" | "onepass" (the login is saved there)
         reasons: Vec<String>,
         /// "pending" | "resolved"
         status: String,

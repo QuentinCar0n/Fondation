@@ -103,6 +103,47 @@ async fn login_with_fake_captcha_password_and_intervention_detection() {
     )
     .await
     .unwrap();
+    // At a point, and with the ref as the tools write it.
+    let at = page
+        .evaluate(
+            "(() => { const r = document.getElementById('user').getBoundingClientRect(); return { x: r.left + 9, y: r.top + 9 }; })()",
+            false,
+        )
+        .await
+        .unwrap();
+    page.evaluate("document.getElementById('pass').focus()", false)
+        .await
+        .unwrap();
+    page.act(
+        "type",
+        &json!({ "x": at["x"], "y": at["y"], "text": ".org", "clear": true }),
+        None,
+    )
+    .await
+    .unwrap();
+    let id = page
+        .evaluate(
+            "document.getElementById('user').getAttribute('data-fondation-ref')",
+            false,
+        )
+        .await
+        .unwrap();
+    page.act(
+        "type",
+        &json!({ "locator": format!("aria-ref={}", id.as_str().unwrap()), "text": "ada@example.com", "clear": true }),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        page.evaluate(
+            "[document.getElementById('user').value, document.getElementById('pass').value]",
+            false
+        )
+        .await
+        .unwrap(),
+        json!(["ada@example.com", ""])
+    );
     // A secretRef value is typed but never echoed.
     let r = page
         .act(
@@ -406,6 +447,33 @@ async fn a_saved_login_is_typed_into_the_sign_in_form_only() {
     let mut moved = form.clone();
     moved.origin = "http://127.0.0.1:1".into();
     assert!(page.fill_login(&moved, None, "other").await.is_err());
+
+    // In a frame of the same origin, in a web component, and next to a form for a new account.
+    for name in [
+        "signin-frame.html",
+        "signin-component.html",
+        "signin-or-signup.html",
+    ] {
+        page.navigate(&open(name), "load", wait).await.unwrap();
+        let mut form = None;
+        for _ in 0..40 {
+            form = page.login_form().await.unwrap();
+            if form.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let form = form.unwrap_or_else(|| panic!("a sign-in form in {name}"));
+        page.fill_login(&form, Some("quill@example.test"), "fake-pass-9")
+            .await
+            .unwrap();
+        let read = "(() => { const d = document.querySelector('iframe[src]')?.contentDocument || document.querySelector('sign-in')?.shadowRoot || document; const f = d.querySelector('#in') || d.querySelector('form'); return [f.user.value, f.pass.value, document.querySelector('#new')?.pass.value || '']; })()";
+        assert_eq!(
+            page.evaluate(read, false).await.unwrap(),
+            json!(["quill@example.test", "fake-pass-9", ""]),
+            "{name}"
+        );
+    }
 
     page.navigate(&open("signup.html"), "load", wait)
         .await

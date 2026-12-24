@@ -1,0 +1,14 @@
+<!doctype html>
+<title>Sign in or create an account</title>
+<form id="new">
+  <input name="mail" autocomplete="email" placeholder="Email">
+  <input name="pass" type="password" placeholder="Password">
+  <input name="again" type="password" placeholder="Again">
+</form>
+<!-- The site refuses the login and stays on the page. -->
+<form id="in" onsubmit="event.preventDefault(); document.getElementById('out').textContent = 'Wrong password'">
+  <input name="user" autocomplete="username" placeholder="Email">
+  <input name="pass" type="password" placeholder="Password">
+  <button id="go">Sign in</button>
+</form>
+<p id="out"></p>

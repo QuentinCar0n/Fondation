@@ -299,8 +299,27 @@ The file goes away at the first of these:
 
 In the driven browser, `preview_status` and the other tab tools return
 `login: {state, note}`. `state` is `asking`, `filled`, `declined`, `timed_out`, `form_changed`,
-`use_manager`, `source_unavailable` or `by_hand`. The "Password needed" card shows only for
-`by_hand`.
+`use_manager`, `source_unavailable` or `by_hand`, and `note` says what to do. The card "This website
+needs you" (`browser_intervention`) names `password` only when a person has to sign in:
+
+| State | Card | When the form is back |
+| --- | --- | --- |
+| `asking` | no | the request still waits |
+| `filled` | no | right after it was sent: the site did not accept the login, `by_hand` |
+| `declined`, `timed_out`, `form_changed`, `source_unavailable` | no | a new look in the managers |
+| `use_manager` | `password` and `onepass`: the login is in OnePass, which cannot fill the page | as `by_hand` |
+| `by_hand` | `password` | the card stays |
+
+A page without a password field for 10 seconds, or an address that the agent opens again, ends the
+sign-in: the next form gives a new look, with a new approval unless "Always" covers it. A login that
+the site just refused is not typed a second time.
+
+A page behind HTTP authentication asks in a dialog. The managers are asked for the site of the page
+in the same way, and the approved login answers the dialog. A dialog for a proxy, or for another part
+of the page, is for the user.
+
+`preview_act` checks the target of a `type` action before it reads a `secretRef`: a wrong or old
+locator does not use it up.
 
 An extension card uses the notice of the extension approvals, with `Allow once` and `Not now`.
 `POST /api/extensions/{id}/approvals/{request_id}` accepts `{"approved": true}` as before. The
@@ -372,7 +391,8 @@ OnePass is reached through its MCP server. Nothing below is worked around.
   `total_vaults` number from OnePass.
 - **Delivery.** No tool types into the browser that Fondation drives, and no tool hands a value
   to Fondation without showing it to the caller. So the agent uses the OnePass MCP tools
-  (`use_manager`) and OnePass shows its own approval. Fondation never calls `reveal_secret`.
+  (`use_manager`) and OnePass shows its own approval. Fondation never calls `reveal_secret`. On a
+  page there is no such way: the card says that the login is in OnePass, and the user signs in.
   This means no Fondation card, no "always" and no automatic sign-in for an OnePass item today.
 - **Extensions.** An extension has no OnePass tools, so `use_manager` is a dead end for it.
 - **Scope.** The exposed vaults are chosen at pairing. Fondation cannot ask for one more vault.
@@ -388,6 +408,15 @@ Fondation, after the approval of OnePass, would close the second and third gaps.
 - The device tools `secret_get` and `onepassword_get` keep their own card (once, deny). A refusal
   given here does not cover them.
 - A sign-in in two pages (email first, password next) fills only the page with the password.
+- A sign-in form is found in the page, in a frame of the same origin and in an open web component.
+  When several forms have one password field, it is the only one with a user name. Everything else is
+  `by_hand`: a frame of another site, a closed web component, two forms that look the same, a form
+  that sets a new password, a page that is not HTTPS.
+- A login that is refused on the same page is seen when the page sent a form. A page that sends
+  nothing a browser calls a form keeps `filled`.
+- A sign-in that opens a new window is not followed there.
+- All chats, bots and automations use one browser profile until the daemon stops: a site where one
+  of them signed in is signed in for the others.
 - Fondation hides a typed secret in the results of the browser tools, also as an address, a JSON
   text, HTML or base64 writes it (`preview_login/typed.rs`). When the address of a page holds it,
   the card, the tab list and the stored events keep the address without its query, or only the

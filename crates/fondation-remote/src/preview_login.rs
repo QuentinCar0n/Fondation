@@ -7,9 +7,10 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fondation_browser::Page;
+use fondation_browser::page::{DialogInfo, InterventionInfo};
 use fondation_runtime::secrets::{
     Destination, Outcome, SecretValue, Site, ThreadApprover, WantedField, thread_ask,
 };
@@ -21,7 +22,9 @@ use crate::FondationRuntime;
 use crate::preview_browser::Session;
 use crate::preview_control;
 
+mod steps;
 mod typed;
+use steps::{Back, Next, Step, Steps};
 use typed::Typed;
 
 const WAIT: Duration = Duration::from_secs(600);
@@ -107,23 +110,13 @@ pub(crate) async fn page_address(page: &Page) -> Result<String, String> {
     Ok(v.as_str().unwrap_or_default().to_string())
 }
 
-/// Where the sign-in of one site stands.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Step {
-    /// Looking in the managers, or waiting for the approval.
-    Asking,
-    Filled,
-    /// The user said no, or nobody answered: no card, and the next page asks again.
-    Stopped,
-    /// A person has to sign in: the usual card.
-    ByHand,
-}
-
 /// Decides, for the watcher of a tab, whether the page's password is the user's to type.
 pub(crate) struct Logins {
     rt: Arc<FondationRuntime>,
     session: Arc<Session>,
-    steps: HashMap<String, Step>,
+    steps: Steps,
+    /// The key of the sign-in dialog that is open.
+    dialog: Option<String>,
     done_tx: mpsc::UnboundedSender<(String, Step)>,
     done: mpsc::UnboundedReceiver<(String, Step)>,
 }
@@ -134,7 +127,8 @@ impl Logins {
         Self {
             rt,
             session,
-            steps: HashMap::new(),
+            steps: Steps::default(),
+            dialog: None,
             done_tx,
             done,
         }
@@ -143,47 +137,125 @@ impl Logins {
     /// Ends when a sign-in settled: the watcher looks at the card again. Safe to drop.
     pub async fn settled(&mut self) {
         // The sender lives in `self`: this never ends for another reason.
-        if let Some((site, step)) = self.done.recv().await {
-            self.steps.insert(site, step);
+        if let Some((key, step)) = self.done.recv().await {
+            self.steps.settle(key, step);
         }
     }
 
-    /// The page just said that it asks for a password.
-    pub fn page_asks(&mut self, url: &str) {
-        let Some(site) = Site::parse(url).filter(Site::secure) else {
-            return;
-        };
-        if preview_control::control_of(&self.session.tab_id).controller == "viewer" {
-            return;
+    /// The page said what it needs.
+    pub fn page_needs(&mut self, i: &InterventionInfo, url: &str) {
+        if i.reasons.iter().any(|r| r == "password") {
+            let back = Back {
+                anew: i.loaded || i.submitted,
+                opened: i.opened,
+            };
+            self.asks(url, back, None);
+        } else if self.steps.free(Instant::now())
+            && let Some(t) = tabs().lock().get_mut(&self.session.tab_id)
+        {
+            t.login = Value::Null;
         }
-        match self.steps.get(site.key()) {
-            Some(Step::Asking | Step::ByHand) => return,
-            // The site asks again after the saved login: it was not accepted.
-            Some(Step::Filled) => {
-                self.steps.insert(site.key().into(), Step::ByHand);
-                return;
+    }
+
+    /// A dialog opened or closed. The page itself can ask for a user name and a password in one.
+    pub fn dialog(&mut self, d: Option<&DialogInfo>) {
+        self.dialog = None;
+        if let Some(d) = d
+            && let Some(origin) = &d.page_origin
+        {
+            // Each dialog of a site is a new request: the site refused what the last one got.
+            let back = Back {
+                anew: true,
+                opened: false,
+            };
+            self.dialog = self.asks(origin, back, Some(d.dialog_id.clone()));
+        }
+    }
+
+    /// Returns the key of the step. `dialog`: the id of the sign-in dialog, else the page has a form.
+    fn asks(&mut self, url: &str, back: Back, dialog: Option<String>) -> Option<String> {
+        let tab = self.session.tab_id.as_str();
+        let site = Site::parse(url)?;
+        if preview_control::control_of(tab).controller == "viewer" {
+            return None;
+        }
+        tabs().lock().entry(tab.into()).or_default();
+        if !site.secure() {
+            say(
+                tab,
+                "by_hand",
+                "The page is not HTTPS, so Fondation doesn't type a saved password there. The user signs in on the page.",
+            );
+            return None;
+        }
+        let key = step_key(site.key(), dialog.is_some());
+        match self.steps.asks(&key, back, Instant::now()) {
+            Next::Keep => {}
+            Next::Refused => say(
+                tab,
+                "by_hand",
+                "The site did not accept the saved login. The user signs in on the page, and can correct the saved item.",
+            ),
+            Next::Look => {
+                let (rt, session, done) = (
+                    Arc::clone(&self.rt),
+                    Arc::clone(&self.session),
+                    self.done_tx.clone(),
+                );
+                let key = key.clone();
+                tokio::spawn(async move {
+                    let step = match dialog {
+                        Some(id) => answer_dialog(&rt, &session, site, &id).await,
+                        None => sign_in(&rt, &session, site).await,
+                    };
+                    let _ = done.send((key, step));
+                });
             }
-            Some(Step::Stopped) | None => {}
         }
-        self.steps.insert(site.key().into(), Step::Asking);
-        let (rt, session, done) = (
-            Arc::clone(&self.rt),
-            Arc::clone(&self.session),
-            self.done_tx.clone(),
-        );
-        tokio::spawn(async move {
-            let key = site.key().to_string();
-            let step = sign_in(&rt, &session, site).await;
-            let _ = done.send((key, step));
-        });
+        Some(key)
     }
 
-    /// Whether the "Password needed" card shows for this page.
-    pub fn by_hand(&self, url: &str) -> bool {
-        Site::parse(url)
-            .and_then(|s| self.steps.get(s.key()).copied())
-            .is_none_or(|s| s == Step::ByHand)
+    /// The reasons of the "This website needs you" card, from what the page asks for.
+    pub fn reasons(&self, reasons: Vec<String>, url: &str, dialog_open: bool) -> Vec<String> {
+        let site = Site::parse(url);
+        let form = site.and_then(|s| self.steps.get(&step_key(s.key(), false)));
+        let dialog = self.dialog.as_ref().and_then(|key| self.steps.get(key));
+        card_reasons(reasons, form, dialog_open.then_some(dialog))
     }
+}
+
+/// `form`, `dialog`: the step of the sign-in form, and of the dialog when one is open.
+fn card_reasons(
+    mut reasons: Vec<String>,
+    form: Option<Step>,
+    dialog: Option<Option<Step>>,
+) -> Vec<String> {
+    let asks = reasons.iter().any(|r| r == "password");
+    if asks && !by_hand(form) {
+        reasons.retain(|r| r != "password");
+    }
+    if dialog.is_some_and(by_hand) {
+        reasons.push("dialog".into());
+    }
+    if asks && form == Some(Step::InManager) || dialog == Some(Some(Step::InManager)) {
+        reasons.push(ONEPASS.into());
+    }
+    reasons
+}
+
+/// The reason that says where the login is: OnePass is the only manager that delivers by itself.
+const ONEPASS: &str = "onepass";
+
+fn step_key(site: &str, dialog: bool) -> String {
+    format!("{}{site}", if dialog { "dialog:" } else { "" })
+}
+
+/// A person has to sign in.
+fn by_hand(step: Option<Step>) -> bool {
+    matches!(
+        step,
+        None | Some(Step::ByHand | Step::NotAccepted | Step::InManager)
+    )
 }
 
 fn say(tab_id: &str, state: &str, note: &str) {
@@ -192,24 +264,103 @@ fn say(tab_id: &str, state: &str, note: &str) {
     }
 }
 
+/// Types the saved login into the form of the page.
 async fn sign_in(rt: &Arc<FondationRuntime>, s: &Session, site: Site) -> Step {
     let tab = s.tab_id.as_str();
-    tabs().lock().entry(tab.into()).or_default();
     // A form that creates an account, or changes a password, is not a sign-in.
     let form = match s.page.login_form().await {
-        Ok(Some(f)) => f,
-        _ => return Step::ByHand,
+        Ok(Some(f)) if Site::parse(&f.origin).is_some_and(|now| now.same_as(&site)) => f,
+        _ => {
+            say(
+                tab,
+                "by_hand",
+                "Fondation did not look for a saved login: the page has no single sign-in form (a new password, several forms, or a form in a frame of another site). The user signs in on the page.",
+            );
+            return Step::ByHand;
+        }
     };
-    if !Site::parse(&form.origin).is_some_and(|now| now.same_as(&site)) {
-        return Step::ByHand;
+    let (username, password) = match saved_login(rt, s, site, form.username).await {
+        Ok(login) => login,
+        Err(step) => return step,
+    };
+    let username = username.as_ref().map(SecretValue::expose);
+    match s.page.fill_login(&form, username, password.expose()).await {
+        Ok(()) => {
+            tracing::info!(tab_id = %s.tab_id, "browser_login_filled");
+            say(
+                tab,
+                "filled",
+                "The saved login is in the form. Submit the form.",
+            );
+            Step::Filled
+        }
+        Err(_) => {
+            tracing::info!(tab_id = %s.tab_id, "browser_login_form_gone");
+            say(
+                tab,
+                "form_changed",
+                "The page changed before the login was typed. Open the sign-in page again.",
+            );
+            Step::Stopped
+        }
     }
+}
+
+/// Answers the sign-in dialog `id` with the saved login.
+async fn answer_dialog(rt: &Arc<FondationRuntime>, s: &Session, site: Site, id: &str) -> Step {
+    let (username, password) = match saved_login(rt, s, site, true).await {
+        Ok(login) => login,
+        Err(step) => return step,
+    };
+    let open = s
+        .page
+        .state
+        .lock()
+        .dialog
+        .as_ref()
+        .map(|d| d.dialog_id.clone());
+    let answered = open.as_deref() == Some(id)
+        && s.page
+            .dialog(
+                true,
+                None,
+                username.as_ref().map(SecretValue::expose),
+                Some(password.expose()),
+            )
+            .await
+            .is_ok();
+    if answered {
+        tracing::info!(tab_id = %s.tab_id, "browser_login_dialog_answered");
+        say(
+            &s.tab_id,
+            "filled",
+            "The saved login answered the sign-in dialog. Read the page.",
+        );
+        Step::Filled
+    } else {
+        say(
+            &s.tab_id,
+            "form_changed",
+            "The sign-in dialog closed before the login was typed. Open the page again.",
+        );
+        Step::Stopped
+    }
+}
+
+/// The user name and the password of the approved item, or the step when there is none.
+async fn saved_login(
+    rt: &Arc<FondationRuntime>,
+    s: &Session,
+    site: Site,
+    username: bool,
+) -> Result<(Option<SecretValue>, SecretValue), Step> {
+    let say = |state: &str, note: &str| say(&s.tab_id, state, note);
     say(
-        tab,
         "asking",
         "Fondation is asking the user to approve a saved login for this page. Wait and call preview_status again. Don't type a password and don't ask for one.",
     );
     let mut fields = vec![WantedField::new("password", "Password", true)];
-    if form.username {
+    if username {
         fields.insert(0, WantedField::new("username", "User name", false));
     }
     let ask = thread_ask(
@@ -228,73 +379,46 @@ async fn sign_in(rt: &Arc<FondationRuntime>, s: &Session, site: Site) -> Step {
         standalone: true,
     };
     match rt.secrets.resolve(&ask, &approver).await {
-        Outcome::Approved { values, .. } => {
-            let Some(password) = values.get("password") else {
+        Outcome::Approved { mut values, .. } => {
+            let Some(password) = values.remove("password") else {
                 say(
-                    tab,
                     "by_hand",
                     "The saved item has no password. The user signs in on the page.",
                 );
-                return Step::ByHand;
+                return Err(Step::ByHand);
             };
-            note_typed(tab, password.expose());
-            let username = values.get("username").map(SecretValue::expose);
-            match s.page.fill_login(&form, username, password.expose()).await {
-                Ok(()) => {
-                    tracing::info!(tab_id = %s.tab_id, "browser_login_filled");
-                    say(
-                        tab,
-                        "filled",
-                        "The saved login is in the form. Submit the form.",
-                    );
-                    Step::Filled
-                }
-                Err(_) => {
-                    tracing::info!(tab_id = %s.tab_id, "browser_login_form_gone");
-                    say(
-                        tab,
-                        "form_changed",
-                        "The page changed before the login was typed. Open the sign-in page again.",
-                    );
-                    Step::Stopped
-                }
-            }
+            note_typed(&s.tab_id, password.expose());
+            Ok((values.remove("username"), password))
         }
         Outcome::Refused => {
             say(
-                tab,
                 "declined",
                 "The user refused the use of the saved login. Don't ask again in this turn; say what's blocked and go on without it.",
             );
-            Step::Stopped
+            Err(Step::Stopped)
         }
         Outcome::TimedOut => {
             say(
-                tab,
                 "timed_out",
                 "Nobody answered in time. Say what's blocked and go on without it.",
             );
-            Step::Stopped
+            Err(Step::Stopped)
         }
-        Outcome::InManager { server, .. } => {
+        Outcome::InManager { .. } => {
             say(
-                tab,
                 "use_manager",
-                &format!(
-                    "The login is saved in a manager that approves and delivers by itself. Look at the {server} MCP tools, or let the user sign in on the page."
-                ),
+                "The login is saved in OnePass, and OnePass can't fill this page. The user signs in on the page. Don't read the password with the OnePass tools, and don't ask for it in the chat.",
             );
-            Step::ByHand
+            Err(Step::InManager)
         }
         Outcome::Unavailable { source, .. } => {
             say(
-                tab,
                 "source_unavailable",
                 &format!(
-                    "{source} can't answer now, so the login may be saved there. The user can unlock it, or sign in on the page."
+                    "{source} can't answer now, so the login may be saved there. Tell the user: they can unlock it, then you open the page again, or they take control of the page and sign in."
                 ),
             );
-            Step::ByHand
+            Err(Step::Stopped)
         }
         Outcome::NotFound
         | Outcome::NotSecure
@@ -302,11 +426,10 @@ async fn sign_in(rt: &Arc<FondationRuntime>, s: &Session, site: Site) -> Step {
         | Outcome::ChooseItem { .. }
         | Outcome::OtherSite { .. } => {
             say(
-                tab,
                 "by_hand",
                 "No saved login for this page. The user signs in on the page.",
             );
-            Step::ByHand
+            Err(Step::ByHand)
         }
     }
 }
@@ -335,6 +458,27 @@ mod tests {
         );
         forget("tab_clean");
         assert!(clean(Ok(json!({ "tabId": "tab_clean" }))).unwrap()["login"].is_null());
+    }
+
+    #[test]
+    fn the_card_calls_a_person_only_when_one_is_needed() {
+        let card = |step| card_reasons(vec!["captcha".into(), "password".into()], step, None);
+        for step in [Step::Asking, Step::Filled, Step::Stopped] {
+            assert_eq!(card(Some(step)), ["captcha"], "{step:?}");
+        }
+        for step in [None, Some(Step::ByHand), Some(Step::NotAccepted)] {
+            assert_eq!(card(step), ["captcha", "password"], "{step:?}");
+        }
+        // The card says where the login is.
+        assert_eq!(
+            card(Some(Step::InManager)),
+            ["captcha", "password", "onepass"]
+        );
+        let dialog = |step| card_reasons(vec![], None, Some(step));
+        assert_eq!(dialog(None), ["dialog"]);
+        assert!(dialog(Some(Step::Asking)).is_empty());
+        assert_eq!(dialog(Some(Step::NotAccepted)), ["dialog"]);
+        assert_eq!(dialog(Some(Step::InManager)), ["dialog", "onepass"]);
     }
 
     /// A form with the GET method puts what was typed in the address of the next page.

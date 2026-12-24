@@ -4,6 +4,7 @@ use super::model::{Bot, BotStatus};
 use super::today::BotTodayFeed;
 use super::wire::{capitalized, wire_label};
 use crate::logic::clock::LocalClock;
+use crate::logic::machine_words::words;
 use crate::logic::swift::{self, is_letter, is_number};
 use crate::logic::swift_text::prefix;
 
@@ -281,7 +282,7 @@ pub fn bot_issue(status: BotStatus, reason: Option<String>, all_stopped: bool) -
         settings_url: Some(format!(
             "x-apple.systempreferences:com.apple.preference.security?{pane}"
         )),
-        ..issue(&format!("{name} is off"), why, None, symbol)
+        ..issue(&format!("{name} is off"), &words(why), None, symbol)
     })
 }
 

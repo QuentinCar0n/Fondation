@@ -5,6 +5,7 @@
 //! The app keeps the code that runs an action. It calls `begin_answer`, asks the owner when a
 //! reason comes back, runs the action, and says how it went with `finish_answer`.
 
+use crate::logic::machine_words::machine_word;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -282,13 +283,17 @@ pub fn owner_confirmation_reason(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "this device".into());
     match (action, kind) {
-        (ALWAYS_ALLOW, _) => Some(format!("always allow {who} to control this Mac")),
+        (ALWAYS_ALLOW, _) => Some(format!(
+            "always allow {who} to control this {mac}",
+            mac = machine_word(None)
+        )),
         (APPROVE, AppNoticeKind::DeviceApproval) => {
             Some(format!("approve {who} on your Fondation account"))
         }
-        (APPROVE, AppNoticeKind::PairingRequest) => {
-            Some(format!("approve {who} to connect to this Mac"))
-        }
+        (APPROVE, AppNoticeKind::PairingRequest) => Some(format!(
+            "approve {who} to connect to this {mac}",
+            mac = machine_word(None)
+        )),
         _ => None,
     }
 }

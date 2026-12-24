@@ -142,8 +142,35 @@ struct Inner {
     takes: AtomicU32,
 }
 
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn the_clock_of_a_take_only_goes_on() {
+    let clock = TakeClock {
+        started_ms: 1_000,
+        started: tokio::time::Instant::now(),
+    };
+    tokio::time::advance(std::time::Duration::from_secs(5)).await;
+    assert_eq!(clock.now_ms(), 6_000);
+}
+
+/// The time of one take: the clock of the device at its start, then the time that passed. A
+/// clock set again meanwhile neither holds the end of a dictation nor cuts a pause.
+struct TakeClock {
+    started_ms: i64,
+    started: tokio::time::Instant,
+}
+
+impl TakeClock {
+    fn start() -> Self {
+        TakeClock {
+            started_ms: chrono::Utc::now().timestamp_millis(),
+            started: tokio::time::Instant::now(),
+        }
+    }
+
+    fn now_ms(&self) -> i64 {
+        self.started_ms + self.started.elapsed().as_millis() as i64
+    }
 }
 
 fn secret(provider: SpeechProvider) -> String {
@@ -282,6 +309,7 @@ impl Inner {
         let (jobs, work) = mpsc::unbounded_channel();
         // Dropped, so ended, with this future.
         let _worker = AbortOnDrop(tokio::spawn(transcribe(segments, work, events)));
+        let clock = TakeClock::start();
         let mut take = Take::new(
             settings,
             engine,
@@ -289,7 +317,7 @@ impl Inner {
             writer,
             opened.live,
             number,
-            now_ms(),
+            clock.now_ms(),
         );
         take.view.notice = notice;
         let view = take.view.clone();
@@ -321,7 +349,7 @@ impl Inner {
             let mut events = vec![event];
             while let Some(event) = events.pop() {
                 let step = lock(&slot).as_mut().map(|t| {
-                    let effects = t.on(event, now_ms());
+                    let effects = t.on(event, clock.now_ms());
                     (effects, t.view.clone())
                 });
                 // Cancelled.

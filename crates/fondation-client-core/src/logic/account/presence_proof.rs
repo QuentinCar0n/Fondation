@@ -6,6 +6,7 @@
 //! Signature: DER, over SHA-256 of the bytes of the message. Public key: 65 bytes, 0x04, X, Y.
 //! Never log a key, a nonce or a signature.
 
+use crate::logic::machine_words::words;
 use std::sync::{Mutex, MutexGuard};
 
 use base64::Engine;
@@ -71,10 +72,10 @@ pub struct PresenceProof {
 #[uniffi::export]
 pub fn presence_reason(machine: String) -> String {
     let name = swift::trim(&machine);
-    format!(
-        "Connect to {}",
-        if name.is_empty() { "your Mac" } else { name }
-    )
+    if name.is_empty() {
+        return words("Connect to your Mac");
+    }
+    format!("Connect to {name}")
 }
 
 impl PresenceProof {

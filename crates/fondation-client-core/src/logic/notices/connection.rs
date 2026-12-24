@@ -1,6 +1,7 @@
 //! The state of the connection as every screen says it (`ConnectionPresence.swift`,
 //! `ConnectionTrouble`): nothing for a short drop, then one line, then a card.
 
+use crate::logic::machine_words::words;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// A drop shorter than this never shows.
@@ -222,7 +223,7 @@ pub fn machine_display_name(label: String, relay_name: Option<String>) -> String
     }
     relay_name
         .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| "your Mac".into())
+        .unwrap_or_else(|| words("your Mac"))
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! The session of `/api/desktop/stream` (`DesktopStream.swift`): consent, reconnection, frames
 //! the decoder can take, and what the screen says.
 
+use crate::logic::machine_words::{machine_word, words};
 use std::sync::Arc;
 
 use super::input::{DesktopCommand, DesktopQuality};
@@ -76,8 +77,8 @@ impl DesktopEnd {
         };
         DesktopEnd {
             kind,
-            title: title.into(),
-            message: message.unwrap_or(text).into(),
+            title: words(title),
+            message: message.map_or_else(|| words(text), Into::into),
             can_retry: !matches!(kind, Disabled | PermissionMissing),
             asks_again: matches!(kind, Denied | NoAnswer | NotAllowed),
         }
@@ -309,18 +310,23 @@ impl Session {
             }
             // Nothing is sent to the Mac, so nobody is asked there.
             DesktopProof::Canceled { method } => {
-                let text = format!("{method} was canceled. Nothing was sent to the Mac.");
+                let text = format!(
+                    "{method} was canceled. Nothing was sent to the {mac}.",
+                    mac = machine_word(None)
+                );
                 s.end(DesktopEndKind::NotConnected, Some(&text), e);
             }
             DesktopProof::Unavailable => s.end(
                 DesktopEndKind::NotConnected,
-                Some("Set up a screen lock on this device to connect to the Mac."),
+                Some(&words(
+                    "Set up a screen lock on this device to connect to the Mac.",
+                )),
                 e,
             ),
             DesktopProof::Refused => s.connect(None, now, e),
             DesktopProof::Failed => s.end(
                 DesktopEndKind::ConnectionLost,
-                Some("Could not reach the Mac."),
+                Some(&words("Could not reach the Mac.")),
                 e,
             ),
         })
@@ -545,14 +551,14 @@ impl Viewer for Session {
                     return;
                 }
                 let text = (s.view.state == DesktopState::Connecting)
-                    .then_some("Could not reach remote desktop on the Mac.");
-                s.end(DesktopEndKind::ConnectionLost, text, e);
+                    .then(|| words("Could not reach remote desktop on the Mac."));
+                s.end(DesktopEndKind::ConnectionLost, text.as_deref(), e);
             }
             Input::Tick => {
                 if s.answer_by.is_some_and(|at| now >= at) {
                     s.end(
                         DesktopEndKind::ConnectionLost,
-                        Some("No answer from the Mac."),
+                        Some(&words("No answer from the Mac.")),
                         e,
                     );
                 } else if s.open && now >= s.ping_at {
@@ -710,10 +716,10 @@ pub fn desktop_overlay(view: DesktopView, now_ms: i64) -> DesktopOverlay {
         text: text.into(),
     };
     match view.state {
-        DesktopState::Connecting => status(false, "Connecting to the Mac…"),
+        DesktopState::Connecting => status(false, &words("Connecting to the Mac…")),
         DesktopState::Live if view.has_video => DesktopOverlay::None,
         DesktopState::Live => status(false, "Starting the screen…"),
-        DesktopState::Locked => status(true, "The Mac is locked."),
+        DesktopState::Locked => status(true, &words("The Mac is locked.")),
         DesktopState::Ended { end } if end.kind == DesktopEndKind::PermissionMissing => {
             DesktopOverlay::Permissions
         }
@@ -726,7 +732,8 @@ pub fn desktop_overlay(view: DesktopView, now_ms: i64) -> DesktopOverlay {
 
 fn wait_card(wait: Option<&DesktopWait>, now_ms: i64) -> DesktopWaitCard {
     let mac = wait.map_or("", |w| swift::trim(&w.mac));
-    let mac = if mac.is_empty() { "your Mac" } else { mac };
+    let your_mac = words("your Mac");
+    let mac = if mac.is_empty() { &your_mac } else { mac };
     let left = wait
         .and_then(|w| w.deadline_ms)
         .map(|at| (at - now_ms).max(0));
@@ -734,12 +741,11 @@ fn wait_card(wait: Option<&DesktopWait>, now_ms: i64) -> DesktopWaitCard {
     let clock = left.map(clock);
     DesktopWaitCard {
         title: format!("Waiting for {mac}"),
-        text: if wait.is_some_and(|w| !w.known) {
+        text: words(if wait.is_some_and(|w| !w.known) {
             "Allow this device on the Mac. Choose Always allow to skip this step next time."
         } else {
             "Allow this session on the Mac to start."
-        }
-        .into(),
+        }),
         left: left.map(|l| (l as f64 / total as f64).min(1.0)),
         label: format!(
             "Waiting for {mac} to allow this device{}",

@@ -101,6 +101,7 @@ pub(crate) fn parse(s: &str) -> Vec<Run> {
         marks: Vec::new(),
         links: Vec::new(),
         backticks: HashMap::new(),
+        unclosed: Vec::new(),
     };
     parser.read();
     parser.pair_delimiters(0);
@@ -118,6 +119,8 @@ struct Parser<'a> {
     links: Vec<Span<(bool, String)>>,
     /// Length of a backtick run with no closing run, and from where it was looked for.
     backticks: HashMap<usize, usize>,
+    /// Ends of HTML the text does not have any more, see `html_tag`.
+    unclosed: Vec<&'static str>,
 }
 
 impl<'a> Parser<'a> {
@@ -257,7 +260,7 @@ impl<'a> Parser<'a> {
                 return;
             }
         }
-        match html_tag(rest) {
+        match html_tag(rest, &mut self.unclosed) {
             Some(len) => {
                 self.push_piece(&rest[..len], false, None);
                 self.at += len;
@@ -670,8 +673,18 @@ fn is_email(s: &str) -> bool {
 }
 
 /// Length of the HTML tag, comment, instruction, declaration or CDATA that `s` starts with.
-fn html_tag(s: &str) -> Option<usize> {
-    let until = |start: usize, end: &str| s.get(start..)?.find(end).map(|n| start + n + end.len());
+/// `unclosed`: the ends the text does not have from here on, so that it is read once for each.
+fn html_tag(s: &str, unclosed: &mut Vec<&'static str>) -> Option<usize> {
+    let mut until = |start: usize, end: &'static str| {
+        if unclosed.contains(&end) {
+            return None;
+        }
+        let found = s.get(start..)?.find(end);
+        if found.is_none() {
+            unclosed.push(end);
+        }
+        found.map(|n| start + n + end.len())
+    };
     if s.starts_with("<!--") {
         let short = ["<!-->", "<!--->"].iter().find(|t| s.starts_with(**t));
         return short.map(|t| t.len()).or_else(|| until(4, "-->"));

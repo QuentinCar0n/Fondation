@@ -56,7 +56,10 @@ fn a_code_decides_before_the_text() {
     ] {
         assert_eq!(typed(status, message, None), want, "{message}");
         let shown = bot_error_view(api_error(status, message, None), true).message;
-        assert_eq!(shown, want.map_or(message, NativeRefusal::message));
+        assert_eq!(
+            shown,
+            want.map_or(message.to_string(), NativeRefusal::message)
+        );
     }
     assert_eq!(
         typed(400, "the model has no price", Some("unpriced_model")),
@@ -140,6 +143,7 @@ fn a_key_travels_only_on_the_device_or_through_connect() {
         "http://example.com",
         "https://mac.example.ts.net",
         "http://127.0.0.1.example.com:7433",
+        "http://evil.example\\@127.0.0.1/",
         "ws://127.0.0.1:7433",
     ] {
         assert_eq!(path(no), BotSecretPath::Exposed, "{no}");

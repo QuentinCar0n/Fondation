@@ -1,6 +1,7 @@
 //! Reaching a bot from Telegram or iMessage (`FondationAPI+BotChannels.swift`,
 //! `BotChannelGuide.swift`).
 
+use crate::logic::machine_words::{machine_word, words};
 use serde_json::json;
 
 use super::calls::{error_code, is_path_safe};
@@ -160,18 +161,18 @@ pub fn bot_channel_error(status: u16, body: String) -> Option<BotChannelError> {
     if status == 0 || (matches!(status, 502..=504) && code.is_none()) {
         return Some(BotChannelError {
             kind: BotChannelRefusal::NoAnswer,
-            ..refused("Could not reach the Mac.", None, 0)
+            ..refused(&words("Could not reach the Mac."), None, 0)
         });
     }
     if status == 404 && body.is_empty() {
-        let text = "Fondation on the Mac has no bot channels yet. Update it.";
+        let text = &words("Fondation on the Mac has no bot channels yet. Update it.");
         return Some(refused(text, None, status));
     }
     if code.as_deref() == Some("local_token_required") {
         return Some(BotChannelError {
             kind: BotChannelRefusal::LocalTokenRequired,
             ..refused(
-                NativeRefusal::LocalTokenRequired.message(),
+                &NativeRefusal::LocalTokenRequired.message(),
                 code.as_deref(),
                 401,
             )
@@ -180,7 +181,10 @@ pub fn bot_channel_error(status: u16, body: String) -> Option<BotChannelError> {
     let o = swift::json_object(&body).unwrap_or_default();
     let said = clean_remote_text(swift::str_of(&o, "error").unwrap_or("").into(), 300);
     let message = if said.is_empty() || may_hold_telegram_token(said.clone()) {
-        format!("The Mac refused the request ({status}).")
+        format!(
+            "The {mac} refused the request ({status}).",
+            mac = machine_word(None)
+        )
     } else {
         said
     };
@@ -204,7 +208,7 @@ pub fn bot_channels_answer(status: u16, body: String) -> BotChannelsAnswer {
     match object(&body, channels) {
         Some(channels) => BotChannelsAnswer::View { channels },
         None => BotChannelsAnswer::Failed {
-            error: refused("Unexpected answer from the Mac.", None, status),
+            error: refused(&words("Unexpected answer from the Mac."), None, status),
         },
     }
 }
@@ -273,7 +277,9 @@ pub fn bot_channel_plan(
                 return refuse(BotChannelError {
                     kind: BotChannelRefusal::PathRefused,
                     ..refused(
-                        "A Telegram token is sent only to the daemon on this Mac or through Fondation Connect, never over the local network. Connect with Fondation Connect, or save the token on the Mac that runs the daemon.",
+                        &words(
+                            "A Telegram token is sent only to the daemon on this Mac or through Fondation Connect, never over the local network. Connect with Fondation Connect, or save the token on the Mac that runs the daemon.",
+                        ),
                         None,
                         0,
                     )
@@ -568,7 +574,7 @@ pub fn bot_imessage_guide(imessage: Option<BotImessage>) -> BotChannelGuide {
     let steps = vec![
         step(
             (Helper, 1, "Fondation Computer Helper is running"),
-            blocked(helper, "Open Fondation on the Mac"),
+            blocked(helper, &words("Open Fondation on the Mac")),
             helper,
             None,
         ),

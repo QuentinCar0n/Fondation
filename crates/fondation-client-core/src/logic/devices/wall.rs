@@ -2,6 +2,7 @@
 //! the errors of the device host in plain words (`PanelSurfaceOffer.swift`).
 
 use crate::logic::fields::Fields;
+use crate::logic::machine_words::words;
 use crate::logic::swift;
 
 const ERROR_LIMIT: usize = 160;
@@ -94,7 +95,9 @@ pub fn device_error_text(raw: String) -> String {
     let known = if text.is_empty() {
         "The device action failed. Try again."
     } else if has(&["unreachable", "could not connect", "connection refused"]) {
-        "Can't reach the Fondation server on this Mac. Check that it is running, then try again."
+        &words(
+            "Can't reach the Fondation server on this Mac. Check that it is running, then try again.",
+        )
     } else if has(&["current state: booted"]) {
         "This device is already running."
     } else if has(&["current state: shutdown"]) {

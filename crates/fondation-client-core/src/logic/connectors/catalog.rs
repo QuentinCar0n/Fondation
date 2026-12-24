@@ -1,6 +1,7 @@
 //! What each connector is, in the words of its page.
 
 use super::mail;
+use crate::logic::machine_words::words;
 
 /// In the order of the list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
@@ -176,7 +177,7 @@ fn info(kind: ConnectorKind) -> ConnectorInfo {
         title: kind.title().into(),
         symbol: symbol.into(),
         tint,
-        explanation: explanation.into(),
+        explanation: words(explanation),
         agent_reads: reads.iter().map(|s| s.to_string()).collect(),
         tools: kind.tools().iter().map(|s| s.to_string()).collect(),
     }

@@ -1,5 +1,6 @@
 //! Virtual machines for the bots, on a Mac with Apple silicon (`FondationAPI+BotsVM.swift`).
 
+use crate::logic::machine_words::{machine_word, words};
 use serde_json::{Value, json};
 
 use super::calls::{error_code, is_short_id};
@@ -304,16 +305,20 @@ pub fn bot_vm_error_text(status: u16, body: String) -> Option<String> {
     let said = swift::str_of(&o, "error").filter(|e| !e.is_empty());
     let Some(code) = error_code(&body).filter(|_| status != 0) else {
         return Some(match status {
-            0 => "Could not reach the Mac.".into(),
-            404 | 405 => {
-                "This Mac runs an older Fondation without virtual machines. Update Fondation."
-                    .into()
-            }
-            _ => format!("The Mac refused the request ({status})."),
+            0 => words("Could not reach the Mac."),
+            404 | 405 => words(
+                "This Mac runs an older Fondation without virtual machines. Update Fondation.",
+            ),
+            _ => format!(
+                "The {mac} refused the request ({status}).",
+                mac = machine_word(None)
+            ),
         });
     };
+    let mac = machine_word(None);
+    let refused = format!("The {mac} refused the request.");
     let text = match code.as_str() {
-        "local_token_required" => NativeRefusal::LocalTokenRequired.message(),
+        "local_token_required" => &NativeRefusal::LocalTokenRequired.message(),
         "operate_required" => "This connection cannot change bots.",
         "not_found" => "This bot no longer exists.",
         "invalid_bot_id" => "This bot id is not valid.",
@@ -323,7 +328,7 @@ pub fn bot_vm_error_text(status: u16, body: String) -> Option<String> {
         "vm_not_ready" => "The virtual machine is not installed.",
         "vm_not_running" => "The virtual machine is not running.",
         "vm_busy" => "The virtual machine is busy. Try again when it is done.",
-        "vm_limit" => "Two virtual machines already run on this Mac. Stop one first.",
+        "vm_limit" => &format!("Two virtual machines already run on this {mac}. Stop one first."),
         "unsupported_host" => "Virtual machines need a Mac with Apple silicon.",
         "guest_outdated" => {
             "The guest helper in the virtual machine is outdated. Run the setup in the VM again."
@@ -332,8 +337,8 @@ pub fn bot_vm_error_text(status: u16, body: String) -> Option<String> {
             said.unwrap_or("The guest helper in the virtual machine does not answer.")
         }
         "too_large" => "The request is too large.",
-        "internal" => "The Mac failed to do it. See the daemon log.",
-        _ => said.unwrap_or("The Mac refused the request."),
+        "internal" => &format!("The {mac} failed to do it. See the daemon log."),
+        _ => said.unwrap_or(&refused),
     };
     Some(text.into())
 }

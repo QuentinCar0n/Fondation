@@ -27,7 +27,7 @@ pub(crate) fn parse(body: &str) -> Option<Vec<Request>> {
             kind: ConnectorKind::from_wire(&f.text("kind")?),
             tool: f.text("tool")?,
             args: f.object("args").map(|a| a.0.clone()).unwrap_or_default(),
-            approval: f.flag("approval").unwrap_or(false),
+            approval: f.flag("approval").unwrap_or(true),
             choices: f.texts("choices").unwrap_or_default(),
             thread_title: f.text("thread_title"),
             summary: f.text("summary").unwrap_or_default(),

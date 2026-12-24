@@ -1,6 +1,7 @@
 //! "Relaunch Mac app" and "Restart Fondation service" from another device
 //! (`HostRelaunchFlow.swift`). The app makes the calls and keeps the time.
 
+use crate::logic::machine_words::{machine_word, words};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Deserialize;
@@ -102,12 +103,15 @@ fn refusal(status: u16, body: &str) -> String {
     }
     match status {
         404 | 405 => {
-            "This Mac's Fondation is too old to relaunch remotely. Update it first.".into()
+            words("This Mac's Fondation is too old to relaunch remotely. Update it first.")
         }
-        401 | 403 => "This device is not allowed to control the Mac.".into(),
+        401 | 403 => words("This device is not allowed to control the Mac."),
         409 => "A relaunch is already under way.".into(),
         429 => "Fondation was relaunched a moment ago. Try again shortly.".into(),
-        _ if body.is_empty() => format!("The Mac refused the relaunch ({status})."),
+        _ if body.is_empty() => format!(
+            "The {mac} refused the relaunch ({status}).",
+            mac = machine_word(None)
+        ),
         _ => body.into(),
     }
 }
@@ -167,7 +171,7 @@ impl Flow {
                 "failed" => match r.message {
                     Some(text) => self.step = RelaunchStep::Failed { text },
                     None => self.fail(
-                        "Fondation did not restart on the Mac.",
+                        &words("Fondation did not restart on the Mac."),
                         "The service did not restart.",
                     ),
                 },
@@ -245,8 +249,8 @@ impl HostRelaunch {
                 f.step = f.first_step();
             }
             0 => {
-                let text = "Can't reach the Mac. Check that it is awake and online.";
-                f.fail(text, text);
+                let text = words("Can't reach the Mac. Check that it is awake and online.");
+                f.fail(&text, &text);
             }
             _ => {
                 let text = refusal(status, &body);
@@ -280,8 +284,8 @@ impl HostRelaunch {
         let reconnect = f.follow(answer);
         if f.is_running() && since >= LIMIT_MS {
             f.fail(
-                "Fondation did not come back on the Mac in time.",
-                "The service did not come back in time. Check the Mac.",
+                &words("Fondation did not come back on the Mac in time."),
+                &words("The service did not come back in time. Check the Mac."),
             );
         }
         f.view(reconnect)

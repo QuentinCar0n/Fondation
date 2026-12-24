@@ -1,6 +1,7 @@
 //! Apple Mail (`AppleMailConnector.swift`). The machine reads Mail and sends after an approval in
 //! the chat. Its own app sets the connector up; the others show it.
 
+use crate::logic::machine_words::words;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -74,13 +75,12 @@ fn parse(body: &str) -> Option<MailConnector> {
     };
     Some(MailConnector {
         enabled: f.flag("enabled")?,
-        permission_line: match status.as_str() {
+        permission_line: words(match status.as_str() {
             "ok" => "Full Disk Access is on for Fondation Computer Helper.",
             "full_disk_access" => "Fondation Computer Helper needs Full Disk Access to read Mail.",
             "no_mail" => "Apple Mail has no account on this Mac.",
             _ => "Fondation Computer Helper is not responding.",
-        }
-        .into(),
+        }),
         status,
         all_accounts,
         allowed_accounts: f.texts("allowed_accounts")?,
@@ -102,8 +102,10 @@ pub fn mail_connector_status(mail: Option<MailConnector>, on_machine: bool) -> C
         Some("ok") => ConnectorStatus::Connected,
         Some("full_disk_access") if on_machine => ConnectorStatus::SetUp,
         Some("full_disk_access") => ConnectorStatus::NotAllowed,
-        Some("no_mail") => unavailable("Apple Mail is not set up on the Mac."),
-        Some(_) => unavailable("Fondation Computer Helper is not responding on the Mac."),
+        Some("no_mail") => unavailable(&words("Apple Mail is not set up on the Mac.")),
+        Some(_) => unavailable(&words(
+            "Fondation Computer Helper is not responding on the Mac.",
+        )),
     }
 }
 
@@ -166,10 +168,10 @@ fn read(answer: &Answer) -> MailConnectorAnswer {
         .flatten();
     let error = match &mail {
         Some(_) => None,
-        None if answer.status == 404 => {
-            Some("This Mac's Fondation is too old for Apple Mail. Update it.".into())
-        }
-        None => Some("The Mac did not answer.".into()),
+        None if answer.status == 404 => Some(words(
+            "This Mac's Fondation is too old for Apple Mail. Update it.",
+        )),
+        None => Some(words("The Mac did not answer.")),
     };
     MailConnectorAnswer { mail, error }
 }

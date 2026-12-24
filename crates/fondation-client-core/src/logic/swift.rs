@@ -45,6 +45,17 @@ pub(crate) fn fold(s: &str) -> String {
         .collect()
 }
 
+/// The composed form. Swift takes "é" and "e" with an accent for one text, in a comparison, an
+/// order or a search; files made on a Mac may have the second in their name.
+pub(crate) fn composed(s: &str) -> std::borrow::Cow<'_, str> {
+    use unicode_normalization::{UnicodeNormalization, is_nfc};
+    if s.is_ascii() || is_nfc(s) {
+        s.into()
+    } else {
+        s.nfc().collect::<String>().into()
+    }
+}
+
 /// Byte offset of a UTF-16 offset; `None` inside a pair or past the end.
 pub(crate) fn utf16_to_byte(s: &str, offset: usize) -> Option<usize> {
     let mut units = 0;

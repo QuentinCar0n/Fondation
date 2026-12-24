@@ -13,6 +13,7 @@ pub use relaunch::*;
 
 use super::shell::{DaemonFit, daemon_fit};
 use super::swift;
+use crate::logic::machine_words::words;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ConnectionPhase {
@@ -76,7 +77,7 @@ pub fn update_notice(
     version: String,
 ) -> Option<UpdateNotice> {
     let machine = if machine.is_empty() {
-        "the Mac".into()
+        words("the Mac")
     } else {
         machine
     };

@@ -2,6 +2,7 @@
 //! (`HelperPermissionSetup.swift`) and the card of the device that waits for them
 //! (`DesktopPermissionsCard.swift`). Times are Unix milliseconds.
 
+use crate::logic::machine_words::words;
 use std::sync::Mutex;
 
 use crate::client::lock;
@@ -61,8 +62,8 @@ pub fn desktop_permission_text(permission: DesktopPermission) -> DesktopPermissi
     DesktopPermissionText {
         permission,
         title: title.into(),
-        purpose: purpose.into(),
-        detail: detail.into(),
+        purpose: words(purpose),
+        detail: words(detail),
         settings_path: format!(
             "System Settings > Privacy & Security > {title} > Fondation Computer Helper"
         ),
@@ -93,11 +94,11 @@ pub fn desktop_permissions_card(missing: Option<Vec<DesktopPermission>>) -> Desk
         "two permissions"
     };
     DesktopPermissionsCard {
-        title: "Turn on access on your Mac".into(),
+        title: words("Turn on access on your Mac"),
         text: format!("Fondation Computer Helper needs {count}."),
         rows: missing.into_iter().map(desktop_permission_text).collect(),
-        footnote: "Waiting for the Mac. The screen shows here once it's on.".into(),
-        failed_hint: "Open Fondation on your Mac, then Settings > Remote desktop.".into(),
+        footnote: words("Waiting for the Mac. The screen shows here once it's on."),
+        failed_hint: words("Open Fondation on your Mac, then Settings > Remote desktop."),
     }
 }
 

@@ -1,6 +1,9 @@
 //! What a page of a thread (`GET /api/threads/{id}`) gives outside the thread: a transcript to
 //! copy, a title from the first message, the last messages of the card under the pointer.
 
+use crate::logic::swift;
+use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
+
 use serde_json::Value;
 
 struct Message {
@@ -42,12 +45,9 @@ pub fn thread_transcript(page: String) -> String {
     lines.join("\n\n")
 }
 
-/// Unicode punctuation as far as a title meets it: symbols such as `$` and `+` stay.
+/// `CharacterSet.punctuationCharacters` and the blanks: symbols such as `$` and `+` stay.
 fn is_edge(c: char) -> bool {
-    c.is_whitespace()
-        || (c.is_ascii_punctuation() && !"$+<=>^`|~".contains(c))
-        || "«»“”„‘’‚…–¿¡·•".contains(c)
-        || c == '\u{2014}'
+    c.is_whitespace() || c.general_category_group() == GeneralCategoryGroup::Punctuation
 }
 
 /// A short title from the first message of the user: its first line, 7 words, 60 characters.
@@ -56,7 +56,8 @@ pub fn suggested_thread_title(page: String) -> Option<String> {
     let first = messages(&page).into_iter().find(|m| m.from_user)?.text;
     let line = first.split(['\n', '\r']).find(|l| !l.is_empty())?;
     let words: Vec<&str> = line.split(' ').filter(|w| !w.is_empty()).take(7).collect();
-    let short: String = words.join(" ").chars().take(60).collect();
+    let short = words.join(" ");
+    let short = swift::prefix(&short, 60);
     let mut chars = short.trim_matches(is_edge).chars();
     let head = chars.next()?;
     Some(head.to_uppercase().chain(chars).collect())
@@ -81,6 +82,19 @@ mod tests {
 
     const PAGE: &str = r#"{"items":[{"kind":{"type":"user_message","text":"\n  \"fix the login page, please: it loses the address of the user\"\nand more"}},
         {"kind":{"type":"command","command":"ls"}},{"kind":{"type":"assistant_message","text":"One\ntwo"}},{"kind":{"type":"user_message","text":"Thanks"}}]}"#;
+
+    #[test]
+    fn a_title_loses_the_punctuation_of_every_script() {
+        let title = |text: &str| {
+            let page =
+                serde_json::json!({"items": [{"kind": {"type": "user_message", "text": text}}]});
+            suggested_thread_title(page.to_string()).unwrap()
+        };
+        assert_eq!(title("请修复这个问题。"), "请修复这个问题");
+        assert_eq!(title("「直して」"), "直して");
+        assert_eq!(title("$5 (now)!"), "$5 (now");
+        assert_eq!(title(&"🇫🇷".repeat(70)), "🇫🇷".repeat(60));
+    }
 
     #[test]
     fn transcript_title_and_preview() {

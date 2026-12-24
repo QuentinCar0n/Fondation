@@ -1,6 +1,7 @@
 //! The settings of a bot (`BotSettingsLayout.swift`, `BotSettingsGlyph.swift`,
 //! `BotSettingsPatch.swift`): the rows, what each says, and one change at a time.
 
+use crate::logic::machine_words::words;
 use serde_json::{Value, json};
 
 use super::channels::BotChannels;
@@ -92,14 +93,11 @@ pub fn bot_settings_sections(
             1 => "1 bot".into(),
             _ => format!("{n} bots"),
         }),
-        Workspace => Some(
-            if bot.workspace.kind == "vm" {
-                "Virtual Mac"
-            } else {
-                "This Mac"
-            }
-            .into(),
-        ),
+        Workspace => Some(if bot.workspace.kind == "vm" {
+            "Virtual Mac".into()
+        } else {
+            words("This Mac")
+        }),
         CanUse | ChecksIn => None,
     };
     let row = |(item, title, symbol, hue): (BotSettingsItem, &str, &str, Hue)| BotSettingsRow {

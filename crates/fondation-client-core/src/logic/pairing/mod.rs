@@ -2,6 +2,7 @@
 //! (`PairedClientAuth.swift`, `FondationAPI+ClientPairing.swift`). The exchange itself is in
 //! `crate::pairing`.
 
+use crate::logic::machine_words::words;
 use serde::Deserialize;
 
 use super::error::LogicError;
@@ -70,16 +71,16 @@ pub struct PairingTexts {
 #[uniffi::export]
 pub fn pairing_texts() -> PairingTexts {
     PairingTexts {
-        link_incomplete:
-            "This pairing link is incomplete. Copy the whole link from the Mac, or scan its QR code."
-                .into(),
-        no_answer: "The Mac did not answer the approval request. Try again.".into(),
+        link_incomplete: words(
+            "This pairing link is incomplete. Copy the whole link from the Mac, or scan its QR code.",
+        ),
+        no_answer: words("The Mac did not answer the approval request. Try again."),
         canceled: "Pairing was cancelled.".into(),
-        link_refused:
-            "This pairing link is invalid, expired or already used. Create a new link on the Mac."
-                .into(),
-        unreadable: "The Mac sent an answer this app does not understand.".into(),
-        device_removed: "This device was removed from the Mac. Pair it again.".into(),
+        link_refused: words(
+            "This pairing link is invalid, expired or already used. Create a new link on the Mac.",
+        ),
+        unreadable: words("The Mac sent an answer this app does not understand."),
+        device_removed: words("This device was removed from the Mac. Pair it again."),
         approval_poll_ms: 2_000,
     }
 }

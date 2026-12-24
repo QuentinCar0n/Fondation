@@ -1,6 +1,7 @@
 //! Bots that run on a vendor's API with a key of the user (`NativeEngineDraft.swift`,
 //! `FondationAPI+BotsNative.swift`): the draft of the engine, today's cost, and the refusals.
 
+use crate::logic::machine_words::words;
 use serde_json::json;
 
 use super::calls::BotApiError;
@@ -253,8 +254,8 @@ pub enum NativeField {
 }
 
 impl NativeRefusal {
-    pub(super) fn message(self) -> &'static str {
-        match self {
+    pub(super) fn message(self) -> String {
+        words(match self {
             Self::InvalidSecretId => "Store the key under this vendor's BOT_ name.",
             Self::ModelVendorMismatch => "Pick one of the vendor's models.",
             Self::UnpricedModel => {
@@ -269,7 +270,7 @@ impl NativeRefusal {
             Self::LocalTokenRequired => {
                 "The daemon asks for its API token for this change. Make it from the Fondation app on the Mac that runs the daemon, or through Fondation Connect."
             }
-        }
+        })
     }
 
     fn field(self) -> Option<NativeField> {
@@ -349,15 +350,12 @@ pub enum BotSecretPath {
 /// From the address the client is attached to. `through_connect`: a Fondation Connect tunnel.
 #[uniffi::export]
 pub fn bot_secret_path(endpoint: String, through_connect: bool) -> BotSecretPath {
-    let (scheme, rest) = endpoint.split_once("://").unwrap_or(("", ""));
-    let place = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let place = place.rsplit('@').next().unwrap_or(place).to_lowercase();
-    let host = match place.strip_prefix('[') {
-        Some(v6) => v6.split(']').next().unwrap_or(""),
-        None => place.split(':').next().unwrap_or(""),
-    };
-    let web = scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https");
-    let here = web && matches!(host, "127.0.0.1" | "localhost" | "::1");
+    // The parser of the connection: another reading of the address could take a far host for this
+    // device.
+    let here = reqwest::Url::parse(&endpoint).is_ok_and(|u| {
+        matches!(u.scheme(), "http" | "https")
+            && matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+    });
     if through_connect || here {
         BotSecretPath::Protected
     } else {
@@ -391,7 +389,9 @@ pub fn native_key_call(vendor: String, key: Option<String>, path: BotSecretPath)
     if path == BotSecretPath::Exposed {
         return refused(
             403,
-            "API keys are sent only to the daemon on this Mac or through Fondation Connect, never over the local network. Connect with Fondation Connect, or save the key on the Mac that runs the daemon.",
+            &words(
+                "API keys are sent only to the daemon on this Mac or through Fondation Connect, never over the local network. Connect with Fondation Connect, or save the key on the Mac that runs the daemon.",
+            ),
             "key_transport_refused",
         );
     }

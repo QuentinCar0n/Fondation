@@ -904,8 +904,8 @@ mod tests {
                                 200,
                                 r#"{"requests":[
                                 {"id":"r1","kind":"contacts","tool":"contacts_search","approval":true,"choices":["always_thread"],"summary":"Search"},
-                                {"id":"r2","kind":"calendar","tool":"calendar_events"},
-                                {"id":"r3","kind":"contacts","tool":"location_current"}]}"#,
+                                {"id":"r2","kind":"calendar","tool":"calendar_events","approval":false},
+                                {"id":"r3","kind":"contacts","tool":"location_current","approval":false}]}"#,
                             ),
                             _ => std::future::pending().await,
                         }
@@ -988,6 +988,22 @@ mod tests {
         let off = json!({"error": "This connector is off on Pixel."});
         assert_eq!(answer("r2"), off);
         assert_eq!(answer("r3"), off, "a tool of another connector");
+    }
+
+    /// The machine says when no question is needed. Silence is not a yes.
+    #[test]
+    fn a_request_without_the_field_asks() {
+        for (field, asks) in [
+            ("", true),
+            (r#","approval":null"#, true),
+            (r#","approval":true"#, true),
+            (r#","approval":false"#, false),
+        ] {
+            let body = format!(
+                r#"{{"requests":[{{"id":"r","kind":"contacts","tool":"contacts_search"{field}}}]}}"#
+            );
+            assert_eq!(request::parse(&body).unwrap()[0].approval, asks, "{field}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

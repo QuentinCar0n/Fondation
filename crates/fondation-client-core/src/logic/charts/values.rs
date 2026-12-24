@@ -137,12 +137,48 @@ pub fn chart_delta(
     }
 }
 
+/// `v` with a fixed count of decimals, as `NumberFormatter`: the shortest decimal text of the
+/// number is rounded, a tie to the even digit. `format!` rounds the binary value, which gives 70.3
+/// for 70.35.
+pub(crate) fn rounded(v: f64, decimals: usize) -> String {
+    let text = v.abs().to_string();
+    let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
+    if !v.is_finite() || fraction.len() <= decimals {
+        return format!("{v:.decimals$}");
+    }
+    let (kept, rest) = fraction.split_at(decimals);
+    let mut digits: Vec<u8> = whole.bytes().chain(kept.bytes()).collect();
+    let odd = digits.last().is_some_and(|d| d % 2 == 1);
+    let up = match rest.as_bytes() {
+        [b'5', tail @ ..] if tail.iter().all(|d| *d == b'0') => odd,
+        [first, ..] => *first >= b'5',
+        [] => false,
+    };
+    if up {
+        let nines = digits.iter().rev().take_while(|d| **d == b'9').count();
+        let at = digits.len() - nines;
+        digits[at..].fill(b'0');
+        match at.checked_sub(1) {
+            Some(i) => digits[i] += 1,
+            None => digits.insert(0, b'1'),
+        }
+    }
+    let mut out: String = digits.into_iter().map(char::from).collect();
+    if decimals > 0 {
+        out.insert(out.len() - decimals, '.');
+    }
+    if v.is_sign_negative() {
+        out.insert(0, '-');
+    }
+    out
+}
+
 /// A number with a fixed count of decimals in the given locale ("8,412", "81.4").
 pub(crate) fn format_number(value: f64, digits: u8, locale: &ChartNumberLocale) -> String {
     if !value.is_finite() {
         return if value.is_nan() { "NaN" } else { "∞" }.to_string();
     }
-    let text = format!("{:.*}", usize::from(digits), value.abs());
+    let text = rounded(value.abs(), usize::from(digits));
     let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
     let negative = value.is_sign_negative() && text.bytes().any(|b| (b'1'..=b'9').contains(&b));
     let mut out = String::new();
@@ -227,5 +263,30 @@ pub fn chart_comparison_fractions(current: f64, usual: f64) -> ChartComparisonFr
     ChartComparisonFractions {
         current: fraction(current),
         usual: fraction(usual),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rounded;
+
+    /// As `NumberFormatter`: the decimal text is rounded, a tie to the even digit.
+    #[test]
+    fn a_tie_of_the_text_goes_to_the_even_digit() {
+        for (v, decimals, text) in [
+            (70.35, 1, "70.4"),
+            (70.25, 1, "70.2"),
+            (0.5, 0, "0"),
+            (1.5, 0, "2"),
+            (9.96, 1, "10.0"),
+            (99.95, 1, "100.0"),
+            (0.05, 1, "0.0"),
+            (0.151, 1, "0.2"),
+            (12.0, 2, "12.00"),
+            (-2.345, 2, "-2.34"),
+            (1e21, 1, "1000000000000000000000.0"),
+        ] {
+            assert_eq!(rounded(v, decimals), text, "{v}");
+        }
     }
 }

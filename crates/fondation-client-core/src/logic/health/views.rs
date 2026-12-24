@@ -13,6 +13,7 @@ use crate::logic::charts::{
 };
 use crate::logic::clock::LocalClock;
 use crate::logic::dates::civil_from_days;
+use crate::logic::machine_words::{machine_word, words};
 use crate::logic::plan::counted;
 
 pub(super) const DAY_MS: i64 = 86_400_000;
@@ -235,8 +236,11 @@ pub(crate) fn page(s: &Snapshot, platform: HealthPlatform, clock: LocalClock) ->
         records: METRICS.into_iter().map(|m| record(s, m)).collect(),
         reads: reads(s, clock),
         footnote: match &synced {
-            Some(when) => format!("From {source}, synced {when}. Stored on this Mac only."),
-            None => "Stored on your Mac only. Nothing goes to any cloud.".into(),
+            Some(when) => format!(
+                "From {source}, synced {when}. Stored on this {mac} only.",
+                mac = machine_word(None)
+            ),
+            None => words("Stored on your Mac only. Nothing goes to any cloud."),
         },
         synced: match synced {
             Some(when) => format!("Last sync {when}"),
@@ -419,9 +423,9 @@ fn reads(s: &Snapshot, clock: LocalClock) -> Vec<HealthReadRow> {
 
 /// The machine is away: "Updated 10:42 AM · Syncs with your Mac when it's back".
 pub(crate) fn updated_note(updated_at_ms: Option<i64>, clock: LocalClock) -> String {
-    let tail = "Syncs with your Mac when it's back";
+    let tail = words("Syncs with your Mac when it's back");
     let Some(ms) = updated_at_ms else {
-        return tail.into();
+        return tail;
     };
     let time = clock.time(ms);
     let when = if clock.day(ms) == clock.today() {

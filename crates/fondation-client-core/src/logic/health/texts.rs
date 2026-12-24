@@ -4,6 +4,7 @@
 use super::maths::HealthRange;
 use super::metrics::HealthMetric;
 use crate::logic::charts::ChartHue;
+use crate::logic::machine_words::{machine_word, words};
 
 /// Where the page is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -52,13 +53,14 @@ pub fn health_texts(platform: HealthPlatform) -> HealthTexts {
     };
     let device = if phone { "phone" } else { "iPhone" };
     HealthTexts {
-        intro: format!(
-            "See your {store} trends in Fondation and ask your agents about them."
-        ),
+        intro: format!("See your {store} trends in Fondation and ask your agents about them."),
         promises: vec![
             row(
                 "Stays on your devices",
-                &format!("Your {device} sends daily totals and averages to your own Mac over Fondation Connect. Raw samples stay on the phone. Nothing goes to any cloud."),
+                &format!(
+                    "Your {device} sends daily totals and averages to your own {mac} over Fondation Connect. Raw samples stay on the phone. Nothing goes to any cloud.",
+                    mac = machine_word(None)
+                ),
             ),
             row(
                 "You choose what agents read",
@@ -66,15 +68,16 @@ pub fn health_texts(platform: HealthPlatform) -> HealthTexts {
             ),
             row(
                 "Read only, delete anytime",
-                &format!("Fondation never writes to {store}. Delete the synced data or turn Health off at any time."),
+                &format!(
+                    "Fondation never writes to {store}. Delete the synced data or turn Health off at any time."
+                ),
             ),
         ],
-        next_step: if phone {
+        next_step: words(if phone {
             "Next, Android asks which Health Connect types Fondation may read. You can change that later in the settings of Health Connect."
         } else {
             "Then open Fondation on your iPhone, go to Health and connect Apple Health. The Mac has no Health data of its own."
-        }
-        .into(),
+        }),
         sync_steps: if phone {
             vec![
                 row(
@@ -82,8 +85,10 @@ pub fn health_texts(platform: HealthPlatform) -> HealthTexts {
                     "Connect Health Connect. Only daily totals and averages are computed here.",
                 ),
                 row(
-                    "On your Mac",
-                    "Summaries go to your own Mac over Fondation Connect. Nothing goes to any cloud.",
+                    &words("On your Mac"),
+                    &words(
+                        "Summaries go to your own Mac over Fondation Connect. Nothing goes to any cloud.",
+                    ),
                 ),
             ]
         } else {
@@ -93,25 +98,27 @@ pub fn health_texts(platform: HealthPlatform) -> HealthTexts {
                     "Open Fondation, go to Health and connect Apple Health. Then tap Sync now.",
                 ),
                 row(
-                    "On this Mac",
+                    &words("On this Mac"),
                     "Daily summaries arrive here over Fondation Connect, with charts and trends.",
                 ),
             ]
         },
-        empty_message: if phone {
+        empty_message: words(if phone {
             "Send daily Health Connect summaries to your Mac."
         } else {
             "Open Fondation on your iPhone, connect Apple Health and tap Sync now."
-        }
-        .into(),
+        }),
         not_synced: if phone {
             "Not synced yet"
         } else {
             "Connect from Fondation on your iPhone"
         }
         .into(),
-        delete_title: "Delete health data on this Mac?".into(),
-        delete_message: format!("Every synced day and the agent read log are removed from this Mac. {store} on your {device} is not changed."),
+        delete_title: words("Delete health data on this Mac?"),
+        delete_message: format!(
+            "Every synced day and the agent read log are removed from this {mac}. {store} on your {device} is not changed.",
+            mac = machine_word(None)
+        ),
     }
 }
 

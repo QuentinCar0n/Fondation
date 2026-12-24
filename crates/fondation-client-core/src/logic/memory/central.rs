@@ -1,5 +1,6 @@
 //! The memories shared by all the agents and the user (`CentralMemoryModel.swift`).
 
+use crate::logic::machine_words::words;
 use std::collections::HashMap;
 
 use serde::Deserialize;
@@ -126,12 +127,14 @@ fn search(model: Option<&Value>) -> Option<CentralMemorySearch> {
             "" => "The model download failed.".into(),
             e => format!("The model download failed: {e}"),
         },
-        "unavailable" => {
-            "Search by meaning is not available on this Mac. Memory finds notes by their words only."
-                .into()
-        }
+        "unavailable" => words(
+            "Search by meaning is not available on this Mac. Memory finds notes by their words only.",
+        ),
         _ => {
-            let bytes = model.get("totalBytes").and_then(Value::as_f64).unwrap_or(0.0);
+            let bytes = model
+                .get("totalBytes")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
             let mb = ((bytes / 1e6).round() as i64).max(1);
             format!("Keyword search only. The meaning model ({mb} MB) is not downloaded yet.")
         }

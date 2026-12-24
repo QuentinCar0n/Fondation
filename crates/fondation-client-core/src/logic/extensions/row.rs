@@ -1,6 +1,7 @@
 //! A row of Settings > Extensions, in plain words (`ExtensionRowModel.swift`).
 
 use super::catalog::ExtensionInfo;
+use crate::logic::machine_words;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ExtensionRow {
@@ -70,6 +71,6 @@ pub fn extension_row(info: ExtensionInfo) -> ExtensionRow {
         state_line: (info.state == "tripped").then(|| "Stopped after repeated crashes".into()),
         remote_can_turn_on: !locked && info.can_toggle,
         remote_can_turn_off: !locked && (info.can_toggle || info.enabled && sensitive),
-        remote_locked_text: remote_locked_text.map(Into::into),
+        remote_locked_text: remote_locked_text.map(machine_words::words),
     }
 }

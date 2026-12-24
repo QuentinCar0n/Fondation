@@ -1,6 +1,7 @@
 //! The panel of devices (`DeviceSurfaceView`, `DeviceSetupView`): what it shows, what starts and
 //! stops, the setup, and following the device an agent opens.
 
+use crate::logic::machine_words::words;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
@@ -163,8 +164,8 @@ impl Panel {
         Some(DevicePanelEmpty {
             loading: !self.discovered,
             failed: self.discovered && self.discovery_failed,
-            title: title.into(),
-            text: text.map(Into::into),
+            title: words(title),
+            text: text.map(words),
         })
     }
 

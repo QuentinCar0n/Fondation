@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
-use crate::logic::swift;
+use crate::logic::{private_file, swift};
 
 /// Older entries are not shown.
 const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
@@ -76,10 +76,8 @@ impl ActivityLists {
     /// Keeps the first page of a list. Writes a file: call it off the UI thread.
     pub fn save(&self, base_url: String, kind: String, state: String, limit: u32, json: String) {
         let file = self.file(&base_url, &kind, &state, limit);
-        let part = file.with_extension("part");
-        let done = std::fs::create_dir_all(&self.folder)
-            .and_then(|()| std::fs::write(&part, json))
-            .and_then(|()| std::fs::rename(&part, &file));
+        let done = private_file::folder(&self.folder)
+            .and_then(|()| private_file::replace(&file, json.as_bytes()));
         if let Err(e) = done {
             tracing::warn!("activity list not cached: {}", e.kind());
         }

@@ -312,6 +312,7 @@ impl Page {
         days: Collected,
         today: i64,
     ) {
+        let _syncing = Ends(self, |s| s.syncing = false);
         let (first, unreachable) = {
             let s = lock(&self.state);
             (s.snapshot.last_sync_ms == 0, s.unreachable)
@@ -348,7 +349,6 @@ impl Page {
             s.error = None;
         });
         self.load(c).await;
-        self.change(|s| s.syncing = false);
     }
 
     pub(super) async fn context(
@@ -391,14 +391,19 @@ impl Page {
         if self.change(|s| std::mem::replace(&mut s.asking, true)) {
             return None;
         }
-        let started = async {
-            let context = self.context(c, q.range, q.metric, today).await?;
-            let message = chat_message(&q.prompt, &context);
-            start_chat(c, format!("{CHAT_PREFIX}{}", q.title), message).await
-        }
-        .await;
-        self.change(|s| s.asking = false);
-        started
+        let _asking = Ends(self, |s| s.asking = false);
+        let context = self.context(c, q.range, q.metric, today).await?;
+        let message = chat_message(&q.prompt, &context);
+        start_chat(c, format!("{CHAT_PREFIX}{}", q.title), message).await
+    }
+}
+
+/// Runs when the work is over, or when its caller went away before.
+struct Ends<'a>(&'a Page, fn(&mut State));
+
+impl Drop for Ends<'_> {
+    fn drop(&mut self) {
+        self.0.change(self.1);
     }
 }
 

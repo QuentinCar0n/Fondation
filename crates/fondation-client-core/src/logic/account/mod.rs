@@ -4,7 +4,7 @@
 
 mod avatar;
 mod notices;
-mod presence_proof;
+pub(crate) mod presence_proof;
 mod provider_accounts;
 mod sign_in;
 mod status;

@@ -1,6 +1,7 @@
 //! Choices of a dictation: language, engines and their order, vocabulary, microphones
 //! (`DictationModel.swift`, `MicrophonePreference.swift`, `MacMicrophoneOrder.swift`).
 
+use crate::logic::machine_words::words;
 use std::collections::HashSet;
 
 use super::audio::Chunk;
@@ -112,19 +113,19 @@ impl DictationEngine {
             .find(|e| e.wire() == s)
     }
 
-    pub(super) fn label(self) -> &'static str {
-        match self {
+    pub(super) fn label(self) -> String {
+        words(match self {
             Self::Device => "Speech on this device",
             Self::Machine => "Mac",
             Self::Cloud => "Cloud provider",
             Self::Local => "Local model",
-        }
+        })
     }
 }
 
 #[uniffi::export]
 pub fn dictation_engine_label(engine: DictationEngine) -> String {
-    engine.label().into()
+    engine.label()
 }
 
 /// What can be used now.

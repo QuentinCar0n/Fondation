@@ -43,6 +43,8 @@ pub(crate) fn inline_markdown(text: &str) -> String {
     let at = |i: usize| c.get(i).copied().unwrap_or("");
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
+    // No `\)` further on: the text is not read to its end for each `\(`.
+    let mut unclosed = false;
     while i < c.len() {
         match c[i] {
             "`" => {
@@ -59,8 +61,10 @@ pub(crate) fn inline_markdown(text: &str) -> String {
                 i += 2;
                 continue;
             }
-            "\\" if at(i + 1) == "(" => {
-                if let Some(close) = find(&["\\", ")"], &c, i + 2)
+            "\\" if at(i + 1) == "(" && !unclosed => {
+                let close = find(&["\\", ")"], &c, i + 2);
+                unclosed = close.is_none();
+                if let Some(close) = close
                     && let Some(math) = emphasized(&c[i + 2..close])
                 {
                     out.push_str(&math);

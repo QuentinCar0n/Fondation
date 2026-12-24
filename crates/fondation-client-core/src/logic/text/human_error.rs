@@ -1,6 +1,7 @@
 //! Human errors first (`HumanError.swift`, `FondationErrorText.swift`): a clear title, the cause
 //! in one line, the raw text kept for "Details". One mapping from the daemon's error codes.
 
+use crate::logic::machine_words::{machine_word, words};
 use serde_json::{Map, Value};
 
 use crate::logic::swift;
@@ -108,11 +109,16 @@ impl Kind {
 
     fn fallback_cause(self, name: &str) -> String {
         match self {
-            Kind::SignIn => return format!("{name} isn't signed in on this Mac."),
+            Kind::SignIn => {
+                return format!(
+                    "{name} isn't signed in on this {mac}.",
+                    mac = machine_word(None)
+                );
+            }
             Kind::UsageLimit => "Try again later.",
             Kind::RateLimit => "Too many requests. Try again in a minute.",
             Kind::Overloaded => "The provider's servers are overloaded. Try again in a minute.",
-            Kind::Network => "Check the Mac's network connection.",
+            Kind::Network => return words("Check the Mac's network connection."),
             Kind::ThreadDirMissing => {
                 "The folder was moved or deleted. Restore it or move the chat to another project."
             }
@@ -286,7 +292,7 @@ pub enum NetworkFailure {
 /// Another failure keeps the platform's own text.
 #[uniffi::export]
 pub fn network_failure_text(failure: NetworkFailure) -> String {
-    match failure {
+    let text = match failure {
         NetworkFailure::DeviceOffline => "This device is offline. Check Wi-Fi or mobile data.",
         NetworkFailure::NotAnswering => {
             "Your Mac isn't answering. Check that it's awake and that Fondation is open."
@@ -300,8 +306,8 @@ pub fn network_failure_text(failure: NetworkFailure) -> String {
         NetworkFailure::UnknownFormat => {
             "Your Mac sent an answer this app can't read. Update Fondation on both devices."
         }
-    }
-    .into()
+    };
+    words(text)
 }
 
 #[cfg(test)]

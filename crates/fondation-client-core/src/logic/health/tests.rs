@@ -861,6 +861,30 @@ async fn the_first_sync_sends_everything_and_the_next_ones_two_weeks() {
     assert_eq!(sent(&c), 14);
 }
 
+/// The screen closes during a sync, or during a question: both can start again.
+#[tokio::test]
+async fn work_whose_caller_goes_away_does_not_stay_under_way() {
+    use futures_util::FutureExt;
+    struct Never;
+    impl crate::logic::calls::DaemonCalls for Never {
+        fn call<'a>(
+            &'a self,
+            _: &'static str,
+            _: String,
+            _: Option<String>,
+            _: u64,
+        ) -> crate::logic::calls::CallFuture<'a> {
+            Box::pin(std::future::pending())
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let p = model(dir.path());
+    assert!(p.begin_sync().is_some() && p.begin_sync().is_none());
+    let sync = p.sync(&Never, "Pixel".into(), Default::default(), 20_000);
+    assert!(sync.now_or_never().is_none());
+    assert!(p.begin_sync().is_some());
+}
+
 #[tokio::test]
 async fn a_question_starts_a_chat_with_the_summary() {
     let dir = tempfile::tempdir().unwrap();

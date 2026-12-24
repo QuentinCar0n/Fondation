@@ -2,6 +2,7 @@
 //! state of a step is read from the app, never stored: the guide goes on where the user left it.
 //! Only "skipped" and "finished" are kept.
 
+use crate::logic::machine_words::words;
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
@@ -140,7 +141,7 @@ pub fn setup_progress(facts: SetupFacts, skipped: Vec<SetupStep>) -> SetupProgre
                 SetupStepState::Waiting
             },
             title: title.into(),
-            hint: hint.into(),
+            hint: words(hint),
             symbol: symbol.into(),
             is_optional: step == SetupStep::Phone,
         }

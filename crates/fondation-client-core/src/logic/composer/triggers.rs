@@ -311,7 +311,7 @@ fn score(candidate: &str, q: &str) -> Option<i64> {
     if q.is_empty() {
         return Some(0);
     }
-    let c = candidate.to_lowercase();
+    let c = swift::composed(candidate).to_lowercase();
     let name = c
         .rsplit('/')
         .find(|part| !part.is_empty())
@@ -336,7 +336,7 @@ fn score(candidate: &str, q: &str) -> Option<i64> {
 }
 
 fn ranked(rows: Vec<(ComposerTriggerItem, String)>, query: &str) -> Vec<ComposerTriggerItem> {
-    let q = query.to_lowercase();
+    let q = swift::composed(query).to_lowercase();
     let mut found: Vec<_> = rows
         .into_iter()
         .filter_map(|(item, text)| score(&text, &q).map(|s| (s, item)))

@@ -124,9 +124,21 @@ fn split_url(url: &str) -> Url<'_> {
     }
 }
 
-/// Host of an address (`URL.host`).
-pub(crate) fn url_host(url: &str) -> Option<&str> {
+/// The host as it is written, for a text the user typed.
+pub(crate) fn written_host(url: &str) -> Option<&str> {
     split_url(url).host
+}
+
+/// Host of an address (`URL.host`). Of a web address, the one a connection goes to:
+/// `https://evil.example\@studio.local/` is evil.example.
+pub(crate) fn url_host(url: &str) -> Option<String> {
+    let parts = split_url(url);
+    let web = |s: &str| ["http", "https", "ws", "wss"].contains(&s.to_ascii_lowercase().as_str());
+    if parts.scheme.is_some_and(web) {
+        let host = reqwest::Url::parse(url).ok()?.host_str()?.to_string();
+        return Some(host.trim_matches(['[', ']']).into());
+    }
+    parts.host.map(Into::into)
 }
 
 /// `filePath(for:)`: a `file:` address or an address without a scheme.

@@ -4,6 +4,7 @@
 use super::settings::count_items;
 use crate::logic::calls::Answer;
 use crate::logic::fields::Fields;
+use crate::logic::machine_words::words;
 use crate::logic::swift;
 
 /// A secret of the vault. Its value never leaves the machine.
@@ -89,7 +90,7 @@ fn steps(id: &str, status: &str) -> Vec<String> {
         ],
         _ => &[],
     };
-    steps.iter().map(|s| s.to_string()).collect()
+    steps.iter().map(|s| words(*s)).collect()
 }
 
 fn source(f: Fields) -> Option<PasswordSource> {

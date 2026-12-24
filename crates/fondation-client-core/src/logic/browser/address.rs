@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::logic::fields::Fields;
-use crate::logic::markdown::url_host;
+use crate::logic::markdown::{url_host, written_host};
 use crate::logic::percent;
 use crate::logic::search::browser_search_url;
 use crate::logic::state::{DeviceState, StateError};
@@ -55,7 +55,7 @@ pub fn browser_history_go(mut history: BrowserHistory, step: i32) -> BrowserHist
 fn page_url(text: &str) -> Option<String> {
     let escaped = percent::encode(text, URL_ALLOWED);
     let url = reqwest::Url::parse(text).ok()?;
-    let host = url_host(text).unwrap_or_default();
+    let host = written_host(text).unwrap_or_default();
     Some(if host.is_ascii() { escaped } else { url.into() })
 }
 
@@ -137,10 +137,10 @@ pub fn browser_recents(state: &DeviceState) -> Vec<BrowserRecent> {
         .into_iter()
         .map(|(url, title)| {
             let known = url_host(&url).filter(|h| !h.is_empty());
-            let is_local = known.is_some_and(|h| {
+            let is_local = known.as_deref().is_some_and(|h| {
                 matches!(h, "localhost" | "127.0.0.1" | "0.0.0.0") || h.ends_with(".local")
             });
-            let host = known.unwrap_or(&url).to_string();
+            let host = known.unwrap_or_else(|| url.clone());
             BrowserRecent {
                 title: if title.is_empty() {
                     host.clone()

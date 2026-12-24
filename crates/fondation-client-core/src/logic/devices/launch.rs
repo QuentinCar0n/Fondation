@@ -2,6 +2,7 @@
 //! machine answers while its app is closed; the flow reaches it, asks it to open the app, and
 //! waits for it.
 
+use crate::logic::machine_words::words;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -71,7 +72,11 @@ async fn run(
         say(HostLaunchStep::Reaching, checks / 2);
     }
     match status(c).await {
-        None => return failed("This Mac's Fondation is too old to be started remotely."),
+        None => {
+            return failed(&words(
+                "This Mac's Fondation is too old to be started remotely.",
+            ));
+        }
         Some(s) if s.app_running => return HostLaunchStep::Done,
         Some(_) => {}
     }
@@ -81,7 +86,7 @@ async fn run(
         .await;
     match answer.status {
         200 => {}
-        0 => return failed("The Mac did not answer."),
+        0 => return failed(&words("The Mac did not answer.")),
         _ if answer.body.is_empty() => return failed("Could not open Fondation."),
         _ => return failed(&answer.body),
     }
@@ -93,7 +98,7 @@ async fn run(
             return HostLaunchStep::Done;
         }
     }
-    failed("Fondation did not open on the Mac.")
+    failed(&words("Fondation did not open on the Mac."))
 }
 
 #[uniffi::export]

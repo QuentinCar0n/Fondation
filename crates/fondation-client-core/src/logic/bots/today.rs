@@ -2,6 +2,7 @@
 //! What a finished turn notifies is in [`crate::logic::notices::proactive`]; the fold of the quiet
 //! checks in the conversation is in [`crate::logic::timeline`].
 
+use crate::logic::machine_words::words;
 use serde_json::json;
 
 use super::model::BotTemplate;
@@ -307,7 +308,7 @@ pub fn bot_local_data(json: String) -> Option<BotLocalData> {
         let line = |label: &str, ok, detail: &str| BotLocalDataLine {
             label: label.into(),
             ok,
-            detail: detail.into(),
+            detail: words(detail),
         };
         let access = |label, v: &str| {
             let detail = match v {

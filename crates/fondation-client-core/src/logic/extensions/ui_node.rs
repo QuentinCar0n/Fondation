@@ -2,6 +2,7 @@
 //! the mirror of `fondation-protocol/src/ext_ui.rs`. A node this version does not know, or cannot
 //! read, is `Unknown`: a small placeholder, and the rest of the tree stays.
 
+use crate::logic::machine_words::words;
 use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};
@@ -249,7 +250,7 @@ pub enum ExtensionPanel {
 fn failed(status: u16) -> ExtensionPanel {
     ExtensionPanel::Failed {
         text: match status {
-            0 => "The Mac is not reachable.".into(),
+            0 => words("The Mac is not reachable."),
             404 => "This extension is turned off.".into(),
             _ => format!("The extension did not answer ({status})."),
         },

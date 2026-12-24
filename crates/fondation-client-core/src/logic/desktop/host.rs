@@ -1,5 +1,6 @@
 //! Status and settings of remote desktop on a machine (`JumpspaceAPI.swift`).
 
+use crate::logic::machine_words::{machine_word, words};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -103,12 +104,11 @@ fn session(f: Fields) -> Option<DesktopSessionInfo> {
         id: f.text("id")?,
         device: f.text("device").unwrap_or("Device".into()),
         since_ms: f.int("since_ms").unwrap_or(0),
-        via_label: match f.text("via").as_deref() {
+        via_label: words(match f.text("via").as_deref() {
             Some("tunnel") => "Fondation Connect",
             Some("token") => "Network",
             _ => "This Mac",
-        }
-        .into(),
+        }),
     })
 }
 
@@ -177,7 +177,10 @@ pub(crate) fn parse_status(body: &str) -> Option<DesktopStatus> {
 pub fn desktop_request_title(device: String) -> String {
     let name = swift::trim(&device);
     let name = if name.is_empty() { "A device" } else { name };
-    format!("{name} wants to control this Mac")
+    format!(
+        "{name} wants to control this {mac}",
+        mac = machine_word(None)
+    )
 }
 
 /// Which drawing stands for a device.
@@ -296,7 +299,9 @@ fn settings_answer(answer: &Answer) -> DesktopSettingsAnswer {
     };
     match answer.status {
         0 => failed("The machine did not answer."),
-        403 => failed("Remote desktop can only be changed on the Mac itself."),
+        403 => failed(&words(
+            "Remote desktop can only be changed on the Mac itself.",
+        )),
         404 => failed("This version of Fondation's daemon has no remote desktop."),
         _ if answer.ok() => {
             let o = swift::json_object(&answer.body).unwrap_or_default();

@@ -62,3 +62,17 @@ fn speed_of_200_kb() {
         );
     }
 }
+
+/// Thousands of marks that never close, in one paragraph: each end is looked for once.
+#[test]
+fn marks_that_never_close_are_read_once() {
+    let start = std::time::Instant::now();
+    let comments = "<!-- a ".repeat(40_000);
+    assert_eq!(crate::logic::markdown::inline::parse(&comments).len(), 1);
+    let formulas = "\\( a ".repeat(40_000);
+    let read = crate::logic::markdown::math::inline_markdown(&formulas);
+    assert_eq!(read.len(), formulas.len());
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    let one = crate::logic::markdown::math::inline_markdown("\\(a\\) and \\(b");
+    assert!(one.contains("*a*") && one.ends_with("\\(b"), "{one}");
+}

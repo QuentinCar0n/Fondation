@@ -1,6 +1,7 @@
 //! The fourteen categories (`HealthModels.swift`, `HealthAbout.swift`, `HealthChrome.swift`).
 
 use crate::logic::charts::ChartHue;
+use crate::logic::charts::values::rounded;
 use crate::logic::plan::grouped;
 
 /// In the order of the page.
@@ -339,7 +340,7 @@ impl HealthSection {
 
 /// "12,345.6": English separators, a tie goes to the even digit.
 pub(crate) fn number(v: f64, decimals: usize) -> String {
-    let text = format!("{v:.decimals$}");
+    let text = rounded(v, decimals);
     let (whole, fraction) = text.split_once('.').unwrap_or((&text, ""));
     let minus = whole.starts_with('-');
     let whole = whole

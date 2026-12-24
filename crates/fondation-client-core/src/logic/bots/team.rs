@@ -1,5 +1,6 @@
 //! Bots that work together, and the room where they post (`FondationAPI+BotsTeam.swift`).
 
+use crate::logic::machine_words::{machine_word, words};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Deserialize;
@@ -46,7 +47,7 @@ pub fn bot_room_bar_text() -> String {
 #[uniffi::export]
 pub fn bot_team_error_text(error: BotApiError) -> String {
     match (error.status, error.code.as_deref()) {
-        (0, _) => "Could not reach the Mac.".into(),
+        (0, _) => words("Could not reach the Mac."),
         (_, Some("local_token_required")) => NativeRefusal::LocalTokenRequired.message().into(),
         (_, Some("operate_required")) => "This connection cannot change bots.".into(),
         (_, Some("not_found")) => "This bot no longer exists.".into(),
@@ -55,9 +56,12 @@ pub fn bot_team_error_text(error: BotApiError) -> String {
         }
         (_, Some(_)) => error.message,
         (404, None) => {
-            "This Mac runs an older Fondation without bot teams. Update Fondation.".into()
+            words("This Mac runs an older Fondation without bot teams. Update Fondation.")
         }
-        (status, None) => format!("The Mac refused the change ({status})."),
+        (status, None) => format!(
+            "The {mac} refused the change ({status}).",
+            mac = machine_word(None)
+        ),
     }
 }
 

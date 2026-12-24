@@ -246,6 +246,8 @@ impl Watch {
         self.change(|_, busy| {
             busy.insert(id.clone());
         });
+        // Also when the caller goes away before the answer.
+        let _busy = Busy(self, &id);
         let path = format!(
             "{}/messages/{}",
             path(&self.thread_id),
@@ -263,8 +265,15 @@ impl Watch {
             self.change(|s, _| s.error = Some(error.into()));
         }
         self.refresh(c).await;
-        self.change(|_, busy| {
-            busy.remove(&id);
+    }
+}
+
+struct Busy<'a>(&'a Watch, &'a str);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.change(|_, busy| {
+            busy.remove(self.1);
         });
     }
 }

@@ -1,6 +1,7 @@
 //! What the app says when the machine refused a command or never got it
 //! (`FondationAPI+ActionFailure.swift`).
 
+use crate::logic::machine_words::words;
 use serde_json::Value;
 
 use super::swift;
@@ -38,12 +39,13 @@ pub fn dispatch_failure_text(status: u16, body: String) -> Option<String> {
 #[uniffi::export]
 pub fn action_failure_text(status: u16, body: String) -> String {
     match status {
-        0 => "Your Mac can't be reached. Check that it's awake and that this device is online."
-            .into(),
+        0 => words(
+            "Your Mac can't be reached. Check that it's awake and that this device is online.",
+        ),
         401 | 403 => {
             "This device isn't allowed to do that any more. Pair it again in Settings.".into()
         }
-        500.. => "Your Mac ran into a problem. Try again in a moment.".into(),
+        500.. => words("Your Mac ran into a problem. Try again in a moment."),
         _ => dispatch_failure_text(status, body).unwrap_or_else(|| "Something went wrong.".into()),
     }
 }

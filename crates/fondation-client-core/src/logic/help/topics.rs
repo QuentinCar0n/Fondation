@@ -2,6 +2,7 @@
 //! keep both in step.
 
 use crate::logic::diagnostics::support::support_urls;
+use crate::logic::machine_words::words;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct HelpTopic {
@@ -97,7 +98,7 @@ pub fn help_topics() -> Vec<HelpTopic> {
             id: t.id.into(),
             title: t.title.into(),
             symbol: t.symbol.into(),
-            paragraphs: t.paragraphs.iter().map(|p| p.to_string()).collect(),
+            paragraphs: t.paragraphs.iter().map(|p| words(*p)).collect(),
             online_url: help.as_ref().map(|h| format!("{h}/{}", t.page)),
         })
         .collect()

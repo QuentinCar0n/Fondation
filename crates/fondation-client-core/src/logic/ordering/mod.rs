@@ -3,6 +3,7 @@
 //!
 //! The functions take what decides the order and answer ids: the app keeps its own rows.
 
+use crate::logic::swift;
 use std::collections::{HashMap, HashSet};
 
 /// Built-in hidden project of the chats that belong to none.
@@ -119,7 +120,7 @@ pub fn order_projects_by_activity(
     out.sort_by(|a, b| {
         at(b)
             .cmp(&at(a))
-            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| swift::composed(&a.name).cmp(&swift::composed(&b.name)))
             .then_with(|| a.id.cmp(&b.id))
     });
     out.into_iter().map(|p| p.id.clone()).collect()
@@ -292,6 +293,19 @@ mod tests {
     }
 
     /// Written from `projectsByActivity`.
+    /// "Éclair" typed, or made on a Mac (an "E" and an accent): the same name.
+    #[test]
+    fn two_forms_of_an_accent_have_one_place() {
+        let projects =
+            |name: &str| vec![project("e", name), project("z", "Zed"), project("f", "Fig")];
+        for name in ["\u{c9}clair", "E\u{301}clair"] {
+            assert_eq!(
+                order_projects_by_activity(projects(name), vec![]),
+                ["f", "z", "e"]
+            );
+        }
+    }
+
     #[test]
     fn projects_come_by_activity_then_name() {
         let projects = vec![

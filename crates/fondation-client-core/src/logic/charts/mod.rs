@@ -4,7 +4,7 @@
 mod palette;
 mod shapes;
 mod trend;
-mod values;
+pub(crate) mod values;
 
 pub use palette::*;
 pub use shapes::*;

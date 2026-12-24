@@ -1135,3 +1135,20 @@ fn the_glow_is_the_same_at_every_frame_rate() {
         1.0
     );
 }
+
+/// The second part of the sound goes to a device that is always full.
+#[cfg(target_os = "linux")]
+#[test]
+fn sound_the_disk_refuses_is_told_once() {
+    let d = tempfile::tempdir().unwrap();
+    let mut w = writer(&Journal::new(d.path().join("takes")));
+    let folder = d.path().join("takes").join(&w.id);
+    std::os::unix::fs::symlink("/dev/full", folder.join("part-0001.pcm")).unwrap();
+    assert!(w.append(&vec![0.5; 16_000 * 5]));
+    assert!(!w.append(&vec![0.5; 16_000 * 10]), "said when it happens");
+    assert!(w.append(&vec![0.5; 16_000]), "and not again");
+    // Never read /dev/full back: it gives zeros without end.
+    std::fs::remove_file(folder.join("part-0001.pcm")).unwrap();
+    let take = w.journal.take(&w.id).unwrap();
+    assert_eq!(take.view().seconds, 10.0);
+}

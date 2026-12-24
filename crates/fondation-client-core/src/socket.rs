@@ -8,8 +8,8 @@
 //! is full the rule is the caller's:
 //! - `Wait` (default): the core stops reading. Nothing is lost or reordered; the daemon sees a slow
 //!   reader and applies its own rule (it drops old pictures and sends a key frame, or closes).
-//!   Through a Connect tunnel, a socket left unread this way first slows the other calls down
-//!   for a few seconds, then is closed alone (`HOLD_ACK_ABOVE` in `connect/relay.rs`).
+//!   Through a Connect tunnel, a socket left unread this way, or read too slowly, slows the other
+//!   calls down for 2 seconds at most, then is closed alone (`SOCKET_HOLD` in `connect/relay.rs`).
 //! - `DropOldestBinary`: the oldest waiting binary message makes room (`dropped()` counts them). A
 //!   text message is never dropped. For pictures that each stand alone.
 //!

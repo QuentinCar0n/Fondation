@@ -283,7 +283,10 @@ impl Take {
             self.stats.last_sound = Some(now);
         }
         if let Some(w) = &mut self.writer {
-            w.append(&samples);
+            // The words go on; only the copy of the sound ends here.
+            if !w.append(&samples) {
+                self.view.notice = Some("Couldn’t save audio to disk".into());
+            }
         }
         self.view.levels.remove(0);
         self.view.levels.push((level * 12.0).min(1.0));

@@ -334,7 +334,9 @@ impl Writer {
         self.synced_at = Utc::now();
     }
 
-    pub fn append(&mut self, samples: &[f32]) {
+    /// `false`, once: the disk refused the sound. What came before is kept, and the take is
+    /// closed at that length.
+    pub fn append(&mut self, samples: &[f32]) -> bool {
         let mut rest = samples;
         while !self.closed && !rest.is_empty() {
             if self.in_part >= PART {
@@ -344,7 +346,11 @@ impl Writer {
             }
             let (now, later) = rest.split_at(rest.len().min(PART - self.in_part));
             let bytes: Vec<u8> = now.iter().flat_map(|s| to_i16(*s).to_le_bytes()).collect();
-            let _ = self.file.write_all(&bytes);
+            if let Err(e) = self.file.write_all(&bytes) {
+                tracing::error!("dictation not written: {}", e.kind());
+                self.close(DictationTakeState::Stopped);
+                return false;
+            }
             self.in_part += now.len();
             self.samples += now.len();
             rest = later;
@@ -354,6 +360,7 @@ impl Writer {
             let _ = self.file.sync_data();
             self.synced_at = now;
         }
+        true
     }
 
     /// The audio after a pause goes to a new part, and the pause is written down.

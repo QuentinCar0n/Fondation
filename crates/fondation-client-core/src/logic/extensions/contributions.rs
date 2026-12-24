@@ -5,6 +5,7 @@
 //!
 //! The ids are saved (open tabs, detached windows, shortcuts, launch arguments): never change one.
 
+use crate::logic::machine_words::words;
 use std::sync::Arc;
 
 use super::catalog::{ExtensionCatalog, is_shown};
@@ -65,7 +66,7 @@ fn piece(kind: PieceKind, id: &str, title: &str, symbol: &str, order: i32) -> Co
     Contribution {
         id: id.into(),
         kind,
-        title: title.into(),
+        title: words(title),
         symbol: symbol.into(),
         icon: None,
         shortcut_letter: None,

@@ -238,14 +238,13 @@ class MessageShots {
     }
 
     @Test fun anErrorStaysAboveTheComposer() {
-        val h = open(SampleThreads.talk) { it.sendFailure = uniffi.fondation_client_core.ClientException.Server(500u, "The disk of the machine is full.") }
-        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Go on")
-        tapLabel("Send")
+        open(SampleThreads.long(turns = 4, earlier = 4)) { it.threadCalls.earlierFailure = uniffi.fondation_client_core.ClientException.Server(500u, "The disk of the machine is full.") }
+        scrollTo("header")
+        tapLabel("Load earlier activity")
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("disk of the machine", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        Espresso.closeSoftKeyboard()
         shot("error-dark")
         tapLabel("Dismiss error")
-        assert(h.client.sendCalls.size == 1)
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("disk of the machine", substring = true)).fetchSemanticsNodes().isEmpty() }
     }
 
     private fun androidx.compose.ui.test.TouchInjectionScope.swipeDownBy() { down(androidx.compose.ui.geometry.Offset(centerX, centerY - 300f)); moveBy(androidx.compose.ui.geometry.Offset(0f, 700f), 200); up() }

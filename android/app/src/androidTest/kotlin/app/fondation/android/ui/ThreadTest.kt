@@ -163,7 +163,13 @@ class ThreadTest {
     private fun choose(text: String) {
         var node: AccessibilityNodeInfo? = null
         val end = System.currentTimeMillis() + 25_000
-        while (node == null && System.currentTimeMillis() < end) { node = systemMenu(text) ?: systemMenu("More options")?.also { press(it) }?.let { null }; Thread.sleep(250) }
+        var tries = 0
+        while (node == null && System.currentTimeMillis() < end) {
+            Thread.sleep(400)
+            node = systemMenu(text)
+            // The second page of the menu, now and then: each press turns the page.
+            if (node == null && ++tries % 8 == 0) systemMenu("More options")?.let(::press)
+        }
         press(checkNotNull(node) { "no \"$text\" in the menu of the selection" })
         compose.waitForIdle()
     }
@@ -224,7 +230,7 @@ class ThreadTest {
         client.requestImpl = { _, path, _ -> if (path == "/api/shell/agent-alive") JsonResponse(200u, "{\"alive\":true}", null, emptyList()) else JsonResponse(404u, null, null, emptyList()) }
         open(client, "run")
         waitFor("Run the whole suite")
-        label("Stop").performClick()
+        label("Stop agent").performClick()
         waitFor("Stopping")
         assertEquals(listOf("run"), client.interrupts.toList())
         compose.waitUntil(15_000) { shown("Not responding to Stop") }

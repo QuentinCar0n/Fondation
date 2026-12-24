@@ -88,6 +88,7 @@ class FakeThreadCalls : ThreadCalls {
     val files = ConcurrentHashMap<String, Pair<String, ByteArray>>()
     /** Width and height of the pictures among them. */
     val sizes = ConcurrentHashMap<String, Pair<Int, Int>>()
+    @Volatile var earlierFailure: Throwable? = null
     val earlierLoads = CopyOnWriteArrayList<String>()
     @Volatile var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     private val simple = ConcurrentHashMap<TimelineModel, Int>()
@@ -108,7 +109,7 @@ class FakeThreadCalls : ThreadCalls {
     override fun threadPage(threadId: String): ThreadPageView? = threads[threadId]?.pageView()
         ?: view(threadId)?.let { ThreadPageView(it, false, views(threadId).size.toULong(), emptyList(), false, emptyList(), emptyList()) }
 
-    override suspend fun loadEarlier(threadId: String): Boolean { gate?.await(); return (threads[threadId]?.loadEarlier() == true).also { earlierLoads += threadId } }
+    override suspend fun loadEarlier(threadId: String): Boolean { gate?.await(); earlierFailure?.let { throw it }; return (threads[threadId]?.loadEarlier() == true).also { earlierLoads += threadId } }
     override suspend fun loadGap(threadId: String, itemId: String) = Unit
     override suspend fun loadAround(threadId: String, ordinal: ULong) = Unit
     override suspend fun requestBytes(method: RequestMethod, path: String, query: List<QueryItem>, body: RequestBody?, options: BytesOptions, transfer: Transfer?): BytesResponse {

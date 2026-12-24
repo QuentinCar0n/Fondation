@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import app.fondation.android.R
 import app.fondation.android.data.MediaException
@@ -12,6 +11,8 @@ import app.fondation.android.ui.components.LocalToasts
 import app.fondation.android.ui.components.ToastCenter
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 enum class MediaJob { Save, Share }
@@ -20,10 +21,12 @@ enum class MediaJob { Save, Share }
 object MediaJobs {
     val running = mutableStateMapOf<String, MediaJob>()
     val saved = mutableStateMapOf<String, Boolean>()
+    /** Not the scope of a composable: the menu that starts a job closes at once, and would end it. */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 }
 
 /** "Save image", "Save video" and "Share", with their messages. [load] gives the file. */
-class MediaActions(private val context: Context, private val scope: CoroutineScope, private val toasts: ToastCenter) {
+class MediaActions(private val context: Context, private val toasts: ToastCenter) {
     fun save(key: String, name: String, video: Boolean, load: suspend () -> File) = run(key, MediaJob.Save) {
         val failure = context.getString(if (video) R.string.save_video_failed else R.string.save_image_failed)
         val file = try { load() } catch (e: MediaException) { toasts.failure(failure, e.error.message); return@run }
@@ -39,14 +42,13 @@ class MediaActions(private val context: Context, private val scope: CoroutineSco
     private fun run(key: String, job: MediaJob, block: suspend () -> Unit) {
         if (MediaJobs.running[key] != null) return
         MediaJobs.running[key] = job
-        scope.launch { try { block() } finally { MediaJobs.running.remove(key) } }
+        MediaJobs.scope.launch { try { block() } finally { MediaJobs.running.remove(key) } }
     }
 }
 
 @Composable
 fun rememberMediaActions(): MediaActions {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val toasts = LocalToasts.current
-    return remember(context, scope, toasts) { MediaActions(context, scope, toasts) }
+    return remember(context, toasts) { MediaActions(context, toasts) }
 }

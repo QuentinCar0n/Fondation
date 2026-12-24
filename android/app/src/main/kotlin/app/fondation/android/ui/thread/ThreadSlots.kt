@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -31,11 +32,14 @@ import app.fondation.android.ui.symbols.Sym
 import app.fondation.android.ui.theme.Fondation
 import app.fondation.android.ui.theme.Shapes
 import app.fondation.android.ui.theme.Type
+import app.fondation.android.ui.thread.feed.FeedState
 import app.fondation.android.ui.thread.status.ArchivedBar
 import app.fondation.android.ui.thread.status.StatusStrip
 import app.fondation.android.ui.thread.status.StopPill
 import app.fondation.android.ui.thread.status.WorktreeSetupCard
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import uniffi.fondation_client_core.ConnectionState
 
@@ -50,24 +54,31 @@ internal fun AreaBuilder.threadSlots() {
     composerBar("question", 500, { it.feed.state.value.status?.answerItemId != null }) {}
 }
 
+/** A part of the feed: its reader is drawn again when that part changes, not with each word of a reply. */
+@Composable
+fun <T> ThreadScope.feedPart(read: (FeedState) -> T): T {
+    val part = remember(feed) { feed.state.map(read).distinctUntilChanged() }
+    return part.collectAsStateWithLifecycle(remember(feed) { read(feed.state.value) }).value
+}
+
 @Composable
 private fun ThreadScope.WorktreeRow() {
-    val feed by feed.state.collectAsStateWithLifecycle()
-    feed.worktree?.let { WorktreeSetupCard(it, { commands.cancelSetup() }, { commands.workLocally() }) }
+    feedPart { it.worktree }?.let { WorktreeSetupCard(it, { commands.cancelSetup() }, { commands.workLocally() }) }
 }
 
 /** The stop pill first; without it, the state of the thread. */
 @Composable
 private fun ThreadScope.StatusStack() {
     val stop by stopWatch.state.collectAsStateWithLifecycle()
-    val feedState by feed.state.collectAsStateWithLifecycle()
+    val known = feedPart { it.status }
+    val ready = feedPart { it.ready }
     val connection by graph.repository.connection.collectAsStateWithLifecycle()
     val away = awayFromEnd
     // The model tells what the page already says; it is asked off the main thread, for it may be busy.
-    val status by produceState(feedState.status, feedState.status, away) { value = withContext(Dispatchers.Default) { feed.status(!catalog.canOperate, away) } }
+    val status by produceState(known, known, away) { value = withContext(Dispatchers.Default) { feed.status(!catalog.canOperate, away) } }
     val stopping = stop.pending && (state.running || stop.alive)
     // Offline, the connection line says "last seen working".
-    val hidden = stopping || (connection != ConnectionState.ONLINE && state.running) || !feedState.ready
+    val hidden = stopping || (connection != ConnectionState.ONLINE && state.running) || !ready
     StopPill(stop, state.running) { stopWatch.force() }
     StatusStrip(status?.strip.takeUnless { hidden }, status?.line, ::scrollToEnd)
 }

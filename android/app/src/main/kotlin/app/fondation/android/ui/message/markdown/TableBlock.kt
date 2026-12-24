@@ -26,7 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import app.fondation.android.R
 import app.fondation.android.ui.components.LocalToasts
+import app.fondation.android.ui.message.media.MediaJobs
 import app.fondation.android.ui.message.media.copyPicture
 import app.fondation.android.ui.theme.Dimens
 import app.fondation.android.ui.theme.Fondation
@@ -133,7 +133,6 @@ private fun TableCopies(table: MarkdownTable, style: MessageStyle, onDone: () ->
     val context = LocalContext.current
     val toasts = LocalToasts.current
     val copied = stringResource(R.string.copied)
-    val scope = rememberCoroutineScope()
     val picture = rememberTablePicture(table, style)
     fun put(text: String, html: String? = null) {
         val clip = if (html == null) ClipData.newPlainText("table", text) else ClipData.newHtmlText("table", text, html)
@@ -147,7 +146,7 @@ private fun TableCopies(table: MarkdownTable, style: MessageStyle, onDone: () ->
         R.string.copy_as_csv to { put(export(MarkdownTableFormat.CSV)) },
         R.string.copy_as_html to { export(MarkdownTableFormat.HTML).let { put(it, it) } },
         R.string.copy_for_chat to { put(export(MarkdownTableFormat.CHAT), export(MarkdownTableFormat.HTML)) },
-        R.string.copy_as_png to { scope.launch { if (copyPicture(context, picture(), "table.png")) toasts.success(copied) }; Unit },
+        R.string.copy_as_png to { MediaJobs.scope.launch { if (copyPicture(context, picture(), "table.png")) toasts.success(copied) }; Unit },
     )
     entries.forEach { (label, run) ->
         DropdownMenuItem(text = { Text(stringResource(label), style = Type.scaled(16), color = Fondation.colors.fg) }, onClick = { run(); onDone() })

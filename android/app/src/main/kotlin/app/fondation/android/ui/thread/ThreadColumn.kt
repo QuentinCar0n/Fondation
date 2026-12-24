@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,7 +65,7 @@ import uniffi.fondation_client_core.threadAccount
 /** The page: the timeline from edge to edge, under the header and under what floats over its end. */
 @Composable
 internal fun ThreadColumn(
-    vm: ThreadViewModel, state: ThreadState, feed: FeedState, scope: ThreadScope, actions: ScreenActions, scroll: FeedScroll, focus: FocusRequester, onBack: (() -> Unit)?, modifier: Modifier,
+    vm: ThreadViewModel, state: ThreadState, feeds: State<FeedState>, scope: ThreadScope, actions: ScreenActions, scroll: FeedScroll, focus: FocusRequester, onBack: (() -> Unit)?, modifier: Modifier,
 ) {
     val connection by vm.connection.collectAsStateWithLifecycle()
     ThreadPosition(vm, scroll, scope.graph)
@@ -82,6 +83,8 @@ internal fun ThreadColumn(
         actions = { scope.ThreadHeaderActions() },
         bottom = { BottomStack(vm, state, scope, focus) },
     ) { padding ->
+        // Read here only: a reply being written draws the list again, not the header nor the composer.
+        val feed = feeds.value
         // The row is the same function as long as the thread is on screen: only a row whose item changed is drawn again.
         val row: @Composable (FeedItem) -> Unit = remember(vm, scope, actions) { { item -> FeedRow(item, vm, scope, actions) } }
         if (feed.ready) Timeline(feed.items, scroll, padding, row = row)
@@ -143,9 +146,10 @@ private fun FixedRowView(row: FixedRow, vm: ThreadViewModel, scope: ThreadScope,
 /** What floats over the end of the timeline: the lines of the areas, then the composer or what replaces it. */
 @Composable
 private fun BottomStack(vm: ThreadViewModel, state: ThreadState, scope: ThreadScope, focus: FocusRequester) {
-    val feed by vm.feed.state.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = FeedColumn).fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) { Slot(scope, ThreadSlot.AboveComposer) }
+        // An open question takes the place of the composer: asked again when it comes or goes.
+        scope.feedPart { it.status?.answerItemId }
         val bar = LocalAreas.current.composerBar(scope)
         Box(Modifier.widthIn(max = FeedColumn).fillMaxWidth()) {
             if (bar != null) bar.content(scope)

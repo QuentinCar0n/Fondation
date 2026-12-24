@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -62,7 +63,7 @@ import uniffi.fondation_client_core.ConnectionState
 @Composable
 fun ThreadScreen(viewModel: ThreadViewModel, navigator: Navigator, graph: AppGraph, onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val feed by viewModel.feed.state.collectAsStateWithLifecycle()
+    val feeds = viewModel.feed.state.collectAsStateWithLifecycle()
     val catalog by viewModel.catalog.collectAsStateWithLifecycle()
     val connection by viewModel.connection.collectAsStateWithLifecycle()
     val reading by graph.reader.state.collectAsStateWithLifecycle()
@@ -79,8 +80,9 @@ fun ThreadScreen(viewModel: ThreadViewModel, navigator: Navigator, graph: AppGra
 
     val actions = remember(viewModel, navigator, graph, settings, panel, tablet) { ScreenActions(viewModel, navigator, graph, settings, panel, tablet) }
     // Before the first row is drawn too.
-    remember(actions) { actions.state = state; actions.feed = feed; actions.catalog = catalog; actions.online = connection == ConnectionState.ONLINE; actions.reading = reading }
-    SideEffect { actions.state = state; actions.feed = feed; actions.catalog = catalog; actions.online = connection == ConnectionState.ONLINE; actions.reading = reading }
+    remember(actions) { androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { actions.state = state; actions.feed = feeds.value; actions.catalog = catalog; actions.online = connection == ConnectionState.ONLINE; actions.reading = reading } }
+    LaunchedEffect(actions, feeds) { snapshotFlow { feeds.value }.collect { actions.feed = it } }
+    SideEffect { actions.state = state; actions.catalog = catalog; actions.online = connection == ConnectionState.ONLINE; actions.reading = reading }
     val host = remember(actions, context, uri) { ThreadMessageHost(actions, viewModel, navigator, graph, context, coroutines, uri) }
 
     val scope = remember(actions, scroll, motion) {
@@ -126,7 +128,7 @@ fun ThreadScreen(viewModel: ThreadViewModel, navigator: Navigator, graph: AppGra
 
     val options = remember(catalog) { settings.feedSettings(catalog).markdown }
     CompositionLocalProvider(LocalMessageHost provides host, LocalMarkdownOptions provides options) {
-        val column: @Composable (Modifier) -> Unit = { ThreadColumn(viewModel, state, feed, scope, actions, scroll, focus, onBack, it) }
+        val column: @Composable (Modifier) -> Unit = { ThreadColumn(viewModel, state, feeds, scope, actions, scroll, focus, onBack, it) }
         if (tablet) {
             DockedPanel(scope, modifier) { column(Modifier) }
         } else {

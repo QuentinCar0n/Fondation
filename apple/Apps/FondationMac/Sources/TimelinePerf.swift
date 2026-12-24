@@ -15,11 +15,14 @@ enum TimelineBlockCache {
     /// Settings > Chat > "Tool calls in chat" of the last build.
     private static var toolCalls = ToolCallsInChat.showAll
     private static var blocks: [TimelineBlock] = []
+    /// The turn that ran last: its end comes a frame before its checkpoint (`TimelinePlanRows.split`).
+    private static var ranLast: String?
 
     /// [bots] Replies a bot wrote on its own, from the last build (BotProactiveTimeline).
     static private(set) var proactiveIds: Set<String> = []
 
     static func blocks(_ items: [TurnItem], workingRunId: String?) -> [TimelineBlock] {
+        if let workingRunId { ranLast = workingRunId }
         let running = TimelineRunningWork.current(runId: workingRunId)
         let mode = ToolCallsInChat(stored: UserDefaults.standard.string(forKey: Pref.toolCallsInChat))
         if workingRunId == Self.workingRunId, running == runningWork, mode == toolCalls, items == Self.items, !ChatPerfFlags.legacy { return blocks }
@@ -28,7 +31,8 @@ enum TimelineBlockCache {
         let folded = BotProactiveTimeline.fold(TimelineToolCallFilter.visible(items, mode: mode, workingRunId: workingRunId))
         proactiveIds = folded.proactiveIds
         if ChatPerfFlags.legacy { return TimelineBlock.build(folded.items, workingRunId: workingRunId, runningWork: running) }
-        let built = TimelineBlock.build(folded.items, workingRunId: workingRunId, runningWork: running)
+        let built = TimelineBlock.build(folded.items, workingRunId: workingRunId, runningWork: running,
+                                        endedRunId: workingRunId == nil ? ranLast : nil)
         Self.items = items
         Self.workingRunId = workingRunId
         Self.runningWork = running

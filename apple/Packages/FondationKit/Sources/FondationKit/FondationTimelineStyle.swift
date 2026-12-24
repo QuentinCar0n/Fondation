@@ -472,13 +472,14 @@ public enum TimelinePlanRows {
     /// answer being written when it stands apart. Hidden steps keep the latest answer in view, under the
     /// steps that came before it; opened steps, and the "Working" section of Advanced mode, keep it apart
     /// only at the end, so the steps stay in the order they happened. `keepsPlace`: no step came before
-    /// the answer, so an empty fold keeps the place of the "Worked for" that joins at the end.
-    public static func split(_ work: [TurnItem], running: Bool, runningWork: TimelineRunningWork)
+    /// the answer, so an empty fold keeps the place of the "Worked for" that joins at the end. `justEnded`: the
+    /// turn ended before the reader's eyes and its checkpoint is a frame behind, so the place is kept until it comes.
+    public static func split(_ work: [TurnItem], running: Bool, runningWork: TimelineRunningWork, justEnded: Bool = false)
         -> (work: [TurnItem], plan: TurnItem?, live: TurnItem?, keepsPlace: Bool) {
         let plan = work.last { $0.kind.type == "todo_list" }
         var rest = plan == nil ? work : work.filter { $0.kind.type != "todo_list" }
         var live: TurnItem?
-        guard running else { return (rest, plan, nil, false) }
+        guard running else { return (rest, plan, nil, justEnded && rest.isEmpty) }
         switch runningWork {
         case .hidden:
             let answer = rest.lastIndex { $0.kind.type == "assistant_message" }

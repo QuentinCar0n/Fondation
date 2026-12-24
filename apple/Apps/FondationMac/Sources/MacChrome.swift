@@ -221,7 +221,7 @@ enum TimelineBlock: Identifiable {
         }
     }
 
-    static func build(_ items: [TurnItem], workingRunId: String?, runningWork: TimelineRunningWork = .fold) -> [TimelineBlock] {
+    static func build(_ items: [TurnItem], workingRunId: String?, runningWork: TimelineRunningWork = .fold, endedRunId: String? = nil) -> [TimelineBlock] {
         // Identical failures in a row show once, with a count (TimelineFailureStreaks, FondationKit).
         let planned = TimelinePlanRows.arranged(TimelineFailureStreaks.visible(items), workingRunId: workingRunId) // the plan's place
         var out: [TimelineBlock] = []
@@ -278,7 +278,7 @@ enum TimelineBlock: Identifiable {
                 final = run[f]
                 work.remove(at: f)
             }
-            let parts = TimelinePlanRows.split(work, running: isRunning, runningWork: runningWork); work = parts.work // plan kept visible
+            let parts = TimelinePlanRows.split(work, running: isRunning, runningWork: runningWork, justEnded: final != nil && rid == endedRunId); work = parts.work // plan kept visible
             if !work.isEmpty || parts.keepsPlace && i >= items.count {
                 let itemsStart = run.map(\.createdAtMs).min() ?? 0
                 // Only the run's first fold counts from the user message; later folds keep their own span.

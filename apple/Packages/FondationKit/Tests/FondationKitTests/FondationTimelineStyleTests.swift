@@ -111,6 +111,13 @@ struct FondationTimelineStyleTests {
         #expect(TimelinePlanRows.split([answer, later], running: true, runningWork: .hidden).keepsPlace)
     }
 
+    /// The end of a turn comes a frame before its checkpoint: the place above the answer is kept between the two (#23).
+    @Test func thePlaceIsKeptUntilTheCheckpointOfAnEndedTurn() {
+        let command = Self.item(["type": "command_execution", "command": "ls"], id: "c")
+        #expect(TimelinePlanRows.split([], running: false, runningWork: .hidden, justEnded: true).keepsPlace)
+        #expect(!TimelinePlanRows.split([command], running: false, runningWork: .hidden, justEnded: true).keepsPlace)
+    }
+
     /// The empty fold and the "Worked for" of a turn with no step are one row: replaced, it moved the answer.
     @Test func theCheckpointOfATurnDoesNotRenameItsFold() {
         let command = Self.item(["type": "command_execution", "command": "ls"], id: "c")

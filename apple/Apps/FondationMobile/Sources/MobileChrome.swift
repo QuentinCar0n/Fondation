@@ -36,7 +36,7 @@ enum TimelineBlock: Identifiable {
     /// [bots] Replies a bot wrote on its own in the last page built: shown with "✦ Proactive".
     @MainActor static var proactiveIds: Set<String> = []
     private struct MemoKey: Equatable {
-        let count: Int, firstId: String?, lastId: String?, lastUpdated: Int64?, lastTextCount: Int?, running: String?
+        let count: Int, firstId: String?, lastId: String?, lastUpdated: Int64?, lastTextCount: Int?, running: String?, ended: String?
         /// How the running turn's steps show: fold, hidden or opened from the working row (Simple mode).
         let runningWork: TimelineRunningWork
         /// [ios-threads] Newest update anywhere in the page: an answered card in the middle of the thread
@@ -46,24 +46,29 @@ enum TimelineBlock: Identifiable {
         let toolCalls: String
     }
 
+    /// The turn that ran last: its end comes a frame before its checkpoint (`TimelinePlanRows.split`).
+    @MainActor private static var ranLast: String?
+
     @MainActor
     static func cached(_ items: [TurnItem], workingRunId: String?) -> [TimelineBlock] {
+        if let workingRunId { ranLast = workingRunId }
+        let ended = workingRunId == nil ? ranLast : nil
         let key = MemoKey(count: items.count, firstId: items.first?.id, lastId: items.last?.id,
                           lastUpdated: items.last?.updatedAtMs, lastTextCount: items.last?.kind.text?.utf8.count,
-                          running: workingRunId, runningWork: .current(runId: workingRunId), maxUpdated: items.reduce(Int64.min) { max($0, $1.updatedAtMs) },
+                          running: workingRunId, ended: ended, runningWork: .current(runId: workingRunId), maxUpdated: items.reduce(Int64.min) { max($0, $1.updatedAtMs) },
                           toolCalls: UserDefaults.standard.string(forKey: MobilePref.toolCalls.key) ?? MobileToolCalls.defaultValue)
         if key == memoKey { return memoValue }
         // [bots] A bot's heartbeat invites and quiet checks are folded (BotProactiveTimeline);
         // nothing changes in a thread without them. Then the tool calls the setting hides leave.
         let folded = BotProactiveTimeline.fold(MobileToolCalls.visible(items, stored: key.toolCalls, workingRunId: workingRunId))
-        let v = build(folded.items, workingRunId: workingRunId, runningWork: key.runningWork)
+        let v = build(folded.items, workingRunId: workingRunId, runningWork: key.runningWork, endedRunId: ended)
         memoKey = key
         memoValue = v
         proactiveIds = folded.proactiveIds
         return v
     }
 
-    static func build(_ items: [TurnItem], workingRunId: String?, runningWork: TimelineRunningWork = .fold) -> [TimelineBlock] {
+    static func build(_ items: [TurnItem], workingRunId: String?, runningWork: TimelineRunningWork = .fold, endedRunId: String? = nil) -> [TimelineBlock] {
         // Identical failures in a row show once, with a count (TimelineFailureStreaks, FondationKit).
         // One plan per turn, its latest state, and an open one follows the last message (PlanCard.swift).
         let planned = TimelinePlanRows.arranged(TimelineFailureStreaks.visible(items), workingRunId: workingRunId)
@@ -128,7 +133,7 @@ enum TimelineBlock: Identifiable {
                 work.remove(at: f)
             }
             // The plan stays visible after the fold (its latest state); simple mode hides the running fold until the answer.
-            let parts = TimelinePlanRows.split(work, running: isRunning, runningWork: runningWork)
+            let parts = TimelinePlanRows.split(work, running: isRunning, runningWork: runningWork, justEnded: final != nil && rid == endedRunId)
             work = parts.work
             if !work.isEmpty || parts.keepsPlace && i >= items.count {
                 let itemsStart = run.map(\.createdAtMs).min() ?? 0

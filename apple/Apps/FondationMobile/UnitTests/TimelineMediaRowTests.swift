@@ -66,6 +66,9 @@ final class TimelineMediaRowTests: XCTestCase {
             let plain = TimelineBlock.build([ask, try answer(true)], workingRunId: "r1", runningWork: mode)
             XCTAssertEqual(plain.map(\.id), ["ask", "work_r1_", "a"])
             XCTAssertEqual(TimelineBlock.build([ask, try answer(false), end], workingRunId: nil).map(\.id), plain.map(\.id))
+            // The turn is over and its checkpoint is a frame behind: the place stays. A chat opened later has no such place.
+            XCTAssertEqual(TimelineBlock.build([ask, try answer(false)], workingRunId: nil, endedRunId: "r1").map(\.id), plain.map(\.id))
+            XCTAssertEqual(TimelineBlock.build([ask, try answer(false)], workingRunId: nil).map(\.id), ["ask", "a"])
         }
     }
 
@@ -83,7 +86,7 @@ final class TimelineMediaRowTests: XCTestCase {
             scroll.subviews.filter { $0 is UIContentView && !$0.isHidden }.map(\.frame).sorted { $0.maxY < $1.maxY }
         }
         func show(_ items: [TurnItem], working: String?) {
-            let blocks = TimelineBlock.build(items, workingRunId: working, runningWork: .hidden)
+            let blocks = TimelineBlock.build(items, workingRunId: working, runningWork: .hidden, endedRunId: working == nil ? "r1" : nil)
             coordinator.apply(MobileTimelineRows(rows: blocks.enumerated().map { i, block in
                 if case .work = block { return .block(block.id, index: i, lead: WorkedForRow.touchLead) }
                 return .block(block.id, index: i)
@@ -109,13 +112,45 @@ final class TimelineMediaRowTests: XCTestCase {
         show([ask, try item("a", 3, ["type": "assistant_message", "text": text, "streaming": true])], working: "r1")
         let before = rows()
         XCTAssertEqual(before.count, 3)
-        show([ask, try item("a", 3, ["type": "assistant_message", "text": text, "streaming": false]), end], working: nil)
+        let answer = try item("a", 3, ["type": "assistant_message", "text": text, "streaming": false])
+        show([ask, answer], working: nil)
+        XCTAssertEqual(rows().map(\.minY), before.map(\.minY))
+        show([ask, answer, end], working: nil)
         let after = rows()
         XCTAssertEqual(after.count, 3)
         XCTAssertEqual(after.map(\.minY), before.map(\.minY))
         for (row, next) in zip(after, after.dropFirst()) {
             XCTAssertLessThanOrEqual(row.maxY, next.minY + 0.5)
         }
+    }
+
+    /// An answer gets a new line, and its row grows a frame later: the lines already there do not move meanwhile.
+    @MainActor func testTheTextStaysWhileItsRowWaitsToGrow() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let scroll = MobileTimelineScrollView(frame: window.bounds)
+        let coordinator = MobileTimelineCollection.Coordinator()
+        scroll.delegate = coordinator
+        coordinator.attach(scroll)
+        window.addSubview(scroll)
+        window.isHidden = false
+        defer { coordinator.teardown(); window.isHidden = true }
+        let lines = GrowingLines(), first = UIView()
+        coordinator.apply(MobileTimelineRows(rows: [.block("answer", index: 0)], content: { _ in
+            AnyView(GrowingAnswer(lines: lines, first: first))
+        }))
+        settle(scroll)
+        let row = try XCTUnwrap(scroll.subviews.first { $0 is UIContentView })
+        let before = first.convert(first.bounds, to: scroll).minY
+        XCTAssertEqual(row.frame.height, 40)
+
+        lines.more = 60
+        row.setNeedsLayout()
+        row.layoutIfNeeded()
+        XCTAssertEqual(row.frame.height, 40, "the row grows at the next frame, not in this pass")
+        XCTAssertEqual(first.convert(first.bounds, to: scroll).minY, before, accuracy: 0.5)
+        settle(scroll)
+        XCTAssertEqual(row.frame.height, 100)
+        XCTAssertEqual(first.convert(first.bounds, to: scroll).minY, before, accuracy: 0.5)
     }
 
     /// A row shows views only (`UIHostingConfiguration`) and the system player is a view controller: a
@@ -152,5 +187,26 @@ final class TimelineMediaRowTests: XCTestCase {
             scroll.layoutIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
+    }
+}
+
+@Observable private final class GrowingLines { var more: CGFloat = 0 }
+
+/// A first line that a test can find, and more lines under it.
+private struct GrowingAnswer: View {
+    let lines: GrowingLines
+    let first: UIView
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Line(view: first).frame(height: 40)
+            Color.gray.frame(height: lines.more)
+        }
+    }
+
+    private struct Line: UIViewRepresentable {
+        let view: UIView
+        func makeUIView(context: Context) -> UIView { view }
+        func updateUIView(_ view: UIView, context: Context) {}
     }
 }

@@ -1199,6 +1199,9 @@ struct MobileTimelineHeightLayout: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         guard let v = subviews.first else { return .zero }
         let s = v.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        // On screen the content takes the height of its row. Taller than the row, as when an answer gets a new line and
+        // the row grows a frame later, it was centered over it: the whole text went up half a line, then back (#23).
+        if let row = proposal.height, row > 0, row.isFinite { return CGSize(width: proposal.width ?? s.width, height: row) }
         return CGSize(width: proposal.width ?? s.width, height: s.height)
     }
 

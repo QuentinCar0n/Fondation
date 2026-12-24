@@ -29,7 +29,9 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
 
-use fondation_protocol::{DomainEvent, RunState, ThreadSummary, TurnItemKind};
+use fondation_protocol::{
+    DomainEvent, RunState, SECRET_APPROVAL_PREFIX, ThreadSummary, TurnItemKind,
+};
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -98,11 +100,7 @@ impl PushKind {
 
     /// Generic text: `(title, body)`. With `thread_title` (the phone chose to show titles) the
     /// thread title becomes the title and the status moves to the body.
-    pub fn text(self, project: &str, thread_title: Option<&str>) -> (String, String) {
-        self.text_with(project, thread_title, None)
-    }
-
-    /// [`Self::text`] with a more precise status than the kind's own ([`limit_status`]).
+    /// `precise`: a more precise status than the kind's own ([`limit_status`]).
     fn text_with(
         self,
         project: &str,
@@ -157,6 +155,60 @@ fn clip(s: &str, max_chars: usize) -> String {
     let mut out: String = s.chars().take(max_chars.saturating_sub(1)).collect();
     out.push('…');
     out
+}
+
+// ── Secret cards ──
+
+/// Notification category of the approval of a saved secret, with "Allow once" and "Not now": no
+/// session button, because many of these cards do not offer it. The same strings as in
+/// `MobileSettingsNotifications.swift`.
+pub const SECRET_CATEGORY: &str = "fondation.approval.secret";
+/// The card that asks to unlock a password manager, with "Not now": the unlock needs the Mac.
+pub const UNLOCK_CATEGORY: &str = "fondation.approval.unlock";
+
+fn secret_category(request_id: &str) -> Option<&'static str> {
+    let card = request_id.strip_prefix(SECRET_APPROVAL_PREFIX)?;
+    Some(if card.starts_with("unlock_") {
+        UNLOCK_CATEGORY
+    } else {
+        SECRET_CATEGORY
+    })
+}
+
+/// Gives the approval alert of a secret card its own category. The card is the one the alert
+/// names, else `open`, the newest open card of the thread (a card outside any turn).
+fn shape_secret(req: &mut Value, open: Option<&str>) {
+    if req["kind"] != PushKind::Approval.wire() {
+        return;
+    }
+    let named = req["occurrence"]
+        .as_str()
+        .and_then(|o| o.strip_prefix("approval:").or(o.strip_prefix("card:")))
+        .map(String::from);
+    let Some(request_id) = named.as_deref().or(open) else {
+        return;
+    };
+    let Some(category) = secret_category(request_id) else {
+        return;
+    };
+    req["category"] = json!(category);
+    if named.is_none() {
+        req["occurrence"] = json!(format!("approval:{request_id}"));
+    }
+}
+
+/// The request to send after the account service refused the category of `req` (a service that
+/// does not know it yet). A bot's card takes the shared approval category, which answers the same
+/// card. A secret card takes none with buttons: the shared one offers the session.
+fn without_category(req: &mut Value) {
+    let secret =
+        [SECRET_CATEGORY, UNLOCK_CATEGORY].contains(&req["category"].as_str().unwrap_or(""));
+    if let Some(o) = req.as_object_mut() {
+        o.remove("category");
+        if secret {
+            o.insert("kind".into(), json!("info"));
+        }
+    }
 }
 
 // ── Bot cards ──
@@ -226,16 +278,10 @@ pub fn humanize_card_text(text: &str) -> String {
         .join(" ")
 }
 
-/// The newest open card of a bot's home thread, None for any other thread.
-fn bot_card(rt: &FondationRuntime, thread_id: &str) -> Option<BotCard> {
-    let bot = rt
-        .bots()?
-        .store
-        .bot_by_home_thread(thread_id)
-        .ok()
-        .flatten()?;
+/// The newest open approval card of a thread: its id and its text.
+fn open_card(rt: &FondationRuntime, thread_id: &str) -> Option<(String, String)> {
     let state = rt.store.load_orchestrator_state().ok()?;
-    let (request_id, text) = state
+    state
         .open_requests
         .values()
         .filter(|i| i.thread_id == thread_id)
@@ -247,9 +293,10 @@ fn bot_card(rt: &FondationRuntime, thread_id: &str) -> Option<BotCard> {
                 decision: None,
                 ..
             } => {
+                // The title of a secret card says what is asked; its detail lists the values.
                 let text = command
                     .as_deref()
-                    .filter(|c| !c.trim().is_empty())
+                    .filter(|c| !c.trim().is_empty() && secret_category(request_id).is_none())
                     .unwrap_or(title);
                 Some((
                     (i.created_at_ms, i.ordinal),
@@ -260,7 +307,22 @@ fn bot_card(rt: &FondationRuntime, thread_id: &str) -> Option<BotCard> {
             _ => None,
         })
         .max_by_key(|(at, _, _)| *at)
-        .map(|(_, rid, text)| (rid, text))?;
+        .map(|(_, rid, text)| (rid, text))
+}
+
+/// The card of a bot's home thread, None for any other thread.
+fn bot_card(
+    rt: &FondationRuntime,
+    thread_id: &str,
+    open: Option<&(String, String)>,
+) -> Option<BotCard> {
+    let (request_id, text) = open?.clone();
+    let bot = rt
+        .bots()?
+        .store
+        .bot_by_home_thread(thread_id)
+        .ok()
+        .flatten()?;
     Some(BotCard {
         bot_name: bot.name,
         request_id,
@@ -494,7 +556,9 @@ pub fn alert_requests(
             .and_then(|offset| limit_status(*reset_at_ms, now_ms, (offset, p.hour24))),
         _ => None,
     };
-    let mut groups: Vec<((bool, bool, Option<String>), Vec<String>)> = vec![];
+    // Phones that get the same text: shows titles, quiet, precise status.
+    type Wording = (bool, bool, Option<String>);
+    let mut groups: Vec<(Wording, Vec<String>)> = vec![];
     for p in phones.iter().filter(|p| wants_alert(p, kind, t)) {
         let k = (p.push_titles, p.quiet(now_ms), precise(p));
         let id = p.account_device_id.clone().unwrap_or_default();
@@ -739,15 +803,17 @@ async fn deliver(rt: Arc<FondationRuntime>, t: ThreadSummary, change: Change) {
         debug!(thread_id = %t.id, "mobile_push_skipped_user_present");
     }
     // A card in a bot's home thread: worded as the bot, with "Go" and "Not now".
-    let card = match change.alert {
-        Some(PushKind::Approval) => bot_card(&rt, &t.id),
+    let open = match change.alert {
+        Some(PushKind::Approval) => open_card(&rt, &t.id),
         _ => None,
     };
+    let card = bot_card(&rt, &t.id, open.as_ref());
     let st = cloud_relay::state(&rt);
     for mut body in plan(&t, &change, &phones, &presence, &project, now_ms()) {
         if let Some(card) = &card {
             card.shape(&mut body);
         }
+        shape_secret(&mut body, open.as_ref().map(|(id, _)| id.as_str()));
         let cfg = st.config();
         let Some(token) = cfg.host_token.as_deref() else {
             return;
@@ -756,12 +822,8 @@ async fn deliver(rt: Arc<FondationRuntime>, t: ThreadSummary, change: Change) {
             return;
         }
         let mut sent = send_request(st.http(), &cfg.account_url, token, &body).await;
-        // An account service that does not know the bot category yet refuses it: send again
-        // with the shared approval category (Approve, Deny), which answers the same card.
         if matches!(sent, Ok((400, _))) && body.get("category").is_some() {
-            if let Some(o) = body.as_object_mut() {
-                o.remove("category");
-            }
+            without_category(&mut body);
             sent = send_request(st.http(), &cfg.account_url, token, &body).await;
         }
         match sent {
@@ -1161,6 +1223,60 @@ mod tests {
         let before = activity.clone();
         card.shape(&mut activity);
         assert_eq!(activity, before);
+    }
+
+    /// "Allow for this session" is a button of the shared approval category: the alert of a
+    /// secret card never uses it, in a chat, outside a turn, or as a bot.
+    #[test]
+    fn secret_pushes_never_offer_the_session() {
+        let alert = |request_id: &str| {
+            let mut a = thread("thr_a", awaiting());
+            a.pending_approvals = 1;
+            if let RunState::AwaitingInput { request_id: id, .. } = &mut a.run_state {
+                *id = request_id.into();
+            }
+            alert_requests(PushKind::Approval, &a, "fondation", &[phone("d")], 0).remove(0)
+        };
+        for (id, category) in [
+            ("secapr_1", "fondation.approval.secret"),
+            ("secapr_unlock_1", "fondation.approval.unlock"),
+        ] {
+            // In a turn. A newer card of another kind changes nothing.
+            let mut req = alert(id);
+            shape_secret(&mut req, Some("req_2"));
+            assert_eq!(req["category"], category);
+            assert_eq!(req["occurrence"], format!("approval:{id}"));
+            // Outside a turn: the alert names no request, the newest open card says which.
+            let mut req = alert("");
+            shape_secret(&mut req, Some(id));
+            assert_eq!(req["category"], category);
+            assert_eq!(req["occurrence"], format!("approval:{id}"));
+            // In a bot's home thread: worded as the bot, without its "Go".
+            let mut req = alert(id);
+            let card = BotCard {
+                bot_name: "Scout".into(),
+                request_id: id.into(),
+                text: "FakePass is locked".into(),
+            };
+            card.shape(&mut req);
+            shape_secret(&mut req, Some(id));
+            assert_eq!(req["category"], category);
+            assert_eq!(req["occurrence"], format!("card:{id}"));
+            // A service that refuses the category: a notice without any button.
+            without_category(&mut req);
+            assert_eq!(req["kind"], "info");
+            assert_eq!(req.get("category"), None);
+        }
+        // Any other approval keeps its buttons.
+        let mut req = alert("req_1");
+        shape_secret(&mut req, Some("secapr_2"));
+        assert_eq!(req.get("category"), None);
+        req["category"] = json!(BOT_APPROVAL_CATEGORY);
+        without_category(&mut req);
+        assert_eq!(
+            (&req["kind"], req.get("category")),
+            (&json!("approval"), None)
+        );
     }
 
     #[test]

@@ -267,6 +267,18 @@ An extension card uses the notice of the extension approvals, with `Allow once` 
 `POST /api/extensions/{id}/approvals/{request_id}` accepts `{"approved": true}` as before. The
 wider `{"decision": "approve_session"}` counts as once.
 
+## 6b. Notifications
+
+The push of a secret card has its own category, also when the chat is a bot's:
+
+| Card | Category | Buttons |
+| --- | --- | --- |
+| Approval | `fondation.approval.secret` | Allow once, Not now |
+| Unlock | `fondation.approval.unlock` | Not now |
+
+It never uses `fondation.approval`, which holds "Allow for this session". When the account service
+refuses the category (HTTP 400), the daemon sends the notice as `info`, without a button.
+
 ## 7. Swift files to change
 
 Paths are under `apple/`. File names were read on 2026-12-23.

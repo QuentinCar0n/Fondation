@@ -234,8 +234,8 @@ struct CentralMemoryPageStateTests {
         func tabs(_ count: Int) throws -> Data {
             try picture(CentralMemoryTabs(tab: .constant(.pending), pendingCount: count).frame(width: 150), "tabs-\(count)")
         }
-        #expect(try tabs(1) == tabs(1))
-        #expect(try tabs(1) != tabs(2), "the number of memories to review is on screen")
+        #expect(try !differ(tabs(1), tabs(1)))
+        #expect(try differ(tabs(1), tabs(2)), "the number of memories to review is on screen")
 
         func rows(_ subject: String) throws -> Data {
             let m = CentralMemoryModel()
@@ -244,8 +244,13 @@ struct CentralMemoryPageStateTests {
             return try picture(CentralMemorySection(model: m, baseURL: URL(string: "http://127.0.0.1:9")!, projects: [], compact: true)
                 .frame(width: 240), "row-\(subject.suffix(3))")
         }
-        #expect(try rows("deploy day") == rows("deploy day"))
-        #expect(try rows("deploy day") != rows("deploy dog"), "the line under a memory wraps")
+        #expect(try !differ(rows("deploy day"), rows("deploy day")))
+        #expect(try differ(rows("deploy day"), rows("deploy dog")), "the line under a memory wraps")
+    }
+
+    /// A letter that changes, not the edge of a dot that is one shade lighter.
+    private func differ(_ a: Data, _ b: Data) -> Bool {
+        a.count != b.count || zip(a, b).contains { abs(Int($0) - Int($1)) > 64 }
     }
 
     private func picture(_ view: some View, _ name: String) throws -> Data {

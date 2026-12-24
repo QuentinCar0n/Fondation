@@ -457,7 +457,7 @@ object SwipeTint {
 private fun LazyItemScope.ChatItem(row: ChatRow, place: RowPlace, state: ChatsState, ctl: ChatsController, swipes: SwipeState, opened: String?) {
     val shows = rememberSetting {
         val layout = threadRowLayout(text(ChatKeys.ROW_LAYOUT))
-        RowShows("time" !in layout.hidden, "pullRequest" !in layout.hidden, text(ChatKeys.TITLE_FORM) == "wrap")
+        RowShows("time" !in layout.hidden, "pullRequest" !in layout.hidden, text(ChatKeys.TITLE_FORM) == "wrap", "provider" !in layout.hidden)
     }
     val full = rememberSetting { text(ChatKeys.SWIPE_FULL) }
     val second = rememberSetting { text(ChatKeys.SWIPE_SECOND) }
@@ -485,6 +485,7 @@ private fun LazyItemScope.ChatItem(row: ChatRow, place: RowPlace, state: ChatsSt
                     onClick(hint) { ctl.open(row); true }
                     if (chosen == null) customActions = listOfNotNull(issueAction) + (leading + trailing).map { b -> CustomAccessibilityAction(b.spoken) { b.run(); true } }
                 },
+            otherProvider = state.shell?.projects?.firstOrNull { it.id == row.projectId }?.defaultProviderInstanceId?.ifEmpty { null }.let { it != null && it != row.providerInstanceId },
             // Only a chat at work can be the one that weighs.
             pressure = state.extras.pressure?.takeIf { row.isWorking }?.let { threadPressure(it, row.id) },
             onIssues = { ctl.openIssues(row) }, onPullRequest = { n -> ctl.navigator.shell.showPullRequest(row.projectId, n) },

@@ -42,6 +42,7 @@ import app.fondation.android.ui.components.Symbol
 import app.fondation.android.ui.components.Tone
 import app.fondation.android.ui.components.color
 import app.fondation.android.ui.components.pressable
+import app.fondation.android.ui.composer.ProviderLogo
 import app.fondation.android.ui.symbols.Sym
 import app.fondation.android.ui.theme.Fondation
 import app.fondation.android.ui.theme.LocalMotion
@@ -59,7 +60,7 @@ import uniffi.fondation_client_core.elapsedShortBetween
 enum class RowPlace { Chats, Project, Flat }
 
 /** What the setting "Thread rows" shows. */
-data class RowShows(val time: Boolean = true, val pullRequest: Boolean = true, val twoLines: Boolean = false)
+data class RowShows(val time: Boolean = true, val pullRequest: Boolean = true, val twoLines: Boolean = false, val provider: Boolean = true)
 
 @Composable
 @ReadOnlyComposable
@@ -96,7 +97,7 @@ private fun rememberSeconds(running: Boolean): Long {
 /** The title and one quiet line: status, time, project, issue and pull request. */
 @Composable
 fun ChatRowView(
-    row: ChatRow, place: RowPlace, shows: RowShows, issues: List<IssueLink>, selected: Boolean?, modifier: Modifier = Modifier, pressure: ThreadPressure? = null,
+    row: ChatRow, place: RowPlace, shows: RowShows, issues: List<IssueLink>, selected: Boolean?, modifier: Modifier = Modifier, pressure: ThreadPressure? = null, otherProvider: Boolean = false,
     onIssues: () -> Unit = {}, onPullRequest: (Long) -> Unit = {},
 ) {
     val c = Fondation.colors
@@ -117,6 +118,7 @@ fun ChatRowView(
                     maxLines = if (selected != null || shows.twoLines) 2 else 1, overflow = TextOverflow.Ellipsis,
                 )
                 pressure?.let { PressureMark(it) }
+                if (otherProvider && shows.provider) Box(Modifier.alpha(0.7f)) { ProviderLogo(row.providerInstanceId, 14) }
                 if (row.pinned && place != RowPlace.Flat) Symbol(Sym.PinFilled, 10, tint = c.tertiary)
             }
             SecondLine(row, place, shows, issues, onIssues, onPullRequest)

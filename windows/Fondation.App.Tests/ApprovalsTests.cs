@@ -75,6 +75,16 @@ public sealed class ApprovalsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_report_leaves_only_with_an_answer()
+    {
+        Assert.True(await model.Requests.AnswerFeedbackAsync("a", "fbr", false, true));
+        var c = Command();
+        Assert.Equal(("respond_feedback", "fbr", "decline"), (c.GetProperty("type").GetString(), c.GetProperty("request_id").GetString(), c.GetProperty("response").GetString()));
+        Assert.True(await model.Requests.AnswerFeedbackAsync("a", "fbr", true, false));
+        Assert.NotEqual("decline", Command().GetProperty("response").GetString());
+    }
+
+    [Fact]
     public async Task A_refused_answer_says_so()
     {
         Refuse(409, "the request is closed");

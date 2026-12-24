@@ -269,7 +269,13 @@ public sealed class ApprovalsUiTest(ITestOutputHelper output)
             app.Click("fd.plan.actions");
             Thread.Sleep(400);
             AppDriver.ShotHere("plan-menu", app.Window);
-            Keyboard.Type(VirtualKeyShort.ESCAPE);
+            AppDriver.Until("Save to workspace", () => app.Window.FindFirstDescendant(c => c.ByName("Save to workspace"))).AsMenuItem().Invoke();
+            var write = AppDriver.Until("the dialog", () => app.Window.FindFirstDescendant(c => c.ByName("Save").And(c.ByControlType(FlaUI.Core.Definitions.ControlType.Button))));
+            Thread.Sleep(500);
+            AppDriver.ShotHere("plan-save", app.Window);
+            write.AsButton().Invoke();
+            AppDriver.Until("the plan in the project", () => Directory.EnumerateFiles(Folder, "*.md", SearchOption.AllDirectories).Any(f => File.ReadAllText(f).Contains("Step 18 of the plan")), 20);
+            Note("the plan saved");
         });
         bool On(string id) => app.Window.FindAllDescendants(c => c.ByAutomationId(id)).Any(e => !e.Properties.IsOffscreen.ValueOrDefault);
         await Send(Cards, "/feedbackrequest /todo");

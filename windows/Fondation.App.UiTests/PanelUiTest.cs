@@ -95,7 +95,11 @@ public sealed class PanelUiTest(ITestOutputHelper output)
         app.Text("No projects yet");
         app.Window.Patterns.Window.Pattern.SetWindowVisualState(FlaUI.Core.Definitions.WindowVisualState.Maximized);
         await AppDriver.Dispatch(new { type = "create_project", project_id = "prj_shop", name = "web-shop", root_path = Folder });
-        await AppDriver.CreateThread(Main, "prj_shop", "Read the cart", "replay");
+        await AppDriver.Dispatch(new
+        {
+            type = "create_thread", thread_id = Main, project_id = "prj_shop", title = "Read the cart", provider_instance_id = "replay", model_id = (string?)null, runtime_mode = "auto", interaction_mode = "default",
+            use_worktree = false, base_branch = "main",
+        });
         await AppDriver.Api(HttpMethod.Put, "/api/settings", new { default_provider_instance_id = "replay" });
         await AppDriver.Dispatch(new
         {
@@ -252,6 +256,21 @@ public sealed class PanelUiTest(ITestOutputHelper output)
             AppDriver.Keys(Ctrl, Shift, VirtualKeyShort.KEY_B);
             AppDriver.Until("the card away", () => !app.Shows("fd.envcard"));
             Note("the card");
+
+            // Someone checked out another branch meanwhile.
+            Git("checkout other");
+            AppDriver.Keys(Ctrl, Shift, VirtualKeyShort.KEY_B);
+            app.Find("fd.banner.branch");
+            Both(app, "branch-changed");
+            app.Find("fd.banner.branch").FindFirstDescendant(c => c.ByName("Restore branch"))!.AsButton().Invoke();
+            var change = AppDriver.Until("the question", () => app.Window.FindFirstDescendant(c => c.ByName("Switch branch").And(c.ByControlType(FlaUI.Core.Definitions.ControlType.Button))));
+            Thread.Sleep(500);
+            AppDriver.ShotHere("branch-restore", app.Window);
+            change.AsButton().Invoke();
+            AppDriver.Until("the branch back", () => app.Window.FindFirstDescendant("fd.banner.branch") is null && app.Window.FindFirstDescendant("fd.envcard.branch")?.Name == "Branch: main", 20);
+            AppDriver.Keys(Ctrl, Shift, VirtualKeyShort.KEY_B);
+            AppDriver.Until("the card away again", () => !app.Shows("fd.envcard"));
+            Note("the branch");
 
             // Over the open panel, under its button.
             AppDriver.Keys(Alt, VirtualKeyShort.KEY_B);

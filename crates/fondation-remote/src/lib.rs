@@ -4,6 +4,7 @@ pub(crate) mod agent_browser;
 pub(crate) mod agent_devices;
 pub(crate) mod agent_tokens;
 pub mod apple_mail;
+pub(crate) mod artifacts;
 pub mod assembly;
 pub(crate) mod auto_settle;
 pub(crate) mod automations_glue;
@@ -1389,7 +1390,8 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let widgets_routes = widgets::widgets_router(Arc::clone(&rt));
     let health_routes = health::health_router(Arc::clone(&rt));
     let apple_mail_routes = apple_mail::apple_mail_router(Arc::clone(&rt));
-    let media_routes = media::media_router(Arc::clone(&rt));
+    let media_routes =
+        media::media_router(Arc::clone(&rt)).merge(artifacts::artifacts_router(Arc::clone(&rt)));
     // `/api/extensions` and each extension's routes (`/ext/{id}`, legacy routes).
     let extension_routes = rt.extensions.routes();
     ext_host_glue::spawn_policy_watch(&rt);

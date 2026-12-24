@@ -1489,6 +1489,7 @@ dependencies = [
  "chrono",
  "dirs",
  "fondation-ext-api",
+ "fondation-mcp",
  "fondation-orchestrator",
  "fondation-protocol",
  "fondation-providers",

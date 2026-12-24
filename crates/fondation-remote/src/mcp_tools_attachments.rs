@@ -221,7 +221,7 @@ async fn prepare_upload(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Valu
 /// ordinary table is searched byte for byte: rows are MessagePack or JSON, both keep strings
 /// verbatim, so a turn item, queued turn, pending effect, event or draft naming the asset is
 /// found. A false match (the hash typed in a message) only keeps the blob, never loses it.
-fn find_references(db: &Path, hash: &str) -> Result<Vec<String>, String> {
+pub(crate) fn find_references(db: &Path, hash: &str) -> Result<Vec<String>, String> {
     use rusqlite::{Connection, OpenFlags};
     let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| format!("cannot open database: {e}"))?;

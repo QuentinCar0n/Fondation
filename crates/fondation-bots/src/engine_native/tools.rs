@@ -137,7 +137,8 @@ pub fn local_tool_specs() -> Vec<ToolSpec> {
 
 /// Tools of a vendor: OpenAI and xAI get the twelve computer tools plus the local ones;
 /// Anthropic gets the toolset, the six computer tools no member covers and the local ones.
-/// Every vendor then gets the five proactive tools (open loops, memory suggestions).
+/// Every vendor then gets the five proactive tools (open loops, memory suggestions) and the one
+/// that shows a page in the chat.
 pub fn catalog_for(vendor: NativeVendor) -> ToolCatalog {
     let computer = computer_tool_specs();
     let (custom, anthropic_toolset) = match vendor {
@@ -155,10 +156,24 @@ pub fn catalog_for(vendor: NativeVendor) -> ToolCatalog {
     custom.extend(team_tool_specs());
     custom.extend(crate::proactive::tools::tool_specs());
     custom.extend(crate::local_data::tool_specs());
+    custom.extend(visual_tool_specs());
     ToolCatalog {
         custom,
         anthropic_toolset,
     }
+}
+
+/// `html_render`: same name, text and schema as the Fondation MCP server.
+fn visual_tool_specs() -> Vec<ToolSpec> {
+    fondation_mcp::visual_tools::native_specs()
+        .into_iter()
+        .map(|(name, description, input_schema)| ToolSpec {
+            name,
+            description,
+            input_schema,
+            is_action: false,
+        })
+        .collect()
 }
 
 /// Anthropic custom tool entry.
@@ -230,6 +245,11 @@ pub enum Routed {
         tool: String,
         args: Value,
     },
+    /// `html_render`: a card in the bot's own chat.
+    Visual {
+        tool: String,
+        args: Value,
+    },
     /// Refused before running; the text goes back to the model as an error result.
     Invalid(String),
 }
@@ -276,6 +296,11 @@ impl std::fmt::Debug for Routed {
                 .finish(),
             Routed::LocalData { tool, args } => f
                 .debug_struct("LocalData")
+                .field("tool", tool)
+                .field("arg_keys", &keys(args))
+                .finish(),
+            Routed::Visual { tool, args } => f
+                .debug_struct("Visual")
                 .field("tool", tool)
                 .field("arg_keys", &keys(args))
                 .finish(),
@@ -519,6 +544,13 @@ fn route_custom(name: &str, input: &Value) -> Result<Routed, String> {
                 args: input.clone(),
             })
         }
+        n if visual_tool_specs().iter().any(|s| s.name == n) => {
+            object(name, input)?;
+            Ok(Routed::Visual {
+                tool: n.to_string(),
+                args: input.clone(),
+            })
+        }
         other => Err(format!("unknown tool {other}")),
     }
 }
@@ -640,7 +672,8 @@ mod tests {
                 "mail_list",
                 "mail_read",
                 "calendar_events",
-                "reminders_list"
+                "reminders_list",
+                "html_render"
             ]
         );
     }
@@ -669,7 +702,7 @@ mod tests {
             assert!(!c.anthropic_toolset);
             assert_eq!(
                 c.custom.len(),
-                17 + crate::proactive::tools::TOOL_NAMES.len()
+                18 + crate::proactive::tools::TOOL_NAMES.len()
                     + crate::local_data::TOOL_NAMES.len()
             );
             let names: Vec<_> = c.custom.iter().map(|s| s.name).collect();

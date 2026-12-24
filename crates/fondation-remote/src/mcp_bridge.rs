@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::{FondationRuntime, devices, now_ms};
 
-mod html_visual;
+pub(crate) mod html_visual;
 
 pub struct RuntimeMcpBridge {
     pub rt: Arc<FondationRuntime>,

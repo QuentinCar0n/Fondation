@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 mod accounts;
 mod approvals;
+mod artifacts;
 mod coordinator;
 mod device_approval;
 pub mod ext_ui;
@@ -11,6 +12,7 @@ mod settings_patch;
 mod wire;
 pub use accounts::*;
 pub use approvals::*;
+pub use artifacts::{ArtifactCard, artifact_state};
 pub use coordinator::{ThreadMode, subagent_status};
 pub use device_approval::DeviceApproval;
 pub use follow_up::FollowUpSetting;
@@ -1413,6 +1415,9 @@ pub enum TurnItemKind {
         title: String,
         html: String,
         height_px: u32,
+        /// Set since artifacts have an identity (#30): id, kind, state and versions.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        artifact: Option<ArtifactCard>,
     },
     /// `thread_created`: a tool (`fondation_thread_launch`, side chat) created another thread.
     /// The row reads "Created thread · <title>" with an "Open chat" button.

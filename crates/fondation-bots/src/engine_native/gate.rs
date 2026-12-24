@@ -116,4 +116,14 @@ pub trait ToolGate: Send + Sync {
     ) -> Result<String, String> {
         Err(format!("{tool}: not available"))
     }
+    /// `html_render`: a card in the bot's own chat, `Err` for an error. No policy, card or
+    /// action: a page has no network.
+    async fn visual(&self, _turn: &NativeTurnRef, tool: &str, _: Value) -> Result<String, String> {
+        Err(format!("{tool}: not available"))
+    }
+}
+
+/// `(text, is_error)` of a bot tool as the gate answers it.
+pub(crate) fn split_result((text, is_error): (String, bool)) -> Result<String, String> {
+    if is_error { Err(text) } else { Ok(text) }
 }

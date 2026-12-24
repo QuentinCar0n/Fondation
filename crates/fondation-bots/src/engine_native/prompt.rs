@@ -35,7 +35,8 @@ fn clip(s: &str, max: usize) -> String {
     out
 }
 
-/// The system prompt: persona, data rule, tool rule, folders, locked screen, memory, recent
+/// The system prompt: persona, data rule, tool rule, folders, what to show in the
+/// chat (the rules every provider gets), locked screen, memory, recent
 /// actions and the frontmost app, in this order.
 pub fn system_prompt(
     ctx: &TurnContext,
@@ -60,6 +61,7 @@ pub fn system_prompt(
             work_dir.display()
         ),
     ];
+    parts.push(fondation_mcp::visual_tools::DESIGN_RULES.to_string());
     if ctx.screen_locked {
         parts.push(LOCKED_RULE.to_string());
     }

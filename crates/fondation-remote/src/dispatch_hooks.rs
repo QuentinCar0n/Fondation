@@ -15,8 +15,8 @@ use fondation_store::ForkCopy;
 use tracing::error;
 
 use crate::{
-    FondationRuntime, auto_settle, boot_recovery, bots_glue, bots_native, bots_team_host,
-    extension_status, now_ms, restart_resume, thread_titles, timeline,
+    FondationRuntime, artifacts, auto_settle, boot_recovery, bots_glue, bots_native,
+    bots_team_host, extension_status, now_ms, restart_resume, thread_titles, timeline,
 };
 
 /// Registers the executor and the interceptors of `rt`, once, from `FondationRuntime::new`.
@@ -156,6 +156,9 @@ struct Notes {
     turn_ended: bool,
     /// A run ended by Stop or a failure: its open rows close (boot_recovery.rs).
     closes_run: Option<String>,
+    /// The thread whose turn ended, whatever the way: an artifact it announced and never
+    /// finished says so (artifacts/).
+    ended_thread: Option<String>,
 }
 
 struct RemoteDispatch {
@@ -177,6 +180,14 @@ impl DispatchExecutor for RemoteDispatch {
             ),
             closes_run: match &envelope.command {
                 OrchestrationCommand::CancelRun { thread_id, .. }
+                | OrchestrationCommand::ProviderTurnFailed { thread_id, .. } => {
+                    Some(thread_id.clone())
+                }
+                _ => None,
+            },
+            ended_thread: match &envelope.command {
+                OrchestrationCommand::ProviderTurnCompleted { thread_id, .. }
+                | OrchestrationCommand::CancelRun { thread_id, .. }
                 | OrchestrationCommand::ProviderTurnFailed { thread_id, .. } => {
                     Some(thread_id.clone())
                 }
@@ -274,6 +285,9 @@ impl DispatchExecutor for RemoteDispatch {
         }
         if let Some(thread_id) = &notes.closes_run {
             boot_recovery::close_rows_of_ended_run(&rt, thread_id);
+        }
+        if let Some(thread_id) = &notes.ended_thread {
+            artifacts::settle_thread(&rt, thread_id);
         }
         match notes.title_hook {
             TitleHook::FirstMessage(id, text) => thread_titles::spawn_auto_title(&rt, id, text),

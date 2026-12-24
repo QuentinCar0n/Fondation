@@ -103,8 +103,12 @@ pub fn bind_caller(tool: &str, mut args: Value) -> Value {
         obj.insert("sender_thread_id".into(), Value::String(thread.clone()));
         if tool == "delegate_task" {
             obj.insert("parent_thread_id".into(), Value::String(thread));
-        } else if matches!(tool, "request_secret" | "preview_open") {
+        } else if matches!(
+            tool,
+            "request_secret" | "preview_open" | "html_render" | "html_read"
+        ) {
             // The approvals of saved secrets belong to that chat's project, bot or automation.
+            // A page is shown in the chat that made it, never in another one.
             obj.remove("threadId");
             obj.insert("thread_id".into(), Value::String(thread));
         }

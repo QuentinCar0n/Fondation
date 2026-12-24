@@ -113,7 +113,7 @@ Indépendants des permissions :
 | `environment` | `fondation_environment_links`, `fondation_environment_link`, `fondation_mcp_server_update`, gestion des machines liées |
 | `preview` & `previewControls` | Navigateur partagé (`preview_status`, `preview_open`, `preview_snapshot`, `preview_evaluate`, capture/actions) |
 | `device` | Simulateur iOS / Émulateur Android (`device_list`, `device_open`, `device_screenshot`) |
-| `html` | Visuels & graphiques inline (`html_preview`, `html_render`) |
+| `html` | Visuels & graphiques inline (`html_preview`, `html_render`, `html_read`) |
 | `workflow` | Lancement, suivi et contrôle de workflows déclaratifs |
 | `message` | Communication et notifications structurées / `request_secret` / `schedule_task` |
 | `attachment` | Accès sécurisé aux pièces jointes hors workspace |

@@ -1,6 +1,6 @@
 {
   "normal_thread_defaults": {
-    "notes": 4,
+    "notes": 5,
     "primary_mcp": true,
     "servers": [
       "fondation-browser",

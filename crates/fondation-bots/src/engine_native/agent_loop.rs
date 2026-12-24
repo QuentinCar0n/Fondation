@@ -527,7 +527,7 @@ impl Run<'_, '_> {
             Routed::Proactive { tool, args } | Routed::LocalData { tool, args } => {
                 computer_row(self.turn, tool, args)
             }
-            Routed::Invalid(_) | Routed::Team { .. } => return,
+            Routed::Invalid(_) | Routed::Team { .. } | Routed::Visual { .. } => return,
         };
         set_status(&mut row, RowStatus::Stopped, None, None);
         self.emit(&row).await;
@@ -558,6 +558,20 @@ impl Run<'_, '_> {
             Routed::WriteFile { path, content } => self.write(&path, &content).await,
             Routed::Proactive { tool, args } => self.proactive(&tool, &args).await,
             Routed::LocalData { tool, args } => self.local_data(&tool, &args).await,
+            Routed::Visual { tool, args } => self.visual(&tool, args).await,
+        }
+    }
+
+    /// A page or a file shown in the chat: the card it makes is its row. A webhook turn gets
+    /// none, as it gets no Fondation tool with a provider engine (Ruling I10).
+    async fn visual(&self, tool: &str, mut args: Value) -> CallResult {
+        if self.cfg.origin == InboxOrigin::Webhook {
+            return CallResult::error(format!("{tool}: not available in a webhook turn"));
+        }
+        self.turn.redactor.redact_json(&mut args);
+        match self.deps.gate.visual(self.turn, tool, args).await {
+            Ok(text) => CallResult::ok(bounded(&text, &self.turn.redactor)),
+            Err(text) => CallResult::error(bounded(&text, &self.turn.redactor)),
         }
     }
 

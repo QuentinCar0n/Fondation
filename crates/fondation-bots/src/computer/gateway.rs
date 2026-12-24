@@ -22,7 +22,7 @@ use crate::approvals::{CardAnswer, PendingCard};
 use crate::computer::tools::computer_tool_specs;
 use crate::computer::{HelperError, HelperRequest, HelperResponse, InspectResult, inspect_in};
 use crate::engine_native::gate::{
-    ActionGrant, GateOutcome, NativeJournal, NativeTurnRef, ToolGate,
+    ActionGrant, GateOutcome, NativeJournal, NativeTurnRef, ToolGate, split_result,
 };
 use crate::engine_native::redact::Redactor;
 use crate::host::{BotEvent, CardRequest};
@@ -300,13 +300,10 @@ impl ToolGate for SupervisorToolGate {
     }
 
     fn proactive(&self, turn: &NativeTurnRef, tool: &str, args: &Value) -> Result<String, String> {
-        let Some(rt) = self.rt() else {
-            return Err(HELPER_UNAVAILABLE_TEXT.into());
-        };
-        match crate::proactive::tools::call_text(rt, &turn.bot, tool, args) {
-            (text, false) => Ok(text),
-            (text, true) => Err(text),
-        }
+        let rt = self.rt().ok_or(HELPER_UNAVAILABLE_TEXT)?;
+        split_result(crate::proactive::tools::call_text(
+            rt, &turn.bot, tool, args,
+        ))
     }
 
     async fn local_data(
@@ -315,13 +312,13 @@ impl ToolGate for SupervisorToolGate {
         tool: &str,
         args: &Value,
     ) -> Result<String, String> {
-        let Some(rt) = self.rt() else {
-            return Err(HELPER_UNAVAILABLE_TEXT.into());
-        };
-        match crate::local_data::call_text(rt, &turn.bot, tool, args).await {
-            (text, false) => Ok(text),
-            (text, true) => Err(text),
-        }
+        let rt = self.rt().ok_or(HELPER_UNAVAILABLE_TEXT)?;
+        split_result(crate::local_data::call_text(rt, &turn.bot, tool, args).await)
+    }
+
+    async fn visual(&self, turn: &NativeTurnRef, tool: &str, v: Value) -> Result<String, String> {
+        let rt = self.rt().ok_or(HELPER_UNAVAILABLE_TEXT)?;
+        rt.host.show(&turn.thread_id, tool, v).await
     }
 
     fn current_bot(&self, turn: &NativeTurnRef) -> Option<Bot> {

@@ -540,6 +540,15 @@ impl BotHost for RuntimeBotHost {
         }
     }
 
+    fn show(
+        &self,
+        thread_id: &str,
+        tool: &str,
+        args: serde_json::Value,
+    ) -> fondation_bots::host::ShowFuture {
+        crate::artifacts::show_for_bot(self.rt(), thread_id, tool, args)
+    }
+
     fn publish(&self, ev: BotEvent) {
         let Ok(rt) = self.rt() else { return };
         // A stop, a pause and a removal end what the bot left behind (C-1): its scheduled

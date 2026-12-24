@@ -1,6 +1,9 @@
 //! The seam between bots and the rest of the daemon (threads, turns, cards, events).
 
 use std::path::Path;
+use std::pin::Pin;
+
+use serde_json::Value;
 
 use crate::approvals::CardAnswer;
 use crate::inbox::InboxOrigin;
@@ -94,4 +97,12 @@ pub trait BotHost: Send + Sync {
     fn open_card(&self, card: &CardRequest) -> Result<(), String>;
     fn close_card(&self, thread_id: &str, request_id: &str, answer: CardAnswer);
     fn publish(&self, ev: BotEvent);
+    /// `html_render` in a home thread: the tool's JSON answer, `Err` for an
+    /// error. The default (a host without a timeline) refuses.
+    fn show(&self, _thread_id: &str, tool: &str, _args: Value) -> ShowFuture {
+        let text = format!("{tool}: not available");
+        Box::pin(std::future::ready(Err(text)))
+    }
 }
+
+pub type ShowFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Send>>;

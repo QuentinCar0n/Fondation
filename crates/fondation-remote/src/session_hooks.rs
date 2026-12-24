@@ -2,7 +2,8 @@
 //! `Hooks::session_mcp` and never names a feature.
 //!
 //! Registered once per runtime, in the order agents always saw the servers: browser, devices,
-//! (the bot's servers), device connectors, OnePass, memory, widgets, health. The bots
+//! (the bot's servers), device connectors, OnePass, memory, widgets, health, mail, then the
+//! rules of what an agent shows in the chat (a note, no server) and the coordinator. The bots
 //! decorator gives a bot home thread its own primary endpoint and its servers after the
 //! devices; a webhook turn of a bot gets the bot's servers alone, with no primary endpoint
 //! (Ruling I10).
@@ -28,6 +29,7 @@ enum Kind {
     Widgets,
     Health,
     Mail,
+    Visuals,
     Agents,
 }
 
@@ -47,6 +49,7 @@ impl SessionMcpProvider for Provider {
             Kind::Widgets => "widgets",
             Kind::Health => "health",
             Kind::Mail => "apple-mail",
+            Kind::Visuals => "visuals",
             Kind::Agents => "agents",
         }
     }
@@ -86,6 +89,12 @@ impl SessionMcpProvider for Provider {
             ),
             // Only while the Apple Mail connector is on.
             Kind::Mail => apple_mail::session_for(&rt, ctx.http_port, thread_id),
+            // #32: the same short design rules for every provider. The native bots engine, which
+            // has no session, puts them in its system prompt.
+            Kind::Visuals => SessionMcp {
+                servers: Vec::new(),
+                notes: vec![fondation_mcp::visual_tools::DESIGN_RULES.into()],
+            },
             // A coordinator chat (#12): `fondation-agents` and the coordinator note.
             Kind::Agents => coordinator_mcp::session_for(&rt, ctx),
         }
@@ -126,6 +135,7 @@ pub(crate) fn install(rt: &Arc<FondationRuntime>, hooks: &mut Hooks) {
         Kind::Widgets,
         Kind::Health,
         Kind::Mail,
+        Kind::Visuals,
         Kind::Agents,
     ] {
         hooks.add_provider(Arc::new(Provider {

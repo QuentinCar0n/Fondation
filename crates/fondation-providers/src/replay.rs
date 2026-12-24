@@ -838,6 +838,7 @@ impl ProviderAdapter for ReplayAdapter {
                     // `/html broken`: a render with no document.
                     html: if lower.contains("/html broken") { String::new() } else { "<div style='font-family:-apple-system;padding:12px;color:#ECEBE8;background:#171715;border-radius:10px'><strong>Cold start:</strong> 29.9 ms · <strong>RSS:</strong> 10.9 MiB</div>".into() },
                     height_px: 72,
+                    artifact: None,
                 },
             })).await;
         }

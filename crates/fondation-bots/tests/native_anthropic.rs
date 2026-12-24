@@ -80,7 +80,8 @@ async fn sends_documented_request_shape() {
             "mail_list",
             "mail_read",
             "calendar_events",
-            "reminders_list"
+            "reminders_list",
+            "html_render"
         ]
     );
     assert!(tools[1]["input_schema"].is_object() && tools[1]["description"].is_string());

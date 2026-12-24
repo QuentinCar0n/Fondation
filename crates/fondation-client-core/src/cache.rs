@@ -383,6 +383,18 @@ impl Cache {
         });
     }
 
+    /// How much the shells and the pages take, in bytes. 0 when the file cannot be read.
+    pub fn bytes(&self) -> u64 {
+        lock(&self.conn)
+            .query_row(
+                "SELECT (SELECT COALESCE(SUM(LENGTH(CAST(json AS BLOB))), 0) FROM shell)
+                      + (SELECT COALESCE(SUM(LENGTH(CAST(json AS BLOB))), 0) FROM thread_page)",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_or(0, |n| n.max(0) as u64)
+    }
+
     /// The shell of `env`, or the most recently saved one when `env` is `None`. Returns the
     /// environment key and the save time with it. An unreadable row is removed.
     pub fn load_shell(&self, env: Option<&str>) -> Option<(String, ShellView, i64)> {
@@ -706,6 +718,20 @@ mod tests {
             last.load_shell(Some("e")).unwrap().1.environment_name,
             "499"
         );
+    }
+
+    #[test]
+    fn the_copies_of_every_machine_can_be_measured_and_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache::open(dir.path()).unwrap();
+        cache.put_shell("e", shell("one"), 1);
+        cache.put_page("connect:x", "t1", vec![item(1)]);
+        wait_until(|| cache.writes.load(SeqCst) == 2);
+        assert!(cache.bytes() > 20);
+        cache.delete_env_prefix("");
+        wait_until(|| cache.writes.load(SeqCst) == 3);
+        assert_eq!(cache.bytes(), 0);
+        assert!(cache.load_shell(None).is_none());
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use fondation_client_core::{
     ClientError, ClientEvent, ClientObserver, ConnectionState, FondationClient, LogLevel, Logger,
-    PairOutcome, SecureStore,
+    PairOutcome, RequestMethod, RequestOptions, SecureStore,
 };
 use serde_json::{Value, json};
 
@@ -711,4 +711,54 @@ async fn revoked_deletes_the_cache_and_forgets_the_environment() {
     // The next start does not show the revoked environment.
     let (c2, _, _) = client_with(data.path(), store);
     assert!(c2.shell().is_none());
+}
+
+/// A setting written on every computer: the call goes to the other machine with its own token, and
+/// the client stays where it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_reaches_a_paired_machine_that_is_not_attached() {
+    let app = axum::Router::new().fallback(
+        |m: axum::http::Method, u: axum::http::Uri, h: axum::http::HeaderMap, b: String| async move {
+            let token = h["authorization"].to_str().unwrap().to_string();
+            if token != "Bearer other-token" {
+                return (axum::http::StatusCode::UNAUTHORIZED, String::new());
+            }
+            (axum::http::StatusCode::OK, json!(format!("{m} {u} {b}")).to_string())
+        },
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = axum::serve(l, app).await;
+    });
+    let d = tempfile::tempdir().unwrap();
+    let store = Arc::new(MemStore::default());
+    let list = json!([{"environment_id": "other", "endpoint": url}]);
+    store.set("paired_machines".into(), list.to_string());
+    store.set("client_token:other".into(), "other-token".into());
+    let (c, store, events) = client_with(d.path(), store);
+    let put = |endpoint: &str| {
+        c.request_paired_machine(
+            endpoint.into(),
+            RequestMethod::Put,
+            "/api/kv/settings.autoSettleMerged".into(),
+            vec![],
+            Some("false".into()),
+            RequestOptions::default(),
+        )
+    };
+    let answer = put(&format!("{url}/")).await.unwrap();
+    let said: String = serde_json::from_str(&answer.body_json.unwrap()).unwrap();
+    assert_eq!(said, "PUT /api/kv/settings.autoSettleMerged false");
+    // A place this device is not paired with gets nothing, not even the call.
+    assert!(matches!(
+        put("http://127.0.0.1:1").await,
+        Err(ClientError::InvalidState { .. })
+    ));
+    // A token refused there is an error of the call, the client and the pairing stay as they are.
+    store.set("client_token:other".into(), "old".into());
+    assert!(put(&url).await.is_err());
+    assert_eq!(c.connection_state(), ConnectionState::Offline);
+    assert_eq!(c.paired_machines().len(), 1);
+    assert!(events.0.lock().unwrap().is_empty());
 }

@@ -7,8 +7,11 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::client::{FondationClient, normalize};
+use crate::error::{ClientError, error_from_bytes};
 use crate::pairing::{CURRENT_ENDPOINT_KEY, CURRENT_ENV_KEY, token_key};
 use crate::platform::SecureStore;
+use crate::request::{JsonCall, JsonResponse, QueryItem, RequestMethod, RequestOptions};
+use crate::transport::{Credential, HttpTransport};
 
 const PAIRED_KEY: &str = "paired_machines";
 
@@ -128,6 +131,55 @@ impl FondationClient {
     /// The machines this device can attach to without a new pairing. Reads the secure store.
     pub fn paired_machines(&self) -> Vec<PairedMachine> {
         paired(&*self.platform.secure_store)
+    }
+
+    /// The call of [`FondationClient::request`] on a machine this device is paired with, the
+    /// attached one or not: a setting written on every computer. It changes nothing of the
+    /// client: a refusal (`Unauthorized`, `Revoked`) leaves the pairing there, the next attach
+    /// says it. `InvalidState`: this device is not paired at `endpoint`, nothing is sent. Not for
+    /// a machine reached through Fondation Connect only.
+    pub async fn request_paired_machine(
+        &self,
+        endpoint: String,
+        method: RequestMethod,
+        path: String,
+        query: Vec<QueryItem>,
+        body_json: Option<String>,
+        options: RequestOptions,
+    ) -> Result<JsonResponse, ClientError> {
+        let call = JsonCall::new(method, path, query, body_json, options)?;
+        let store = &*self.platform.secure_store;
+        let known = paired(store)
+            .into_iter()
+            .find(|m| same_place(&m.endpoint, &endpoint));
+        let Some((machine, token)) = known.and_then(|m| {
+            let token = store.get(token_key(&m.environment_id))?;
+            Some((m, token))
+        }) else {
+            return Err(ClientError::invalid_state("not paired with this machine"));
+        };
+        let credential = Some(Credential::ClientToken(token));
+        let transport = HttpTransport::new(&machine.endpoint, credential)?;
+        self.run(async move {
+            let resp = transport
+                .execute(|http, base| call.build(http, base))
+                .await?;
+            call.read(resp, error_from_bytes).await
+        })
+        .await
+    }
+
+    /// Size of the offline copies (the last lists and threads of every machine), in bytes.
+    pub fn offline_copies_bytes(&self) -> u64 {
+        self.cache.as_ref().map_or(0, |c| c.bytes())
+    }
+
+    /// Removes the offline copies of every machine. What is on screen stays, and is copied again
+    /// as it changes.
+    pub fn clear_offline_copies(&self) {
+        if let Some(cache) = &self.cache {
+            cache.delete_env_prefix("");
+        }
     }
 
     /// Makes a paired machine the current one, for `attach(endpoint, null)` and the next launch.

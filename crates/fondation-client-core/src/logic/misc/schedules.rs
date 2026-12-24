@@ -72,6 +72,18 @@ fn last_error(a: &Answer) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// What the alert says of a call of the app on a task; none when it worked. Status 0: no answer.
+#[uniffi::export]
+pub fn schedule_failure_text(status: u16, body: String) -> Option<String> {
+    failure(&Answer { status, body })
+}
+
+/// The error of the last run, from the answer of `/api/kv/schedule.<id>.last_error`.
+#[uniffi::export]
+pub fn schedule_last_error_text(status: u16, body: String) -> Option<String> {
+    last_error(&Answer { status, body })
+}
+
 async fn send(
     client: &Arc<FondationClient>,
     method: &'static str,

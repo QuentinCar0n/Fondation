@@ -4,12 +4,14 @@
 
 mod figures;
 mod limits;
+mod phone;
 mod prices;
 mod report;
 
 pub(crate) use figures::capitalized;
 pub use figures::*;
 pub use limits::*;
+pub use phone::*;
 pub use prices::*;
 pub use report::*;
 

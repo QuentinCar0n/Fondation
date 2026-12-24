@@ -103,6 +103,25 @@ pub fn help_topics() -> Vec<HelpTopic> {
         .collect()
 }
 
+/// The same topics on a phone that is not an iPhone. "iPhone and iPad" stays: it is a button of
+/// the Mac app.
+#[uniffi::export]
+pub fn help_topics_for_phone() -> Vec<HelpTopic> {
+    const BUTTON: &str = "iPhone and iPad";
+    let word = |s: &str| {
+        s.split(BUTTON)
+            .map(|part| part.replace("iPhone", "phone"))
+            .collect::<Vec<_>>()
+            .join(BUTTON)
+    };
+    let mut topics = help_topics();
+    for t in &mut topics {
+        t.title = word(&t.title);
+        t.paragraphs = t.paragraphs.iter().map(|p| word(p)).collect();
+    }
+    topics
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,5 +144,18 @@ mod tests {
         assert!(topics.iter().all(|t| !t.paragraphs.is_empty()));
         // The site is not there yet: no dead link.
         assert!(topics.iter().all(|t| t.online_url.is_none()));
+    }
+
+    #[test]
+    fn another_phone_is_not_called_an_iphone() {
+        let topics = help_topics_for_phone();
+        assert_eq!(topics[1].title, "Pair your phone");
+        assert_eq!(
+            topics[1].paragraphs[0],
+            "Your phone talks to your Mac. Nothing runs on the phone itself."
+        );
+        assert!(topics[1].paragraphs[1].contains("**iPhone and iPad**"));
+        let all: String = topics.iter().flat_map(|t| t.paragraphs.clone()).collect();
+        assert_eq!(all.matches("iPhone").count(), 1);
     }
 }

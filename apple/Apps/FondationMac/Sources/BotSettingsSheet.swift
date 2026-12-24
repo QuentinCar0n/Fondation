@@ -73,6 +73,7 @@ struct BotSettingsSheet: View {
     @State private var rootHeight: CGFloat = 560
     @FocusState private var naming: Bool
     @State private var renaming = false
+    @State private var infoNotes = PageInfoNotes()
     @Environment(\.colorScheme) private var scheme
 
     static let maxHeight: CGFloat = 720
@@ -95,6 +96,7 @@ struct BotSettingsSheet: View {
                         .frame(maxWidth: .infinity, minHeight: 160)
                 }
             }
+            .pageInfoHost(infoNotes)
             .frame(maxWidth: .infinity, maxHeight: path.isEmpty ? nil : .infinity, alignment: .top)
         }
         .frame(width: 560, height: path.isEmpty ? min(rootHeight + 49, Self.maxHeight) : Self.maxHeight)
@@ -158,6 +160,7 @@ struct BotSettingsSheet: View {
                     .accessibilityLabel("Back")
                 }
                 Spacer()
+                PageInfoNotesButton(pageTitle: path.last?.title ?? "Settings", notes: infoNotes)
                 Button("Done") { close() }
                     .buttonStyle(BotCapsuleButtonStyle(prominent: true))
                     .accessibilityIdentifier("fd.bot.settings.done")

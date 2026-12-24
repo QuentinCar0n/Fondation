@@ -2300,7 +2300,7 @@ struct UsagePage: View {
                         if !r.byProject.isEmpty && provider == "all" { projectsTable(r) }
                         if let threads = r.byThread?.filter({ $0.totalTokens > 0 || $0.costUsd > 0 }), !threads.isEmpty, provider == "all" { threadsTable(threads) }
                         if let s = r.agentScan {
-                            Text("Scanned \(s.filesScanned) log files (\(ByteCountFormatter.string(fromByteCount: Int64(s.bytesScanned), countStyle: .file))), \(s.filesCached) from cache. Costs are estimates from public list prices.")
+                            Text("\(s.filesScanned) log files (\(ByteCountFormatter.string(fromByteCount: Int64(s.bytesScanned), countStyle: .file))), \(s.filesCached) from cache. Costs are estimates from list prices.")
                                 .textFont(12).foregroundStyle(AU.muted(scheme))
                         }
                         if days == 1 {
@@ -3488,7 +3488,7 @@ struct WorkflowsPage: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(AU.hairline(scheme)))
                     .accessibilityLabel("Workflow definition")
                 if let dir = list?.dir {
-                    Text("Every file in \(dir) defines workflows. A change to one is picked up without a restart.")
+                    Text("Files in \(dir). Changes apply without a restart.")
                         .textFont(11).foregroundStyle(AU.muted(scheme)).textSelection(.enabled)
                 }
             }

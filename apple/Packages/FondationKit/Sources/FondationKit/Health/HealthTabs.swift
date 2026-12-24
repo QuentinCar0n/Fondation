@@ -104,8 +104,6 @@ struct HealthAccountsTab: View {
             HealthCard(title: "Sources", symbol: "antenna.radiowaves.left.and.right", hue: .teal) {
                 HStack(spacing: 12) {
                     Image(systemName: "heart.fill").textFont(.style(.body, weight: .semibold)).foregroundStyle(DataHue.red.ink(scheme))
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(DataHue.red.wash(scheme)))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Apple Health\(model.snapshot.device.map { " on \($0)" } ?? "")").textFont(.style(.subheadline, weight: .medium))

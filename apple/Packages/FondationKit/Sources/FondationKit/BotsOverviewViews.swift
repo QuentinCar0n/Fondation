@@ -213,6 +213,7 @@ public struct BotsCreateButton: View {
             Label("Create a bot", systemImage: "plus")
                 .textFont(.style(.body, weight: .semibold))
                 .foregroundStyle(FStyle.onAccent(scheme))
+                .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(Capsule().fill(FStyle.accent(scheme)))
                 .contentShape(Capsule())

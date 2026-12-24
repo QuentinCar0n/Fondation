@@ -157,7 +157,8 @@ struct MobileHostActionsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if !store.isConnected {
-                        MSNote("\(store.environmentLabel) is not answering. If the Mac is awake, relaunching Fondation or its service often brings it back.")
+                        MSNote("\(store.environmentLabel) is not answering.")
+                            .pageInfoNote("", "If the Mac is awake, relaunching Fondation or its service often brings it back.")
                     }
                     MobileHostControlSection(store: store)
                 }
@@ -165,6 +166,7 @@ struct MobileHostActionsSheet: View {
                 .padding(.top, 12)
                 .padding(.bottom, 24)
             }
+            .msPageInfo()
             .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle(store.environmentLabel)
             .navigationBarTitleDisplayMode(.inline)

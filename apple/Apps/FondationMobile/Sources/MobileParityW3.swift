@@ -92,11 +92,11 @@ struct MobilePRAppAccessNotice: View {
             if notCovered, let s = status, let install = s.installUrl.flatMap(URL.init(string:)) {
                 let owner = repository.split(separator: "/").first.map(String.init) ?? repository
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(s.appName) isn't installed on \(owner), so requests here use your own GitHub login and its lower rate limit.")
+                    Text("Requests here use your own GitHub login, with a lower rate limit.")
                         .textFont(14).foregroundStyle(MStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     Button { openURL(install) } label: {
-                        Text("Install on \(owner)").textFont(14, weight: .bold).foregroundStyle(MStyle.fg)
+                        Text("Install \(s.appName) on \(owner)").textFont(14, weight: .bold).foregroundStyle(MStyle.fg)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(.isLink)

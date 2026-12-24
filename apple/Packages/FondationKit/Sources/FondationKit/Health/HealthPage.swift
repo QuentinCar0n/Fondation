@@ -98,12 +98,17 @@ public struct HealthPage: View {
                 .frame(maxWidth: .infinity)
             } else if !model.snapshot.enabled {
                 HealthOptInView(model: model, platform: platform, still: still != nil)
+                    // The Mac shows no header here; the iPhone has the button in its navigation bar.
+                    .overlay(alignment: .topTrailing) {
+                        if !phoneNav { PageInfoNotesButton(pageTitle: "Health", notes: infoNotes).padding(16) }
+                    }
             } else if let m = detail, !phoneNav {
                 metricDetail(m, showsHeader: true)
             } else {
                 main
             }
         }
+        .pageInfoHost(infoNotes)
         .background(DataSurface.page(scheme).ignoresSafeArea())
         .environment(\.dataStill, still != nil)
         .modifier(HealthNavChrome(active: phoneNav, title: "Health",
@@ -177,7 +182,6 @@ public struct HealthPage: View {
                 .frame(maxWidth: .infinity)
             }
             .refreshable { await model.syncNow(); await model.load(nil) }
-            .pageInfoHost(infoNotes)
         }
     }
 

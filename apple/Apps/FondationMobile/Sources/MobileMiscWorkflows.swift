@@ -220,7 +220,7 @@ struct MobileWorkflowsScreen: View {
                     }
                 } else if runs.isEmpty {
                     if loaded {
-                        empty("No workflow runs yet", "A workflow ties agents, code, schedules and questions to you into one run that survives restarts. Write one on your computer, under Workflows, then Definitions.")
+                        empty("No workflow runs yet", "Write one on your computer, under Workflows, then Definitions.")
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 120)
                     }
@@ -267,6 +267,8 @@ struct MobileWorkflowsScreen: View {
             .padding(.bottom, 96)
         }
         .background(MStyle.screen)
+        .pageInfoNote("", "A workflow ties agents, code, schedules and questions to you into one run that survives restarts. Write one on your computer, under Workflows, then Definitions.")
+        .msPageInfo()
         .navigationTitle("Workflows")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: MobileWorkflowRoute.self) { r in

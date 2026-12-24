@@ -19,6 +19,7 @@ struct HealthMetricDetail: View {
     @State private var span: HealthDetailRange
     @State private var selection: Date?
     @State private var showTable = false
+    @State private var infoNotes = PageInfoNotes()
     @Environment(\.colorScheme) private var scheme
 
     init(model: HealthModel, metric: HealthMetric, asking: Bool, still: HealthStill? = nil, showsHeader: Bool = true,
@@ -56,7 +57,6 @@ struct HealthMetricDetail: View {
                     if metric == .workouts { workoutTypes(all) }
                 }
                 askButton
-                aboutCard
                 if span != .day { dataCard(points) }
             }
             .padding(.horizontal, platform == .mac ? 28 : 16)
@@ -66,6 +66,15 @@ struct HealthMetricDetail: View {
         }
         .background(DataSurface.page(scheme).ignoresSafeArea())
         .onChange(of: span) { selection = nil }
+        .pageInfoNote("", metric.about)
+        .pageInfoHost(infoNotes)
+        #if os(iOS)
+        .toolbar {
+            if !showsHeader {
+                ToolbarItem(placement: .topBarTrailing) { PageInfoNotesButton(pageTitle: metric.title, notes: infoNotes) }
+            }
+        }
+        #endif
     }
 
     // MARK: Header and picker
@@ -95,6 +104,8 @@ struct HealthMetricDetail: View {
                     Text(metric.title).textFont(28, weight: .bold).foregroundStyle(DataSurface.primary(scheme))
                         .accessibilityAddTraits(.isHeader)
                 }
+                Spacer(minLength: 8)
+                PageInfoNotesButton(pageTitle: metric.title, notes: infoNotes)
             }
         }
     }
@@ -266,15 +277,6 @@ struct HealthMetricDetail: View {
                 Text("Allow \(metric.title) in Accounts to ask about it.")
                     .textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
             }
-        }
-    }
-
-    private var aboutCard: some View {
-        DataCard(title: "About \(metric.title)", symbol: "info.circle.fill", hue: metric.hue) {
-            Text(metric.about)
-                .textFont(DataType.body)
-                .foregroundStyle(DataSurface.primary(scheme))
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -82,16 +82,18 @@ struct WidgetsSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let baseURL: URL
     @State private var model = MacWidgetsModel()
+    @State private var infoNotes = PageInfoNotes()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Widgets").textFont(FStyle.heading(20, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text("Home Screen widgets for your iPhone and iPad. Ask any agent to make one, or add a template.")
+                    PageNote("Home Screen widgets for your iPhone and iPad. Ask any agent to make one, or add a template.")
                         .settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 Spacer()
+                PageInfoNotesButton(pageTitle: "Widgets", notes: infoNotes)
                 Menu("Add template") {
                     ForEach(model.templates, id: \.id) { t in
                         Button(t.name) { Task { await model.install(baseURL, t.id) } }
@@ -120,6 +122,7 @@ struct WidgetsSettingsSheet: View {
         .padding(20)
         .frame(width: 560)
         .frame(minHeight: 320, alignment: .top)
+        .pageInfoHost(infoNotes)
         .task { await model.load(baseURL) }
     }
 

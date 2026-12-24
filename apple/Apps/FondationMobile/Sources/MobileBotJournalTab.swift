@@ -230,7 +230,7 @@ struct MobileBotJournalTab: View {
                     .accessibilityHidden(true)
                 Text(turnFilter == nil ? "No actions yet" : "No actions in this turn")
                     .textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
-                Text("Each time \(bot.name) looks at or acts on the Mac, the action shows here with its decision and result.")
+                Text("Each time \(bot.name) looks at or acts on the Mac, the action shows here.")
                     .textFont(14).foregroundStyle(MStyle.muted)
                     .multilineTextAlignment(.center).frame(maxWidth: 320)
             }

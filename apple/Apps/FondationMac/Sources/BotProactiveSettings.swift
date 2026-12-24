@@ -209,7 +209,7 @@ struct BotUserFileEditor: View {
         SBlock {
             HStack(spacing: 6) {
                 Text("USER.md").textFont(13, weight: .semibold).foregroundStyle(SettingsColors.strong(scheme))
-                Text("About you: preferences, people, habits. Accepted suggestions from Today land in MEMORY.md.")
+                PageNote("USER.md", "About you: preferences, people, habits. Accepted suggestions from Today land in MEMORY.md.")
                     .textFont(12).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
             }
             if failed {

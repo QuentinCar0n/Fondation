@@ -3867,7 +3867,7 @@ public struct BrowserPreviewView: View {
             VStack(spacing: 8) {
                 Image(systemName: "globe").glyphFont(18).foregroundStyle(FStyle.textMuted(scheme))
                 Text("No preview yet").textFont(14, weight: .medium).foregroundStyle(FStyle.textStrong(scheme))
-                Text("Type a URL above, or run a dev script. Local servers this chat starts will show up here automatically.")
+                Text("Type a URL above. Local servers this chat starts show up here.")
                     .textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)

@@ -56,6 +56,14 @@ import UIKit
     }
     #endif
 
+    /// One value for the replies and your own messages, on the iPhone, the iPad and the Mac (#21).
+    @Test func messagesHaveMoreSpaceThanBefore() {
+        #expect(ReadingMetrics.lineSpacing == 0.5)
+        #expect(ReadingMetrics.timelineGap == 24)
+        // Two messages stay further apart than two lines of one message.
+        #expect(ReadingMetrics.timelineGap > ReadingMetrics.mobileMessage * ReadingMetrics.lineSpacing)
+    }
+
     @Test func sidebarTitlesTakeTwoLinesAtALargeTextSize() {
         var fonts = AppFonts()
         #expect(!fonts.wrapsListTitles)

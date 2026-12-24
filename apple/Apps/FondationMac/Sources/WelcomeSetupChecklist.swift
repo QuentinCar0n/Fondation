@@ -252,7 +252,7 @@ struct WelcomeSetupChecklist<AgentRows: View, FoundProjects: View>: View {
                 Text("Open Fondation on your iPhone or iPad, then scan this code.").textFont(.style(.body)).foregroundStyle(OnbColor.strong(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 if let p = store.pairingInfo {
-                    Text("Fingerprint \(p.fingerprint)").textFont(.style(.callout, design: .monospaced)).foregroundStyle(OnbColor.muted(scheme))
+                    Text("Fingerprint \(p.fingerprint)").textFont(.style(.callout).monospacedDigit()).foregroundStyle(OnbColor.muted(scheme))
                         .textSelection(.enabled)
                     OnbButton("Copy link", kind: .outline, size: .sm) {
                         NSPasteboard.general.clearContents()

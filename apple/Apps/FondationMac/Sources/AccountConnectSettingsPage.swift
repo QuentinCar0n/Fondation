@@ -183,7 +183,7 @@ struct AccountConnectSettingsPage: View {
             EmptyView()
         }
         if let pending = account.emailPendingAddress {
-            SRow("Check your e-mail", "We sent a sign-in link and an 8-digit code to \(pending). Open the link on this Mac or type the code.") {
+            SRow("Check your e-mail", "Open the link sent to \(pending), or type the code.", info: "We sent a sign-in link and an 8-digit code to \(pending). Open the link on this Mac or type the code.") {
                 HStack(spacing: 8) {
                     STextField(placeholder: "12345678", text: $code, width: 120, mono: true) { verify() }
                     SButton("Sign in", prominent: true) { verify() }
@@ -259,29 +259,32 @@ struct AccountConnectSettingsPage: View {
     }
 
     private var relayDetail: String {
-        let host = store.shell?.environment.name ?? "this Mac"
         switch connectState {
-        case .unreadable: return "Could not read Fondation Connect link state. On \(host), check Settings > Fondation Connect or run `fondationd connect status`."
+        case .unreadable: return "Could not read Fondation Connect link state."
         case .unlinked: return ""
         case .pending: return "Waiting for approval on one of your devices."
-        case .revoked: return "It's no longer on your Fondation Connect account. Turn Fondation Connect on to add it again."
-        case .outOfSync: return "Fondation Connect is out of sync: this environment and your account disagree, so other devices cannot reach it. Turn Fondation Connect on to repair it."
+        case .revoked: return "It's no longer on your Fondation Connect account."
+        case .outOfSync: return "Out of sync: other devices cannot reach this environment."
         case .off: return "Fondation Connect is off for this environment."
-        case .online: return "This environment is available to your other devices through Fondation Connect. Relay online"
+        case .online: return "Available to your other devices. Relay online"
         case .preparing: return "Preparing Fondation Connect…"
         case .unreachable:
-            return "Fondation Connect is on, but other devices cannot reach this environment"
-                + ((daemon["last_error"] as? String).map { ": \($0)." } ?? ".")
-                + " On \(host), check Settings > Fondation Connect or run `fondationd connect status`."
+            return "Other devices cannot reach this environment" + ((daemon["last_error"] as? String).map { ": \($0)." } ?? ".")
         }
     }
 
-    /// What the switch does in this state, for the page's info button.
+    /// What the switch does in this state and how to repair it, for the page's info button.
     private var relayInfo: String {
-        switch connectState {
+        let host = store.shell?.environment.name ?? "this Mac"
+        return switch connectState {
         case .unlinked: "Sign in to make this environment available to your other devices through Fondation Connect."
         case .off: "Fondation Connect is off for this environment. It stays on your Fondation Connect account and keeps its host space. Deregister it in Registered servers to free it."
-        default: ""
+        case .unreadable: "Could not read Fondation Connect link state. On \(host), check Settings > Fondation Connect or run `fondationd connect status`."
+        case .revoked: "It's no longer on your Fondation Connect account. Turn Fondation Connect on to add it again."
+        case .outOfSync: "Fondation Connect is out of sync: this environment and your account disagree, so other devices cannot reach it. Turn Fondation Connect on to repair it."
+        case .online: "This environment is available to your other devices through Fondation Connect."
+        case .unreachable: "Fondation Connect is on, but other devices cannot reach this environment. On \(host), check Settings > Fondation Connect or run `fondationd connect status`."
+        case .pending, .preparing: ""
         }
     }
 
@@ -661,7 +664,8 @@ struct MacAccountLinkSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Link a machine").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
-            Text("On the machine, run `fondationd connect link`, then type the code it shows. Link it only if the code matches.")
+            // The code is checked before the choice, so this line says it at that moment.
+            Text(candidate == nil ? "Type the code that `fondationd connect link` shows on the machine." : "Link it only if the code matches.")
                 .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             if let h = candidate {

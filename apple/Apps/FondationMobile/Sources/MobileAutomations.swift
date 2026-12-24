@@ -142,7 +142,7 @@ struct MobileAutomationsList: View {
                         Button("Try again") { Task { _ = await automations.load() } }
                     }
                 } else if automations.automations.isEmpty {
-                    Text("Let the night shift fix bugs: an automation picks labeled issues and fixes them while you sleep. Start from a template below.")
+                    Text("No automation yet. Start from a template below.")
                         .foregroundStyle(MStyle.muted)
                 }
                 ForEach(automations.automations) { a in
@@ -164,6 +164,8 @@ struct MobileAutomationsList: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(MStyle.screen.ignoresSafeArea())
+        .pageInfoNote("", "Let the night shift fix bugs: an automation picks labeled issues and fixes them while you sleep.")
+        .msPageInfo()
         .navigationTitle("Automations")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

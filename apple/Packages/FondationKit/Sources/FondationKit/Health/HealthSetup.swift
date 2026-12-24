@@ -64,7 +64,7 @@ struct HealthOptInView: View {
 
     private static let promiseList: [(symbol: String, hue: DataHue, title: String, text: String)] = [
         ("iphone.and.arrow.forward", .blue, "Stays on your devices",
-         "Your iPhone sends daily totals and averages to your own Mac over Fondation Connect. Raw samples stay on the phone. Nothing goes to any cloud."),
+         "Daily totals and averages go to your own Mac, never to a cloud. They travel over Fondation Connect, and raw samples stay on the phone."),
         ("lock.shield.fill", .accent, "You choose what agents read",
          "Agents only see the categories you allow below, through a read-only tool. Every read is listed in Accounts."),
         ("hand.raised.fill", .mint, "Read only, delete anytime",
@@ -87,10 +87,9 @@ struct HealthOptInView: View {
                         Text(p.title)
                             .textFont(.style(.subheadline, weight: .semibold))
                             .foregroundStyle(DataSurface.primary(scheme))
-                        Text(p.text)
+                        PageNote(p.title, p.text)
                             .textFont(.style(.footnote))
                             .foregroundStyle(DataSurface.secondary(scheme))
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                 }
@@ -179,12 +178,11 @@ struct HealthOptInView: View {
     private var footer: some View {
         VStack(spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
-                Text(platform == .phone
+                PageNote("After you turn it on", platform == .phone
                      ? "Next, iOS asks which Apple Health types Fondation may read. You can change that later in Settings, Health, Data Access."
                      : "Then open Fondation on your iPhone, go to Health and connect Apple Health. The Mac has no Health data of its own.")
                     .textFont(.style(.footnote))
                     .foregroundStyle(DataSurface.secondary(scheme))
-                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
 

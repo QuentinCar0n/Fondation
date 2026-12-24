@@ -25,6 +25,9 @@ public sealed class LaunchMemory
         Restore();
     }
 
+    /// <summary>The thread of a run that ended badly is about to open.</summary>
+    public event Action<string>? Restoring;
+
     /// <summary>The app ends as the user asked.</summary>
     public void End() => Try(() => Rust.LaunchEndCleanly(prefs.State, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0));
 
@@ -41,6 +44,7 @@ public sealed class LaunchMemory
         place = null;
         if (shell.HasThread || !Rust.LaunchCanRestore(p, url.GetLeftPart(UriPartial.Authority), [.. known.Threads.Select(t => t.Id)])) return;
         log("the last run did not end well: its thread opens again");
+        Restoring?.Invoke(p.threadId);
         shell.Open(p.threadId);
     }
 

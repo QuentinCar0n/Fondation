@@ -14,6 +14,9 @@ internal static class MarkdownArea
         app.Overlay(new(MediaViewer.Id, OverlayFrame.Dialog, (s, ask) => new MediaViewer(s, (MediaViewer.Ask)ask!)));
         app.Overlay(new(HtmlBlock.FullScreen, OverlayFrame.Sheet, (s, page) => HtmlBlock.Sheet(s, (HtmlBlock.Page)page!)));
         app.Overlay(new(McpAppFrame.FullScreen, OverlayFrame.Sheet, (_, frame) => (UIElement)frame!));
+#if DEBUG
+        if (Pages.DocumentsPage.Folder is not null) app.Page(new("gallery", "Documents", (s, _) => new Pages.DocumentsPage(s)));
+#endif
         app.Services.Prefs.Changed += key => { if (MarkdownView.Settings.Contains(key)) app.Services.Post(MarkdownView.Forget); };
     }
 }

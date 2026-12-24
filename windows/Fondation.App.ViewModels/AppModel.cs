@@ -58,6 +58,7 @@ public class AppModel
         Launch = new LaunchMemory(this);
         ShellCommands.Register(this);
         Conversation = new ConversationModel(this);
+        Conversation.Place = new ReadingPlace(this);
         Facts.Changed += Banners.Refresh;
         Shell.ThreadChanged += (_, _) => Banners.Refresh();
         core.Event += e =>

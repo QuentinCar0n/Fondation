@@ -66,6 +66,8 @@ public sealed class ConversationModel
         Agents = new AgentsViewModel(app);
         Head = new ThreadHeadModel(app);
         app.Facts.Changed += Follow;
+        // Deleted elsewhere: back to the list.
+        Page.Gone += id => { if (app.Shell.ThreadId == id) app.Shell.StartDraft(); };
         app.Shell.ThreadChanged += (_, _) => Follow();
         Follow();
     }
@@ -77,6 +79,9 @@ public sealed class ConversationModel
     public McpSignIn Mcp { get; }
     public FindViewModel Find { get; }
     public ProviderWatch Providers { get; }
+
+    /// <summary>Where the reader was, for a thread that opens again after a crash.</summary>
+    public ReadingPlace? Place { get; internal set; }
 
     /// <summary>The command that renames the open thread in its title.</summary>
     public const string RenameCommand = "thread.rename";

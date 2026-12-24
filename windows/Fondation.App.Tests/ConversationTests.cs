@@ -269,6 +269,79 @@ public sealed class ConversationTests : IDisposable
         Assert.Equal("t2", app.Model.Shell.ThreadId);
     }
 
+    [Fact]
+    public async Task After_a_crash_the_reader_finds_the_same_row()
+    {
+        using var temp = new TempFolder();
+        Give("idle", Item("u1", 1, "user_message", "one"), Item("u2", 2, "user_message", "two"));
+        var page = Open();
+        var jumps = new List<string>();
+        page.JumpAsked += (id, _, _) => jumps.Add(id);
+        app.Model.Conversation.Place!.Note(page.Rows[1], 12, false);
+        // Nothing is asked for in a run that did not begin after a crash.
+        await app.Model.Conversation.Place.RestoreAsync("t1");
+        Assert.Empty(jumps);
+        for (var i = 0; i < 40 && !app.Prefs.Text("fondation.threadScroll").Contains("u2"); i++) await Task.Delay(50);
+        Assert.Contains("u2", app.Prefs.Text("fondation.threadScroll"));
+    }
+
+    [Fact]
+    public void The_column_leaves_room_for_the_details()
+    {
+        Assert.Equal((432, 736), ColumnWidths.Of(1600, "comfortable"));
+        Assert.Equal((24, 552), ColumnWidths.Of(600, "wide"));
+        Assert.Equal((48, 1504), ColumnWidths.Of(1600, "full"));
+        // Clear of a card 280 wide, 12 from the edge and 32 away.
+        var (left, width) = ColumnWidths.Of(1200, "comfortable", card: true);
+        Assert.Equal((1200 - width) / 2, left);
+        Assert.True(left + width <= 1200 - 12 - 280 - 32);
+        Assert.True(ColumnWidths.Of(900, "comfortable", card: true) is { Left: 48, Width: 480 or 528 });
+    }
+
+    [Fact]
+    public async Task A_server_is_muted_turned_off_or_signed_in()
+    {
+        var mcp = app.Model.Conversation.Mcp;
+        Assert.Equal(McpNoticeState.Asks, mcp.Of("linear", null).state);
+        app.Core.Routes["GET /api/mcp-servers"] = _ => new(200, """[{"name":"linear","enabled":true,"url":"https://x"}]""");
+        app.Core.Routes["POST /api/mcp-servers"] = body => { Assert.Contains("\"enabled\":false", body); return new(200, "{}"); };
+        await mcp.TurnOffAsync("linear");
+        Assert.Equal(McpNoticeState.TurnedOff, mcp.Of("linear", null).state);
+        mcp.Mute("other");
+        Assert.Equal(McpNoticeState.Muted, mcp.Of("other", null).state);
+
+        app.Core.Routes["POST /api/mcp-oauth/sign-in/start"] = _ => new(200, """{"authorization_url":"https://auth.example/ok"}""");
+        app.Core.Routes["POST /api/mcp-oauth/sign-in/complete"] = body => body!.Contains("code=1") ? new(200, "{}") : new(400, """{"detail":"No code in that address."}""");
+        var sheet = new McpSignInSheet("jira");
+        await mcp.StartAsync(sheet);
+        Assert.Equal("https://auth.example/ok", sheet.View().pageUrl);
+        Assert.False(await mcp.FinishAsync(sheet, "jira", "http://localhost/none"));
+        Assert.Equal("No code in that address.", sheet.View().error);
+        Assert.True(await mcp.FinishAsync(sheet, "jira", "http://localhost/?code=1"));
+        Assert.Equal(McpNoticeState.SignedIn, mcp.Of("jira", null).state);
+    }
+
+    [Fact]
+    public async Task Images_are_read_once_from_the_host_and_kept()
+    {
+        using var temp = new TempFolder();
+        var media = new MediaStore(app.Core, app.Core, temp.File("media"));
+        app.Core.Routes["GET /api/media/meta?path=a.png&thread=t1"] = _ => new(200, """{"name":"a.png","width":640,"height":400,"bytes":3,"version":"7"}""");
+        var asked = 0;
+        var image = app.Core.Files;
+        image["/api/media?path=a.png&w=1024&v=7&thread=t1"] = (200, [1, 2, 3], "image/png");
+        var first = await media.LoadAsync("a.png", "t1", 840, _ => asked++);
+        Assert.Equal((640, 400), (first.Width, first.Height));
+        Assert.Equal([1, 2, 3], first.Data!);
+        image.Clear();
+        Assert.Same(first.Data, media.Known("a.png", "t1", 840)!.Data);
+        // Another run finds it on the disk, by its version.
+        Assert.Equal([1, 2, 3], (await new MediaStore(app.Core, app.Core, temp.File("media")).LoadAsync("a.png", "t1", 840)).Data!);
+        var gone = await media.LoadAsync("b.png", "t1", 840);
+        Assert.Equal("The image file is not on the host.", gone.Error!.message);
+        Assert.Equal([104, 105], (await media.LoadAsync("data:image/png;base64,aGk=", null)).Data!);
+    }
+
     [Theory]
     [InlineData("24h", "15:45")]
     [InlineData("12h", "3:45 PM")]

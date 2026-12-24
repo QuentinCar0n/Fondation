@@ -878,6 +878,76 @@ New thread in current project: Shift+click</value></data>
   <data name="Setup_Background" xml:space="preserve"><value>Background setup</value></data>
   <data name="Setup_BackgroundLabel" xml:space="preserve"><value>Background setup is still running: {name}. Show setup progress.</value></data>
   <data name="Setup_AScript" xml:space="preserve"><value>Setup script</value></data>
+  <data name="Doc_PreviousSheet" xml:space="preserve"><value>Previous sheet</value></data>
+  <data name="Doc_NextSheet" xml:space="preserve"><value>Next sheet</value></data>
+  <data name="Doc_Sheet" xml:space="preserve"><value>Sheet</value></data>
+  <data name="Doc_SheetNote" xml:space="preserve"><value>Cell values only. Charts, images, and formatting are not shown. Limited to 500 rows and 50 columns.</value></data>
+  <data name="Doc_SheetEmpty" xml:space="preserve"><value>This sheet is empty.</value></data>
+  <data name="Doc_SheetMore" xml:space="preserve"><value>This sheet has values beyond the previewed columns.</value></data>
+  <data name="Doc_SheetNamed" xml:space="preserve"><value>Sheet {name}</value></data>
+  <data name="Doc_NoSheets" xml:space="preserve"><value>This workbook has no sheets or too many sheets to preview.</value></data>
+  <data name="Doc_PreviousPage" xml:space="preserve"><value>Previous page</value></data>
+  <data name="Doc_NextPage" xml:space="preserve"><value>Next page</value></data>
+  <data name="Doc_FitWidth" xml:space="preserve"><value>Fit to width</value></data>
+  <data name="Doc_FitWidthPdf" xml:space="preserve"><value>Fit width</value></data>
+  <data name="Doc_NoWord" xml:space="preserve"><value>This Word document has no readable body.</value></data>
+  <data name="Doc_PreviousSlide" xml:space="preserve"><value>Previous slide</value></data>
+  <data name="Doc_NextSlide" xml:space="preserve"><value>Next slide</value></data>
+  <data name="Doc_HiddenSlide" xml:space="preserve"><value>Hidden slide</value></data>
+  <data name="Doc_SlideNamed" xml:space="preserve"><value>Slide {n}</value></data>
+  <data name="Doc_NoSlides" xml:space="preserve"><value>Could not render this Office document.</value></data>
+  <data name="Doc_PreviousChapter" xml:space="preserve"><value>Previous chapter</value></data>
+  <data name="Doc_NextChapter" xml:space="preserve"><value>Next chapter</value></data>
+  <data name="Doc_Chapter" xml:space="preserve"><value>Chapter</value></data>
+  <data name="Doc_Smaller" xml:space="preserve"><value>Decrease reading size</value></data>
+  <data name="Doc_Larger" xml:space="preserve"><value>Increase reading size</value></data>
+  <data name="Doc_UsualSize" xml:space="preserve"><value>Reset reading size</value></data>
+  <data name="Doc_NoEpub" xml:space="preserve"><value>This EPUB has no readable package.</value></data>
+  <data name="Doc_NoChapters" xml:space="preserve"><value>This EPUB has no readable chapters or image pages.</value></data>
+  <data name="Doc_NoArchive" xml:space="preserve"><value>This archive has no readable entries.</value></data>
+  <data name="Doc_TooManyEntries" xml:space="preserve"><value>This archive contains more than 2,048 entries.</value></data>
+  <data name="Doc_EntryLimit" xml:space="preserve"><value>Entry previews are limited to 10 MB.</value></data>
+  <data name="Doc_Damaged" xml:space="preserve"><value>An archive entry is too large or damaged.</value></data>
+  <data name="Doc_TarNumber" xml:space="preserve"><value>This TAR uses an unsupported numeric format.</value></data>
+  <data name="Doc_Entries" xml:space="preserve"><value>Archive entries</value></data>
+  <data name="Doc_Name" xml:space="preserve"><value>Name</value></data>
+  <data name="Doc_Size" xml:space="preserve"><value>Size</value></data>
+  <data name="Doc_Modified" xml:space="preserve"><value>Modified</value></data>
+  <data name="Doc_Parent" xml:space="preserve"><value>Parent folder</value></data>
+  <data name="Doc_NoPreview" xml:space="preserve"><value>Could not preview this file.</value></data>
+  <data name="Doc_NoTables" xml:space="preserve"><value>This database has no readable tables.</value></data>
+  <data name="Doc_Table" xml:space="preserve"><value>Table</value></data>
+  <data name="Doc_TableEmpty" xml:space="preserve"><value>This table is empty.</value></data>
+  <data name="Doc_TableNamed" xml:space="preserve"><value>Table {name}</value></data>
+  <data name="Doc_SqliteNote" xml:space="preserve"><value>Read-only. Up to 50 columns and 1,024 characters per cell. Blob contents are omitted.</value></data>
+  <data name="Doc_SqliteLimit" xml:space="preserve"><value>Database previews are limited to 100 tables.</value></data>
+  <data name="Doc_NoNotebook" xml:space="preserve"><value>This notebook is empty.</value></data>
+  <data name="Doc_NotebookNote" xml:space="preserve"><value>Saved outputs only. Code is never executed.</value></data>
+  <data name="Doc_MoreCells" xml:space="preserve"><value>Show more cells ({n} remaining)</value></data>
+  <data name="Doc_Output" xml:space="preserve"><value>Cell {n} output</value></data>
+  <data name="Doc_HtmlOutput" xml:space="preserve"><value>Cell {n} HTML output</value></data>
+  <data name="Doc_Font" xml:space="preserve"><value>Font preview</value></data>
+  <data name="Doc_None" xml:space="preserve"><value>No preview for this file</value></data>
+  <data name="Doc_NoBytes" xml:space="preserve"><value>0 bytes</value></data>
+  <data name="Doc_NextRows" xml:space="preserve"><value>Next rows</value></data>
+  <data name="Doc_FileContents" xml:space="preserve"><value>File contents</value></data>
+  <data name="Doc_Empty" xml:space="preserve"><value>Empty content.</value></data>
+  <data name="Doc_Fit" xml:space="preserve"><value>Fit</value></data>
+  <data name="Doc_PageOf" xml:space="preserve"><value>Page {n} of {count}</value></data>
+  <data name="Doc_NeedsPassword" xml:space="preserve"><value>This file requires a password.</value></data>
+  <data name="Doc_FilePassword" xml:space="preserve"><value>File password</value></data>
+  <data name="Doc_Unlock" xml:space="preserve"><value>Unlock</value></data>
+  <data name="Doc_WrongPassword" xml:space="preserve"><value>Incorrect password. Try again.</value></data>
+  <data name="Ext_NoVideo" xml:space="preserve"><value>Video unavailable</value></data>
+  <data name="Ext_NotSupported" xml:space="preserve"><value>Not supported in this version</value></data>
+  <data name="Ext_AsksApproval" xml:space="preserve"><value>An extension asks for your approval.</value></data>
+  <data name="Ext_Allow" xml:space="preserve"><value>Allow</value></data>
+  <data name="Ext_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Ext_Value" xml:space="preserve"><value>Value</value></data>
+  <data name="Page_About" xml:space="preserve"><value>About this page</value></data>
+  <data name="Page_AboutHint" xml:space="preserve"><value>Shows the explanations of this page</value></data>
+  <data name="Plan_Path" xml:space="preserve"><value>Workspace path</value></data>
+  <data name="Plan_Save" xml:space="preserve"><value>Save to workspace</value></data>
 
   <!-- area: composer -->
   <data name="Attach_Failed" xml:space="preserve"><value>Attachment '{name}' failed to upload.</value></data>

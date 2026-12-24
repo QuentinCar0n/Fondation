@@ -52,5 +52,13 @@ public static class CoreCalls
     public static Task<CoreAnswer> PutSettingAsync(this ICoreClient core, string field, JsonNode? value) =>
         core.RequestAsync("PUT", "/api/settings", new JsonObject { [field] = value }.ToJsonString());
 
+    /// <summary>A call the core prepared: its route, its body, the time it may take.</summary>
+    internal static async Task<CoreAnswer> RunAsync(this ICoreClient core, uniffi.fondation_client_core.CallPlan plan)
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(plan.timeoutMs));
+        var query = plan.query.Count == 0 ? "" : "?" + string.Join('&', plan.query.Select(q => $"{q.name}={Uri.EscapeDataString(q.value)}"));
+        return await core.RequestAsync(plan.method.ToString().ToUpperInvariant(), plan.path + query, plan.body, stop.Token).ConfigureAwait(true);
+    }
+
     private static string KvPath(string key) => "/api/kv/" + Uri.EscapeDataString(key);
 }

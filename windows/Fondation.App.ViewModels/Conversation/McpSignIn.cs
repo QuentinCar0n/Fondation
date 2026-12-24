@@ -25,8 +25,8 @@ public sealed class McpSignIn(ICoreClient core, Prefs prefs)
 
     public async Task TurnOffAsync(string server)
     {
-        var servers = await RunAsync(Rust.McpPlan(new McpCall.Servers()));
-        if (!servers.Ok || Rust.McpTurnOffPlan(servers.Body, server) is not { } plan || !(await RunAsync(plan)).Ok) return;
+        var servers = await core.RunAsync(Rust.McpPlan(new McpCall.Servers()));
+        if (!servers.Ok || Rust.McpTurnOffPlan(servers.Body, server) is not { } plan || !(await core.RunAsync(plan)).Ok) return;
         off.Add(server);
         Changed?.Invoke();
     }
@@ -35,7 +35,7 @@ public sealed class McpSignIn(ICoreClient core, Prefs prefs)
     internal async Task StartAsync(McpSignInSheet sheet)
     {
         if (sheet.Start() is not { } plan) return;
-        var answer = await RunAsync(plan);
+        var answer = await core.RunAsync(plan);
         sheet.Started((ushort)answer.Status, answer.Body);
     }
 
@@ -43,17 +43,10 @@ public sealed class McpSignIn(ICoreClient core, Prefs prefs)
     internal async Task<bool> FinishAsync(McpSignInSheet sheet, string server, string address)
     {
         if (sheet.Finish(address) is not { } plan) return false;
-        var answer = await RunAsync(plan);
+        var answer = await core.RunAsync(plan);
         if (!sheet.Finished((ushort)answer.Status, answer.Body)) return false;
         Rust.MarkMcpSignedIn(prefs.State, server);
         Changed?.Invoke();
         return true;
-    }
-
-    private async Task<CoreAnswer> RunAsync(CallPlan plan)
-    {
-        using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(plan.timeoutMs));
-        var query = plan.query.Count == 0 ? "" : "?" + string.Join('&', plan.query.Select(q => $"{q.name}={Uri.EscapeDataString(q.value)}"));
-        return await core.RequestAsync(plan.method.ToString().ToUpperInvariant(), plan.path + query, plan.body, stop.Token);
     }
 }

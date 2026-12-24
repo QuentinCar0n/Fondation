@@ -221,6 +221,7 @@ internal sealed partial class TimelineView : UserControl
             layout.FromEnd = false;
             list.InvalidateMeasure();
             perf?.Settled();
+            if (!readOnly && page.ThreadId is { } id) _ = services.Conversation.Place?.RestoreAsync(id);
         }
         Decide();
         ViewMoved?.Invoke();
@@ -247,6 +248,14 @@ internal sealed partial class TimelineView : UserControl
         }
         if (step.repin && jump is null) ToEnd();
         SetAway(next.height - next.container - next.offset > AwayFrom);
+        if (!settling && !readOnly) Remember();
+    }
+
+    private void Remember()
+    {
+        var top = -list.TransformToVisual(scroller).TransformPoint(default).Y;
+        var (first, _) = layout.Between(top, top + 1);
+        if (first >= 0 && first < page.Rows.Count) services.Conversation.Place?.Note(page.Rows[first], Math.Max(0, top - layout.PlaceOf(first).Top), following);
     }
 
     /// <summary>The content or the view has another height.</summary>

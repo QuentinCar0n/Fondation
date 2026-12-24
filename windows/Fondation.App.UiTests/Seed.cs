@@ -20,6 +20,19 @@ internal sealed class Seed : IDisposable
         Run("BEGIN");
     }
 
+    /// <summary>A new database made by these statements.</summary>
+    public static void Database(string file, params string[] statements)
+    {
+        using var made = new Seed(file, true);
+        foreach (var s in statements) made.Run(s);
+    }
+
+    private Seed(string file, bool _)
+    {
+        Check(sqlite3_open16(file, out db));
+        Run("BEGIN");
+    }
+
     /// <summary>An item after the last one of its thread. <paramref name="kind"/> as on the wire: <c>type</c> and the fields.</summary>
     public string Add(string thread, string run, long at, object kind, string? id = null)
     {

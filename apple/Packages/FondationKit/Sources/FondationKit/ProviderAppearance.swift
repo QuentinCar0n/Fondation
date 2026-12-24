@@ -33,7 +33,7 @@ public struct ProviderAppearance: Sendable, Equatable, Hashable {
     ]
 
     public static let fontDesigns: [(id: String, label: String)] = [
-        ("default", "Default"), ("rounded", "Rounded"), ("serif", "Serif"), ("monospaced", "Monospaced"),
+        ("default", "Default"), ("rounded", "Rounded"), ("serif", "Serif"), ("monospaced", "Mono"),
     ]
     public static let fontWeights: [(id: String, label: String)] = [("regular", "Regular"), ("bold", "Bold")]
 

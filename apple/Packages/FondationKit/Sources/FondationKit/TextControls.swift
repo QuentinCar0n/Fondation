@@ -113,6 +113,10 @@ public extension View {
     func appTextSize(_ fonts: AppFonts) -> some View {
         environment(\.appFonts, fonts)
             .environment(\.markdownTextStyle, fonts.markdownStyle)
+            // A text, a field or a switch with no font of its own, in the sheets and popovers too.
+            .transformEnvironment(\.font) { font in
+                if font == nil { font = ControlTextSize.points(.regular, scale: fonts.textScale).map { .system(size: $0) } }
+            }
             .buttonStyle(ScaledButtonStyle(native: .automatic))
     }
     #endif

@@ -56,6 +56,7 @@ public struct BotChannelStatusBadge: View {
 public struct BotChannelStepRow<Accessory: View>: View {
     let step: BotChannelGuideStep
     let accessory: Accessory
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(_ step: BotChannelGuideStep, @ViewBuilder accessory: () -> Accessory) {
         self.step = step
@@ -63,7 +64,9 @@ public struct BotChannelStepRow<Accessory: View>: View {
     }
 
     public var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        // Accessibility text sizes: the words take the width, their button goes under them.
+        let large = typeSize.isAccessibilitySize
+        HStack(alignment: large ? .top : .center, spacing: 10) {
             mark
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: step.title).textFont(GuideFont.title)
@@ -72,11 +75,12 @@ public struct BotChannelStepRow<Accessory: View>: View {
                 if let detail = step.detail {
                     Text(verbatim: detail).textFont(GuideFont.detail)
                         .foregroundStyle(step.state == .needsAction ? FondationPalette.amber : Color.secondary)
-                        .lineLimit(1).truncationMode(.middle)
+                        .lineLimit(large ? 3 : 1).truncationMode(.middle)
                 }
+                if large { accessory }
             }
             Spacer(minLength: 8)
-            accessory
+            if !large { accessory }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Step \(step.number), \(step.title), \(stateWord)\(step.detail.map { ", \($0)" } ?? "")")

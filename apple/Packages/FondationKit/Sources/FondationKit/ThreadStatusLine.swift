@@ -11,6 +11,8 @@ public extension Notification.Name {
 public extension ThreadSummary {
     /// Something to stop: the turn works, or waits for an approval. A card opened outside a turn has none.
     var hasOpenTurn: Bool { runState.isWorking || (runState.isAwaitingInput && waitsOnApproval) }
+    /// A question card stops the turn that asks. A question asked outside a turn has nothing to stop.
+    var questionHasTurn: Bool { runState.isWorking || runState.isAwaitingInput }
 }
 
 public struct ThreadStatusLine: Equatable, Sendable {

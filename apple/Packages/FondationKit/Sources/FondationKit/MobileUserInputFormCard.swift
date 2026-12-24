@@ -81,7 +81,16 @@ struct MobileUserInputFormCard: View {
     }
 
     /// `stopButton` (ControlPill danger) : arrête le fil depuis la carte.
-    private var stopButton: some View {
+    @ViewBuilder private var stopButton: some View {
+        if hasTurn { stop }
+    }
+
+    private var hasTurn: Bool {
+        guard let page = store?.currentPage, page.thread.id == item.threadId else { return true }
+        return page.thread.questionHasTurn
+    }
+
+    private var stop: some View {
         Button {
             guard let store else { return }
             let tid = item.threadId

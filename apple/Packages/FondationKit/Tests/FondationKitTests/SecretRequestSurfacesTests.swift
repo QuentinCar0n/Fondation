@@ -38,6 +38,12 @@ struct SecretRequestSurfacesTests {
         #expect(ThreadStatusLine.composerPlaceholder(outside) == nil)
     }
 
+    @Test func aQuestionOutsideATurnHasNoStop() {
+        let outside = ThreadStatusLineTests.thread(run: ["kind": "idle"], pending: 1, requestKind: "user_input")
+        let inTurn = ThreadStatusLineTests.thread(run: ["kind": "awaiting_input", "run_id": "r1"], pending: 1, requestKind: "user_input")
+        #expect(!outside.questionHasTurn && inTurn.questionHasTurn)
+    }
+
     @Test func aPickedItemShowsItsNameNotItsNumber() {
         let options = [UserInputOptionDTO(label: "GitHub (home)", value: "0"), UserInputOptionDTO(label: "GitHub (work)", value: "1")]
         #expect(UserInputAnswerDTO.choices(["1"]).display(options) == "GitHub (work)")

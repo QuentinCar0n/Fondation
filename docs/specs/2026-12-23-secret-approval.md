@@ -375,7 +375,7 @@ the tool, never ask for a secret in a message. Name, text and schema are in
   only.
 - When the daemon starts again, the request that waited is gone: the card says `Request ended`.
 - A request made outside a turn alerts like one of a turn, and its notice stays until nothing waits.
-  The message field does not offer to redirect: no turn runs.
+  The message field does not offer to redirect, and there is no Stop: no turn runs.
 - An answered "which item" question shows the name of the item, never its number.
 - The notification of a "which item" question opens the chat and has no Reply.
 - After "Unlock on Mac" the result is `Unlock requested`, because nothing is allowed yet.

@@ -1,0 +1,31 @@
+id: FU2
+title: Ask each time asks in Simple mode too, on the iPhone
+persona: P2
+lane: [nightly]
+devices: [ios]
+# Issue #11. With "Ask each time", a tap on Send during a turn opens Queue and Steer now, in Simple
+# mode as in Advanced. The choice made there is the one the daemon gets.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light", follow_up_mode: "ask" } }
+  - daemon: { create_thread: { title: "FU2 ask" } }
+  - daemon: { send: "please run /hang" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 8000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.stop", timeout_ms: 15000 }
+  - ios: { type: "fd.composer.field", text: "Then write the changelog" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { visible: "Steer now", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { screenshot: "FU2-ask-light" }
+  - simulator: { appearance: "dark" }
+  - sleep: 1200
+  - ios: { screenshot: "FU2-ask-dark" }
+  - ios: { tap: "Queue" }
+  - sleep: 1500
+  - daemon: { get: "/api/threads/${thread}/queue", as: queue }
+  - let: { queued: "vars.queue.json.queued.find((q) => q.text === 'Then write the changelog').run_id" }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${thread}", reason: "bench" } }
+  - daemon: { settings: { theme: "dark", follow_up_mode: "auto" } }
+  - simulator: { appearance: "dark", content_size: "large" }

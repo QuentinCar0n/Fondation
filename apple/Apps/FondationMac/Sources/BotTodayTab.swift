@@ -277,7 +277,7 @@ private struct NeedsYouCard: View {
                 TodayButton("Open") { openConversation() }
                 // [CORE-1] The card's verbs: Not now, Allow (once, as on the bot's
                 // card) and More. A refused answer keeps the card (UI audit Mac #3): the request still waits.
-                ApprovalActions(subject: .bot, disabled: false, size: .compact) { answer in
+                ApprovalActions(subject: .bot, requestId: c.requestId, disabled: false, size: .compact) { answer in
                     run {
                         await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: answer.scope.mode, feedback: answer.feedback)
                             ? nil : (answer.scope.approves ? "Could not allow the request." : "Could not decline the request.")

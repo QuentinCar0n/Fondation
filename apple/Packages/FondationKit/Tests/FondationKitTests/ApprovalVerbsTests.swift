@@ -39,13 +39,13 @@ import Testing
     }
 
     @Test func wireValues() {
-        #expect(ApprovalScope.allCases.map(\.mode) == ["once", "session", "deny"])
-        #expect(ApprovalScope.allCases.map(\.decision) == ["approve_once", "approve_session", "decline"])
-        #expect(ApprovalScope.allCases.map(\.childDecision) == ["accept", "acceptForSession", "decline"])
+        #expect(ApprovalScope.allCases.map(\.mode) == ["once", "session", "always", "deny"])
+        #expect(ApprovalScope.allCases.map(\.decision) == ["approve_once", "approve_session", "approve_always", "decline"])
+        #expect(ApprovalScope.allCases.map(\.childDecision) == ["accept", "acceptForSession", "acceptAlways", "decline"])
         #expect(ApprovalScope(mode: "deny") == .decline)
         #expect(ApprovalScope(mode: "session") == .session)
         #expect(ApprovalScope(mode: "bogus") == nil)
-        #expect(ApprovalScope.allCases.map(\.approves) == [true, true, false])
+        #expect(ApprovalScope.allCases.map(\.approves) == [true, true, true, false])
     }
 
     @Test func outcomeAndTrace() {

@@ -15,7 +15,7 @@ struct ApprovalTraceWithRetry: View {
     static func message(for item: TurnItem) -> String {
         let command = item.kind.command?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let base = "The approval request expired before I answered. Please ask me again."
-        return command.isEmpty || command.count > 500 ? base : base + "\n\n`\(command)`"
+        return command.isEmpty || item.isSecretApproval || command.count > 500 ? base : base + "\n\n`\(command)`"
     }
 
     private var canAskAgain: Bool {
@@ -26,7 +26,8 @@ struct ApprovalTraceWithRetry: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ApprovalTraceLine(decision: item.kind.decision, action: action, detail: detail, fontSize: fontSize)
+            ApprovalTraceLine(decision: item.kind.decision, action: action, detail: detail,
+                              secret: item.isSecretApproval ? SecretApprovalDetail(item.kind.command) : nil, fontSize: fontSize)
             if canAskAgain {
                 FErrorRetryButton("Ask again") {
                     asking = true

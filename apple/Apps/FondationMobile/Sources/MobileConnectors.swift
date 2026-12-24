@@ -339,6 +339,7 @@ struct MobileConnectorDetail: View {
             if service.passwordSources.isEmpty { MSRowLayout(label: "Loading sources…") }
         }
         .task { await service.refreshPasswordSources() }
+        MobileAlwaysAllowedSecrets()
         MSSection("Fondation vault", footer: "Stored in the Mac's Keychain, never on this iPhone.",
                   info: "Values live in the macOS Keychain of the Mac running Fondation, never on this iPhone and never in a chat. An agent asks for a secret by name and gets it only after you approve that use.", trailing: {
             Button { addingSecret = true } label: { Image(systemName: "plus").glyphFont(15, weight: .semibold) }
@@ -458,6 +459,10 @@ struct MobilePasswordSourceDetail: View {
                     MSSection(info: "Agent tools: \(s.agentTools).") {
                         MSSwitch(label: "Let agents use \(s.title)", subtitle: s.statusLabel,
                                  isOn: Binding(get: { s.enabled }, set: { v in Task { error = await service.setPasswordSourceEnabled(id, v) } }))
+                        if s.isConnected, let vaults = s.vaultsLabel {
+                            MSSeparator()
+                            MSRowLayout(label: vaults, description: s.hidesVaults ? "Share more vaults in \(s.title) on your Mac." : nil)
+                        }
                     }
                     // State or error from the Mac: a long footer would move behind the info button.
                     if let message = s.message, !message.isEmpty { MSNote(message) }
@@ -467,6 +472,12 @@ struct MobilePasswordSourceDetail: View {
                         ForEach(Array(s.steps.enumerated()), id: \.offset) { i, step in
                             if i > 0 { MSSeparator() }
                             MSRowLayout(label: "\(i + 1). \(step)")
+                        }
+                        if id == "onepassword", s.isLocked {
+                            MSActionRow(label: testing ? "Unlocking…" : "Unlock on the Mac", separated: true, disabled: testing, chevron: false) {
+                                testing = true
+                                Task { result = await service.testPasswordSource(id); testing = false }
+                            }
                         }
                         if id == "onepassword", s.status == "cli_missing", s.brewInstalled == true {
                             MSActionRow(label: "Install 1Password CLI on the Mac", separated: true, chevron: false) { confirmInstall = true }

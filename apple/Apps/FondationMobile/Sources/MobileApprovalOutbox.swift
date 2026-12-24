@@ -333,7 +333,9 @@ enum MobileApprovalRichInfo {
             info[ApprovalNotificationPayload.sourceKey] = p.name
         }
         if let m = store.shell?.environment.name, !m.isEmpty { info[ApprovalNotificationPayload.machineKey] = m }
-        if let cmd = card.kind.command ?? (isBot ? nil : card.kind.title) { info[ApprovalNotificationPayload.commandKey] = String(cmd.prefix(600)) }
+        if let title = card.secretApprovalTitle {
+            info[ApprovalNotificationPayload.secretKey] = title
+        } else if let cmd = card.kind.command ?? (isBot ? nil : card.kind.title) { info[ApprovalNotificationPayload.commandKey] = String(cmd.prefix(600)) }
         if let path = card.kind.previewPath, isBotPreviewPath(path), let rid = card.kind.requestId,
            let file = await savePreview(base: store.baseURL, path: path, requestId: rid) {
             info[ApprovalNotificationPayload.previewFileKey] = file

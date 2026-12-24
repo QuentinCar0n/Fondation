@@ -1,10 +1,12 @@
 import SwiftUI
 import FondationWidgetCore
 
-/// Décision d'une `approval_request` (serde : "approve_once", "approve_session", {"deny":{"feedback":…}}).
+/// Décision d'une `approval_request` (serde : "approve_once", "approve_session", "approve_always", {"deny":{"feedback":…}}).
 public enum ApprovalDecisionValue: Codable, Sendable, Equatable {
     case approveOnce
     case approveSession
+    /// Only on a saved password card (`secapr_`, #2).
+    case approveAlways
     case deny(feedback: String?)
 
     private struct DenyBody: Codable { let feedback: String? }
@@ -14,6 +16,7 @@ public enum ApprovalDecisionValue: Codable, Sendable, Equatable {
         if let s = try? decoder.singleValueContainer().decode(String.self) {
             switch s {
             case "approve_session": self = .approveSession
+            case "approve_always": self = .approveAlways
             case "deny": self = .deny(feedback: nil)
             default: self = .approveOnce
             }
@@ -27,6 +30,7 @@ public enum ApprovalDecisionValue: Codable, Sendable, Equatable {
         switch self {
         case .approveOnce: var c = encoder.singleValueContainer(); try c.encode("approve_once")
         case .approveSession: var c = encoder.singleValueContainer(); try c.encode("approve_session")
+        case .approveAlways: var c = encoder.singleValueContainer(); try c.encode("approve_always")
         case .deny(let fb):
             var c = encoder.container(keyedBy: Keys.self)
             try c.encode(DenyBody(feedback: fb), forKey: .deny)
@@ -78,6 +82,7 @@ public struct TimelineApprovalRow: View {
 
     /// Libellés (`Of`) selon le genre de demande.
     var kindLabel: (label: String, detailLabel: String, icon: String) {
+        if item.isSecretApproval { return ("Saved password approval", "Details", "key") }
         if item.kind.command != nil { return ("Command approval", "Command", "terminal") }
         let t = (item.kind.title ?? "").lowercased()
         if t.contains("read") || t.contains("lire") { return ("File read approval", "File to read", "eye") }
@@ -103,7 +108,7 @@ public struct TimelineApprovalRow: View {
         } else if pending { pendingRow } else { resolvedRow }
     }
 
-    private var botAction: String { BotApprovalText.humanize(detail) }
+    private var botAction: String { item.secretApprovalTitle ?? BotApprovalText.humanize(detail) }
 
     /// [CORE-1] The shared card, at most 480 pt wide in the thread.
     private func openCard(bot: Bool) -> some View {
@@ -113,8 +118,9 @@ public struct TimelineApprovalRow: View {
         return ApprovalCard(
             subject: bot ? .bot : .command,
             source: item.kind.subagentName,
+            requestId: item.kind.requestId,
             message: message,
-            command: bot || command == message ? nil : command,
+            command: item.isSecretApproval ? command : bot || command == message ? nil : command,
             details: [item.kind.reason, item.kind.hookDigest.map { "hook \($0.prefix(8))" }].compactMap { $0 },
             previewPath: item.kind.previewPath,
             previewTarget: item.kind.previewTarget,
@@ -141,7 +147,7 @@ public struct TimelineApprovalRow: View {
     private var botPendingRow: some View { openCard(bot: true) }
 
     private var botResolvedRow: some View {
-        ApprovalTraceLine(decision: item.kind.decision, action: botAction)
+        ApprovalTraceLine(decision: item.kind.decision, action: item.secretApprovalShortTitle ?? botAction)
             .padding(.leading, 26)
     }
 
@@ -152,7 +158,7 @@ public struct TimelineApprovalRow: View {
     private var resolvedRow: some View {
         let full = [item.kind.title, item.kind.command].compactMap { $0 }.filter { !$0.isEmpty }
         return ApprovalTraceWithRetry(item: item,
-                                      action: detail.split(whereSeparator: \.isNewline).first.map(String.init) ?? detail,
+                                      action: item.secretApprovalShortTitle ?? detail.split(whereSeparator: \.isNewline).first.map(String.init) ?? detail,
                                       detail: full.joined(separator: "\n"))
             .padding(.leading, 26)
     }

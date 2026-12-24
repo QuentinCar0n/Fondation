@@ -16,17 +16,24 @@ public struct ApprovalActions: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     let subject: ApprovalSubject
+    /// The answers a saved password card offers (#2), nil on every other card.
+    let secretChoices: [ApprovalScope]?
     let appName: String?
     let allowsNote: Bool
     let disabled: Bool
     let size: Size
     let onAnswer: (ApprovalAnswer) -> Void
+    @State private var confirming = false
+    @State private var notConfirmed = false
     @State private var noting = false
     @State private var note = ""
 
-    public init(subject: ApprovalSubject, appName: String? = nil, allowsNote: Bool = true, disabled: Bool,
+    /// - requestId: a saved password request (`secapr_`) offers `choices` only: once and a refusal
+    ///   where they are not known.
+    public init(subject: ApprovalSubject, requestId: String? = nil, choices: [ApprovalScope]? = nil, appName: String? = nil, allowsNote: Bool = true, disabled: Bool,
                 size: Size = .regular, onAnswer: @escaping (ApprovalAnswer) -> Void) {
         self.subject = subject
+        self.secretChoices = SecretApprovalID.matches(requestId) ? choices ?? [.once, .decline] : nil
         self.appName = appName
         self.allowsNote = allowsNote
         self.disabled = disabled
@@ -48,7 +55,10 @@ public struct ApprovalActions: View {
         #endif
     }
 
-    private var moreVerbs: [ApprovalVerb] { ApprovalVerb.more(for: subject, appName: appName, allowsNote: allowsNote) }
+    private var moreVerbs: [ApprovalVerb] {
+        if let secretChoices { return ApprovalVerb.moreForSecret(choices: secretChoices) }
+        return ApprovalVerb.more(for: subject, appName: appName, allowsNote: allowsNote)
+    }
 
     public var body: some View {
         Group {
@@ -75,8 +85,9 @@ public struct ApprovalActions: View {
                 }
             }
         }
-        .disabled(disabled)
+        .disabled(disabled || confirming)
         .opacity(disabled ? 0.5 : 1)
+        .alert(SecretApprovalWords.notConfirmed, isPresented: $notConfirmed) {}
         .alert(ApprovalWords.noteTitle, isPresented: $noting) {
             TextField(ApprovalWords.notePlaceholder, text: $note)
             Button(ApprovalWords.cancel, role: .cancel) { note = "" }
@@ -93,7 +104,7 @@ public struct ApprovalActions: View {
     }
 
     private var allowButton: some View {
-        verbButton(.allow, primary: true)
+        verbButton(secretChoices == nil ? .allow : .allowOnce, primary: true)
             .accessibilityIdentifier("fd.approval.approve") // E2E contract
     }
 
@@ -114,7 +125,11 @@ public struct ApprovalActions: View {
         .accessibilityHint(verb.hint(for: subject))
     }
 
-    private func moreMenu(stacked: Bool) -> some View {
+    @ViewBuilder private func moreMenu(stacked: Bool) -> some View {
+        if !moreVerbs.isEmpty { menu(stacked: stacked) }
+    }
+
+    private func menu(stacked: Bool) -> some View {
         Menu {
             ForEach(moreVerbs, id: \.self) { verb in
                 Button(role: verb.declines ? .destructive : nil) {
@@ -133,14 +148,23 @@ public struct ApprovalActions: View {
         .modifier(ApprovalMenuLook(round: !stacked, size: size))
         .help(ApprovalWords.moreOptions)
         .accessibilityLabel(ApprovalWords.moreOptions)
-        .accessibilityHint("Allow for this session, allow once, or decline with a note")
+        .accessibilityHint(secretChoices == nil ? "Allow for this session, allow once, or decline with a note"
+            : moreVerbs.map { $0.title() }.joined(separator: ", "))
     }
 
     private func answer(_ verb: ApprovalVerb, feedback: String? = nil) {
         #if os(macOS)
         guard !HelperEventGuard.ignoresCurrentEvent() else { return }
         #endif
-        onAnswer(ApprovalAnswer(verb: verb, subject: subject, feedback: feedback))
+        let answer = ApprovalAnswer(verb: verb, subject: subject, feedback: feedback)
+        guard answer.scope == .always else { return onAnswer(answer) }
+        // A lasting grant: the owner confirms first, as for "Always allow" of the remote desktop.
+        confirming = true
+        Task {
+            let confirmed = await SecretApprovals.shared.confirmOwner(SecretApprovalWords.ownerReason)
+            confirming = false
+            if confirmed { onAnswer(answer) } else { notConfirmed = true }
+        }
     }
 }
 

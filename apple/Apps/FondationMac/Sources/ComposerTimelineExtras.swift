@@ -1951,7 +1951,7 @@ enum PendingQuestion {
             if mq.options.isEmpty { return "Type your answer" }
             // Short: the options and Submit answer already say how to answer (UI grid S5, no text
             // that explains the UI). Return with a blank field still sends the selected option.
-            return "Type your own answer"
+            return mq.allowsCustomAnswer ? "Type your own answer" : "Choose an option"
         }
         if (q.kind.options ?? []).isEmpty { return "Type your answer" }
         return "Type your own answer"

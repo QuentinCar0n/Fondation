@@ -249,7 +249,9 @@ struct MacBotApprovalItem: View {
             ApprovalCard(
                 subject: .bot,
                 bot: bot,
+                requestId: reqId,
                 message: message,
+                command: item.isSecretApproval ? item.kind.command : nil,
                 newAppLine: BotApprovalCardText.newAppLine(item, bot: bot),
                 appName: newApp(bot).map(MacBotApps.name),
                 previewPath: item.kind.previewPath,

@@ -170,21 +170,14 @@ public struct AppNoticeCard: View {
                 }
             }
             if notice.state == .pending, !notice.actions.isEmpty {
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    if busy { ProgressView().controlSize(.small) }
-                    // Destructive first, primary last (trailing), as in system alerts.
-                    ForEach(AppNoticeAction.displayOrder(notice.actions)) { a in
-                        Button(a.title) {
-                            #if os(macOS)
-                            // A click from the computer helper or a remote desktop viewer answers nothing.
-                            guard !HelperEventGuard.ignoresCurrentEvent() else { return }
-                            #endif
-                            Task { await center.perform(a.id, on: notice.id) }
-                        }
-                        .modifier(AppNoticeButtonStyle(role: a.role))
-                        .disabled(busy)
+                // One row when every label fits, else one button per line ("Allow for this session").
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        actionButtons(busy: busy)
                     }
+                    VStack(alignment: .trailing, spacing: 8) { actionButtons(busy: busy) }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
         }
@@ -192,6 +185,24 @@ public struct AppNoticeCard: View {
         .modifier(CardBackground(banner: banner))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(notice.kind.label). \(notice.title)")
+    }
+
+    @ViewBuilder private func actionButtons(busy: Bool) -> some View {
+        if busy { ProgressView().controlSize(.small) }
+        // Destructive first, primary last (trailing), as in system alerts.
+        ForEach(AppNoticeAction.displayOrder(notice.actions)) { a in
+            Button(a.title) {
+                #if os(macOS)
+                // A click from the computer helper or a remote desktop viewer answers nothing.
+                guard !HelperEventGuard.ignoresCurrentEvent() else { return }
+                #endif
+                Task { await center.perform(a.id, on: notice.id) }
+            }
+            .modifier(AppNoticeButtonStyle(role: a.role))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .disabled(busy)
+        }
     }
 
     private struct CardBackground: ViewModifier {

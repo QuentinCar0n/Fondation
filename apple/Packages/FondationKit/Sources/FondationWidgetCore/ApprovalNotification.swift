@@ -9,6 +9,8 @@ import Foundation
 public enum ApprovalNotificationPayload {
     /// Command of a thread approval, shown in monospace.
     public static let commandKey = "approvalCommand"
+    /// The title of a saved password card (#2), shown as text.
+    public static let secretKey = "approvalSecret"
     /// Project name or bot name, left of the context line.
     public static let sourceKey = "approvalSource"
     /// Machine name ("MacBook Pro").
@@ -24,6 +26,7 @@ public enum ApprovalNotificationPayload {
 
     public struct Content: Equatable, Sendable {
         public var command: String?
+        public var secret: String?
         public var source: String?
         public var machine: String?
         public var botName: String?
@@ -37,7 +40,7 @@ public enum ApprovalNotificationPayload {
             let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
             return t.isEmpty ? nil : t
         }
-        return Content(command: s(commandKey), source: s(sourceKey), machine: s(machineKey), botName: s(botNameKey),
+        return Content(command: s(commandKey), secret: s(secretKey), source: s(sourceKey), machine: s(machineKey), botName: s(botNameKey),
                        previewFile: s(previewFileKey), previewTarget: s(previewTargetKey).flatMap(decodeTarget))
     }
 

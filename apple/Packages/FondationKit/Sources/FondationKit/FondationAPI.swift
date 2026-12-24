@@ -1379,6 +1379,7 @@ public final class FondationStoreViewModel {
         let decision: Any
         switch mode {
         case "session": decision = "approve_session"
+        case "always": decision = "approve_always"
         case "once": decision = "approve_once"
         default: decision = ["deny": ["feedback": feedback as Any]]
         }
@@ -1395,7 +1396,7 @@ public final class FondationStoreViewModel {
         // retry): the daemon's text, as it is, where the thread shows refusals.
         if status == 401 { sendTurnFailure = Self.dispatchFailureMessage(status: status, body: body) }
         if !(200..<300).contains(status) {
-            reportActionFailure(mode == "session" || mode == "once" ? "Couldn't approve the request" : "Couldn't decline the request",
+            reportActionFailure(ApprovalScope(mode: mode)?.approves == true ? "Couldn't approve the request" : "Couldn't decline the request",
                                 status: status, body: body, envelope: nil, requestId: requestId)
         }
         await loadThread(tid, includeDiff: false, select: false)

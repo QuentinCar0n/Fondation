@@ -372,28 +372,41 @@ public struct PasswordSourceInfo: Decodable, Identifiable, Sendable, Equatable {
     public let checkedMs: Int64?
     public let cliInstalled: Bool?
     public let brewInstalled: Bool?
+    /// How many vaults Fondation can see, in the daemon's words ("1 of 5 vaults exposed"). It alone
+    /// knows whether the manager gives a total: the app never counts one.
+    public let vaultsLabel: String?
+    /// Vaults the manager keeps from Fondation, nil when it does not say how many it has.
+    public let vaultsMissing: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, title, enabled, status, items, vaults, message
+        case vaultsLabel = "vaults_label"
+        case vaultsMissing = "vaults_missing"
         case statusLabel = "status_label"
         case checkedMs = "checked_ms"
         case cliInstalled = "cli_installed"
         case brewInstalled = "brew_installed"
     }
 
-    public init(id: String, title: String, enabled: Bool, status: String, statusLabel: String, items: Int? = nil, vaults: Int? = nil, message: String? = nil, checkedMs: Int64? = nil, cliInstalled: Bool? = nil, brewInstalled: Bool? = nil) {
+    public init(id: String, title: String, enabled: Bool, status: String, statusLabel: String, items: Int? = nil, vaults: Int? = nil, message: String? = nil, checkedMs: Int64? = nil, cliInstalled: Bool? = nil, brewInstalled: Bool? = nil, vaultsLabel: String? = nil, vaultsMissing: Int? = nil) {
+        self.vaultsLabel = vaultsLabel; self.vaultsMissing = vaultsMissing
         self.id = id; self.title = title; self.enabled = enabled; self.status = status; self.statusLabel = statusLabel
         self.items = items; self.vaults = vaults; self.message = message; self.checkedMs = checkedMs
         self.cliInstalled = cliInstalled; self.brewInstalled = brewInstalled
     }
 
     public var isConnected: Bool { status == "connected" }
+    /// On, but its password manager is locked: nothing can be used until it is unlocked.
+    public var isLocked: Bool { enabled && status == "locked" }
+    /// The manager has vaults Fondation cannot see.
+    public var hidesVaults: Bool { enabled && isConnected && (vaultsMissing ?? 0) > 0 }
 
     /// Texte de ligne : « 12 items · Connected », ou l'état seul.
     public var line: String {
         if status == "setup" { return "Set up" }
         if !enabled { return status == "connected" || status == "unchecked" ? "Off" : statusLabel }
-        if isConnected, let n = items { return "\(n == 1 ? "1 item" : "\(n) items") · \(statusLabel)" }
+        if isConnected, let n = items { return "\(n == 1 ? "1 item" : "\(n) items") · \(vaultsLabel ?? statusLabel)" }
+        if isConnected, let vaultsLabel { return vaultsLabel }
         return statusLabel
     }
 
@@ -471,7 +484,7 @@ public final class DeviceConnectorService {
     public let deviceID: String
     public let providers = DeviceConnectorProviders()
 
-    private var baseURL: URL?
+    public private(set) var baseURL: URL?
     private var loop: Task<Void, Never>?
     private var needsRegister = true
     private var lastRegister = Date.distantPast

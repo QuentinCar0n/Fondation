@@ -76,6 +76,9 @@ struct ApprovalNotificationView: View {
                     .font(.subheadline.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let secret = model.payload.secret {
+                Text(secret).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            }
             if let command = model.payload.command {
                 Text(command)
                     .font(.system(size: 13, design: .monospaced))

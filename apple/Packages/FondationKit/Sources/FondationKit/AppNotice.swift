@@ -170,6 +170,7 @@ public struct AppNotice: Codable, Equatable, Identifiable, Sendable {
             case AppNoticeAction.deny.id: return ApprovalWords.outcome(.decline)
             case AppNoticeAction.allowOnce.id: return "Allowed once"
             case AppNoticeAction.alwaysAllow.id: return "Always allowed"
+            case ApprovalScope.session.decision: return ApprovalWords.outcome(.session)
             case nil: return kind == .connection ? "Back online" : "Answered elsewhere"
             default: return "Done"
             }

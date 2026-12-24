@@ -133,7 +133,7 @@ struct MobileApprovalCard: View {
     private var detail: String? { item.kind.command ?? item.kind.body }
 
     private var trace: some View {
-        ApprovalTraceWithRetry(item: item, action: detail.map { MobileApprovalCard.firstLine($0) } ?? title,
+        ApprovalTraceWithRetry(item: item, action: item.secretApprovalShortTitle ?? detail.map { MobileApprovalCard.firstLine($0) } ?? title,
                                detail: [title, detail ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"), fontSize: 13)
     }
 
@@ -147,6 +147,7 @@ struct MobileApprovalCard: View {
         return ApprovalCard(
             subject: isBot ? .bot : .command,
             source: item.kind.subagentName,
+            requestId: item.kind.requestId,
             message: title,
             command: detail,
             details: [item.kind.reason].compactMap { $0 },

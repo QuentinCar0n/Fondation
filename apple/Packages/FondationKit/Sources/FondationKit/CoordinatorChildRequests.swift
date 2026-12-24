@@ -123,6 +123,7 @@ private struct MacChildApprovalRow: View {
                 .foregroundStyle(FStyle.fg(scheme))
             ApprovalCard(
                 subject: .command,
+                requestId: entry.item.kind.requestId,
                 message: entry.item.kind.title ?? "Approval",
                 command: entry.item.kind.command,
                 disabled: responding || entry.item.kind.requestId == nil,

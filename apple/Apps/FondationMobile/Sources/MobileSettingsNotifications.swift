@@ -37,6 +37,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         /// [bots] A bot's card: "Allow" (the rest of the task) and "Not now" ([CORE-1]).
         static let botApproval = "fondation.approval.bot"
         static let question = "fondation.question"
+        /// The use of a saved password (#2): once or not now, never more from a notification.
+        static let secretApproval = "fondation.approval.secret"
         static let finished = "fondation.finished"
         static let failed = "fondation.failed"
         static let host = "fondation.host"
@@ -91,6 +93,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         deliverer.categoryIdentifier = { r in
             switch r.category {
             case .approval:
+                if SecretApprovalID.matches(MSNotificationActions.requestId(occurrence: r.occurrence)) { return Category.secretApproval }
                 return r.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) == true ? Category.botApproval : Category.approval
             case .question: return Category.question
             case .turnFinished, .expired: return Category.finished
@@ -141,6 +144,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                                    actions: [verb(Action.approve, .allow), verb(Action.approveSession, .allowSession), verb(Action.deny, .notNow)],
                                    intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.botApproval, actions: [verb(Action.approve, .allow), verb(Action.deny, .notNow)], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Category.secretApproval, actions: [verb(Action.approve, .allowOnce), verb(Action.deny, .notNow)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.question, actions: [reply], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.finished, actions: [reply, read], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.failed, actions: [retry, reply, read], intentIdentifiers: []),
@@ -357,13 +361,16 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                 return
             }
             let content = response.notification.request.content
-            let summary = ApprovalNotificationPayload.summary(command: info[ApprovalNotificationPayload.commandKey] as? String,
+            let asked = info[ApprovalNotificationPayload.secretKey] ?? info[ApprovalNotificationPayload.commandKey]
+            let summary = ApprovalNotificationPayload.summary(command: asked as? String,
                                                               fallback: content.body.isEmpty ? content.title : content.body)
             let notificationId = response.notification.request.identifier
             var machine = info[ApprovalNotificationPayload.machineKey] as? String
             if machine == nil { machine = await MainActor.run { self.store?.shell?.environment.name } }
             let machineName = machine ?? "your Mac"
-            let answer = PendingApprovalAnswer(threadId: threadId, requestId: requestId, choice: scope, isBot: isBotCard,
+            let answer = PendingApprovalAnswer(threadId: threadId, requestId: requestId,
+                                               // A push still carries the session button: a saved password is allowed once from here.
+                                               choice: SecretApprovalID.narrowed(scope, requestId: requestId), isBot: isBotCard,
                                                notificationId: notificationId, noticeKey: key, summary: summary, machine: machineName)
             await MainActor.run { MobileApprovalOutbox.shared.answer(answer) }
             return
@@ -436,6 +443,11 @@ enum MSNotificationActions {
     /// Occurrence of a thread approval notice bound to its request (MobileApprovalRichInfo.prepare).
     nonisolated static func approvalOccurrence(_ requestId: String) -> String { approvalPrefix + requestId }
 
+    /// The request a notice is about: a thread's (`approval:<id>`) or a bot's card (`card:<id>`).
+    nonisolated static func requestId(occurrence: String?) -> String? {
+        FondationBotNotice.cardRequestId(occurrence: occurrence) ?? approvalRequestId(occurrence: occurrence)
+    }
+
     /// Demande d'une occurrence `approval:<request id>` (push du Mac), sinon nil.
     nonisolated static func approvalRequestId(occurrence: String?) -> String? {
         guard let o = occurrence, o.hasPrefix(approvalPrefix) else { return nil }
@@ -475,6 +487,9 @@ enum MSNotificationActions {
     static func answerQuestion(base: URL, threadId: String, text: String) async -> Bool? {
         guard let item = await openRequest(base: base, threadId: threadId, type: "user_input_request"),
               let rid = item.kind.requestId, (item.kind.questions ?? []).count <= 1, item.kind.multiSelect != true else { return nil }
+        // A question that takes no free text (which saved password to use, #2): the typed text goes
+        // nowhere, a password written there would stay in the chat.
+        guard item.kind.questions?.first?.allowCustomAnswer != false else { return false }
         return await dispatch(base: base, ["type": "respond_user_input", "thread_id": threadId, "request_id": rid, "answer": text])
     }
 

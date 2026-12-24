@@ -108,12 +108,20 @@ public final class ExtensionNotices {
          AppNoticeAction(id: AppNoticeAction.approve.id, title: ApprovalVerb.allow.title(), role: .primary)]
     }
 
+    /// The use of a saved password for an extension (#2): once, for the session, or not now.
+    nonisolated static var secretActions: [AppNoticeAction] {
+        [AppNoticeAction(id: AppNoticeAction.deny.id, title: ApprovalVerb.notNow.title(), role: .destructive),
+         AppNoticeAction(id: ApprovalScope.session.decision, title: ApprovalVerb.allowSession.title()),
+         AppNoticeAction(id: AppNoticeAction.approve.id, title: ApprovalVerb.allowOnce.title(), role: .primary)]
+    }
+
     nonisolated static func approvalNotice(requestId: String, extensionName: String, title: String, detail: String?,
                                            createdAt: Date = Date()) -> AppNotice {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return AppNotice(id: approvalNoticeId(requestId), kind: .extensionApproval,
                          title: t.isEmpty ? "\(extensionName) needs your OK" : t,
-                         body: detail ?? "", source: extensionName, actions: approvalActions, createdAt: createdAt)
+                         body: detail ?? "", source: extensionName,
+                         actions: SecretApprovalID.matches(requestId) ? secretActions : approvalActions, createdAt: createdAt)
     }
 
     nonisolated static func trippedNotice(extensionName: String, extensionId: String, message: String) -> AppNotice {
@@ -152,8 +160,8 @@ public final class ExtensionNotices {
                                          title: item.title, detail: item.detail, createdAt: createdAt)
         let ext = item.extensionId, rid = item.requestId
         center.post(notice) { [weak self] action in
-            guard let self, action == AppNoticeAction.approve.id || action == AppNoticeAction.deny.id else { return false }
-            switch await self.answer(extensionId: ext, requestId: rid, approved: action == AppNoticeAction.approve.id) {
+            guard let self, let scope = Self.scope(action, requestId: rid) else { return false }
+            switch await self.answer(extensionId: ext, requestId: rid, scope: scope) {
             case .done: return true
             case .expired:
                 self.posted.remove(rid)
@@ -187,13 +195,27 @@ public final class ExtensionNotices {
         return send != nil ? URL(string: "http://127.0.0.1")!.appendingPathComponent(path) : nil
     }
 
-    /// `POST /api/extensions/{id}/approvals/{request_id}`: 200 done, 404 the request is gone.
+    nonisolated static func scope(_ action: String, requestId: String) -> ApprovalScope? {
+        switch action {
+        case AppNoticeAction.approve.id: .once
+        case AppNoticeAction.deny.id: .decline
+        case ApprovalScope.session.decision: SecretApprovalID.matches(requestId) ? .session : nil
+        default: nil
+        }
+    }
+
     public func answer(extensionId: String, requestId: String, approved: Bool) async -> Answer {
+        await answer(extensionId: extensionId, requestId: requestId, scope: approved ? .once : .decline)
+    }
+
+    /// `POST /api/extensions/{id}/approvals/{request_id}`: 200 done, 404 the request is gone.
+    func answer(extensionId: String, requestId: String, scope: ApprovalScope) async -> Answer {
         guard let u = url("api/extensions/\(extensionId)/approvals/\(requestId)") else { return .failed }
         var req = URLRequest(url: u)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["approved": approved])
+        let body: [String: Any] = scope == .session ? ["decision": scope.decision] : ["approved": scope.approves]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         let (code, _) = await perform(req)
         switch code {
         case 200..<300: return .done

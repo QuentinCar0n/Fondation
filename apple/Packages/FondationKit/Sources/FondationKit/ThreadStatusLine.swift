@@ -157,6 +157,7 @@ public struct ThreadStatusLine: Equatable, Sendable {
 
     /// What the approval is for: the command when there is one, else the request's title.
     public static func approvalTarget(_ item: TurnItem) -> String? {
+        if let secret = item.secretApprovalShortTitle { return short(secret) }
         let raw = (item.kind.command?.isEmpty == false ? item.kind.command : item.kind.title) ?? ""
         return short(raw)
     }

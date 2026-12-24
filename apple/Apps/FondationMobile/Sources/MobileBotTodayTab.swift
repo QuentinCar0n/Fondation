@@ -249,7 +249,8 @@ struct MobileBotTodayTab: View {
                 Button(ApprovalVerb.notNow.title(), role: .destructive) { answer(item, c, .notNow) }
             }
             .contextMenu {
-                ForEach([ApprovalVerb.allow, .allowOnce, .allowSession], id: \.self) { verb in
+                // A saved password (#2): once here, the wider answers on the full card in the chat.
+                ForEach(SecretApprovalID.matches(c.requestId) ? [ApprovalVerb.allowOnce] : [.allow, .allowOnce, .allowSession], id: \.self) { verb in
                     Button { answer(item, c, verb) } label: { Label(verb.title(), systemImage: verb.systemImage) }
                 }
                 Button { openChat() } label: { Label("Open in chat", systemImage: "bubble.left") }

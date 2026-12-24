@@ -32,6 +32,7 @@ public extension ApprovalDecisionValue {
         switch self {
         case .approveOnce: .once
         case .approveSession: .session
+        case .approveAlways: .always
         case .deny: .decline
         }
     }
@@ -70,6 +71,7 @@ public struct ApprovalCard: View {
     let subject: ApprovalSubject
     let source: String?
     let bot: Bot?
+    let requestId: String?
     let message: String
     let command: String?
     let details: [String]
@@ -86,6 +88,8 @@ public struct ApprovalCard: View {
     /// - subject: `.command` (a thread request) or `.bot` (a bot acting on the Mac).
     /// - source: right of the header ("Ops", "notes-app", a subagent), or nil.
     /// - bot: the bot asking, drawn as its face in place of the symbol tile.
+    /// - requestId: the request answered. One of a saved password (`secapr_`, #2) draws `command` as
+    ///   plain lines and offers the answers of that request (SecretApprovalCard.swift).
     /// - message: the request title (thread) or the bot's sentence. A thread card turns it into
     ///   plain words with ApprovalSummary and keeps it under the headline only when it says more.
     /// - command: the target in monospace (a command, a path), or nil.
@@ -95,7 +99,7 @@ public struct ApprovalCard: View {
     /// - notice: a gray sentence above the buttons ("no longer available").
     /// - footnote: a gray line under the buttons ("This connection cannot respond to approvals.").
     /// - allowsNote: false where the endpoint takes no note.
-    public init(subject: ApprovalSubject, source: String? = nil, bot: Bot? = nil, message: String,
+    public init(subject: ApprovalSubject, source: String? = nil, bot: Bot? = nil, requestId: String? = nil, message: String,
                 command: String? = nil, details: [String] = [], newAppLine: String? = nil, appName: String? = nil,
                 previewPath: String? = nil, previewTarget: [Double]? = nil, notice: String? = nil,
                 disabled: Bool, footnote: String? = nil, allowsNote: Bool = true,
@@ -103,6 +107,7 @@ public struct ApprovalCard: View {
         self.subject = subject
         self.source = source.flatMap { $0.isEmpty ? nil : $0 }
         self.bot = bot
+        self.requestId = requestId
         self.message = message
         self.command = command.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         self.details = details.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -124,9 +129,18 @@ public struct ApprovalCard: View {
         return ApprovalSummary(kind: s.kind, headline: message, systemImage: s.systemImage, subtitle: nil, risk: s.risk)
     }
 
-    public var body: some View {
+    @ViewBuilder public var body: some View {
+        if let requestId, SecretApprovalID.matches(requestId) {
+            SecretApprovalContent(requestId: requestId, subject: subject, bot: bot, title: message, detail: command,
+                                  notice: notice, footnote: footnote, disabled: disabled, onAnswer: onAnswer)
+        } else {
+            standard
+        }
+    }
+
+    private var standard: some View {
         let s = summary
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             ApprovalCardHeader(bot: bot, systemImage: s.systemImage, headline: s.headline, subtitle: s.subtitle, source: source)
             if let command {
                 ApprovalCommandBox(text: command)
@@ -173,11 +187,15 @@ public struct ApprovalTraceLine: View {
     let decision: ApprovalDecisionValue?
     let action: String
     let detail: String?
+    /// The detail of a saved password card: plain lines, never a command.
+    let secret: SecretApprovalDetail?
     @TextSize private var fontSize: CGFloat
     @State private var expanded = false
     @Environment(\.colorScheme) private var scheme
 
-    public init(decision: ApprovalDecisionValue?, action: String, detail: String? = nil, fontSize: CGFloat = 12) {
+    public init(decision: ApprovalDecisionValue?, action: String, detail: String? = nil, secret: SecretApprovalDetail? = nil,
+                fontSize: CGFloat = 12) {
+        self.secret = secret
         self.decision = decision
         self.action = action
         let d = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -192,7 +210,7 @@ public struct ApprovalTraceLine: View {
 
     static func symbol(_ scope: ApprovalScope?) -> String {
         switch scope {
-        case .once, .session: "checkmark"
+        case .once, .session, .always: "checkmark"
         case .decline: "xmark"
         case nil: "clock"
         }
@@ -230,7 +248,9 @@ public struct ApprovalTraceLine: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(detail != nil ? .isButton : [])
             .e2eMarker("fd.approval.decision", value: decision?.scope.decision ?? "")
-            if expanded, let detail {
+            if expanded, let secret {
+                SecretApprovalLines(detail: secret).padding(.leading, fontSize + 6).transition(.opacity)
+            } else if expanded, let detail {
                 ApprovalCommandBox(text: detail).transition(.opacity)
             }
         }

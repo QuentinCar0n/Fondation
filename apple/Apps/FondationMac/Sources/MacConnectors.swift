@@ -304,6 +304,7 @@ struct MacConnectorDetail: View {
             }
         }
         .task { await service.refreshPasswordSources() }
+        MacAlwaysAllowedSecrets()
         SSection("Fondation vault", subtitle: "Values live in this Mac's Keychain, never in a chat.",
                  info: "An agent asks for a secret by name and gets it only after you approve that use, as a private file or a one-use reference.") {
             ForEach(service.vault) { s in
@@ -358,6 +359,7 @@ struct MacPasswordSourceRow: View {
                 Text(source.line).settingsFont(12).foregroundStyle(source.isConnected || !source.enabled ? SettingsColors.muted(scheme) : FStyle.accent(scheme))
             }
             Spacer(minLength: 8)
+            MacPasswordSourceAction(source: source)
             SSwitch(isOn: Binding(get: { source.enabled }, set: { v in Task { await service.setPasswordSourceEnabled(source.id, v) } }), label: "Let agents use \(source.title)")
                 .disabled(source.id == "vault" && source.status == "setup")
             if let open {
@@ -425,6 +427,7 @@ struct MacPasswordSourceDetail: View {
                         SSwitch(isOn: Binding(get: { s.enabled }, set: { v in Task { error = await service.setPasswordSourceEnabled(id, v) } }), label: "Let agents use \(s.title)")
                     }
                     if let m = s.message, !m.isEmpty { SRow("Status", m) }
+                    if s.isConnected, let vaults = s.vaultsLabel { SRow(vaults) { MacPasswordSourceAction(source: s) } }
                 }
                 if !s.steps.isEmpty {
                     SSection("What to do") {

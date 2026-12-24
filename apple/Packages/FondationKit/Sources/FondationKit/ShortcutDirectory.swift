@@ -187,6 +187,10 @@ public struct ShortcutRequest: Equatable, Sendable, Identifiable {
     public static func open(in items: [TurnItem], threadId: String, chatTitle: String) -> [ShortcutRequest] {
         items.filter { $0.kind.type == "approval_request" && $0.kind.decision == nil }.compactMap { item in
             guard let rid = item.kind.requestId, !rid.isEmpty else { return nil }
+            if item.isSecretApproval {
+                return ShortcutRequest(threadId: threadId, requestId: rid, chatTitle: chatTitle, headline: SecretApprovalWords.headline,
+                                       target: ThreadStatusLine.approvalTarget(item), risk: nil)
+            }
             let s = ApprovalSummary.of(title: item.kind.title, command: item.kind.command, path: item.kind.path)
             return ShortcutRequest(threadId: threadId, requestId: rid, chatTitle: chatTitle, headline: s.headline,
                                    target: ThreadStatusLine.approvalTarget(item) ?? s.subtitle, risk: s.risk?.label)

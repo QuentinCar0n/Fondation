@@ -176,6 +176,7 @@ Endpoints: `GET /health` -> `{"ok":true}`. `POST /cmd` with one JSON command, an
 |---|---|---|
 | `tap` | `id` or `label` (both: the element that has the two), `index` (default 0), `timeout_ms`, `edge` (`top`/`bottom`) | Waits for the element to exist and be hittable, taps it: in its middle, or 2 pt inside that edge (WK3). |
 | `doubleTap` | `id` or `label`, `timeout_ms` | Waits for the element on screen, taps its centre twice as fast as a finger (scenario step `double_tap`, BT1 and QU1: one page pushed, one answer sent). |
+| `longPress` | `id` or `label`, `choose`, `timeout_ms` | Long presses the element, then taps the item `choose` of its context menu (scenario step `menu`, CO4). |
 | `type` | `id`, `text`, `clear` (bool) | Taps the field, optionally clears it, types the text. |
 | `key` | `key` (`return`, `delete`) | Types that key into the focused element. |
 | `swipe` | `id` (optional), `direction` (`up`/`down`/`left`/`right`, `edge-left`/`edge-right`, `down-to-edge`, `pull`) | Swipes on the element or the app. `down-to-edge` drags from the page to the bottom edge, over the keyboard. `pull` drags 240 pt down from the middle of the element. |

@@ -158,6 +158,8 @@ export class IOSDriver {
   press(target) { return this.tap(target); }
   tap(target, timeout_ms = 5000, edge = undefined) { return this.cmd({ op: "tap", ...sel(target), timeout_ms, edge }); }
   doubleTap(target, timeout_ms = 5000) { return this.cmd({ op: "doubleTap", ...sel(target), timeout_ms }); }
+  /// Long presses `target` and chooses `item` in its context menu, by its exact words.
+  menu(target, item) { return this.cmd({ op: "longPress", ...sel(target), choose: item, timeout_ms: 5000 }); }
   type(target, text, clear = false) { return this.cmd({ op: "type", ...sel(target), text, clear }); }
   key(k) { return this.cmd({ op: "key", key: k === "cmd+return" ? "return" : k }); }
   async wait(target, ms) { return this.cmd({ op: "wait", ...sel(target), timeout_ms: ms }); }

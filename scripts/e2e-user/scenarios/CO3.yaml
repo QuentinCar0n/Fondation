@@ -1,0 +1,44 @@
+id: CO3
+title: Stop and Open as Chat in the menu of a sub-agent's card on the Mac, seen on both
+persona: P4
+lane: [nightly]
+devices: [mac, ios]
+# Issue #12. Two sub-agents work. Stop ends the first one alone. Open as Chat makes the second one a chat of its own:
+# it works on, gets its row in the list (under Working, opened first), and its card says so. CO4 does the same from the iPhone.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - daemon: { create_thread: { title: "CO3 menu" } }
+  - daemon: { dispatch: { type: set_thread_mode, thread_id: "${thread}", mode: coordinator } }
+  - daemon: { send: "Split this up\n/coordinate\nIndex the docs /hang\nBuild the site /hang" }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='running') == 2", timeout_ms: 20000 }
+  - let: { kids: "items.filter((i) => i.kind.type === 'subagent').map((i) => i.kind.child_thread_id)" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "Subagent, Index the docs", timeout_ms: 20000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Index the docs", timeout_ms: 15000 }
+  - mac: { press: "AXButton||Working, " }
+  - mac: { visible: "fd.sidebar.thread.${thread}", timeout_ms: 5000 }
+  - mac: { count: "fd.sidebar.thread.${kids.1}", equals: 0 }
+  - mac: { screenshot: "CO3-working" }
+  - mac: { menu: "Subagent, Index the docs", choose: "Stop" }
+  - wait: { daemon: "items.some((i) => i.kind.type === 'subagent' && i.kind.child_thread_id === vars.kids[0] && i.kind.status === 'cancelled')", timeout_ms: 8000 }
+  # The card itself says its state, also to VoiceOver.
+  - mac: { value: "Subagent, Index the docs", equals: "Stopped", timeout_ms: 5000 }
+  - ios: { visible: "Stopped", timeout_ms: 5000 }
+  - check: { daemon: "items.some((i) => i.kind.type === 'subagent' && i.kind.child_thread_id === vars.kids[1] && i.kind.status === 'running')", blocking: true }
+  - mac: { screenshot: "CO3-stopped" }
+  - ios: { screenshot: "CO3-stopped" }
+  - mac: { menu: "Subagent, Build the site", choose: "Open as Chat" }
+  - wait: { daemon: "items.some((i) => i.kind.type === 'subagent' && i.kind.child_thread_id === vars.kids[1] && i.kind.status === 'promoted')", timeout_ms: 8000 }
+  - mac: { value: "Subagent, Build the site", equals: "Working · Opened as a chat", timeout_ms: 5000 }
+  - ios: { visible: "Opened as a chat", timeout_ms: 5000 }
+  - mac: { visible: "fd.sidebar.thread.${kids.1}", timeout_ms: 5000 }
+  - check: { daemon: "shell.active_threads.some((t) => t.id === vars.kids[1] && !t.parent_thread_id && t.run_state.kind === 'running')", blocking: true }
+  - mac: { screenshot: "CO3-promoted" }
+  - ios: { screenshot: "CO3-promoted" }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.0}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.1}", reason: "bench" } }
+  - daemon: { settings: { theme: "dark" } }
+  - simulator: { appearance: "dark", content_size: "large" }

@@ -283,6 +283,21 @@ final class CommandServer: XCTestCase {
             app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: s.frame.midX, dy: s.frame.midY)).doubleTap()
             return NSNull()
 
+        case "longPress":
+            // The context menu of an element (CO4), then `choose`: one of its items, by its exact words.
+            let (_, el) = try target(cmd)
+            guard waitUntil(timeout, { Self.snapshot(el).map { Self.onScreen($0, self.app) } ?? false }),
+                  let s = Self.snapshot(el) else { throw CommandError.failed("not found: \(describe(cmd))") }
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: s.frame.midX, dy: s.frame.midY)).press(forDuration: 0.9)
+            guard let item = cmd["choose"] as? String else { return NSNull() }
+            // The items of a context menu are the buttons of a collection view.
+            let row = app.collectionViews.buttons.matching(NSPredicate(format: "label == %@", item)).firstMatch
+            guard waitUntil(timeout, { row.exists }), let r = Self.snapshot(row) else {
+                throw CommandError.failed("no \"\(item)\" in the menu of \(describe(cmd))")
+            }
+            tapCentre(r.frame)
+            return NSNull()
+
         case "type":
             let (_, el) = try target(cmd)
             let text = cmd["text"] as? String ?? ""

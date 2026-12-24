@@ -34,7 +34,7 @@ struct W4LabsWarning: View {
                     VStack(alignment: .leading, spacing: 24) {
                         point("hammer", "Still being built", "Features here can change or go away in any update.")
                         point("exclamationmark.triangle", "Things can break", "Some act on your chats and machines, so expect rough edges.")
-                        point("slider.horizontal.3", "You stay in control", "Turn on only what you want to try. You can turn any of them off here later.")
+                        point("slider.horizontal.3", "You stay in control", "You can turn any of them off here later.")
                     }
                 }
                 .padding(.horizontal, 32).padding(.top, 32).padding(.bottom, 24)

@@ -85,6 +85,7 @@ public enum SubagentRetry {
             "parent_thread_id": parent,
             "child_thread_id": newThreadId,
             "role": role(child.title),
+            "title": child.title, // the new card has the title of the first one, also a name given by hand
             "prompt": task,
             "provider_instance_id": child.providerInstanceId,
             "use_worktree": false,

@@ -72,6 +72,7 @@ struct SubagentCardTests {
         #expect(c["provider_instance_id"] as? String == "claude-default")
         #expect(c["model_id"] as? String == "m1")
         #expect(c["role"] as? String == "Agent")
+        #expect(c["title"] as? String == "[Agent] Fix the tests", "with no title the daemon makes one from the task")
         #expect(SubagentRetry.role("Fix the tests") == "Fix the tests")
         #expect(SubagentRetry.command(child: Self.thread(), task: " ", newThreadId: "n") == nil)
         #expect(SubagentRetry.command(child: Self.thread(), task: nil, newThreadId: "n") == nil)

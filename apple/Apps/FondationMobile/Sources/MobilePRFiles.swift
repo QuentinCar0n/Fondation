@@ -388,7 +388,7 @@ struct MobilePRInlineCommentScreen: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
+            ScrollView { VStack(alignment: .leading, spacing: 12) {
                 Text("\(draft.path) · \(draft.positionLabel)").textFont(12, design: .monospaced).foregroundStyle(MStyle.muted)
                 TextField("Write feedback on this line…", text: $draft.body, axis: .vertical)
                     .lineLimit(4...10).padding(12).background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 12))
@@ -401,9 +401,9 @@ struct MobilePRInlineCommentScreen: View {
                 if !isNew {
                     Button("Delete draft", role: .destructive) { confirmDelete = true }
                 }
-                Spacer()
             }
-            .padding(16).background(MStyle.screen)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(16) }
+            .background(MStyle.screen)
             .sheetTitle(isNew ? "Review comment" : "Edit review comment")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }

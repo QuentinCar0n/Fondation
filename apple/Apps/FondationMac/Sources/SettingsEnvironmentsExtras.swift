@@ -462,7 +462,6 @@ struct AddEnvironmentSheet: View {
                 Text("Remote link").tag("link")
                 Text("SSH").tag("ssh")
             }
-            .pickerStyle(.segmented).labelsHidden().frame(width: 240)
             if mode == "link" { linkForm } else { sshForm }
             if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)) }
             HStack {

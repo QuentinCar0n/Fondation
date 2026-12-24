@@ -11,12 +11,19 @@ struct MobileSheetTitleProbe: View {
 
     @Bindable var store: FondationStoreViewModel
     let name: String
-    @State private var shown = true
+    @State private var shown = false
 
     private var thread: ThreadSummary? { store.selectedThread ?? store.shell?.activeThreads.first }
 
     var body: some View {
         MStyle.screen.ignoresSafeArea().sheet(isPresented: $shown) { sheet }
+            // The system drops a sheet that has nothing in it or that opens while its page still slides in:
+            // the chats are there first, then the page has the time to arrive.
+            .task {
+                while store.shell == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                try? await Task.sleep(for: .seconds(1))
+                shown = true
+            }
     }
 
     @ViewBuilder private var sheet: some View {

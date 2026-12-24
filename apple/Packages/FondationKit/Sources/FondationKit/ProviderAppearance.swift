@@ -152,6 +152,7 @@ public struct ProviderAppearanceEditor<Logo: View>: View {
     let name: String
     @Binding var appearance: ProviderAppearance
     let logo: Logo
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(name: String, appearance: Binding<ProviderAppearance>, @ViewBuilder logo: () -> Logo) {
         self.name = name
@@ -205,16 +206,22 @@ public struct ProviderAppearanceEditor<Logo: View>: View {
     }
 
     private var preview: some View {
-        HStack(spacing: 10) {
+        // Accessibility text sizes: one line has no room for both, the badge goes under the name.
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 0))
+        return HStack(spacing: 10) {
             ProviderAccountMark(name: displayName, appearance: appearance, badgeSize: 12) { logo }
                 .frame(width: 26, height: 26)
-            Text(displayName).textFont(appearance.nameFont(size: 15, base: .medium)).lineLimit(1)
-            Spacer(minLength: 8)
-            if appearance.showsBadge {
-                ProviderAccountBadge(name: displayName, appearance: appearance, size: 20)
-            } else {
-                Text("No color").textFont(12).foregroundStyle(.secondary)
+            layout {
+                Text(displayName).textFont(appearance.nameFont(size: 15, base: .medium)).lineLimit(large ? 2 : 1)
+                if !large { Spacer(minLength: 28) }
+                if appearance.showsBadge {
+                    ProviderAccountBadge(name: displayName, appearance: appearance, size: 20)
+                } else {
+                    Text("No color").textFont(12).foregroundStyle(.secondary)
+                }
             }
+            if large { Spacer(minLength: 0) }
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.06)))

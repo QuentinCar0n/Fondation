@@ -212,8 +212,10 @@ struct MobileNewBotSheet: View {
                 if creating {
                     ProgressView()
                 } else {
-                    Button(BotCreationText.createTitle(name: finalName)) { create() }
+                    // One word: with the name of the bot, the bar has no room left for the title of the step.
+                    Button("Create") { create() }
                         .fontWeight(.semibold)
+                        .accessibilityLabel(BotCreationText.createTitle(name: finalName))
                         .disabled(!Self.engineIsComplete(engine))
                 }
             }

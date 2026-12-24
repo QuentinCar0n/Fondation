@@ -77,14 +77,15 @@ internal sealed partial class PullSummary : UserControl, IPullTab
         composer = new PullComposer(services, page);
         Part Of(Func<object?> key, Func<UIElement?> build) { var p = new Part(key, build); return p; }
         var description = Of(() => (page.Detail?.pull.body, editingBody), Description);
+        var heading = Of(() => page.Comments.Count, () => ForgeKit.Section(Texts.Pull_Comments, page.Comments.Count == 0 ? "" : $"{page.Comments.Count}"));
         var comments = Of(() => (page.Detail, page.MetaJson, page.ShowBots, page.ShowResolved, page.NewestFirst, editingComment), Comments);
         var reviewers = Of(() => page.Detail, Reviewers);
         var labels = Of(() => page.Detail, Labels);
         var checks = Of(() => page.Detail, Checks);
         var merge = Of(() => page.Detail, () => page.Detail is { } d ? ForgeKit.Section(Texts.Pull_Mergeability, "", ForgeKit.Small(d.mergeability, "AuFg", true).Id("fd.pull.mergeability")) : null);
         var threads = Of(() => string.Join(',', page.Forge.ThreadsOf(page.Project).Select(t => $"{t.id}{t.title}{page.Forge.LinkedPulls(t.id).Contains(page.Number)}")), Threads);
-        parts = [description, comments, reviewers, labels, checks, merge, threads];
-        var left = Kit.Column(20, description, comments, composer);
+        parts = [description, heading, comments, reviewers, labels, checks, merge, threads];
+        var left = Kit.Column(20, description, Kit.Column(8, heading, Filter(), comments), composer);
         var right = Kit.Column(20, reviewers, labels, checks, merge, threads);
         Content = new ScrollViewer { IsTabStop = false, Content = Kit.Line(28, ("*", left), ("260", right)).With(g => { g.MaxWidth = 1100; g.Padding = new Thickness(24); }) }.Id("fd.pull.summary");
     }
@@ -106,9 +107,9 @@ internal sealed partial class PullSummary : UserControl, IPullTab
         return ForgeKit.Section(Texts.Pull_Description, "", box, Kit.Row(8, SoftButton.Action(Texts.Setting_Cancel, () => { editingBody = false; Draw(); }), SoftButton.Action(Texts.Pull_Save, () => _ = Save(), true).Id("fd.pull.body.save")));
     }
 
-    private UIElement Comments()
+    /// <summary>Beside the comments, not one of them: its menu stays open when they are read again.</summary>
+    private SoftButton Filter()
     {
-        var all = page.Comments;
         var filter = ForgeKit.Tiny(AppIcon.Filter, Texts.Pull_FilterComments, () => { }).Id("fd.pull.commentFilter");
         filter.HorizontalAlignment = HorizontalAlignment.Right;
         filter.Does(() => Activity.ShowMenu(filter,
@@ -118,8 +119,10 @@ internal sealed partial class PullSummary : UserControl, IPullTab
             new("comments.newest", Texts.Pull_NewestFirst) { SeparatorBefore = true, Checked = page.NewestFirst, Run = () => page.NewestFirst = true },
             new("comments.oldest", Texts.Pull_OldestFirst) { Checked = !page.NewestFirst, Run = () => page.NewestFirst = false },
         ], true));
-        return ForgeKit.Section(Texts.Pull_Comments, all.Count == 0 ? "" : $"{all.Count}", [filter, .. all.Count == 0 ? [ForgeKit.Small(Texts.Pull_NoComments)] : all.Select(Comment)]);
+        return filter;
     }
+
+    private StackPanel Comments() => Kit.Column(8, [.. page.Comments.Count == 0 ? [ForgeKit.Small(Texts.Pull_NoComments)] : page.Comments.Select(Comment)]);
 
     private UIElement Comment(DeskComment c)
     {

@@ -192,7 +192,7 @@ internal sealed partial class PullPageView : UserControl
     private StackPanel StackButton(DeskStack s)
     {
         (string, object?)[] values = [("number", s.number), ("position", s.position), ("count", s.layers.Count)];
-        var b = new SoftButton { MinHeight = 20, Padding = new Thickness(4, 0, 4, 0), Content = Kit.Row(4, Kit.Icon(AppIcon.Stack, 12, "AuMuted"), ForgeKit.Small(Texts.Stack_Button.Fill(values))) }.Colors(null, "AuFgHover")
+        var b = new SoftButton { MinHeight = 20, Padding = new Thickness(4, 0, 4, 0), Content = Kit.Row(4, Kit.Icon(AppIcon.Stack, 12, "AuMuted"), ForgeKit.Small(Texts.Stack_Button.Fill(("position", s.position), ("count", s.layers.Count)))) }.Colors(null, "AuFgHover")
             .Tip(Texts.Stack_Tip.Fill(values)).Named(Texts.Stack_Label.Fill(values), "fd.pull.stack");
         b.Does(() => ForgeKit.Popover(b, Kit.Column(4, [Kit.Text(Texts.Stack_Title, 12, "Fg", FontWeights.SemiBold), Kit.Text(Page.StackNote, 11, "AuMuted", wrap: true),
             .. s.layers.Select((l, i) => Kit.Line(6, ("14", ForgeKit.Small($"{i + 1}")), ("Auto", ForgeKit.Mark(AppIcon.PullRequest, 12, Tokens.Brush(l.isDraft ? "AuMuted" : "Done"))), ("Auto", ForgeKit.Small($"#{l.number}")),

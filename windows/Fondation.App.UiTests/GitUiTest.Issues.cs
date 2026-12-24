@@ -43,6 +43,8 @@ public sealed partial class GitUiTest
         Press(app, "fd.issue.older");
         Says(app, "Remark 1");
         AppDriver.Until("no older ones", () => Gone(app, "fd.issue.older"));
+        // The page stays where it was.
+        Assert.True(app.Find("fd.issue.changeLabels").BoundingRectangle.Bottom > app.Find("fd.issue.content").BoundingRectangle.Top);
         Press(app, "fd.issue.changeLabels");
         Type(app, "fd.labels.field", "late");
         AppDriver.Until("the label", () => Any(app, "fd.labels.field").Parent.FindFirstDescendant(c => c.ByName("later").And(c.ByControlType(ControlType.CheckBox)))).Patterns.Toggle.Pattern.Toggle();
@@ -106,15 +108,16 @@ public sealed partial class GitUiTest
         Says(app, "11 machines, 10 links");
         Thread.Sleep(1500);
         AppDriver.Shot("map-01-folded-dark", app.Window);
-        Press(app, "fd.linkMap.node.env_0");
+        Press(app, "fd.linkMap.node.env_9");
         app.Find("fd.linkMap.details");
+        app.Find("fd.linkMap").Focus();
         Keyboard.Type(VirtualKeyShort.SPACE);
         Keyboard.Type(VirtualKeyShort.DOWN);
         Keyboard.Type(VirtualKeyShort.SPACE);
         AppDriver.Until("two picked", () => app.Find("fd.linkMap.picked").Name == "Link 2 machines…");
         AppDriver.Shot("map-02-details-dark", app.Window);
         Press(app, "fd.linkMap.cluster");
-        AppDriver.Until("all of them", () => !Gone(app, "fd.linkMap.node.env_9"));
+        AppDriver.Until("all of them", () => !Gone(app, "fd.linkMap.node.env_0"));
         Press(app, "fd.linkMap.picked");
         app.Find("fd.linkSheet");
         Thread.Sleep(500);

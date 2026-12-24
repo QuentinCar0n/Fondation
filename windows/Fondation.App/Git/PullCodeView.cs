@@ -34,7 +34,7 @@ internal sealed partial class PullCodeView : UserControl, IPullTab
             Menu = LineMenu,
             Quote = h => code.Quote($"{h.Path} {h.Range}", h.Text),
         }, Texts.Pull_TabCode, "fd.pull.diff") { Inset = new Thickness(16) };
-        toolbar = new Part(() => (page.Detail, code.Commit, code.ViewedCount, code.HiddenTests, code.Split, code.Wrap, code.HideWhitespace, code.HideTests, code.FileTree), Toolbar);
+        toolbar = new Part(() => (page.Detail, code.Commit, code.ViewedCount, code.AllFiles.Count, code.HiddenTests, code.Split, code.Wrap, code.HideWhitespace, code.HideTests, code.FileTree), Toolbar);
         files = new Part(() => (page.Detail, code.Diff, code.Diff?.Files().Count, code.HideTests, code.ShownFiles, code.ViewedCount, code.LoadingMore, code.MoreError, code.Selected, page.Number), Files);
         notes = new Part(() => (code.HasMorePages, code.Withheld), Notes);
         var line = new Grid { ColumnDefinitions = { filesColumn, new ColumnDefinition() }, Children = { files, pane } };

@@ -188,7 +188,7 @@ internal sealed partial class PullGuideView : UserControl, IPullTab
             .Named(Texts.Guide_OpenAt.Fill(("path", e.path), ("line", e.start)));
         (string, object?)[] values = [("path", e.path), ("start", e.start), ("end", e.end)];
         FrameworkElement body = rows.Count > 0 ? Rows(e, rows)
-            : page.Code.Diff is null && page.Code.Error.Length == 0 ? ForgeKit.Small(Texts.Guide_LoadingFile.Fill(values)).Pad(12, 12, 12, 12)
+            : page.Code.Diff is null && page.Code.Error.Length == 0 ? ForgeKit.Small(Texts.Guide_LoadingFile.Fill(("path", e.path))).Pad(12, 12, 12, 12)
             : Kit.Line(8, ("*", ForgeKit.Small(Texts.Guide_NotInDiff.Fill(values), wrap: true)), ("Auto", ForgeKit.Chrome(Texts.Guide_OpenInCode, Open))).With(g => g.Padding = new Thickness(12));
         var ask = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
         void Closed() => ask.Content = SoftButton.Ghost(Texts.Guide_Ask, Asking, AppIcon.AskAgent, 11.5, "AuMuted").With(b => b.HorizontalAlignment = HorizontalAlignment.Left);

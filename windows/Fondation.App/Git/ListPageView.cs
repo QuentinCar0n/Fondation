@@ -32,11 +32,14 @@ internal sealed partial class ListHeader : Grid
     private readonly Border moreBadge;
     private readonly SoftButton refresh;
     private readonly RoleIcon refreshIcon;
+    private readonly FrameworkElement title;
+    private readonly Func<IReadOnlyList<ActivityMenuItem>> kinds;
     private Storyboard? turning;
     private string drawn = "";
 
-    public ListHeader(FrameworkElement title, string placeholder, Action<string> search, IReadOnlyList<ListControl> controls, string refreshLabel, Action reload, string id)
+    public ListHeader(FrameworkElement title, string placeholder, Action<string> search, IReadOnlyList<ListControl> controls, string refreshLabel, Action reload, string id, Func<IReadOnlyList<ActivityMenuItem>> kinds)
     {
+        (this.title, this.kinds) = (title.Pad(0, 0, 6, 0), kinds);
         this.controls = controls;
         Search = Activity.Search(placeholder, search, 28, false).Id(id + ".search");
         Search.FontSize = 13;
@@ -47,7 +50,7 @@ internal sealed partial class ListHeader : Grid
         refreshIcon = (RoleIcon)refresh.Content;
         refreshIcon.RenderTransformOrigin = new(0.5, 0.5);
         refreshIcon.RenderTransform = new RotateTransform();
-        var line = Kit.Line(10, ("Auto", title.Pad(0, 0, 6, 0)), ("*", Activity.WithGlass(Search).With(g => g.MinWidth = 140)), ("Auto", group), ("Auto", more), ("Auto", refresh));
+        var line = Kit.Line(10, ("Auto", title), ("*", Activity.WithGlass(Search).With(g => g.MinWidth = 140)), ("Auto", group), ("Auto", more), ("Auto", refresh));
         line.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(line);
         SizeChanged += (_, _) => Fit();
@@ -97,13 +100,15 @@ internal sealed partial class ListHeader : Grid
 
     /// <summary>The menus one under the other. Each is a submenu: the Mac opens the menu again in its place.</summary>
     private List<ActivityMenuItem> MoreItems() =>
-        [.. controls.Select(c => new ActivityMenuItem("more." + c.Id, c.MoreTitle) { Icon = c.Icon, Value = c.MoreValue?.Invoke() ?? (c.Badge?.Invoke() == true ? Texts.List_On : ""), Items = c.Items() })];
+        [.. title.Visibility == Visibility.Visible ? [] : kinds(), .. controls.Select((c, i) => new ActivityMenuItem("more." + c.Id, c.MoreTitle) { Icon = c.Icon, Value = c.MoreValue?.Invoke() ?? (c.Badge?.Invoke() == true ? Texts.List_On : ""), Items = c.Items(), SeparatorBefore = i == 0 && title.Visibility != Visibility.Visible })];
 
     private void Fit()
     {
         var compact = ActualWidth < CompactBelow;
         group.Shown(!compact);
         more.Shown(compact);
+        // Too narrow for the switch and the search: the switch goes into the menu.
+        title.Shown(ActualWidth >= 440);
     }
 }
 
@@ -331,6 +336,13 @@ internal static class KindToggle
         if (!(pulls && issues)) return Kit.Text(current == PageIds.Issues ? Texts.Issues_Title : Texts.Pulls_Title, 14, "Fg", FontWeights.Medium).Heading(1).Id("fd.page.title");
         return new Segmented([(PageIds.PullRequests, Texts.Pulls_Title), (PageIds.Issues, Texts.Issues_Title)], current, to => services.Post(() => services.Shell.ShowPage(to)), Texts.List_Kinds) { Width = 210 }.Id("fd.list.kind");
     }
+
+    /// <summary>The same choice as lines of the menu of a narrow page.</summary>
+    public static IReadOnlyList<ActivityMenuItem> Items(AppServices services, string current) => !(services.Prefs.Bool("pref.nav.prs") && services.Prefs.Bool("pref.nav.issues")) ? [] :
+    [
+        new("kind.pulls", Texts.Pulls_Title) { Icon = AppIcon.PullRequest, Checked = current == PageIds.PullRequests, Run = () => services.Shell.ShowPage(PageIds.PullRequests) },
+        new("kind.issues", Texts.Issues_Title) { Icon = AppIcon.IssueOpen, Checked = current == PageIds.Issues, Run = () => services.Shell.ShowPage(PageIds.Issues) },
+    ];
 }
 
 /// <summary>The menus the two lists share.</summary>

@@ -32,7 +32,7 @@ internal sealed partial class PullsPageView : UserControl, ITitleBarContent, IPa
         (this.services, this.git, list) = (services, git, git.Pulls);
         IsTabStop = false;
         kind.Content = KindToggle.Of(services, PageIds.PullRequests);
-        header = new ListHeader(kind, Texts.Pulls_Search, list.Search, Controls(), Texts.Pulls_Refresh, () => _ = list.ReloadAsync(), "fd.pulls");
+        header = new ListHeader(kind, Texts.Pulls_Search, list.Search, Controls(), Texts.Pulls_Refresh, () => _ = list.ReloadAsync(), "fd.pulls", () => KindToggle.Items(services, PageIds.PullRequests));
         page = Kit.Stack(0, ("Auto", Kit.Rule("AuHairline")), ("*", Kit.Stack(0, ("Auto", banner), ("*", body)).With(g => { g.MaxWidth = Activity.PageWidth; g.Margin = new Thickness(8, 8, 8, 0); })))
             .With(g => g.Background = Tokens.Brush("Canvas"));
         Content = page;
@@ -160,7 +160,7 @@ internal sealed partial class PullsPageView : UserControl, ITitleBarContent, IPa
         if (now == ListFace.Rows)
         {
             rows.Top = list.RefreshError.Length > 0 ? ForgeKit.Stale(Texts.List_Stale.Fill(("error", list.RefreshError)), () => _ = list.ReloadAsync()) : null;
-            rows.Set(list.Rows, r => r.key, r => r with { labels = [], reviewRequests = [] }, Row);
+            rows.Set(list.Rows, r => r.key, r => (r with { labels = null!, reviewRequests = null! }, string.Join('\n', r.labels)), Row);
             foreach (var r in list.Rows) if (rows.RowOf(r.key) is PullRow row) row.Set(list.SelectedKey == r.key, list.Swept.Contains(r.key), list.BusyKey == r.key, list.SweepOrigin == r.key);
             rows.SetFoot(list.Foot, list.ShownLimit, Texts.Pulls_Noun, list.More, () => _ = list.ReloadAsync());
         }

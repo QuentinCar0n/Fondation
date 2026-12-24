@@ -32,7 +32,7 @@ internal sealed partial class IssuesPageView : UserControl, ITitleBarContent, IP
     {
         (this.services, this.forge, this.list) = (services, forge, list);
         IsTabStop = false;
-        header = new ListHeader(KindToggle.Of(services, PageIds.Issues), Texts.Issues_Search, list.Search, Controls(), Texts.Issues_Refresh, () => _ = list.ReloadAsync(), "fd.issues");
+        header = new ListHeader(KindToggle.Of(services, PageIds.Issues), Texts.Issues_Search, list.Search, Controls(), Texts.Issues_Refresh, () => _ = list.ReloadAsync(), "fd.issues", () => KindToggle.Items(services, PageIds.Issues));
         page = Kit.Stack(0, ("Auto", Kit.Rule("AuHairline")), ("*", body.With(b => { b.MaxWidth = Activity.PageWidth; b.Margin = new Thickness(8, 8, 8, 0); }))).With(g => g.Background = Tokens.Brush("Canvas"));
         Content = page;
         title.Content = header;

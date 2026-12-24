@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using uniffi.fondation_client_core;
 using Windows.System;
@@ -48,12 +49,13 @@ internal static class DiffInk
 /// A part of a page that is made again only when what it shows changed: <paramref name="key"/> says it. A field
 /// being written elsewhere on the page keeps its text and its cursor.
 /// </summary>
-internal sealed partial class Part : ContentControl
+internal sealed partial class Part : ContentControl, IFlyoutHold
 {
     private readonly Func<object?> key;
     private readonly Func<UIElement?> build;
     private object? drawn;
     private bool once;
+    private int held;
 
     public Part(Func<object?> key, Func<UIElement?> build)
     {
@@ -61,16 +63,52 @@ internal sealed partial class Part : ContentControl
         IsTabStop = false;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
+        LostFocus += (_, e) => { if (ReferenceEquals(e.OriginalSource, this)) IsTabStop = false; };
+        BringIntoViewRequested += (_, e) => { if (ReferenceEquals(e.OriginalSource, this)) e.Handled = true; };
         Refresh();
+    }
+
+    /// <summary>A menu or a panel over a control that goes closes with it: the part waits until it is closed.</summary>
+    public void Hold(FlyoutBase flyout)
+    {
+        held++;
+        flyout.Closed += (_, _) => { held--; Refresh(); };
     }
 
     public void Refresh()
     {
+        if (held > 0) return;
         var now = key();
         if (once && Equals(now, drawn)) return;
         (once, drawn) = (true, now);
+        var had = Focused();
+        if (had is not null)
+        {
+            // A control that goes with the keyboard on it gives the focus to the next one, and the page jumps there.
+            IsTabStop = true;
+            Focus(FocusState.Programmatic);
+        }
         Content = build();
         this.Shown(Content is not null);
+        if (had is { Length: > 0 }) DispatcherQueue.TryEnqueue(() => { if (Find(this, had) is { } same) same.Focus(FocusState.Programmatic); });
+    }
+
+    /// <summary>The id of the control inside that has the keyboard, "" for one without an id, null when it is elsewhere.</summary>
+    private string? Focused()
+    {
+        if (XamlRoot is null || FocusManager.GetFocusedElement(XamlRoot) is not DependencyObject focused) return null;
+        for (var at = focused; at is not null; at = VisualTreeHelper.GetParent(at)) if (at == this) return focused == this ? null : AutomationProperties.GetAutomationId(focused);
+        return null;
+    }
+
+    private static Control? Find(DependencyObject under, string id)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(under); i++)
+        {
+            var child = VisualTreeHelper.GetChild(under, i);
+            if ((child is Control { IsEnabled: true } c && AutomationProperties.GetAutomationId(c) == id ? c : Find(child, id)) is { } found) return found;
+        }
+        return null;
     }
 }
 
@@ -293,10 +331,12 @@ internal static class ForgeKit
     /// <summary>A panel under a button; it closes with <c>Hide</c>.</summary>
     public static Flyout Popover(FrameworkElement at, UIElement content, double width, FlyoutPlacementMode placement = FlyoutPlacementMode.BottomEdgeAlignedLeft)
     {
-        var style = new Style(typeof(FlyoutPresenter));
+        var style = new Style(typeof(FlyoutPresenter)) { BasedOn = (Style)Application.Current.Resources["DefaultFlyoutPresenterStyle"] };
+        style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(10)));
         style.Setters.Add(new Setter(FrameworkElement.MaxWidthProperty, width + 34));
         style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12)));
         var flyout = new Flyout { Content = new Border { Width = width, Child = content }, Placement = placement, FlyoutPresenterStyle = style };
+        FlyoutHold.Over(at, flyout);
         flyout.ShowAt(at);
         return flyout;
     }

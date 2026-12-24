@@ -102,7 +102,9 @@ public static class Activity
     /// <summary>Opens the menu 4 under the button; <paramref name="trailing"/>: their right edges meet.</summary>
     public static void ShowMenu(FrameworkElement at, IReadOnlyList<ActivityMenuItem> items, bool trailing = false)
     {
-        Menu(items, trailing).ShowAt(at);
+        var menu = Menu(items, trailing);
+        FlyoutHold.Over(at, menu);
+        menu.ShowAt(at);
     }
 
     /// <summary>The same menu, not shown: for a right click.</summary>

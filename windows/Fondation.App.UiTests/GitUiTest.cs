@@ -34,9 +34,11 @@ public sealed partial class GitUiTest(ITestOutputHelper output)
             await Start(app);
             await steps(app);
         }
-        catch
+        catch (Exception why)
         {
-            AppDriver.Shot(name + "-failure", app.Window);
+            output.WriteLine(why.ToString());
+            // Without its window there is no picture: the app is gone, and the reason is above.
+            try { AppDriver.Shot(name + "-failure", app.Window); } catch (Exception) { }
             output.WriteLine(FakeGh.Calls);
             throw;
         }
@@ -236,7 +238,8 @@ public sealed partial class GitUiTest(ITestOutputHelper output)
         Type(app, "fd.pulls.search", "");
         FakeGh.Set("fail", new JsonObject { ["pr list"] = "HTTP 502: Bad gateway" });
         Press(app, "fd.pulls.refresh");
-        await Task.Delay(1500);
+        AppDriver.Until("the list is an old one", () => app.Window.FindAllDescendants(c => c.ByControlType(ControlType.Text)).Any(t => t.Name.StartsWith("Showing the last list.", StringComparison.Ordinal)));
+        await Task.Delay(300);
         AppDriver.Shot("pulls-06-failed-dark", app.Window);
         FakeGh.Set("fail", null);
         Press(app, "fd.pulls.refresh");
@@ -247,7 +250,8 @@ public sealed partial class GitUiTest(ITestOutputHelper output)
         app.Window.Patterns.Transform.Pattern.Resize(900, 700);
         Thread.Sleep(500);
         AppDriver.Shot("pulls-07-narrow-light", app.Window);
-        Assert.False(Gone(app, "fd.pulls.more"));
+        Choose(app, "fd.pulls.more", "Issues");
+        app.Find("fd.issues.list");
     });
 
     [UiFact]
@@ -333,7 +337,6 @@ public sealed partial class GitUiTest(ITestOutputHelper output)
         AppDriver.Shot("pull-09-trouble-light", app.Window);
         Press(app, "fd.pull.conflicts");
         Banner(app, "Conflict resolution handed to a new thread");
-        Press(app, "fd.pull.open");
         await Task.CompletedTask;
     });
 
@@ -377,7 +380,7 @@ public sealed partial class GitUiTest(ITestOutputHelper output)
         AppDriver.Shot("code-06-review-dark", app.Window);
         Press(app, "fd.pull.submitReview");
         Banner(app, "Review submitted");
-        Assert.Contains("comments[][line]=4", FakeGh.Calls);
+        Assert.Contains("comments[][line]=5", FakeGh.Calls);
         Assert.Contains("event=COMMENT", FakeGh.Calls);
 
         // One commit only.

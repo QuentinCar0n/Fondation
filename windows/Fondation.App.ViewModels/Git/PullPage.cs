@@ -79,6 +79,8 @@ internal sealed class PullPage
     public void Show(string tab)
     {
         Tab = tab;
+        // A guide quotes the whole pull request, not the commit that was being read.
+        if (tab == "guide" && Code.Commit is not null) Code.Choose(null);
         if (tab is "code" or "guide") _ = Code.LoadAsync(false);
         Tell();
     }

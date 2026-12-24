@@ -1563,7 +1563,10 @@ struct MobileShellView: View {
                              provider: send.provider, model: send.model, useWorktree: draft.worktree, baseBranch: draft.baseBranch)
             if let picked { MobileThreadB1ShareInbox.shared.consume(projectId: picked) } // [threads-B1]
         }
+        // The kept draft of a new chat goes now: the send opens the chat, and a draft is no longer kept after that.
+        let keptDraft = embedded && embeddedThreadId == nil && openThreadId == nil
         MobileMessageSend.send(m, store: store, from: voiceKey, inPlace: !embedded || embeddedThreadId != nil, prepare: prepare)
+        if keptDraft { MobilePendingTasks.shared.saveDraft(projectId: draftProjectId ?? embeddedProjectId, text: "") }
         clearQuoteAndChips()
         promptText = ""
         pendingAttachments = []

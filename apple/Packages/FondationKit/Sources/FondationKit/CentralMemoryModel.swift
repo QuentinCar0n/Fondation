@@ -16,6 +16,10 @@ public struct CentralMemory: Codable, Identifiable, Equatable, Sendable {
     public var validFrom: Int64
     public var validTo: Int64?
     public var supersededBy: String?
+    /// A pending correction: the memory it closes once approved.
+    public var replaces: String?
+    /// Set when nobody used it for 90 days: agents no longer get it, nothing is deleted.
+    public var hiddenAt: Int64?
     public var pinned: Bool
     public var createdAt: Int64
     public var updatedAt: Int64
@@ -23,15 +27,15 @@ public struct CentralMemory: Codable, Identifiable, Equatable, Sendable {
 
     public init(id: String, scope: String, kind: String = "semantic", text: String, subject: String = "",
                 source: String = "user", status: String = "active", validFrom: Int64 = 0, validTo: Int64? = nil,
-                supersededBy: String? = nil, pinned: Bool = false, createdAt: Int64 = 0, updatedAt: Int64 = 0, useCount: Int = 0) {
+                supersededBy: String? = nil, replaces: String? = nil, hiddenAt: Int64? = nil, pinned: Bool = false, createdAt: Int64 = 0, updatedAt: Int64 = 0, useCount: Int = 0) {
         self.id = id; self.scope = scope; self.kind = kind; self.text = text; self.subject = subject
         self.source = source; self.status = status; self.validFrom = validFrom; self.validTo = validTo
-        self.supersededBy = supersededBy; self.pinned = pinned; self.createdAt = createdAt
+        self.supersededBy = supersededBy; self.replaces = replaces; self.hiddenAt = hiddenAt; self.pinned = pinned; self.createdAt = createdAt
         self.updatedAt = updatedAt; self.useCount = useCount
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, scope, kind, text, subject, source, status, validFrom, validTo, supersededBy, pinned, createdAt, updatedAt, useCount
+        case id, scope, kind, text, subject, source, status, validFrom, validTo, supersededBy, replaces, hiddenAt, pinned, createdAt, updatedAt, useCount
     }
 
     public init(from d: Decoder) throws {
@@ -46,6 +50,8 @@ public struct CentralMemory: Codable, Identifiable, Equatable, Sendable {
         validFrom = (try? c.decode(Int64.self, forKey: .validFrom)) ?? 0
         validTo = try? c.decodeIfPresent(Int64.self, forKey: .validTo)
         supersededBy = try? c.decodeIfPresent(String.self, forKey: .supersededBy)
+        replaces = try? c.decodeIfPresent(String.self, forKey: .replaces)
+        hiddenAt = try? c.decodeIfPresent(Int64.self, forKey: .hiddenAt)
         pinned = (try? c.decode(Bool.self, forKey: .pinned)) ?? false
         createdAt = (try? c.decode(Int64.self, forKey: .createdAt)) ?? 0
         updatedAt = (try? c.decode(Int64.self, forKey: .updatedAt)) ?? 0
@@ -55,6 +61,8 @@ public struct CentralMemory: Codable, Identifiable, Equatable, Sendable {
     public var isPending: Bool { status == "pending" }
     /// Remplacé par un souvenir plus récent (historique).
     public var isHistory: Bool { validTo != nil }
+    /// Out of use for 90 days, still true, and back as soon as the person asks.
+    public var isHidden: Bool { hiddenAt != nil && validTo == nil }
 }
 
 public struct CentralMemoryConfig: Codable, Equatable, Sendable {
@@ -153,6 +161,10 @@ public final class CentralMemoryModel {
     public var importPreview: CentralMemoryImportPreview?
     public var importing = false
     public var history: [CentralMemory] = []
+    /// Hidden after 90 days without use, newest first.
+    public var hidden: [CentralMemory] = []
+    /// The memories pending corrections would replace, by id.
+    var replaced: [String: CentralMemory] = [:]
     @ObservationIgnored private var baseURL: URL?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
 
@@ -179,9 +191,35 @@ public final class CentralMemoryModel {
            case .array(let list)? = p["memories"] {
             pending = Self.decode(list)
         }
+        // The plain list leaves hidden memories out; only the history has them.
+        if let h: [String: AnyCodableValue] = await request("api/memories?status=active&history=true&limit=300"),
+           case .array(let list)? = h["memories"] { applyHistory(Self.decode(list)) }
+        await loadReplaced()
         unavailable = false
         loaded = true
         if case .downloading = phase { startPolling() }
+    }
+
+    /// An older daemon has no `hiddenAt`: nothing is hidden.
+    func applyHistory(_ list: [CentralMemory]) {
+        hidden = list.filter(\.isHidden).sorted { ($0.hiddenAt ?? 0) > ($1.hiddenAt ?? 0) }
+        for m in list { replaced[m.id] = m }
+    }
+
+    /// The history above has most of them; a store past its limit is asked for the others.
+    private func loadReplaced() async {
+        for m in pending {
+            guard let id = m.replaces, replacedText(m) == nil else { continue }
+            if let obj: [String: AnyCodableValue] = await request("api/memories/\(m.id)/history"),
+               case .array(let list)? = obj["memories"],
+               let old = Self.decode(list).first(where: { $0.id == id }) { replaced[id] = old }
+        }
+    }
+
+    /// What a pending correction replaces, nil when it replaces nothing or the memory is gone.
+    func replacedText(_ m: CentralMemory) -> String? {
+        guard let id = m.replaces else { return nil }
+        return (memories.first { $0.id == id } ?? replaced[id])?.text
     }
 
     func apply(_ obj: [String: AnyCodableValue]) {
@@ -227,6 +265,12 @@ public final class CentralMemoryModel {
     }
 
     public func setPinned(_ m: CentralMemory, _ pinned: Bool) async { await patch(m, ["pinned": pinned]) }
+
+    /// Brings a hidden memory back. The daemon shows a memory again when it is changed: the pin is
+    /// sent as it is, so its text and its source stay the same.
+    public func restore(_ m: CentralMemory) async {
+        if await patch(m, ["pinned": m.pinned]), let i = history.firstIndex(where: { $0.id == m.id }) { history[i].hiddenAt = nil }
+    }
 
     public func delete(_ m: CentralMemory) async {
         let _: [String: AnyCodableValue]? = await request("api/memories/\(m.id)", method: "DELETE")
@@ -313,10 +357,13 @@ public final class CentralMemoryModel {
         return CentralMemoryImportPreview(byOrigin: by, added: num("added"), already: num("already"), refused: num("refused"))
     }
 
-    private func patch(_ m: CentralMemory, _ body: [String: Any]) async {
+    @discardableResult
+    private func patch(_ m: CentralMemory, _ body: [String: Any]) async -> Bool {
         let r: [String: AnyCodableValue]? = await request("api/memories/\(m.id)", method: "PATCH", body: body)
-        if r == nil { error = "The memory could not be changed." }
         await refresh()
+        // After the refresh: a list that loads clears the error.
+        if r == nil { error = "The memory could not be changed." }
+        return r != nil
     }
 
     // MARK: Libellés
@@ -335,7 +382,7 @@ public final class CentralMemoryModel {
         }
     }
 
-    public static func sourceLabel(_ source: String) -> String {
+    public nonisolated static func sourceLabel(_ source: String) -> String {
         switch source {
         case "user": "Added by you"
         case "extraction": "Learned from a chat"

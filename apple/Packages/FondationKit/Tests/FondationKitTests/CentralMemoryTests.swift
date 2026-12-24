@@ -71,6 +71,22 @@ final class CentralMemoryTests: XCTestCase {
         XCTAssertEqual(CentralMemoryImportPreview.origin("claude-memory"), "Claude Code memory")
     }
 
+    /// The optional fields of a pending correction and of a hidden memory; both absent on an older daemon.
+    func testReplacesAndHidden() throws {
+        let json = #"[{"id":"old","scope":"user","text":"The office is in Paris","validFrom":1},{"id":"h1","scope":"user","text":"Unused","validFrom":1,"hiddenAt":1766500000000,"validTo":null},{"id":"h2","scope":"user","text":"Closed","validFrom":1,"hiddenAt":5,"validTo":9}]"#
+        let list = try JSONDecoder().decode([CentralMemory].self, from: Data(json.utf8))
+        let m = CentralMemoryModel()
+        m.applyHistory(list)
+        XCTAssertEqual(m.hidden.map(\.id), ["h1"], "a replaced memory is history, not hidden")
+        XCTAssertNil(list[0].hiddenAt)
+        XCTAssertTrue(CentralMemoryHistorySheet.when(list[1]).hasPrefix("Hidden since "))
+        XCTAssertTrue(CentralMemoryHistorySheet.when(list[0]).hasPrefix("Since "))
+        let fix = try JSONDecoder().decode(CentralMemory.self, from: Data(#"{"id":"p","scope":"user","text":"The office is in Lyon","status":"pending","replaces":"old"}"#.utf8))
+        XCTAssertEqual(m.replacedText(fix), "The office is in Paris")
+        XCTAssertNil(m.replacedText(list[0]))
+        XCTAssertNil(m.replacedText(CentralMemory(id: "q", scope: "user", text: "t", replaces: "gone")))
+    }
+
     /// Captures de la section Memories (liste et Pending), largeur Mac et iPhone, clair et sombre.
     /// Ne s'exécute que si FONDATION_RENDER_DIR est posé (preuves).
     func testRenderSection() throws {
@@ -83,7 +99,10 @@ final class CentralMemoryTests: XCTestCase {
         pending.apply(obj)
         pending.loaded = true
         pending.tab = .pending
-        pending.pending = [CentralMemory(id: "p1", scope: "project:p1", text: "The daemon listens on port 50338", source: "extraction", status: "pending")]
+        pending.pending = [CentralMemory(id: "p1", scope: "project:p1", text: "The daemon listens on port 50338", source: "extraction", status: "pending"),
+                           CentralMemory(id: "p2", scope: "user", text: "The office is in Lyon", source: "extraction", status: "pending", replaces: "old")]
+        pending.applyHistory([CentralMemory(id: "old", scope: "user", text: "The office is in Paris")])
+        list.applyHistory([CentralMemory(id: "h1", scope: "user", text: "The demo is on Friday", source: "extraction", hiddenAt: 1_766_500_000_000)])
         pending.importPreview = CentralMemoryImportPreview(byOrigin: ["claude-memory": 4, "agents-md": 2], added: 0, already: 7, refused: 0)
         let base = URL(string: "http://127.0.0.1:9")!
         for dark in [true, false] {

@@ -296,13 +296,7 @@ struct CentralMemoryHistorySheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(model.history.isEmpty ? [memory] : model.history) { m in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(m.text).textFont(14).foregroundStyle(m.isHistory ? FStyle.textMuted(scheme) : FStyle.text(scheme))
-                                .strikethrough(m.isHistory)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(Self.when(m)).textFont(12).foregroundStyle(FStyle.textMuted(scheme))
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        CentralMemoryHistoryRow(model: model, memory: m)
                     }
                 }
             }
@@ -316,14 +310,75 @@ struct CentralMemoryHistorySheet: View {
         .task { await model.loadHistory(memory) }
     }
 
-    static func when(_ m: CentralMemory) -> String {
+    nonisolated static func when(_ m: CentralMemory) -> String {
         let f = DateFormatter()
         f.dateStyle = .medium
         f.timeStyle = .short
+        if m.isHidden, let at = m.hiddenAt {
+            return "Hidden since \(f.string(from: Date(timeIntervalSince1970: TimeInterval(at) / 1000)))"
+        }
         let from = f.string(from: Date(timeIntervalSince1970: TimeInterval(m.validFrom) / 1000))
         if let to = m.validTo {
             return "\(from) to \(f.string(from: Date(timeIntervalSince1970: TimeInterval(to) / 1000)))"
         }
         return "Since \(from) · \(CentralMemoryModel.sourceLabel(m.source))"
+    }
+}
+
+/// One version of a memory: replaced (struck through), hidden (with the way back) or in use.
+private struct CentralMemoryHistoryRow: View {
+    let model: CentralMemoryModel
+    let memory: CentralMemory
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(memory.text).textFont(14)
+                    .foregroundStyle(memory.isHistory || memory.isHidden ? FStyle.textMuted(scheme) : FStyle.text(scheme))
+                    .strikethrough(memory.isHistory)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(CentralMemoryHistorySheet.when(memory)).textFont(12).foregroundStyle(FStyle.textMuted(scheme))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if memory.isHidden {
+                Button("Use again") { Task { await model.restore(memory) } }
+                    .buttonStyle(.plain)
+                    .textFont(13, weight: .semibold)
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .centralMemoryGlass(Capsule(style: .continuous), interactive: true)
+                    .accessibilityIdentifier("central-memory-restore")
+            }
+        }
+    }
+}
+
+/// The memories nobody used for 90 days, each with its way back.
+struct CentralMemoryHiddenSheet: View {
+    @Bindable var model: CentralMemoryModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Hidden memories").textFont(17, weight: .semibold)
+                Spacer()
+                CentralMemoryIconButton(icon: "xmark", label: "Close") { dismiss() }
+            }
+            if let e = model.error { Text(e).textFont(12).foregroundStyle(.red) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(model.hidden) { CentralMemoryHistoryRow(model: model, memory: $0) }
+                }
+            }
+        }
+        .padding(20)
+        #if os(macOS)
+        .frame(width: 460, height: 360)
+        #else
+        .presentationDetents([.medium, .large])
+        #endif
+        .onChange(of: model.hidden.isEmpty) { _, empty in if empty { dismiss() } }
     }
 }

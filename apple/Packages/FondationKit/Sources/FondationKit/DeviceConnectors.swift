@@ -85,7 +85,7 @@ public enum DeviceConnectorKind: String, CaseIterable, Identifiable, Codable, Se
         case .calendar: ["Event title, start and end, all-day flag", "Event location and calendar name", "Not notes, attendees or attachments"]
         case .contacts: ["Name and organization", "Email addresses and phone numbers, if you allow them", "Not addresses, birthdays, notes or photos"]
         case .reminders: ["Reminder title, due date, priority and list", "Completed reminders only when asked", "Not notes or attachments"]
-        case .passwords: ["Secret and item names, never values in a list", "A value only after you approve that use (in Fondation, or in OnePass for OnePass), delivered as a private file or a one-use reference, never shown in the chat"]
+        case .passwords: ["Secret and item names, never values in a list", "A value only after you approve its use", "Given as a private file or a one-use reference", "Never shown in the chat"]
         case .health: ["Daily steps, sleep hours, heart rate and workouts for the types you choose", "Not clinical records or other types"]
         case .finances: ["Nothing until FinanceKit is available"]
         case .location: ["Latitude and longitude, rounded to about 1 km when Approximate", "Not your location history"]

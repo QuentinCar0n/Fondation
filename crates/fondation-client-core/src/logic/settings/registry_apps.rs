@@ -282,4 +282,7 @@ pub(super) const APPS: &[Entry] = &[
     e("APP-315", "pref.envIcon.*", Kind::Text, Text("laptop"), Preferences, Device, Desktop, "Icon of a machine, by its id"),
     e("APP-316", "pref.envPinned.*", Kind::Bool, Bool(false), Preferences, Device, Desktop, "A machine kept first, by its id"),
     e("APP-317", "pref.settings.scopeCheckout", Kind::Text, Text(""), Preferences, Device, Desktop, "Checkout the settings speak of: {project}|{path}"),
+    e("APP-318", "pref.project.archived.*", Kind::Bool, Bool(false), Preferences, Device, Desktop, "A project left out of the pickers, by its id"),
+    e("APP-319", "pref.project.grouping.*", Kind::Text, Text(""), Preferences, Device, Desktop, "How a checkout joins the groups of the sidebar: repository, repository_path, separate; empty: the usual way"),
+    e("APP-320", "pref.project.folders.*", Kind::Text, Text("[]"), Preferences, Device, Desktop, "JSON list of the folders added to a project, by its id"),
 ];

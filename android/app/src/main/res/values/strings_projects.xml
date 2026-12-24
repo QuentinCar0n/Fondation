@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the add project assistant. -->
+<resources>
+    <string name="project_no_environment">Environment unavailable</string>
+    <string name="project_no_environment_detail">Start or reconnect an environment before adding a project.</string>
+    <string name="project_disconnected">Disconnected</string>
+    <string name="project_new_detail">Start a new Git repository from a name</string>
+    <string name="project_local_detail">Browse a folder on disk</string>
+    <string name="project_cannot_add">This connection cannot add projects.</string>
+    <string name="project_git_url">Git URL</string>
+    <string name="project_git_url_detail">Clone from a remote URL</string>
+    <string name="project_cannot_clone">This connection cannot clone projects.</string>
+    <string name="project_github_repository">GitHub repository</string>
+    <string name="project_github_detail">Clone GitHub owner/repo</string>
+    <string name="project_name">Project name</string>
+    <string name="project_creates">Creates %1$s on %2$s</string>
+    <string name="project_goes_in">Goes in %1$s on %2$s</string>
+    <string name="project_this_environment">this environment</string>
+    <string name="project_publish">Create private repository on GitHub</string>
+    <string name="project_your_account">Your GitHub account</string>
+    <string name="project_create">Create project</string>
+    <string name="project_publish_failed">Could not create the GitHub repository</string>
+    <string name="project_add_existing">Add existing project</string>
+    <string name="project_add_existing_detail">Open a folder or clone a repository</string>
+    <string name="project_folder_path">Folder path</string>
+    <string name="project_folder_hint" translatable="false">~/projects/my-app</string>
+    <string name="project_not_added">Project not added</string>
+    <string name="project_not_added_detail">This connection cannot add projects right now. Any existing files remain at %1$s.</string>
+    <string name="project_choose_folder">Choose a workspace folder</string>
+    <string name="project_change_folder">Change project folder</string>
+    <string name="project_cannot_change_threads">This connection cannot change threads.</string>
+    <string name="project_use_folder">Use folder</string>
+    <string name="project_browse">Browse folders</string>
+    <string name="project_cannot_browse">This connection cannot browse host folders.</string>
+    <string name="project_no_folder">This folder does not exist.</string>
+    <string name="project_no_folder_clone">This folder does not exist yet. Cloning creates it.</string>
+    <string name="project_parent">Parent folder</string>
+    <string name="project_github" translatable="false">GitHub</string>
+    <string name="project_url_hint" translatable="false">https://github.com/org/repo.git</string>
+    <string name="project_repo_hint" translatable="false">owner/repo</string>
+    <string name="project_continue">Continue</string>
+    <string name="project_lookup">Lookup repository</string>
+    <string name="project_clones_into">Clones into %1$s</string>
+    <string name="project_clone">Clone project</string>
+    <string name="project_cloning">Cloning…</string>
+    <string name="project_add_and_move">Add project and move</string>
+    <string name="project_move">Move</string>
+    <string name="project_moving">Moving…</string>
+    <string name="project_access_title">Give %1$s access to %2$s</string>
+    <string name="project_access_detail">It isn\'t installed there, so GitHub requests for %1$s use your own login and its lower rate limit.</string>
+    <string name="project_access_later">Not now</string>
+    <string name="project_access_install">Install</string>
+</resources>

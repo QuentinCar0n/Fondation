@@ -73,7 +73,8 @@ class ShellTest {
         compose.waitUntil(5_000) { !h.shell.state.value.listOpen }
         compose.onNodeWithContentDescription("Chats").performClick()
         compose.waitUntil(5_000) { h.shell.state.value.listOpen }
-        compose.onRoot().performTouchInput { swipeLeft() }
+        // Not on a chat: a swipe there shows its buttons.
+        compose.onNodeWithContentDescription("Health").performTouchInput { swipeLeft() }
         compose.waitUntil(5_000) { !h.shell.state.value.listOpen }
     }
 
@@ -108,7 +109,7 @@ class ShellTest {
         text("Search settings").assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasContentDescription("Search settings")).performTextInput("arch")
         text("Archived chats").performClick()
-        text("This screen is not built yet.").assertIsDisplayed()
+        waitFor("Could not load every archive")
         Espresso.pressBack()
         compose.waitForIdle()
         assertTrue(h.shell.state.value.settingsOpen)

@@ -225,7 +225,7 @@ impl SecretBroker {
 
     /// Forgets one "always" approval. False when there is none with this id.
     pub fn revoke(&self, id: &str) -> bool {
-        self.grants.revoke(|g| g.id == id, |_, _| false) > 0
+        self.grants.revoke_one(id)
     }
 
     pub fn revoke_all(&self) -> usize {

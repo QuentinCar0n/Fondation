@@ -466,6 +466,41 @@ async fn always_approvals_already_given_to_commands_stop_applying() {
     assert!(!stored.to_string().contains("sag_command"));
 }
 
+/// An approval that cannot be read allows nothing, is not erased by the next one, and goes when
+/// the user takes the approvals back.
+#[tokio::test]
+async fn an_always_approval_that_cannot_be_read_is_no_approval() {
+    let key = "secret_approvals.always";
+    let unread = json!({ "id": "sag_later", "source": "fake", "item_id": "it_supa",
+        "destination": "page:supabase.com", "created_ms": "from a later version" });
+    let ask = login_ask("https://supabase.com");
+    for (kept, saved_after) in [
+        (json!([unread]), 2),
+        (json!({ "all": true }), 0), // no list at all: left alone
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(FondationStore::open(dir.path()).unwrap());
+        store.put_kv(key, &kept, 1).unwrap();
+        let b = SecretBroker::new(Some(Arc::clone(&store)));
+        b.set_sources(vec![FakeSource::with("fake", vec![supabase()])]);
+        let user = Script::says([deny()]);
+        assert_eq!(b.resolve(&ask, &user).await, Outcome::Refused);
+        assert_eq!(user.shown(), 1, "it asks");
+
+        let mut other = ask.clone();
+        other.session = "another".into();
+        let always = Script::says([ApprovalDecision::ApproveAlways]);
+        assert!(approved(&b.resolve(&other, &always).await));
+        let now = store.get_kv(key).unwrap().unwrap();
+        match now.as_array() {
+            Some(list) => assert_eq!((list.len(), &list[1]), (saved_after, &unread)),
+            None => assert_eq!(now, kept),
+        }
+        b.revoke_all();
+        assert_eq!(store.get_kv(key).unwrap(), Some(json!([])));
+    }
+}
+
 #[tokio::test]
 async fn a_locked_manager_asks_to_be_unlocked_then_goes_on() {
     let src = FakeSource::failing("fake", "locked");

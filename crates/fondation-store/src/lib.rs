@@ -1,5 +1,6 @@
 mod accounts;
 pub mod ext_schema;
+mod kv_list;
 pub mod migrations;
 pub mod queue_ops;
 mod read_pool;
@@ -9,6 +10,7 @@ mod state_index;
 pub mod thread_archive;
 
 pub use accounts::AccountRow;
+pub use kv_list::KvList;
 use state_cache::StateDelta;
 pub(crate) use state_index::migrate_state_index;
 use state_index::{absorb_state_item, item_state_kind, load_thread_runs, record_thread_run};

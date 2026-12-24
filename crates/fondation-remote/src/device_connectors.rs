@@ -35,7 +35,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use fondation_bots::channels::config::is_telegram_secret_name;
-use fondation_store::FondationStore;
+use fondation_store::{FondationStore, KvList};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -45,7 +45,12 @@ use crate::{FondationRuntime, now_ms};
 
 pub mod password_sources;
 mod secret_sources;
+#[cfg(test)]
+mod stored_tests;
+mod vault_backend;
 use password_sources as ps;
+pub(crate) use vault_backend::default_vault;
+pub use vault_backend::{MemoryVault, VaultBackend};
 
 /// Name of the MCP server as agents see it (`mcp__fondation-device__calendar_events`).
 pub const MCP_SERVER_NAME: &str = "fondation-device";
@@ -70,11 +75,13 @@ const KV_SOURCES: &str = "device_connectors.password_sources";
 const OP_STATUS_TTL: Duration = Duration::from_secs(20);
 
 const LOG_CAP: usize = 300;
+/// The names of the saved secrets are safe in the store, but this run cannot read them.
+const VAULT_LIST_UNREADABLE: &str =
+    "The list of saved secrets can't be read. Restart Fondation, then try again.";
 /// A device that polled within this window counts as online.
 const ONLINE_WINDOW: Duration = Duration::from_secs(45);
 /// A vault file lives this long, then is deleted.
 const SECRET_FILE_TTL: Duration = Duration::from_secs(10 * 60);
-const VAULT_KEYCHAIN_SERVICE: &str = "com.ultra.fondation.vault";
 
 // ── Tools ──
 
@@ -312,74 +319,6 @@ pub struct ThreadCtx {
     pub title: Option<String>,
 }
 
-// ── Vault backend ──
-
-pub trait VaultBackend: Send + Sync {
-    fn set(&self, name: &str, value: &str) -> Result<(), String>;
-    fn get(&self, name: &str) -> Result<Option<String>, String>;
-    fn delete(&self, name: &str) -> Result<(), String>;
-}
-
-/// RAM only: tests and platforms without a Keychain.
-#[derive(Default)]
-pub struct MemoryVault(Mutex<HashMap<String, String>>);
-
-impl VaultBackend for MemoryVault {
-    fn set(&self, name: &str, value: &str) -> Result<(), String> {
-        self.0.lock().insert(name.into(), value.into());
-        Ok(())
-    }
-    fn get(&self, name: &str) -> Result<Option<String>, String> {
-        Ok(self.0.lock().get(name).cloned())
-    }
-    fn delete(&self, name: &str) -> Result<(), String> {
-        self.0.lock().remove(name);
-        Ok(())
-    }
-}
-
-/// Generic passwords of the daemon in the login Keychain (service `com.ultra.fondation.vault`).
-#[cfg(target_os = "macos")]
-pub struct KeychainVault;
-
-#[cfg(target_os = "macos")]
-impl VaultBackend for KeychainVault {
-    fn set(&self, name: &str, value: &str) -> Result<(), String> {
-        security_framework::passwords::set_generic_password(
-            VAULT_KEYCHAIN_SERVICE,
-            name,
-            value.as_bytes(),
-        )
-        .map_err(|e| format!("keychain: {}", e.code()))
-    }
-    fn get(&self, name: &str) -> Result<Option<String>, String> {
-        match security_framework::passwords::get_generic_password(VAULT_KEYCHAIN_SERVICE, name) {
-            Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
-            // errSecItemNotFound
-            Err(e) if e.code() == -25300 => Ok(None),
-            Err(e) => Err(format!("keychain: {}", e.code())),
-        }
-    }
-    fn delete(&self, name: &str) -> Result<(), String> {
-        match security_framework::passwords::delete_generic_password(VAULT_KEYCHAIN_SERVICE, name) {
-            Ok(()) => Ok(()),
-            Err(e) if e.code() == -25300 => Ok(()),
-            Err(e) => Err(format!("keychain: {}", e.code())),
-        }
-    }
-}
-
-pub(crate) fn default_vault() -> Box<dyn VaultBackend> {
-    #[cfg(target_os = "macos")]
-    {
-        if std::env::var_os("FONDATION_VAULT_MEMORY").is_none() {
-            return Box::new(KeychainVault);
-        }
-    }
-    let _ = VAULT_KEYCHAIN_SERVICE;
-    Box::new(MemoryVault::default())
-}
-
 /// Env var style: a letter or `_`, then letters, digits or `_`, at most 64.
 pub fn valid_secret_name(n: &str) -> bool {
     let mut c = n.chars();
@@ -422,6 +361,7 @@ impl Default for Timeouts {
 
 pub struct Hub {
     store: Option<Arc<FondationStore>>,
+    saved: SavedLists,
     vault: Box<dyn VaultBackend>,
     devices: Mutex<HashMap<String, LiveDevice>>,
     pending: Mutex<Vec<Pending>>,
@@ -441,13 +381,30 @@ pub struct Hub {
     pub timeouts: Timeouts,
 }
 
+/// The hub's lists in the store. Each one keeps what this version cannot read.
+struct SavedLists {
+    devices: KvList,
+    log: KvList,
+    grants: KvList,
+    vault: KvList,
+}
+
+/// Logs a save that failed. A list left alone because it could not be read was logged once, when
+/// it was opened.
+fn note_save(key: &str, saved: Result<(), fondation_store::StoreError>) {
+    if let Err(e) = saved {
+        tracing::warn!(key, error = %e, "device_connectors_save_failed");
+    }
+}
+
 static HUB: OnceLock<Arc<Hub>> = OnceLock::new();
 
 /// The daemon's hub (Keychain vault, state persisted in the store).
 pub fn install(store: Arc<FondationStore>) -> Arc<Hub> {
-    Arc::clone(
-        HUB.get_or_init(|| Arc::new(Hub::new(Some(store), default_vault(), Timeouts::default()))),
-    )
+    // All unit tests of the process share this hub: it must not write in the store of the test
+    // that happened to build it. A test about what the hub stores makes its own (`Hub::new`).
+    let store = if cfg!(test) { None } else { Some(store) };
+    Arc::clone(HUB.get_or_init(|| Arc::new(Hub::new(store, default_vault(), Timeouts::default()))))
 }
 
 /// `install` with its own vault backend. Test only (a [`MemoryVault`], so the login Keychain
@@ -509,26 +466,28 @@ impl Hub {
         vault: Box<dyn VaultBackend>,
         timeouts: Timeouts,
     ) -> Self {
-        let load = |key: &str| store.as_ref().and_then(|s| s.get_kv(key).ok().flatten());
-        let devices: Vec<DeviceRecord> = load(KV_DEVICES)
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
-        let log: VecDeque<AccessLogEntry> = load(KV_LOG)
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
-        let grants: Vec<(String, String)> = load(KV_GRANTS)
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
-        let vault_index: Vec<VaultEntry> = load(KV_VAULT)
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
+        let (saved_devices, devices) = KvList::open::<DeviceRecord>(store.clone(), KV_DEVICES);
+        let (saved_log, log) = KvList::open::<AccessLogEntry>(store.clone(), KV_LOG);
+        let (saved_grants, grants) = KvList::open::<(String, String)>(store.clone(), KV_GRANTS);
+        let (saved_vault, vault_index) = KvList::open::<VaultEntry>(store.clone(), KV_VAULT);
+        // Err: the read failed. Never the error itself, it can quote the stored text.
+        let load = |key: &'static str| {
+            let read = store.as_ref().map_or(Ok(None), |s| s.get_kv(key));
+            read.map_err(|_| tracing::error!(key, "stored_setting_unreadable"))
+        };
+        // Both sources are off by default, the vault is on only when nobody turned it off.
         let sources: ps::Sources = load(KV_SOURCES)
+            .ok()
+            .flatten()
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
-        let vault_enabled = load(KV_VAULT_ENABLED)
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
-        let mcp_token = load(KV_MCP_TOKEN)
+        let vault_enabled =
+            load(KV_VAULT_ENABLED).is_ok_and(|v| v.is_none_or(|v| v.as_bool().unwrap_or(false)));
+        let stored_token = load(KV_MCP_TOKEN);
+        let token_read = stored_token.is_ok();
+        let mcp_token = stored_token
+            .ok()
+            .flatten()
             .and_then(|v| v.as_str().map(String::from))
             .filter(|t| t.len() >= 32)
             .unwrap_or_else(|| {
@@ -537,13 +496,19 @@ impl Hub {
                     uuid::Uuid::new_v4().simple(),
                     uuid::Uuid::new_v4().simple()
                 );
-                if let Some(s) = &store {
+                if let Some(s) = store.as_ref().filter(|_| token_read) {
                     let _ = s.put_kv(KV_MCP_TOKEN, &json!(t), now_ms());
                 }
                 t
             });
         Self {
             store,
+            saved: SavedLists {
+                devices: saved_devices,
+                log: saved_log,
+                grants: saved_grants,
+                vault: saved_vault,
+            },
             vault,
             devices: Mutex::new(
                 devices
@@ -561,7 +526,7 @@ impl Hub {
             ),
             pending: Mutex::new(Vec::new()),
             notify: Notify::new(),
-            log: Mutex::new(log),
+            log: Mutex::new(log.into()),
             grants: Mutex::new(grants.into_iter().collect()),
             vault_index: Mutex::new(vault_index),
             vault_enabled: Mutex::new(vault_enabled),
@@ -586,7 +551,8 @@ impl Hub {
             .values()
             .map(|d| d.record.clone())
             .collect();
-        self.persist(KV_DEVICES, json!(list));
+        let saved = self.saved.devices.save(&list, now_ms());
+        note_save(KV_DEVICES, saved.map(|_| ()));
     }
 
     // Devices
@@ -595,6 +561,9 @@ impl Hub {
         record.last_seen_ms = now_ms();
         record.name = record.name.chars().take(80).collect();
         record.connectors.retain(|c| !c.kind.is_empty());
+        self.saved
+            .devices
+            .forget_unread("device_id", &record.device_id);
         {
             let mut d = self.devices.lock();
             let last_poll = d
@@ -608,6 +577,7 @@ impl Hub {
 
     pub fn unregister(&self, device_id: &str) {
         self.devices.lock().remove(device_id);
+        self.saved.devices.forget_unread("device_id", device_id);
         self.persist_devices();
     }
 
@@ -836,10 +806,12 @@ impl Hub {
             g.insert((t, kind.to_string()));
             g.iter().cloned().collect()
         };
-        self.persist(KV_GRANTS, json!(list));
+        let saved = self.saved.grants.save(&list, now_ms());
+        note_save(KV_GRANTS, saved.map(|_| ()));
     }
 
-    /// "Disconnect": forget every "Always for this thread" of a connector (all when `kind` is None).
+    /// "Disconnect": forget every "Always for this thread" of a connector (all when `kind` is
+    /// None). A grant that could not be read goes too: it could be about this connector.
     pub fn revoke_grants(&self, kind: Option<&str>) -> usize {
         let (removed, list) = {
             let mut g = self.grants.lock();
@@ -847,7 +819,7 @@ impl Hub {
             g.retain(|(_, k)| kind.is_some_and(|want| want != k));
             (before - g.len(), g.iter().cloned().collect::<Vec<_>>())
         };
-        self.persist(KV_GRANTS, json!(list));
+        note_save(KV_GRANTS, self.saved.grants.replace(&list, now_ms()));
         removed
     }
 
@@ -860,7 +832,8 @@ impl Hub {
             l.truncate(LOG_CAP);
             l.iter().cloned().collect()
         };
-        self.persist(KV_LOG, json!(snapshot));
+        let saved = self.saved.log.save(&snapshot, now_ms());
+        note_save(KV_LOG, saved.map(|_| ()));
     }
 
     pub fn log_entries(&self, kind: Option<&str>, limit: usize) -> Vec<AccessLogEntry> {
@@ -879,7 +852,11 @@ impl Hub {
             l.retain(|e| kind.is_some_and(|k| e.kind != k));
             l.iter().cloned().collect()
         };
-        self.persist(KV_LOG, json!(snapshot));
+        let saved = match kind {
+            Some(_) => self.saved.log.save(&snapshot, now_ms()).map(|_| ()),
+            None => self.saved.log.replace(&snapshot, now_ms()),
+        };
+        note_save(KV_LOG, saved);
     }
 
     // Vault
@@ -911,7 +888,8 @@ impl Hub {
 
     fn persist_vault_index(&self) {
         let list = self.vault_index.lock().clone();
-        self.persist(KV_VAULT, json!(list));
+        let saved = self.saved.vault.save(&list, now_ms());
+        note_save(KV_VAULT, saved.map(|_| ()));
     }
 
     pub fn vault_put(&self, name: &str, value: &str, description: &str) -> Result<(), String> {
@@ -923,7 +901,11 @@ impl Hub {
         if value.is_empty() || value.len() > 16 * 1024 {
             return Err("The value must be 1 to 16384 bytes.".into());
         }
+        if !self.saved.vault.writable() {
+            return Err(VAULT_LIST_UNREADABLE.into());
+        }
         self.vault.set(name, value)?;
+        self.saved.vault.forget_unread("name", name);
         let now = now_ms();
         {
             let mut idx = self.vault_index.lock();
@@ -956,10 +938,20 @@ impl Hub {
     }
 
     pub fn vault_delete(&self, name: &str) -> Result<bool, String> {
-        let existed = self.vault_index.lock().iter().any(|e| e.name == name);
+        if !self.saved.vault.writable() {
+            return Err(VAULT_LIST_UNREADABLE.into());
+        }
         self.vault.delete(name)?;
-        self.vault_index.lock().retain(|e| e.name != name);
-        self.persist_vault_index();
+        let listed = {
+            let mut idx = self.vault_index.lock();
+            let before = idx.len();
+            idx.retain(|e| e.name != name);
+            idx.len() < before
+        };
+        let existed = self.saved.vault.forget_unread("name", name) || listed;
+        if existed {
+            self.persist_vault_index();
+        }
         Ok(existed)
     }
 

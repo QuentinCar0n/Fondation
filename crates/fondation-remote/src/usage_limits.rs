@@ -316,7 +316,7 @@ fn claude_spend_percent(v: &Value) -> Option<f64> {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ClaudeTarget {
     pub(crate) key: String,
-    label: String,
+    pub(crate) label: String,
     /// None: the default folder (`~/.claude`, Keychain item without suffix).
     pub(crate) config_dir: Option<PathBuf>,
 }
@@ -498,6 +498,9 @@ pub(crate) async fn read_claude_credentials(
     home: &Path,
     target: &ClaudeTarget,
 ) -> Option<ClaudeCredentials> {
+    if crate::usage_limits_test_config::claude_sign_in_off() {
+        return None;
+    }
     let to_creds = |(access_token, expires_at_ms, subscription)| ClaudeCredentials {
         access_token,
         expires_at_ms,

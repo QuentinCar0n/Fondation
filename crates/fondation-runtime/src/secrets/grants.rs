@@ -4,10 +4,9 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use fondation_store::FondationStore;
+use fondation_store::{FondationStore, KvList};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 
 use super::types::Ask;
 use crate::sys::now_ms;
@@ -66,7 +65,8 @@ struct Refusal {
 }
 
 pub(super) struct Grants {
-    store: Option<Arc<FondationStore>>,
+    /// Keeps the approvals this version cannot read. They allow nothing.
+    saved: KvList,
     always: Mutex<Vec<AlwaysGrant>>,
     session: Mutex<HashSet<SessionGrant>>,
     refused: Mutex<Vec<Refusal>>,
@@ -87,17 +87,13 @@ fn field_keys(ask: &Ask) -> Vec<String> {
 
 impl Grants {
     pub fn new(store: Option<Arc<FondationStore>>) -> Self {
-        let mut always: Vec<AlwaysGrant> = store
-            .as_ref()
-            .and_then(|s| s.get_kv(KV_ALWAYS).ok().flatten())
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
+        let (saved, mut always) = KvList::open::<AlwaysGrant>(store, KV_ALWAYS);
         let before = always.len();
         // An earlier version kept approvals for "a command", which covered any command.
         always.retain(|g| g.destination.starts_with("page:"));
         let dropped = before - always.len();
         let grants = Self {
-            store,
+            saved,
             always: Mutex::new(always),
             session: Mutex::new(HashSet::new()),
             refused: Mutex::new(Vec::new()),
@@ -110,9 +106,7 @@ impl Grants {
     }
 
     fn persist(&self, list: &[AlwaysGrant]) {
-        if let Some(s) = &self.store
-            && let Err(e) = s.put_kv(KV_ALWAYS, &json!(list), now_ms())
-        {
+        if let Err(e) = self.saved.save(list, now_ms()) {
             tracing::warn!(error = %e, "secret_approvals_save_failed");
         }
     }
@@ -193,8 +187,23 @@ impl Grants {
         self.always.lock().clone()
     }
 
+    /// Forgets one "always" approval. Returns whether there was one.
+    pub fn revoke_one(&self, id: &str) -> bool {
+        let list = {
+            let mut always = self.always.lock();
+            let before = always.len();
+            always.retain(|g| g.id != id);
+            if always.len() == before {
+                return false;
+            }
+            always.clone()
+        };
+        self.persist(&list);
+        true
+    }
+
     /// Forgets the "always" and session approvals that `gone` names. Returns how many "always"
-    /// approvals went.
+    /// approvals went. Approvals that could not be read go too: one could be among them.
     pub fn revoke(
         &self,
         gone: impl Fn(&AlwaysGrant) -> bool,
@@ -209,8 +218,8 @@ impl Grants {
             always.retain(|g| !gone(g));
             (before - always.len(), always.clone())
         };
-        if removed > 0 {
-            self.persist(&list);
+        if let Err(e) = self.saved.replace(&list, now_ms()) {
+            tracing::warn!(error = %e, "secret_approvals_save_failed");
         }
         removed
     }

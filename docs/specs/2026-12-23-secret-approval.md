@@ -39,6 +39,10 @@ Approvals:
 | Session | chat, requester, item, page, kinds of fields | in memory, until the daemon restarts |
 | Always | requester, item, page, kinds of fields | KV `secret_approvals.always`, until revoked |
 
+A stored approval that this version cannot read allows nothing: the card asks again. It stays in the
+store until the user takes the approvals of that source or item back. The list of saved secrets
+follows the same rule: a name that cannot be read is never erased by a save (`KvList`).
+
 Session and always exist only for `page:<registrable domain>`, because the daemon enforces the
 page. A command (`process`) and a page that nobody named are allowed one use at a time. The daemon
 refuses more: it offers `["once", "deny"]`, it stores and shows any wider answer as `approve_once`,

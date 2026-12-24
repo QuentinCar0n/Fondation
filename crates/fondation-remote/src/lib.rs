@@ -3201,6 +3201,7 @@ async fn api_put_settings(
         .save_settings(&s, now_ms())
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     coordinator::apply_limits(&s);
+    coordinator::release_waiting(&rt);
     Ok(Json(s))
 }
 

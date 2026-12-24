@@ -90,6 +90,7 @@ fn seed(rt: &FondationRuntime, dir: &Path, children: &[&str]) {
                 parent_thread_id: "chat".into(),
                 child_thread_id: (*c).into(),
                 role: "Explore".into(),
+                title: None,
                 prompt: format!("Task of {c}"),
                 provider_instance_id: "replay".into(),
                 model_id: None,
@@ -192,11 +193,9 @@ fn card_status(rt: &FondationRuntime, child: &str) -> String {
 
 /// Lines waiting for the coordinator's next turn.
 fn lines(rt: &FondationRuntime) -> usize {
-    rt.store
-        .get_kv(&pending_key("chat"))
-        .unwrap()
-        .and_then(|v| v.as_array().map(Vec::len))
-        .unwrap_or_default()
+    PendingReports::read(rt.store.get_kv(&pending_key("chat")).unwrap())
+        .lines
+        .len()
 }
 
 async fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
@@ -293,4 +292,84 @@ async fn a_report_lost_by_a_stop_is_written_at_the_next_start() {
     crate::boot_recovery::reconcile_interrupted_runs(&rt);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!((rows(&rt).len(), lines(&rt)), (1, 1));
+}
+
+/// The summary of a long turn still knows the task: the first message, not one of the last rows.
+#[tokio::test]
+async fn the_task_of_a_long_turn_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    seed(&rt, dir.path(), &["c1"]);
+    for n in 2..70 {
+        commit(
+            &rt,
+            &format!("row_{n}"),
+            OrchestrationCommand::ProviderItemUpserted {
+                item: TurnItem {
+                    id: format!("itm_{n}"),
+                    thread_id: "c1".into(),
+                    run_id: run_of(&rt, "c1"),
+                    ordinal: n,
+                    created_at_ms: 1,
+                    updated_at_ms: 1,
+                    kind: TurnItemKind::AssistantMessage {
+                        text: "Step".into(),
+                        streaming: false,
+                    },
+                },
+            },
+        );
+    }
+    assert_eq!(first_task(&rt.store, "c1").as_deref(), Some("Task of c1"));
+}
+
+/// A restart with a full chat: the sub-agents that wait keep waiting. A higher limit starts them.
+#[tokio::test]
+async fn sub_agents_that_wait_stay_within_the_limit_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    let running = ["c1", "c2", "c3", "c4"];
+    seed(&rt, dir.path(), &running);
+    for c in ["c5", "c6"] {
+        commit(
+            &rt,
+            c,
+            OrchestrationCommand::DelegateSubagent {
+                parent_thread_id: "chat".into(),
+                child_thread_id: c.into(),
+                role: "Explore".into(),
+                title: None,
+                prompt: "/hang".into(),
+                provider_instance_id: "replay".into(),
+                model_id: None,
+                use_worktree: false,
+            },
+        );
+    }
+    release_waiting(&rt);
+    let st = rt.store.load_orchestrator_state().unwrap();
+    assert!(crate::boot_recovery::stranded_queue_threads(&st).is_empty());
+    assert_eq!(card_status(&rt, "c5"), "waiting_to_start");
+    // Two sub-agents ended while the daemon was down: both places are filled at the start.
+    for c in ["c1", "c2"] {
+        let mut t = st.threads[c].clone();
+        t.run_state = RunState::Completed {
+            run_id: run_of(&rt, c),
+            duration_ms: 1,
+        };
+        let d = fondation_orchestrator::Decision {
+            events: vec![fondation_protocol::DomainEvent::ThreadUpserted(t)],
+            effects: vec![],
+            affected_thread_id: Some(c.into()),
+        };
+        rt.store.commit_decision(c, &d, 1).unwrap();
+    }
+    release_waiting(&rt);
+    wait_for("both turns", || {
+        ["c5", "c6"].iter().all(|c| {
+            let st = rt.store.load_orchestrator_state().unwrap();
+            fondation_orchestrator::thread_is_working(&st.threads[*c].run_state)
+        })
+    })
+    .await;
 }

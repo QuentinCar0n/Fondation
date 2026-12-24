@@ -25,6 +25,9 @@ use crate::{FondationRuntime, main_chat, now_ms};
 
 pub const SERVER_NAME: &str = "fondation-agents";
 
+/// Role of a sub-agent started with no title.
+const NO_TITLE: &str = "Agent";
+
 /// The coordinator's instruction note (spec 2.1), with the owner's decisions 3 and 7.
 pub const NOTE: &str = "You coordinate this chat and keep it free. Answer quick questions yourself in a few sentences. For any work that needs tools, files or more than about 30 seconds, call `agent_start` (fondation-agents) and reply in one line. Never do long work in this thread. A finished sub-agent shows a result card in the chat: talk about it only when the user asks. Answer a sub-agent's approval or question with `agent_answer` only when the user explicitly told you to, and quote that instruction.";
 
@@ -45,7 +48,15 @@ pub fn session_for(rt: &Arc<FondationRuntime>, ctx: &TurnCtx) -> SessionMcp {
         .and_then(|s| s.threads.get(&ctx.thread_id).cloned())
         .is_some_and(|t| is_coordinator(&t));
     let main = ctx.thread_id == MAIN_CHAT_ID;
-    if !coordinates || (main && !main_chat::is_active(rt, MAIN_CHAT_ID)) {
+    // An agent that takes no server gets no note about its tools either.
+    let takes_server = rt
+        .thread_provider(&ctx.thread_id)
+        .and_then(|p| rt.providers.get(&p))
+        .is_none_or(|a| {
+            let caps = a.capabilities();
+            caps.can_inject_mcp || caps.mcp_unchecked
+        });
+    if !coordinates || !takes_server || (main && !main_chat::is_active(rt, MAIN_CHAT_ID)) {
         return SessionMcp::default();
     }
     SessionMcp {
@@ -76,7 +87,22 @@ fn is_coordinator(t: &ThreadSummary) -> bool {
         && t.link_origin.as_deref() != Some(fondation_orchestrator::DELEGATE_ORIGIN)
 }
 
-pub fn tool_list() -> Value {
+/// The providers an agent can start on: ids and names.
+fn providers(rt: &FondationRuntime) -> String {
+    let mut ids = rt.providers.list_ids();
+    ids.retain(|id| id != crate::bots_native::NATIVE_INSTANCE_ID);
+    ids.sort();
+    ids.iter()
+        .filter_map(|id| Some(format!("{id} ({})", rt.providers.get(id)?.label())))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub fn tool_list(rt: &FondationRuntime) -> Value {
+    let provider = format!(
+        "Provider instance id. Default: this chat's own. One of: {}.",
+        providers(rt)
+    );
     let agent = json!({ "type": "string", "description": "The sub-agent's thread id (from agent_start or agent_status)." });
     json!([
         {
@@ -87,7 +113,7 @@ pub fn tool_list() -> Value {
                 "properties": {
                     "title": { "type": "string", "description": "A few words naming the task." },
                     "task": { "type": "string", "description": "Everything the sub-agent needs: it does not see this chat." },
-                    "provider": { "type": "string", "description": "Provider instance id. Default: this chat's own." },
+                    "provider": { "type": "string", "description": provider },
                     "model": { "type": "string", "description": "Model id. Default: this chat's model when the provider is the same." }
                 },
                 "required": ["task"]
@@ -95,7 +121,7 @@ pub fn tool_list() -> Value {
         },
         {
             "name": "agent_send",
-            "description": "Send a message to one of this chat's sub-agents. A running one gets it after its current step.",
+            "description": "Send a message to one of this chat's sub-agents. It waits behind the work in progress: a running one reads it when its current turn ends, one that waits to start reads it after its task. To change the course of a running one now, stop it first, then send.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "agent": agent, "text": { "type": "string" } },
@@ -127,7 +153,7 @@ pub fn tool_list() -> Value {
                     "decision": { "type": "string", "enum": ["accept", "acceptForSession", "decline"] },
                     "answer": { "type": "string" },
                     "answers": { "type": "object" },
-                    "user_instruction": { "type": "string", "description": "The user's own words that ask you to answer for the sub-agent." }
+                    "user_instruction": { "type": "string", "description": "The user's own words that ask you to answer for the sub-agent, copied exactly from the message you are answering (at least three words, or all of it)." }
                 },
                 "required": ["request_id", "user_instruction"]
             }
@@ -254,27 +280,32 @@ pub async fn call_tool(
                     reason: "coordinator_stop".into(),
                 },
             })?;
-            Ok(json!({ "stopped": true, "receipt": r }))
+            let state = load(rt)?;
+            let mut v = status_of(&state, own_child(&state, coordinator, agent)?, now_ms());
+            v["stopped"] = json!(v["status"] == fondation_protocol::subagent_status::CANCELLED);
+            v["receipt"] = json!(r);
+            Ok(v)
         }
         "agent_retry" => {
             let agent = str_arg(args, "agent").ok_or("agent_retry needs an agent.")?;
             let child = own_child(&state, coordinator, agent)?;
-            let task = first_task(rt, &child.id).ok_or("the sub-agent's task was not found")?;
+            let task = crate::coordinator::first_task(&rt.store, &child.id)
+                .ok_or("the sub-agent's task was not found")?;
             let mut a = json!({
                 "provider": child.provider_instance_id,
             });
             if let Some(m) = &child.model_id {
                 a["model"] = json!(m);
             }
-            start(rt, me, Some(&child.title), &task, &a)
+            start(rt, me, given_title(&child.title), &task, &a)
         }
         "agent_answer" => {
             let request_id =
                 str_arg(args, "request_id").ok_or("agent_answer needs a request_id.")?;
             // Owner decision 7: only on an explicit instruction of the user.
-            if str_arg(args, "user_instruction").is_none() {
+            let Some(instruction) = str_arg(args, "user_instruction") else {
                 return Err("Answer for a sub-agent only when the user told you to, and quote that instruction in user_instruction. Otherwise the user answers it in the chat.".into());
-            }
+            };
             let owner = state
                 .open_requests
                 .values()
@@ -282,6 +313,13 @@ pub async fn call_tool(
                 .map(|i| i.thread_id.clone())
                 .ok_or_else(|| format!("no open request {request_id}"))?;
             own_child(&state, coordinator, &owner)?;
+            main_chat::tools::asked_by_person(
+                rt,
+                &state,
+                coordinator,
+                "user_instruction",
+                instruction,
+            )?;
             let mut a = args.clone();
             if let Some(o) = a.as_object_mut() {
                 o.insert("sender_thread_id".into(), json!(coordinator));
@@ -302,6 +340,16 @@ fn request_matches(i: &fondation_protocol::TurnItem, id: &str) -> bool {
             | TurnItemKind::FeedbackRequest { request_id, .. } if request_id == id)
 }
 
+/// The title a sub-agent was given, out of the title of its chat: "[Check the links] Read every
+/// page" was made by an older daemon, or by a start with no title.
+fn given_title(title: &str) -> Option<&str> {
+    let given = title
+        .strip_prefix('[')
+        .and_then(|t| t.split_once(']'))
+        .map_or(title, |(role, _)| role);
+    (given != NO_TITLE).then_some(given)
+}
+
 /// `agent_start` (and `agent_retry`): a `DelegateSubagent` on the coordinator's provider and
 /// model unless the call names others (owner decision 2), in the shared checkout (decision 5).
 fn start(
@@ -314,6 +362,13 @@ fn start(
     let provider = str_arg(args, "provider")
         .map(String::from)
         .unwrap_or_else(|| me.provider_instance_id.clone());
+    if provider != me.provider_instance_id && rt.providers.get(&provider).is_none() {
+        return Err(format!(
+            "There is no provider {provider}. Use one of: {}.",
+            providers(rt)
+        ));
+    }
+    let title: Option<String> = title.map(|t| t.chars().take(60).collect());
     let model = str_arg(args, "model").map(String::from).or_else(|| {
         (provider == me.provider_instance_id)
             .then(|| me.model_id.clone())
@@ -325,7 +380,8 @@ fn start(
         command: OrchestrationCommand::DelegateSubagent {
             parent_thread_id: me.id.clone(),
             child_thread_id: child_id.clone(),
-            role: title.unwrap_or("Agent").chars().take(60).collect(),
+            role: title.clone().unwrap_or_else(|| NO_TITLE.into()),
+            title,
             prompt: task.to_string(),
             provider_instance_id: provider.clone(),
             model_id: model,
@@ -350,8 +406,8 @@ fn start(
     }))
 }
 
-/// `agent_send`: a running child gets it in its queue (after its current step), an idle one
-/// starts a turn with it.
+/// `agent_send`: a child that works or waits to start gets it in its queue, one at rest starts a
+/// turn with it.
 fn send(
     rt: &Arc<FondationRuntime>,
     me: &ThreadSummary,
@@ -392,16 +448,11 @@ fn send(
         idempotency_key: format!("agents_send_{run_id}"),
         command,
     })?;
-    Ok(json!({ "sent": true, "agent": child.id, "receipt": r }))
-}
-
-/// The child's first message: the task it was started with.
-fn first_task(rt: &FondationRuntime, child: &str) -> Option<String> {
-    let page = rt.store.get_thread_page(child, Some(40), 40).ok()?;
-    page.items.iter().find_map(|i| match &i.kind {
-        TurnItemKind::UserMessage { text, .. } if !text.trim().is_empty() => Some(text.clone()),
-        _ => None,
-    })
+    let waits = rt
+        .store
+        .list_queued_turns(&child.id)
+        .is_ok_and(|q| q.iter().any(|q| q.run_id == run_id));
+    Ok(json!({ "sent": true, "agent": child.id, "waits": waits, "receipt": r }))
 }
 
 fn text_result(text: String, is_error: bool) -> Value {
@@ -423,7 +474,7 @@ pub async fn rpc(rt: &Arc<FondationRuntime>, thread_id: &str, msg: Value) -> Opt
         "tools/list" => Ok(json!({ "tools": if thread_id == MAIN_CHAT_ID {
             main_chat::tools::tool_list()
         } else {
-            tool_list()
+            tool_list(rt)
         } })),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");

@@ -90,6 +90,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                         parent_thread_id: parent_id,
                         child_thread_id: child_id.clone(),
                         role,
+                        title: None,
                         prompt: task,
                         provider_instance_id: provider,
                         model_id: model,

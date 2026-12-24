@@ -115,6 +115,26 @@ async fn agent_start_uses_the_coordinators_provider_and_its_own_children_only() 
         "shared checkout"
     );
 
+    // An id that does not exist creates nothing, and the answer lists the real ones.
+    rt.providers
+        .register(Arc::new(fondation_providers::ReplayAdapter::new(
+            "codex-default",
+        )));
+    let err = call_tool(
+        &rt,
+        "chat_a",
+        "agent_start",
+        &json!({ "task": "Review", "provider": "codex" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.contains("no provider codex.") && err.contains("codex-default"),
+        "{err}"
+    );
+    assert_eq!(rt.store.load_orchestrator_state().unwrap().threads.len(), 3);
+    assert!(tool_list(&rt).to_string().contains("codex-default"));
+
     // Another provider when asked, without the coordinator's model.
     let v2 = call_tool(
         &rt,
@@ -316,4 +336,193 @@ async fn a_stopped_run_gives_its_account_slot_back() {
         "runs that ended give their slots back"
     );
     drop(held);
+}
+
+/// Chat `chat_a` with its four sub-agents at work and a fifth, "Links", that waits: its id.
+async fn with_a_waiting_agent(rt: &Arc<FondationRuntime>) -> String {
+    let mut last = String::new();
+    rt.providers
+        .register(Arc::new(fondation_providers::ReplayAdapter::new(
+            "replay-a",
+        )));
+    for n in 1..=5 {
+        let args = json!({ "title": if n == 5 { "Links".into() } else { format!("Work {n}") },
+            "task": format!("Read page {n}, then every link on it, and list the broken ones. /hang") });
+        let v = call_tool(rt, "chat_a", "agent_start", &args).await.unwrap();
+        last = v["agent"].as_str().unwrap().into();
+    }
+    last
+}
+
+#[tokio::test]
+async fn a_waiting_agent_is_stopped_and_retried_under_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = seeded(dir.path());
+    let agent = with_a_waiting_agent(&rt).await;
+    let status = |v: &Value| v["status"].as_str().unwrap().to_string();
+    let v = call_tool(&rt, "chat_a", "agent_status", &json!({ "agent": agent }))
+        .await
+        .unwrap();
+    assert_eq!(
+        (status(&v).as_str(), &v["title"]),
+        ("waiting_to_start", &json!("Links"))
+    );
+
+    // A message waits behind the task.
+    let args = json!({ "agent": agent, "text": "The footer too" });
+    let v = call_tool(&rt, "chat_a", "agent_send", &args).await.unwrap();
+    assert_eq!(v["waits"], true);
+    let queue = rt.store.list_queued_turns(&agent).unwrap();
+    assert!(queue[0].text.starts_with("Read page 5") && queue[1].text == "The footer too");
+
+    let v = call_tool(&rt, "chat_a", "agent_stop", &json!({ "agent": agent }))
+        .await
+        .unwrap();
+    assert_eq!(
+        (status(&v).as_str(), &v["stopped"]),
+        ("cancelled", &json!(true))
+    );
+    assert!(rt.store.list_queued_turns(&agent).unwrap().is_empty());
+
+    // The same task again, under the same name.
+    let v = call_tool(&rt, "chat_a", "agent_retry", &json!({ "agent": agent }))
+        .await
+        .unwrap();
+    let again = v["agent"].as_str().unwrap();
+    let st = rt.store.load_orchestrator_state().unwrap();
+    assert_eq!(st.threads[again].title, "Links");
+    assert!(st.queued_turns[again][0].text.starts_with("Read page 5"));
+}
+
+#[test]
+fn a_retry_finds_the_name_in_an_old_title() {
+    assert_eq!(
+        given_title("[Check the links] Check the links /fail"),
+        Some("Check the links")
+    );
+    assert_eq!(given_title("Check the links"), Some("Check the links"));
+    assert_eq!(given_title("[Agent] Read every page"), None);
+}
+
+/// Owner decision 7: the quote must be the words of the person, in the message the coordinator
+/// answers.
+#[tokio::test]
+async fn agent_answer_takes_no_invented_instruction() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = seeded(dir.path());
+    // Committed without their effects: the test agent would end both turns.
+    let commit = |key: &str, cmd: OrchestrationCommand| {
+        let st = rt.store.load_orchestrator_state().unwrap();
+        let d = fondation_orchestrator::decide(&st, cmd, 100).unwrap();
+        rt.store.commit_decision(key, &d, 100).unwrap();
+    };
+    let say = |run: &str, text: &str| {
+        commit(
+            run,
+            fondation_protocol::TurnChoices::default().send_turn(
+                "chat_a".into(),
+                run.into(),
+                text.into(),
+                vec![],
+                None,
+            ),
+        )
+    };
+    commit(
+        "del",
+        OrchestrationCommand::DelegateSubagent {
+            parent_thread_id: "chat_a".into(),
+            child_thread_id: "agent".into(),
+            role: "Clean".into(),
+            title: None,
+            prompt: "Clean up".into(),
+            provider_instance_id: "replay-a".into(),
+            model_id: None,
+            use_worktree: false,
+        },
+    );
+    commit(
+        "asks",
+        OrchestrationCommand::ProviderRequestOpened {
+            thread_id: "agent".into(),
+            run_id: fondation_orchestrator::STANDALONE_REQUEST_RUN_ID.into(),
+            item: fondation_protocol::TurnItem {
+                id: "itm_ask".into(),
+                thread_id: "agent".into(),
+                run_id: "ask".into(),
+                ordinal: 5,
+                created_at_ms: 1,
+                updated_at_ms: 1,
+                kind: serde_json::from_value(json!({ "type": "approval_request",
+                    "request_id": "req_1", "title": "rm -rf build" }))
+                .unwrap(),
+            },
+        },
+    );
+    let answer = |quote: &str| json!({ "request_id": "req_1", "decision": "accept", "user_instruction": quote });
+    let open = || {
+        let st = rt.store.load_orchestrator_state().unwrap();
+        st.open_requests.len()
+    };
+    say("ask_1", "For the cleaner: yes, delete the build.");
+    for invented in ["the user said yes", "yes"] {
+        let err = call_tool(&rt, "chat_a", "agent_answer", &answer(invented))
+            .await
+            .unwrap_err();
+        assert!(
+            err.starts_with("user_instruction is not in the message"),
+            "{err}"
+        );
+        assert_eq!(open(), 1, "the sub-agent still waits");
+    }
+    call_tool(
+        &rt,
+        "chat_a",
+        "agent_answer",
+        &answer("yes, delete the build"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(open(), 0);
+}
+
+/// The person talks to the coordinator while its own sub-agents hold every place of the account.
+#[tokio::test]
+async fn a_coordinator_answers_while_its_account_is_full() {
+    use crate::coordinator::{MAX_TURNS_PER_ACCOUNT, try_slot, turn_slot};
+    let dir = tempfile::tempdir().unwrap();
+    let rt = seeded(dir.path());
+    let hold = |i| try_slot(None, "test-acct-busy", "chat_b", &format!("r{i}")).unwrap();
+    let held: Vec<_> = (0..MAX_TURNS_PER_ACCOUNT).map(hold).collect();
+    let soon = std::time::Duration::from_millis(100);
+    let turn = |thread: &'static str| turn_slot(&rt, "test-acct-busy", thread, "r");
+    assert!(tokio::time::timeout(soon, turn("chat_a")).await.is_ok());
+    drop(held);
+}
+
+/// An agent that takes no HTTP server gets no note about tools it does not have.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_without_the_tools_gets_no_note() {
+    use fondation_providers::ProviderAdapter;
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let rt = seeded(dir.path());
+    let path = dir.path().join("fake-acp");
+    std::fs::write(&path, "#!/bin/sh\nread -r line\necho '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{}}}'\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let agent = Arc::new(fondation_providers::AcpStdioAdapter::new(
+        "replay-a",
+        "Fake",
+        path.display().to_string(),
+        vec![],
+    ));
+    rt.providers.register(agent.clone());
+    assert!(
+        !session_for(&rt, &ctx("chat_a")).is_empty(),
+        "not asked yet"
+    );
+    agent.refresh_models().await;
+    assert!(!agent.capabilities().mcp_unchecked);
+    assert!(session_for(&rt, &ctx("chat_a")).is_empty());
 }

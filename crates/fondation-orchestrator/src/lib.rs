@@ -13,7 +13,7 @@ pub use error::OrchestratorError;
 mod subagents;
 pub use subagents::{
     DAEMON_RESTARTED_CODE, DELEGATE_ORIGIN, MAX_RUNNING_CHILDREN, REPORT_RUN_ID,
-    max_running_children, set_max_running_children,
+    max_running_children, set_max_running_children, waits_to_start,
 };
 mod thread_runs;
 mod turn_choices;
@@ -540,6 +540,9 @@ fn decide_inner(
             if thread_is_working(&thread.run_state) {
                 return Err(OrchestratorError::ThreadWorking);
             }
+            if subagents::has_unfinished(state, &thread_id) {
+                return Err(OrchestratorError::SubagentsWorking);
+            }
             let mut d = Decision::new(Some(thread_id.clone()));
             d.events.push(DomainEvent::ThreadDeleted { thread_id });
             Ok(d)
@@ -766,7 +769,10 @@ fn decide_inner(
             let switches_provider = provider_instance_id
                 .as_ref()
                 .is_some_and(|p| *p != thread.provider_instance_id);
-            if switches_provider && is_busy_for_queue(&thread.run_state) {
+            // A message for a sub-agent that did not start its task yet waits behind the task (#12).
+            if (switches_provider && is_busy_for_queue(&thread.run_state))
+                || subagents::waits_behind_task(state, &thread, &run_id)
+            {
                 thread.queued_turns += 1;
                 thread.updated_at_ms = now_ms;
                 let mut d = Decision::new(Some(thread_id.clone()));
@@ -782,7 +788,8 @@ fn decide_inner(
                         queued_at_ms: now_ms,
                         sender,
                         choices: TurnChoices {
-                            provider_instance_id,
+                            provider_instance_id: provider_instance_id
+                                .filter(|_| switches_provider),
                             model_id: model_id.filter(|m| m != "Default" && !m.is_empty()),
                             runtime_mode,
                             interaction_mode,
@@ -1207,6 +1214,9 @@ fn decide_inner(
                 .get(&thread_id)
                 .cloned()
                 .ok_or_else(|| OrchestratorError::ThreadNotFound(thread_id.clone()))?;
+            if let Some(d) = subagents::cancel_waiting(state, &thread, &reason, now_ms) {
+                return Ok(d);
+            }
             let ordinal = *state.next_ordinal.get(&thread_id).unwrap_or(&2);
             let mut d = Decision::new(Some(thread_id.clone()));
             unread_steers::requeue_unread(state, &mut thread, now_ms, &mut d);
@@ -1881,6 +1891,7 @@ fn decide_inner(
             parent_thread_id,
             child_thread_id,
             role,
+            title,
             prompt,
             provider_instance_id,
             model_id,
@@ -1891,6 +1902,7 @@ fn decide_inner(
                 parent_thread_id,
                 child_thread_id,
                 role,
+                title,
                 prompt,
                 provider_instance_id,
                 model_id,
@@ -1911,6 +1923,12 @@ fn decide_inner(
         OrchestrationCommand::MarkAccountSlotWait { thread_id, waiting } => {
             subagents::mark_slot_wait(state, thread_id, waiting, now_ms)
         }
+
+        OrchestrationCommand::ReleaseSubagents {} => Ok(subagents::release_all(
+            state,
+            max_running_children(),
+            now_ms,
+        )),
 
         OrchestrationCommand::EndCutSubagent { thread_id } => Ok(subagents::end_cut(
             state,
@@ -2708,6 +2726,11 @@ mod tests {
                         q.insert(0, queued.clone());
                     } else {
                         q.push(queued.clone());
+                    }
+                }
+                DomainEvent::TurnQueuePopped { thread_id, run_id } => {
+                    if let Some(q) = state.queued_turns.get_mut(thread_id) {
+                        q.retain(|w| w.run_id != *run_id);
                     }
                 }
                 _ => {}
@@ -3708,6 +3731,7 @@ mod tests {
                 parent_thread_id: "t1".into(),
                 child_thread_id: "t1_sub".into(),
                 role: "Code Reviewer".into(),
+                title: None,
                 prompt: "Review diff".into(),
                 provider_instance_id: "replay".into(),
                 model_id: None,
@@ -3738,6 +3762,7 @@ mod tests {
                 parent_thread_id: "t1".into(),
                 child_thread_id: "t1_sub2".into(),
                 role: "Explore".into(),
+                title: None,
                 prompt: "Map the repo".into(),
                 provider_instance_id: "replay".into(),
                 model_id: None,

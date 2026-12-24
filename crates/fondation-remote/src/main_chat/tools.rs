@@ -130,16 +130,28 @@ pub fn call_tool(rt: &Arc<FondationRuntime>, name: &str, args: &Value) -> Result
         "chat_open" => open(rt, target(&state, need("chat")?)?),
         "chat_send" => {
             let (chat, text) = (target(&state, need("chat")?)?, need("text")?);
-            asked_by_person(rt, &state, need("person_words")?)?;
+            asked_by_person(
+                rt,
+                &state,
+                MAIN_CHAT_ID,
+                "person_words",
+                need("person_words")?,
+            )?;
             send(rt, &state, chat, text)
         }
         "chat_stop" => {
             let chat = target(&state, need("chat")?)?;
-            asked_by_person(rt, &state, need("person_words")?)?;
+            asked_by_person(
+                rt,
+                &state,
+                MAIN_CHAT_ID,
+                "person_words",
+                need("person_words")?,
+            )?;
             stop(rt, chat)
         }
         "chat_start" => {
-            person_turn(rt, &state)?;
+            person_turn(rt, &state, MAIN_CHAT_ID)?;
             start(rt, &state, need("title")?, need("task")?, args)
         }
         other => Err(format!("Unknown tool: {other}")),
@@ -158,28 +170,34 @@ fn target<'a>(state: &'a OrchestratorState, id: &str) -> Result<&'a ThreadSummar
     Ok(t)
 }
 
-/// The rows of the main chat, newest last.
-fn own_rows(rt: &FondationRuntime) -> Vec<TurnItem> {
+/// The last rows of chat `thread_id`, newest last.
+fn last_rows(rt: &FondationRuntime, thread_id: &str) -> Vec<TurnItem> {
     rt.store
-        .get_thread_page(MAIN_CHAT_ID, None, ASKED_ROWS)
+        .get_thread_page(thread_id, None, ASKED_ROWS)
         .map(|p| p.items)
         .unwrap_or_default()
 }
 
-/// The messages the person typed in the turn in progress. A turn a bot, an automation or another
-/// agent started has none: it changes nothing elsewhere.
-fn person_turn(rt: &FondationRuntime, state: &OrchestratorState) -> Result<Vec<String>, String> {
+/// The messages the person typed in the turn in progress of `thread_id`. A turn a bot, an
+/// automation or another agent started has none: it changes nothing elsewhere.
+fn person_turn(
+    rt: &FondationRuntime,
+    state: &OrchestratorState,
+    thread_id: &str,
+) -> Result<Vec<String>, String> {
     let run = state
         .threads
-        .get(MAIN_CHAT_ID)
+        .get(thread_id)
         .filter(|t| fondation_orchestrator::thread_is_working(&t.run_state))
         .and_then(|t| current_run_id(&t.run_state));
-    let mut said = own_rows(rt).into_iter().filter_map(|i| match i.kind {
-        TurnItemKind::UserMessage { text, sender, .. } if Some(i.run_id.as_str()) == run => {
-            Some((text, sender))
-        }
-        _ => None,
-    });
+    let mut said = last_rows(rt, thread_id)
+        .into_iter()
+        .filter_map(|i| match i.kind {
+            TurnItemKind::UserMessage { text, sender, .. } if Some(i.run_id.as_str()) == run => {
+                Some((text, sender))
+            }
+            _ => None,
+        });
     match said.next() {
         Some((first, None)) => Ok(std::iter::once(first)
             .chain(said.filter(|(_, by)| by.is_none()).map(|(t, _)| t))
@@ -201,15 +219,18 @@ fn words(text: &str) -> String {
 }
 
 /// The quoted words must be in the message of the person this turn answers: all of it, or three
-/// words of it at least, so that an old request or a common word allows nothing.
-fn asked_by_person(
+/// words of it at least, so that an old request or a common word allows nothing. `field` names the
+/// quote in the refusal.
+pub(crate) fn asked_by_person(
     rt: &FondationRuntime,
     state: &OrchestratorState,
+    thread_id: &str,
+    field: &str,
     quote: &str,
 ) -> Result<(), String> {
     let quote = words(quote);
     let found = !quote.is_empty()
-        && person_turn(rt, state)?.iter().any(|m| {
+        && person_turn(rt, state, thread_id)?.iter().any(|m| {
             let m = words(m);
             m == quote
                 || (quote.split(' ').count() >= 3
@@ -218,7 +239,9 @@ fn asked_by_person(
     if found {
         Ok(())
     } else {
-        Err("person_words is not in the message you are answering. Copy at least three of the person's words exactly, or ask them first.".into())
+        Err(format!(
+            "{field} is not in the message you are answering. Copy at least three of the person's words exactly, or ask them first."
+        ))
     }
 }
 

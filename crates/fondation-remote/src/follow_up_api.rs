@@ -409,17 +409,29 @@ async fn api_follow_up(
             ),
         )
         .map_err(|e| (StatusCode::CONFLICT, e))?;
+        // A sub-agent whose task did not start yet keeps it behind the task (#12).
+        let waits = rt
+            .store
+            .list_queued_turns(&thread_id)
+            .map_err(internal)?
+            .iter()
+            .any(|q| q.run_id == id);
         return Ok(Json(FollowUpRecord {
             client_msg_id: id,
             routing: FollowUpRouting {
                 mode: RoutedMode::Queue,
                 decided_by: DecidedBy::Rule,
-                reason: "the thread was idle".into(),
+                reason: if waits {
+                    REASON_NOT_READY
+                } else {
+                    "the thread was idle"
+                }
+                .into(),
             },
             text: body.text,
             at_ms: now_ms(),
             also_queued: false,
-            started_turn: true,
+            started_turn: !waits,
             choices: body.choices,
             undelivered: false,
             held: None,

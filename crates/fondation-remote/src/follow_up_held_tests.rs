@@ -211,3 +211,43 @@ async fn deleting_a_chat_deletes_the_messages_sent_during_its_turns() {
     );
     assert!(load_records(&rt, "t1").is_empty());
 }
+
+/// A sub-agent whose task waits for a place: a message for it starts nothing, and the record says
+/// that it waits (#12).
+#[tokio::test]
+async fn a_message_to_a_sub_agent_that_waits_to_start_waits_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = runtime(dir.path());
+    seed(&rt, "replay", false);
+    for n in 1..=5 {
+        commit(
+            &rt,
+            &format!("d{n}"),
+            OrchestrationCommand::DelegateSubagent {
+                parent_thread_id: "t1".into(),
+                child_thread_id: format!("c{n}"),
+                role: "Explore".into(),
+                title: None,
+                prompt: "Map it".into(),
+                provider_instance_id: "replay".into(),
+                model_id: None,
+                use_worktree: false,
+            },
+        );
+    }
+    let body = serde_json::json!({"client_msg_id": "m1", "text": "The tests too"}).to_string();
+    let (s, v) = call(&rt, "POST", "/api/threads/c5/followup", Some(&body)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        (&v["started_turn"], &v["reason"]),
+        (&false.into(), &REASON_NOT_READY.into())
+    );
+    let texts: Vec<String> = rt
+        .store
+        .list_queued_turns("c5")
+        .unwrap()
+        .into_iter()
+        .map(|q| q.text)
+        .collect();
+    assert_eq!(texts, ["Map it", "The tests too"]);
+}

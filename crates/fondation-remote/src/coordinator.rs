@@ -13,11 +13,12 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use fondation_protocol::{
-    CommandEnvelope, OrchestrationCommand, RunState, ServerSettings, TurnItemKind,
+    CommandEnvelope, OrchestrationCommand, RunState, ServerSettings, TurnChoices, TurnItemKind,
 };
 use fondation_providers::ProviderAdapter;
-use fondation_store::FondationStore;
+use fondation_store::{FondationStore, StoreError};
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
 use crate::FondationRuntime;
@@ -40,6 +41,48 @@ pub const SUMMARY_MAX_CHARS: usize = 400;
 /// Reports the coordinator has not seen yet, by parent thread.
 fn pending_key(parent: &str) -> String {
     format!("coordinator_reports:{parent}")
+}
+
+/// The row of [`pending_key`].
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct PendingReports {
+    lines: Vec<String>,
+    /// The first ones are in the prompt of a turn that did not start yet.
+    #[serde(default)]
+    given: usize,
+}
+
+impl PendingReports {
+    fn read(row: Option<serde_json::Value>) -> Self {
+        match row {
+            // Written by an older daemon: the lines alone.
+            Some(v) if v.is_array() => Self {
+                lines: serde_json::from_value(v).unwrap_or_default(),
+                given: 0,
+            },
+            Some(v) => serde_json::from_value(v).unwrap_or_default(),
+            None => Self::default(),
+        }
+    }
+}
+
+/// Changes the reports `parent` has not seen, in one step: two sub-agents can end together.
+fn change_pending<T>(
+    store: &FondationStore,
+    parent: &str,
+    change: impl FnOnce(&mut PendingReports) -> T,
+) -> Option<T> {
+    store
+        .update_kv(&pending_key(parent), crate::now_ms(), |row| {
+            let mut reports = PendingReports::read(row);
+            let out = change(&mut reports);
+            let row = serde_json::to_value(&reports).map_err(StoreError::from)?;
+            Ok::<_, StoreError>((row, out))
+        })
+        .map_err(
+            |e| tracing::warn!(thread_id = %parent, error = %e, "coordinator_reports_not_saved"),
+        )
+        .ok()
 }
 
 /// A sub-agent's turn that ended. The child may already run its next one.
@@ -251,26 +294,15 @@ fn add_report(rt: &FondationRuntime, ended: &Ended, summary: String) {
     if is_coordinator {
         let title = child_thread.map(|t| t.title).unwrap_or_default();
         let line = format!("- {title} ({child}): {outcome}. {summary}");
-        let key = pending_key(parent);
-        let mut list: Vec<String> = rt
-            .store
-            .get_kv(&key)
-            .ok()
-            .flatten()
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
-        list.push(line);
-        let _ = rt
-            .store
-            .put_kv(&key, &serde_json::json!(list), crate::now_ms());
+        change_pending(&rt.store, parent, |r| r.lines.push(line));
     }
 }
 
 /// The task the child was given: its first message.
-fn first_task(store: &FondationStore, child: &str) -> Option<String> {
-    let page = store.get_thread_page(child, None, 40).ok()?;
+pub(crate) fn first_task(store: &FondationStore, child: &str) -> Option<String> {
+    let page = store.get_thread_page(child, Some(40), 40).ok()?;
     page.items.iter().find_map(|i| match &i.kind {
-        TurnItemKind::UserMessage { text, .. } => Some(text.clone()),
+        TurnItemKind::UserMessage { text, .. } if !text.trim().is_empty() => Some(text.clone()),
         _ => None,
     })
 }
@@ -302,21 +334,20 @@ pub(crate) fn cut(text: &str) -> String {
 }
 
 /// The reports of sub-agents that ended since the coordinator's last turn, before its prompt.
+/// They are forgotten once that turn runs ([`context_read`]): one that fails to start loses none.
 pub(crate) fn take_context(
     store: &FondationStore,
     thread_id: &str,
     context: Option<String>,
 ) -> Option<String> {
-    let key = pending_key(thread_id);
-    let Some(list) = store
-        .get_kv(&key)
-        .ok()
-        .flatten()
-        .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
-    else {
+    if !matches!(store.get_kv(&pending_key(thread_id)), Ok(Some(_))) {
         return context;
-    };
-    let _ = store.delete_kv(&key);
+    }
+    let list = change_pending(store, thread_id, |r| {
+        r.given = r.lines.len();
+        r.lines.clone()
+    })
+    .unwrap_or_default();
     if list.is_empty() {
         return context;
     }
@@ -330,32 +361,61 @@ pub(crate) fn take_context(
     })
 }
 
-/// The ACP agent of the chat that `command` turns into a coordinator, if it is such a command.
+/// A turn of `thread_id` runs: its agent has the reports [`take_context`] gave it.
+pub(crate) fn context_read(store: &FondationStore, thread_id: &str) {
+    if matches!(store.get_kv(&pending_key(thread_id)), Ok(Some(_))) {
+        change_pending(store, thread_id, |r| {
+            r.lines.drain(..r.given.min(r.lines.len()));
+            r.given = 0;
+        });
+    }
+}
+
+/// The ACP agent `command` makes a coordinator: the one of the chat it turns into a coordinator,
+/// or the one it moves a coordinator chat to.
 fn acp_coordinator(
     rt: &FondationRuntime,
     state: &fondation_orchestrator::OrchestratorState,
     command: &OrchestrationCommand,
 ) -> Option<Arc<dyn ProviderAdapter>> {
-    let OrchestrationCommand::SetThreadMode {
-        thread_id,
-        mode: fondation_protocol::ThreadMode::Coordinator,
-    } = command
-    else {
-        return None;
+    let instance = match command {
+        OrchestrationCommand::SetThreadMode {
+            thread_id,
+            mode: fondation_protocol::ThreadMode::Coordinator,
+        } => &state.threads.get(thread_id)?.provider_instance_id,
+        OrchestrationCommand::SendTurn {
+            thread_id,
+            provider_instance_id: Some(next),
+            ..
+        }
+        | OrchestrationCommand::UpdateThread {
+            thread_id,
+            provider_instance_id: Some(next),
+            ..
+        }
+        | OrchestrationCommand::QueueTurn {
+            thread_id,
+            choices:
+                TurnChoices {
+                    provider_instance_id: Some(next),
+                    ..
+                },
+            ..
+        } => {
+            let t = state.threads.get(thread_id)?;
+            (!t.mode.is_normal() && t.provider_instance_id != *next).then_some(next)?
+        }
+        _ => return None,
     };
-    let instance = &state.threads.get(thread_id)?.provider_instance_id;
     rt.providers
         .get(instance)
         .filter(|a| a.driver_kind() == "acp")
 }
 
-/// Before a client's `SetThreadMode` to coordinator is decided: an ACP agent nobody asked yet is
+/// Before a client's command that makes an ACP agent coordinate is decided: one nobody asked yet is
 /// asked whether it takes HTTP MCP servers. Returns at its answer, not at the end of its model
 /// list, and after [`ASK_TIMEOUT`] at the latest.
 pub(crate) async fn ask_agent(rt: &FondationRuntime, command: &OrchestrationCommand) {
-    if !matches!(command, OrchestrationCommand::SetThreadMode { .. }) {
-        return;
-    }
     let Some(adapter) = rt
         .store
         .load_orchestrator_state()
@@ -383,7 +443,7 @@ pub(crate) async fn ask_agent(rt: &FondationRuntime, command: &OrchestrationComm
     }
 }
 
-/// Why `SetThreadMode` to coordinator is refused for this chat, if it is: an ACP agent that
+/// Why this chat cannot become a coordinator, or move to that agent as one: an ACP agent that
 /// takes no HTTP MCP server cannot reach the `fondation-agents` tools, and one that never
 /// answered ([`ask_agent`]) may not.
 pub(crate) fn mode_refusal(
@@ -402,7 +462,12 @@ pub(crate) fn mode_refusal(
         ))
     } else {
         Some(format!(
-            "{label} cannot use Fondation's tools (it takes no HTTP MCP server), so it cannot run sub-agents."
+            "{label} cannot use Fondation's tools (it takes no HTTP MCP server), so it cannot run sub-agents.{}",
+            if matches!(command, OrchestrationCommand::SetThreadMode { .. }) {
+                ""
+            } else {
+                " To use it here, turn Coordinator Mode off first."
+            }
         ))
     }
 }
@@ -436,6 +501,17 @@ pub(crate) fn apply_limits(s: &ServerSettings) {
     fondation_orchestrator::set_max_running_children(s.coordinator_max_children as usize);
     TURN_LIMIT.store((s.max_turns_per_account as usize).max(1), Ordering::Relaxed);
     SLOTS.freed.notify_waiters();
+}
+
+/// After a restart, or a higher limit: the free places go to the sub-agents that wait to start.
+pub(crate) fn release_waiting(rt: &Arc<FondationRuntime>) {
+    let r = rt.dispatch(CommandEnvelope {
+        idempotency_key: format!("release_subagents_{}", uuid::Uuid::now_v7().simple()),
+        command: OrchestrationCommand::ReleaseSubagents {},
+    });
+    if let Err(e) = r {
+        tracing::warn!(error = %e, "subagents_not_released");
+    }
 }
 
 /// One running-turn slot of a provider account, given back when dropped.
@@ -512,8 +588,14 @@ pub(crate) async fn turn_slot(
     thread_id: &str,
     run_id: &str,
 ) -> AccountSlot {
-    // The main chat (#28) answers while every slot of the account is taken, and takes none.
-    if thread_id == fondation_protocol::main_chat::MAIN_CHAT_ID {
+    // A coordinator chat, the main chat (#28) included, answers while every slot of the account
+    // is taken, by its own sub-agents for example, and takes none.
+    let coordinates = rt.store.load_orchestrator_state().is_ok_and(|s| {
+        s.threads
+            .get(thread_id)
+            .is_some_and(|t| !t.mode.is_normal())
+    });
+    if coordinates || thread_id == fondation_protocol::main_chat::MAIN_CHAT_ID {
         return AccountSlot {
             provider: String::new(),
             id: 0,
@@ -572,7 +654,20 @@ mod tests {
         let ctx = take_context(&store, "t1", None).unwrap();
         assert!(ctx.starts_with("Sub-agents that finished since your last turn:"));
         assert!(ctx.contains("Fix tests (c1): completed. Done."));
-        assert_eq!(take_context(&store, "t1", None), None, "taken once");
+        // That turn did not start: the next one gets the report too, with one that came meanwhile.
+        change_pending(&store, "t1", |r| {
+            r.lines.push("- Map it (c2): failed.".into())
+        });
+        let ctx = take_context(&store, "t1", None).unwrap();
+        assert!(ctx.contains("Fix tests (c1)") && ctx.contains("Map it (c2)"));
+        change_pending(&store, "t1", |r| {
+            r.lines.push("- Late (c3): completed.".into())
+        });
+        context_read(&store, "t1");
+        let ctx = take_context(&store, "t1", None).unwrap();
+        assert!(!ctx.contains("Fix tests (c1)") && ctx.contains("Late (c3)"));
+        context_read(&store, "t1");
+        assert_eq!(take_context(&store, "t1", None), None, "given once");
         assert_eq!(
             take_context(&store, "t1", Some("replay".into())).as_deref(),
             Some("replay")

@@ -111,10 +111,12 @@ impl TitleHook {
                 }
             }
             // A subagent starts titled "[role] <start of its prompt>" (orchestrator): the model
-            // writes a short title from that prompt, as for a chat's first message (#17).
+            // writes a short title from that prompt, as for a chat's first message (#17). One that
+            // was given a title keeps it (#12).
             OrchestrationCommand::DelegateSubagent {
                 child_thread_id,
                 prompt,
+                title: None,
                 ..
             } if !prompt.trim().is_empty() => {
                 TitleHook::FirstMessage(child_thread_id.clone(), prompt.clone())
@@ -294,6 +296,7 @@ impl DispatchExecutor for RemoteDispatch {
         }
 
         if let Some((thread_id, run_id)) = &notes.running {
+            crate::coordinator::context_read(&rt.store, thread_id);
             follow_up_api::deliver_held(&rt, thread_id, run_id);
         }
         if notes.turn_ended {
@@ -348,9 +351,10 @@ mod tests {
     #[test]
     fn a_new_subagent_gets_a_model_title_from_its_prompt() {
         let state = OrchestratorState::default();
-        let envelope = |prompt: &str| CommandEnvelope {
+        let envelope = |prompt: &str, title: Option<&str>| CommandEnvelope {
             idempotency_key: "k1".into(),
             command: OrchestrationCommand::DelegateSubagent {
+                title: title.map(Into::into),
                 parent_thread_id: "t1".into(),
                 child_thread_id: "t1_sub".into(),
                 role: "Explore".into(),
@@ -360,7 +364,7 @@ mod tests {
                 use_worktree: false,
             },
         };
-        match TitleHook::of(&state, &envelope("Map the reconnect flow")) {
+        match TitleHook::of(&state, &envelope("Map the reconnect flow", None)) {
             TitleHook::FirstMessage(id, text) => {
                 assert_eq!(id, "t1_sub");
                 assert_eq!(text, "Map the reconnect flow");
@@ -368,7 +372,12 @@ mod tests {
             _ => panic!("a subagent with a prompt asks the model for a title"),
         }
         assert!(matches!(
-            TitleHook::of(&state, &envelope("  ")),
+            TitleHook::of(&state, &envelope("  ", None)),
+            TitleHook::None
+        ));
+        // The coordinator named it: its card keeps that name (#12).
+        assert!(matches!(
+            TitleHook::of(&state, &envelope("Map it", Some("Check the links"))),
             TitleHook::None
         ));
     }

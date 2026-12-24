@@ -38,6 +38,9 @@ pub enum OrchestratorError {
     /// Archive of a running thread: the client must interrupt it first.
     #[error("This thread is working. Interrupt it first, then try again.")]
     ThreadWorking,
+    /// Delete of a chat whose sub-agents still work or wait: their results would go nowhere (#12).
+    #[error("This chat has sub-agents at work. Stop them first, then try again.")]
+    SubagentsWorking,
     /// A new turn, queued turn or steer on an archived thread: archived threads are read-only.
     #[error("thread_archived: This thread is archived. Unarchive it to continue.")]
     ThreadArchived,

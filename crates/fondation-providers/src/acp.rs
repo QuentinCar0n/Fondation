@@ -41,6 +41,8 @@ pub struct AcpStdioAdapter {
     refresh_lock: Arc<tokio::sync::Mutex<()>>,
     /// Permission requests of running turns waiting for the user.
     permissions: acp_permissions::AcpPermissionRegistry,
+    /// Session notes each agent session got last (`acp_prompt_text`).
+    sent_notes: Mutex<HashMap<String, Vec<String>>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -228,6 +230,7 @@ impl AcpStdioAdapter {
             probe_state: Arc::new(Mutex::new(ProbeState::default())),
             refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
             permissions: Default::default(),
+            sent_notes: Default::default(),
         }
     }
 
@@ -909,18 +912,26 @@ impl AcpStdioAdapter {
                 let Some(sid) = acp_session.clone() else {
                     return AcpEnding::Exited;
                 };
+                let sent = if fresh_session {
+                    Some(vec![])
+                } else {
+                    self.sent_notes.lock().get(&sid).cloned()
+                };
+                let text = acp_prompt_text(req, sent.as_deref());
                 let prompt = json!({
                     "jsonrpc": "2.0",
                     "id": 3,
                     "method": "session/prompt",
                     "params": {
                         "sessionId": sid,
-                        "prompt": [{ "type": "text", "text": acp_prompt_text(req, fresh_session) }]
+                        "prompt": [{ "type": "text", "text": text }]
                     }
                 });
                 if !acp_write(stdin, &prompt).await {
                     return AcpEnding::Exited;
                 }
+                let notes = req.session_mcp.notes.clone();
+                self.sent_notes.lock().insert(sid, notes);
             } else if is_reply(3) {
                 if v.get("error").is_some() {
                     return AcpEnding::failed(
@@ -1050,15 +1061,22 @@ impl AcpStdioAdapter {
     }
 }
 
-/// ACP has no system prompt: a new session gets the daemon's session notes (memory tools,
-/// browser access...) before the prompt, as Claude and Codex get them as instructions (#15).
-fn acp_prompt_text(req: &TurnRequest, fresh_session: bool) -> String {
+/// ACP has no system prompt: a session gets the daemon's session notes (memory tools, browser
+/// access...) before the prompt, as Claude and Codex get them as instructions (#15). `sent`: the
+/// notes this session has, `None` when a daemon restart forgot them. They go again when they
+/// changed: Coordinator Mode is turned on and off in a chat that already has its session (#12).
+fn acp_prompt_text(req: &TurnRequest, sent: Option<&[String]>) -> String {
     let text = req.prompt_text();
-    if !fresh_session || req.session_mcp.notes.is_empty() {
-        return text;
-    }
-    format!(
-        "<fondation-session-notes>\n{}\n</fondation-session-notes>\n\n{text}",
-        req.session_mcp.notes.join("\n\n")
-    )
+    let notes = &req.session_mcp.notes;
+    let notes = match sent {
+        Some(sent) if sent == notes.as_slice() => return text,
+        None if notes.is_empty() => return text,
+        _ if notes.is_empty() => "The earlier session notes no longer apply.".to_string(),
+        Some([]) => notes.join("\n\n"),
+        _ => format!(
+            "These notes replace any earlier ones.\n\n{}",
+            notes.join("\n\n")
+        ),
+    };
+    format!("<fondation-session-notes>\n{notes}\n</fondation-session-notes>\n\n{text}")
 }

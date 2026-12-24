@@ -223,6 +223,7 @@ pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
         tracing::info!(child_thread_id = %ended.child, "boot_recovery_report_written");
         crate::coordinator::write_report(rt, ended);
     }
+    crate::coordinator::release_waiting(rt);
     drain_stranded_queues(rt);
     ended
 }
@@ -255,7 +256,8 @@ fn end_cut_subagents(rt: &Arc<FondationRuntime>) {
 }
 
 /// Threads whose queue a restart stranded: idle or completed (nothing will end a turn to
-/// drain them) with messages still queued.
+/// drain them) with messages still queued. A sub-agent waiting to start is not one: it goes when
+/// its chat has a free place.
 pub fn stranded_queue_threads(state: &fondation_orchestrator::OrchestratorState) -> Vec<String> {
     let mut ids: Vec<String> = state
         .threads
@@ -263,6 +265,7 @@ pub fn stranded_queue_threads(state: &fondation_orchestrator::OrchestratorState)
         .filter(|(id, t)| {
             matches!(t.run_state, RunState::Idle | RunState::Completed { .. })
                 && state.queued_turns.get(*id).is_some_and(|q| !q.is_empty())
+                && !fondation_orchestrator::waits_to_start(state, id)
         })
         .map(|(id, _)| id.clone())
         .collect();

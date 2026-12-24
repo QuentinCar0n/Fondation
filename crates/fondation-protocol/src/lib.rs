@@ -1752,6 +1752,10 @@ pub enum OrchestrationCommand {
         parent_thread_id: String,
         child_thread_id: String,
         role: String,
+        /// The name of the sub-agent. Absent: made from its role and task, then by the titles
+        /// model.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
         prompt: String,
         provider_instance_id: String,
         model_id: Option<String>,
@@ -1762,6 +1766,10 @@ pub enum OrchestrationCommand {
         thread_id: String,
         mode: ThreadMode,
     },
+    /// Free places go to the sub-agents waiting to start: after a restart, or a higher limit in
+    /// Settings (#12). Built by the daemon only.
+    #[serde(skip_deserializing)]
+    ReleaseSubagents {},
     /// A restart cut the turn of this sub-agent and nothing resumed it: its card fails and its
     /// report is written (#12). Built by the daemon only.
     #[serde(skip_deserializing)]

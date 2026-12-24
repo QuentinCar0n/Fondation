@@ -29,20 +29,54 @@ pub(crate) async fn api_list(
         .map_err(internal)
 }
 
+/// Fills in the secrets the app sent back empty. A secret belongs to the address it was made for:
+/// when the server moves, a kept header is left out and the person enters it again. Environment
+/// variables go to a program on this machine, so they stay when its command changes.
+fn keep_secrets(cfg: &mut McpServerConfig, stored: &McpServerConfig) {
+    let mut kept = stored.clone();
+    let same_address = stored.transport == cfg.transport
+        && (cfg.transport != "http"
+            || mcp_oauth::same_address(&stored.command_or_url, &cfg.command_or_url));
+    if !same_address {
+        for name in &stored.secret_keys {
+            let left_here = kept.headers.remove(name).is_some_and(|v| !v.is_empty());
+            if left_here && cfg.headers.get(name).is_some_and(String::is_empty) {
+                cfg.headers.remove(name);
+                cfg.secret_keys.retain(|k| k != name);
+            }
+        }
+    }
+    if let (Some(old), Some(new)) = (kept.oauth.as_mut(), cfg.oauth.as_ref()) {
+        // A client belongs to its issuer. Without one, the server's address names the issuer.
+        let set = |v: &Option<String>| v.as_deref().map(str::trim).unwrap_or_default().to_string();
+        let same_issuer = set(&old.issuer) == set(&new.issuer)
+            && set(&old.token_endpoint) == set(&new.token_endpoint)
+            && (same_address || !set(&new.issuer).is_empty());
+        if !same_issuer {
+            old.client_secret.clear();
+        }
+    }
+    cfg.keep_secrets_from(&kept);
+}
+
 /// Adds the server, or replaces the one with its name. A secret sent back empty is kept.
-pub(crate) fn save(rt: &FondationRuntime, mut cfg: McpServerConfig) -> Result<Value, StoreError> {
+pub(crate) async fn save(
+    rt: &FondationRuntime,
+    mut cfg: McpServerConfig,
+) -> Result<Value, StoreError> {
     let servers = rt.store.list_mcp_servers()?;
+    let oauth = mcp_oauth::shared(rt.store.data_dir());
     match servers.iter().find(|s| s.name == cfg.name) {
-        Some(stored) => cfg.keep_secrets_from(stored),
+        Some(stored) => keep_secrets(&mut cfg, stored),
         // A sign-in without a server is left over: a new server must not get its tokens.
         None => {
-            let oauth = mcp_oauth::shared(rt.store.data_dir());
             if oauth.grant(&cfg.name).is_some() {
                 oauth.forget(&cfg.name);
             }
         }
     }
     rt.store.upsert_mcp_server(&cfg, now_ms())?;
+    oauth.drop_sign_in(&cfg.name, Some(&cfg)).await;
     Ok(json!({ "saved": cfg.name }))
 }
 
@@ -50,7 +84,7 @@ pub(crate) async fn api_save(
     State(rt): State<Arc<FondationRuntime>>,
     Json(cfg): Json<McpServerConfig>,
 ) -> Result<Json<Value>, ApiError> {
-    save(&rt, cfg).map(Json).map_err(internal)
+    save(&rt, cfg).await.map(Json).map_err(internal)
 }
 
 pub(crate) async fn api_delete(
@@ -97,16 +131,13 @@ pub(crate) async fn api_replace(
         return Err(gone());
     };
     if cfg.name == from {
-        return save(&rt, cfg).map(Json).map_err(|e| failed(&e));
+        return save(&rt, cfg).await.map(Json).map_err(|e| failed(&e));
     }
-    cfg.keep_secrets_from(stored);
+    keep_secrets(&mut cfg, stored);
     let to = cfg.name.clone();
-    // The tokens belong to the address the user signed in to: they never follow to another one.
-    let same_address = stored.transport == cfg.transport
-        && stored.command_or_url.trim() == cfg.command_or_url.trim();
     let oauth = mcp_oauth::shared(rt.store.data_dir());
     let renamed = oauth
-        .rename(&from, &to, same_address, || {
+        .rename(&from, &cfg, || {
             match rt.store.rename_mcp_server(&from, &cfg, now_ms()) {
                 Ok(McpRename::Done) => Ok(()),
                 Ok(McpRename::Unknown) => Err(gone()),
@@ -122,9 +153,8 @@ pub(crate) async fn api_replace(
         Ok(done) => done?,
         Err(e) => return Err(failed(&e)),
     }
-    if !same_address {
-        let _ = oauth.sign_out(&from).await;
-    }
+    // What did not move belongs to an address the server left.
+    oauth.drop_sign_in(&from, None).await;
     tracing::info!(server = %to, from = %from, "mcp_server_renamed");
     Ok(Json(json!({ "saved": to })))
 }

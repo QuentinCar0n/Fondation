@@ -205,20 +205,20 @@ impl McpOAuth {
         self.update(|f| f.grants.remove(server));
     }
 
-    /// Renames a server whose configuration `save` renames. With `keep` its sign-in, and one that
-    /// waits for its code, move too. The sign-in is under both names while `save` runs, so a
-    /// failure or a crash leaves the old server whole; what a crash leaves under a name without a
-    /// server is dropped when a server takes that name. There is no `await` after the lock: a
-    /// client that goes away does not stop it halfway.
+    /// Renames the server `from` to `cfg`, whose configuration `save` renames. Its sign-in, and one
+    /// that waits for its code, move too when they belong to the address of `cfg`. The sign-in is
+    /// under both names while `save` runs, so a failure or a crash leaves the old server whole;
+    /// what a crash leaves under a name without a server is dropped when a server takes that name.
+    /// There is no `await` after the lock: a client that goes away does not stop it halfway.
     pub(crate) async fn rename<E>(
         &self,
         from: &str,
-        to: &str,
-        keep: bool,
+        cfg: &McpServerConfig,
         save: impl FnOnce() -> Result<(), E>,
     ) -> std::io::Result<Result<(), E>> {
         let _one = self.refresh_lock.lock().await;
-        let grant = self.grant(from).filter(|_| keep);
+        let to = cfg.name.as_str();
+        let grant = self.grant(from).filter(|g| belongs(g, cfg));
         let known = self.grant(to);
         let put = |grant: Option<Grant>| {
             self.try_update(|f| match grant {
@@ -241,7 +241,7 @@ impl McpOAuth {
         }
         let mut pending = self.pending.lock();
         if let Some(mut p) = pending.remove(from)
-            && keep
+            && belongs(&p.grant, cfg)
         {
             p.server = to.to_string();
             pending.insert(to.to_string(), p);
@@ -516,6 +516,42 @@ impl McpOAuth {
         let Some(grant) = self.grant(server) else {
             return Ok(());
         };
+        self.revoke(&grant).await;
+        self.forget(server);
+        tracing::info!(server, "mcp_oauth_signed_out");
+        Ok(())
+    }
+
+    /// Drops the sign-in of `server`, and one that waits for its code, unless it belongs to the
+    /// address of `cfg`. Forgotten at once; the old address hears of it in the background, since
+    /// it may no longer answer.
+    pub(crate) async fn drop_sign_in(
+        self: &Arc<Self>,
+        server: &str,
+        cfg: Option<&McpServerConfig>,
+    ) {
+        let stays = |g: &Grant| cfg.is_some_and(|c| belongs(g, c));
+        let left = self.grant(server).is_some_and(|g| !stays(&g));
+        let waits = |p: &HashMap<String, Pending>| p.get(server).is_some_and(|p| !stays(&p.grant));
+        if !left && !waits(&self.pending.lock()) {
+            return;
+        }
+        let _one = self.refresh_lock.lock().await;
+        let mut pending = self.pending.lock();
+        if waits(&pending) {
+            pending.remove(server);
+        }
+        drop(pending);
+        let Some(grant) = self.grant(server).filter(|g| !stays(g)) else {
+            return;
+        };
+        self.forget(server);
+        tracing::info!(server, "mcp_oauth_signed_out");
+        let oauth = Arc::clone(self);
+        tokio::spawn(async move { oauth.revoke(&grant).await });
+    }
+
+    async fn revoke(&self, grant: &Grant) {
         if let Some(ep) = grant.revocation_endpoint.clone() {
             let mut hints: Vec<(&str, String)> = Vec::new();
             if let Some(rt) = &grant.refresh_token {
@@ -525,18 +561,15 @@ impl McpOAuth {
             for (hint, token) in hints {
                 let mut form = vec![("token", token), ("token_type_hint", hint.to_string())];
                 let mut req = self.http.post(&ep);
-                req = add_client_auth(req, &grant, &mut form);
+                req = add_client_auth(req, grant, &mut form);
                 let _ = req.form(&form).send().await;
             }
         }
-        self.forget(server);
-        tracing::info!(server, "mcp_oauth_signed_out");
-        Ok(())
     }
 
     /// Sign-in state of one configured server ("Check again").
     pub async fn status(&self, cfg: &McpServerConfig) -> ServerSignIn {
-        let grant = self.grant(&cfg.name);
+        let grant = self.grant(&cfg.name).filter(|g| belongs(g, cfg));
         let mut out = ServerSignIn {
             name: cfg.name.clone(),
             sign_in: "no-sign-in".into(),
@@ -545,9 +578,6 @@ impl McpOAuth {
         };
         if cfg.transport != "http" {
             out.unavailable = Some("runs-locally".into());
-            if grant.is_some() {
-                out.sign_in = "signed-in".into();
-            }
             return out;
         }
         let Ok(url) = reqwest::Url::parse(cfg.command_or_url.trim()) else {
@@ -873,6 +903,16 @@ pub fn secure_enough(u: &reqwest::Url) -> bool {
 
 fn origin(u: &reqwest::Url) -> String {
     u.origin().ascii_serialization()
+}
+
+/// A sign-in belongs to the address it was made for, whatever the server is called.
+fn belongs(grant: &Grant, cfg: &McpServerConfig) -> bool {
+    cfg.transport == "http" && same_address(&grant.resource, &cfg.command_or_url)
+}
+
+/// The same scheme, host and port: another path is still the same server.
+pub(crate) fn same_address(a: &str, b: &str) -> bool {
+    a.trim() == b.trim() || same_origin(a.trim(), b.trim())
 }
 
 fn same_origin(a: &str, b: &str) -> bool {

@@ -697,7 +697,9 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
             "fondation_mcp_server_update" => {
                 let cfg: McpServerConfig =
                     serde_json::from_value(args).map_err(|e| e.to_string())?;
-                crate::mcp_servers::save(rt, cfg).map_err(|e| e.to_string())
+                crate::mcp_servers::save(rt, cfg)
+                    .await
+                    .map_err(|e| e.to_string())
             }
             "fondation_environment_links" => {
                 let peers = rt.store.list_peer_links().map_err(|e| e.to_string())?;

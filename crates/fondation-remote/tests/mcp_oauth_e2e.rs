@@ -429,6 +429,38 @@ async fn mcp_oauth_sign_in_refresh_and_sign_out_against_local_server() {
         "signed-in"
     );
 
+    // A sign-in that waits for its code belongs to the address it was started for.
+    let start: Value = c
+        .post(format!("{d}/api/mcp-oauth/sign-in/start"))
+        .json(&json!({"server": "manual-docs"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let auth_url = start["authorization_url"].as_str().unwrap();
+    let callback = c.get(auth_url).send().await.unwrap().headers()["location"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    let mut moved = manual.clone();
+    moved["command_or_url"] = json!("http://127.0.0.1:9/mcp");
+    let saved = c
+        .post(format!("{d}/api/mcp-servers"))
+        .json(&moved)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), 200);
+    let done = c
+        .post(format!("{d}/api/mcp-oauth/sign-in/complete"))
+        .json(&json!({"server": "manual-docs", "callback_url": callback}))
+        .send()
+        .await
+        .unwrap();
+    assert_ne!(done.status(), 200, "no sign-in waits after the move");
+
     // Removing the server signs out of it too.
     c.delete(format!("{d}/api/mcp-servers/manual-docs"))
         .send()

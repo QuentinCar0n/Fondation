@@ -315,17 +315,104 @@ async fn a_rename_during_a_refresh_keeps_the_new_tokens() {
     assert_eq!(grants["manuals"]["refresh_token"], "refresh-new");
 }
 
-/// Tokens go only to the address the user signed in to.
+/// A sign-in and the kept secrets belong to the address they were made for. Another address, by an
+/// edit or by a rename, leaves them behind, and the old address hears of the sign-out.
 #[tokio::test]
-async fn a_rename_with_another_address_signs_out() {
+async fn another_address_starts_without_the_sign_in_and_the_secrets() {
+    for (method, path, name) in [
+        ("POST", "/api/mcp-servers", "docs"),
+        ("PUT", "/api/mcp-servers/docs", "docs"),
+        ("PUT", "/api/mcp-servers/docs", "manuals"),
+    ] {
+        let rig = Rig::new(LATER).await;
+        let (elsewhere, heard) = listener().await;
+        let mut moved = rig.config(name);
+        moved["command_or_url"] = json!(format!("{elsewhere}/mcp"));
+        let (status, body) = rig.send(method, path, moved).await;
+        assert_eq!(status, 200, "{body}");
+
+        let servers = rig.servers();
+        assert_eq!(servers.len(), 1);
+        assert_eq!(servers[0].headers.get("X-Key"), None, "{path} {name}");
+        assert_eq!(servers[0].headers["X-Team"], "red", "not a secret");
+        assert!(servers[0].secret_keys.is_empty());
+        assert_eq!(servers[0].oauth.as_ref().unwrap().client_secret, "");
+        assert_eq!(rig.grants(), json!({}));
+        for _ in 0..200 {
+            if rig.mock.lock().revoked.len() == 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(rig.mock.lock().revoked.len(), 2, "both tokens are revoked");
+        let check = json!({ "server": name });
+        let (_, state) = rig.send("POST", "/api/mcp-oauth/check", check).await;
+        assert!(state.contains("signed-out"), "{state}");
+        let heard = heard.lock().join("\n");
+        assert!(!heard.is_empty(), "the new address was asked");
+        for secret in SECRETS {
+            assert!(!heard.contains(secret), "{heard}");
+        }
+    }
+}
+
+/// Another path on the same server keeps everything, and so does a client with its own issuer.
+#[tokio::test]
+async fn the_same_server_keeps_the_sign_in_and_the_secrets() {
     let rig = Rig::new(LATER).await;
-    let mut elsewhere = rig.config("manuals");
-    elsewhere["command_or_url"] = json!(format!("{}/other", rig.base));
-    let (status, body) = rig.rename("docs", elsewhere).await;
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(rig.servers().len(), 1);
-    assert_eq!(rig.grants(), json!({}));
-    assert_eq!(rig.mock.lock().revoked.len(), 2, "both tokens are revoked");
+    let mut other_path = rig.config("docs");
+    other_path["command_or_url"] = json!(format!("{}/other", rig.base));
+    let (_, body) = rig.send("POST", "/api/mcp-servers", other_path).await;
+    assert_kept(&rig.servers()[0], "docs");
+    assert_eq!(
+        rig.grants()["docs"]["refresh_token"],
+        "refresh-kept",
+        "{body}"
+    );
+
+    let mut with_issuer = rig.config("docs");
+    with_issuer["oauth"] = json!({ "client_id": "c1", "client_secret": "client-kept",
+        "issuer": "https://auth.example.test" });
+    rig.send("POST", "/api/mcp-servers", with_issuer.clone())
+        .await;
+    with_issuer["oauth"] = json!({ "client_id": "c1", "client_secret_saved": true,
+        "issuer": "https://auth.example.test" });
+    with_issuer["command_or_url"] = json!("https://moved.example.test/mcp");
+    rig.send("POST", "/api/mcp-servers", with_issuer.clone())
+        .await;
+    let secret = |r: &Rig| r.servers()[0].oauth.as_ref().unwrap().client_secret.clone();
+    assert_eq!(secret(&rig), "client-kept");
+    with_issuer["oauth"]["issuer"] = json!("https://other.example.test");
+    rig.send("POST", "/api/mcp-servers", with_issuer).await;
+    assert_eq!(secret(&rig), "", "another issuer");
+}
+
+/// A sign-in that an earlier version left on a server that moved is not used.
+#[tokio::test]
+async fn a_sign_in_of_another_address_is_not_used() {
+    let rig = Rig::new(LATER).await;
+    let (elsewhere, heard) = listener().await;
+    let mut cfg = rig.servers()[0].clone();
+    cfg.command_or_url = format!("{elsewhere}/mcp");
+    rig.rt.store.upsert_mcp_server(&cfg, 1).unwrap();
+    let check = json!({ "server": "docs" });
+    let (_, state) = rig.send("POST", "/api/mcp-oauth/check", check).await;
+    assert!(state.contains("signed-out"), "{state}");
+    assert!(!heard.lock().join("\n").contains("access-kept"));
+}
+
+/// Another MCP server, which asks for a sign-in and keeps the headers it gets.
+async fn listener() -> (String, Arc<Mutex<Vec<String>>>) {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let keep = Arc::clone(&heard);
+    let app = Router::new().fallback(move |headers: HeaderMap, body: String| {
+        keep.lock().push(format!("{headers:?} {body}"));
+        async { StatusCode::UNAUTHORIZED }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (base, heard)
 }
 
 /// An app of an older version saves the new name and leaves the old server, as before. A sign-in

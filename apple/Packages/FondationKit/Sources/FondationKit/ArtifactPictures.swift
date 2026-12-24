@@ -17,6 +17,11 @@ struct ArtifactPictureRequest: Hashable, Sendable {
     let scale: CGFloat
     let look: ArtifactLook
 
+    /// The small picture of a version, in the strip of the viewer.
+    static func thumb(_ artifact: String, _ version: Int, _ html: String, _ look: ArtifactLook) -> Self {
+        Self(artifact: artifact, version: version, html: html, size: CGSize(width: 360, height: 280), scale: 1, look: look)
+    }
+
     /// Name of the picture in the cache.
     var key: String {
         let named = "\(artifact)|\(version)|\(html.utf8.count)|\(Int(size.width))x\(Int(size.height))@\(scale)|\(look.page)|\(look.script)"
@@ -87,7 +92,7 @@ final class ArtifactPictures {
     }
     #endif
 
-    private func keep(_ image: CGImage, _ key: String) {
+    func keep(_ image: CGImage, _ key: String) {
         memory.setObject(image, forKey: key as NSString, cost: image.bytesPerRow * image.height)
     }
 

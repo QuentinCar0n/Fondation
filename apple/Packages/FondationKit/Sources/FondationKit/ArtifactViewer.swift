@@ -212,7 +212,7 @@ struct ArtifactViewer: View {
 
     private var shareMenu: some View {
         Menu {
-            ShareLink(item: ArtifactPDF(title: model.title, html: currentHTML), preview: SharePreview(model.title, icon: Image(systemName: "doc.richtext"))) {
+            ShareLink(item: ArtifactPDF(title: model.title, html: currentHTML), preview: SharePreview(model.title, icon: ArtifactSharePicture.image(page: model.picture(look)))) {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
             Button("Copy as Image", systemImage: "doc.on.doc") { Task { await copy() } }
@@ -552,9 +552,7 @@ private struct ArtifactVersionThumb: View {
         .task(id: "\(version.version == model.card.version)-\(model.html(version.version) == nil)-\(look.script.hashValue)") {
             await model.loadPage(version.version) // a page that loads later, after Retry, brings its picture
             guard let html = model.html(version.version) else { return }
-            await ArtifactPictures.shared.show(ArtifactPictureRequest(
-                artifact: model.card.id, version: version.version, html: html,
-                size: CGSize(width: 360, height: 280), scale: 1, look: look)) { picture = $0 }
+            await ArtifactPictures.shared.show(.thumb(model.card.id, version.version, html, look)) { picture = $0 }
         }
     }
 }

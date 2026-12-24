@@ -20,6 +20,8 @@ final class ArtifactViewerModel {
     private(set) var missing: Set<Int> = []
     /// The picture of the card, on screen until the live page is drawn.
     var opening: CGImage?
+    /// The same picture, kept for the share sheet with the version it shows.
+    @ObservationIgnored private var cover: (version: Int, image: CGImage)?
 
     enum Sending: Equatable { case idle, sending, failed(String) }
     private(set) var sending = Sending.idle
@@ -36,6 +38,7 @@ final class ArtifactViewerModel {
         self.opening = opening
         self.store = store
         draft = Self.drafts[item.id] ?? ""
+        cover = opening.map { (card.version, $0) }
     }
 
     // MARK: The card
@@ -55,6 +58,12 @@ final class ArtifactViewerModel {
     var showsCurrent: Bool { shown == card.version }
 
     func html(_ version: Int) -> String? { version == card.version ? item.kind.html : pages[version] }
+
+    /// A picture of the version on screen, when one was already made.
+    func picture(_ look: ArtifactLook) -> CGImage? {
+        if let html = html(shown), let thumb = ArtifactPictures.shared.ready(ArtifactPictureRequest.thumb(card.id, shown, html, look).key) { return thumb }
+        return cover.flatMap { $0.version == shown ? $0.image : nil }
+    }
 
     /// What the shown version is compared with the current one: itself, or the one before.
     var older: Int? {

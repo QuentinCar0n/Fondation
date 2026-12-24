@@ -581,6 +581,9 @@ final class CommandServer: XCTestCase {
             // An id ending in "." is a prefix: "fd.sidebar.thread." counts every thread row.
             query = id.hasSuffix(".") ? all.matching(NSPredicate(format: "identifier BEGINSWITH %@", id))
                                       : all.matching(identifier: id)
+        } else if let label = cmd["label"] as? String, cmd["exact"] as? Bool == true {
+            // These words only: "Rename" and not the title "Rename Chat" over it (TT2).
+            query = all.matching(NSPredicate(format: "label == %@", label))
         } else if let label = cmd["label"] as? String {
             // Visible text: a message's label holds the whole paragraph, so "contains".
             query = all.matching(NSPredicate(format: "label == %@ OR label CONTAINS[c] %@", label, label))

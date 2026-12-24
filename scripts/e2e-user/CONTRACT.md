@@ -174,7 +174,7 @@ Endpoints: `GET /health` -> `{"ok":true}`. `POST /cmd` with one JSON command, an
 
 | `op` | Fields | Does |
 |---|---|---|
-| `tap` | `id` or `label` (both: the element that has the two), `index` (default 0), `timeout_ms`, `edge` (`top`/`bottom`) | Waits for the element to exist and be hittable, taps it: in its middle, or 2 pt inside that edge (WK3). |
+| `tap` | `id` or `label` (both: the element that has the two), `index` (default 0), `timeout_ms`, `edge` (`top`/`bottom`) | Waits for the element to exist and be hittable, taps it: in its middle, or 2 pt inside that edge (WK3). With `label`, `exact: true` takes these words only, in a scenario `tap: { label: "Rename", exact: true }` (TT2). |
 | `doubleTap` | `id` or `label`, `timeout_ms` | Waits for the element on screen, taps its centre twice as fast as a finger (scenario step `double_tap`, BT1 and QU1: one page pushed, one answer sent). |
 | `longPress` | `id` or `label`, `choose`, `timeout_ms` | Long presses the element, then taps the item `choose` of its context menu (scenario step `menu`, CO4). |
 | `type` | `id`, `text`, `clear` (bool) | Taps the field, optionally clears it, types the text. |

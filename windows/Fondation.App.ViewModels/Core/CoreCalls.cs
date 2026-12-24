@@ -13,6 +13,9 @@ public sealed record CoreAnswer(int Status, string Body)
 
     public bool Ok => Status is >= 200 and < 300;
 
+    /// <summary>The headers the core lets through, their names in lower case: <c>x-fondation-*</c>, <c>etag</c>...</summary>
+    public IReadOnlyDictionary<string, string> Headers { get; init; } = new Dictionary<string, string>();
+
     /// <summary>The JSON of a good answer, or null.</summary>
     public JsonElement? Json
     {
@@ -60,7 +63,7 @@ public static class CoreCalls
     {
         using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(plan.timeoutMs));
         var query = plan.query.Count == 0 ? "" : "?" + string.Join('&', plan.query.Select(q => $"{q.name}={Uri.EscapeDataString(q.value)}"));
-        return await core.RequestAsync(plan.method.ToString().ToUpperInvariant(), plan.path + query, plan.body, stop.Token).ConfigureAwait(true);
+        return await core.RequestAsync(plan.method.ToString().ToUpperInvariant(), plan.path + query, plan.body, TimeSpan.FromMilliseconds(plan.timeoutMs), stop.Token).ConfigureAwait(true);
     }
 
     private static string KvPath(string key) => "/api/kv/" + Uri.EscapeDataString(key);

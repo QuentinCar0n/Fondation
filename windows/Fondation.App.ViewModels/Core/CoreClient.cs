@@ -35,14 +35,19 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
 
     public Uri? BaseUrl { get; private set; }
 
-    public async Task<CoreAnswer> RequestAsync(string method, string path, string? json = null, CancellationToken stop = default)
+    public Task<CoreAnswer> RequestAsync(string method, string path, string? json = null, CancellationToken stop = default) => AskAsync(method, path, json, null, stop);
+
+    public Task<CoreAnswer> RequestAsync(string method, string path, string? json, TimeSpan limit, CancellationToken stop = default) =>
+        AskAsync(method, path, json, (ulong)limit.TotalMilliseconds, stop);
+
+    private async Task<CoreAnswer> AskAsync(string method, string path, string? json, ulong? limit, CancellationToken stop)
     {
         var (route, query) = Parts(path);
         try
         {
             var verb = Enum.Parse<RequestMethod>(method, true);
-            var answer = await client.Request(verb, route, query, json, new RequestOptions(anyStatus: true)).WaitAsync(stop).ConfigureAwait(false);
-            return new CoreAnswer(answer.status, answer.bodyJson ?? answer.bodyText ?? "");
+            var answer = await client.Request(verb, route, query, json, new RequestOptions(timeoutMs: limit, anyStatus: true)).WaitAsync(stop).ConfigureAwait(false);
+            return new CoreAnswer(answer.status, answer.bodyJson ?? answer.bodyText ?? "") { Headers = answer.headers.DistinctBy(h => h.name).ToDictionary(h => h.name, h => h.value) };
         }
         catch (ClientException.Unauthorized) { return new CoreAnswer(401, ""); }
         catch (Exception e) when (e is ClientException or ObjectDisposedException or OperationCanceledException) { return CoreAnswer.None; }

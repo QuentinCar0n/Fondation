@@ -1456,6 +1456,625 @@ New thread in current project: Shift+click</value></data>
   <!-- area: panel -->
 
   <!-- area: git -->
+  <data name="Git_Options" xml:space="preserve"><value>Git action options</value></data>
+  <data name="Git_Repository" xml:space="preserve"><value>repository</value></data>
+  <data name="Git_ActionFailed" xml:space="preserve"><value>Action failed</value></data>
+  <data name="Git_ActionFailedText" xml:space="preserve"><value>An error occurred.</value></data>
+  <data name="Git_Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Git_PushFailed" xml:space="preserve"><value>Push failed</value></data>
+  <data name="Git_Created" xml:space="preserve"><value>Created {name} without a first commit</value></data>
+  <data name="Git_RemoveCheckoutText" xml:space="preserve"><value>The threads are deleted from Fondation. Files on disk are kept.</value></data>
+  <data name="Git_RemoveCheckout" xml:space="preserve"><value>Remove checkout</value></data>
+  <data name="Git_RemovedCheckout" xml:space="preserve"><value>Removed checkout</value></data>
+  <data name="Git_RemoveCheckoutFailed" xml:space="preserve"><value>Couldn't remove the checkout</value></data>
+  <data name="Git_HookDetected" xml:space="preserve"><value>Git hook detected: {hooks}</value></data>
+  <data name="Git_HookDigest" xml:space="preserve"><value>BLAKE3 {digest}…</value></data>
+  <data name="Git_HookApprove" xml:space="preserve"><value>Approve and push</value></data>
+  <data name="Git_PullRequestSurface" xml:space="preserve"><value>Pull request</value></data>
+  <data name="Git_LinkedSurface" xml:space="preserve"><value>Linked items</value></data>
+  <data name="Commit_DefaultBranch" xml:space="preserve"><value>Default branch</value></data>
+  <data name="Commit_IncludeAll" xml:space="preserve"><value>Include all files</value></data>
+  <data name="Commit_Count" xml:space="preserve"><value>{included} of {total}</value></data>
+  <data name="Commit_Include" xml:space="preserve"><value>Include {path}</value></data>
+  <data name="Commit_OpenInEditor" xml:space="preserve"><value>Open {path} in editor</value></data>
+  <data name="Commit_Placeholder" xml:space="preserve"><value>Leave empty to auto-generate</value></data>
+  <data name="Commit_Message" xml:space="preserve"><value>Commit message</value></data>
+  <data name="Commit_BranchName" xml:space="preserve"><value>Branch name</value></data>
+  <data name="Commit_NewBranchName" xml:space="preserve"><value>New branch name</value></data>
+  <data name="Commit_OnNewBranch" xml:space="preserve"><value>Commit on new branch</value></data>
+  <data name="Commit_FeatureBranch" xml:space="preserve"><value>Check out feature branch &amp; continue</value></data>
+  <data name="Commit_Abort" xml:space="preserve"><value>Abort</value></data>
+  <data name="Commit_NotPushed" xml:space="preserve"><value>Committed, but not pushed: {error}</value></data>
+  <data name="Commit_NoPullRequest" xml:space="preserve"><value>Committed and pushed. The pull request was not created: {error}</value></data>
+  <data name="Publish_Title" xml:space="preserve"><value>Publish repository</value></data>
+  <data name="Publish_Hint" xml:space="preserve"><value>Pick where to host it, then point us at a repo to push to.</value></data>
+  <data name="Publish_Provider" xml:space="preserve"><value>Provider</value></data>
+  <data name="Publish_Other" xml:space="preserve"><value>Other</value></data>
+  <data name="Publish_Next" xml:space="preserve"><value>Next</value></data>
+  <data name="Publish_Back" xml:space="preserve"><value>Back</value></data>
+  <data name="Publish_Repository" xml:space="preserve"><value>Repository</value></data>
+  <data name="Publish_NameOrUrl" xml:space="preserve"><value>{name} (or a URL)</value></data>
+  <data name="Publish_GitUrl" xml:space="preserve"><value>git@host:owner/{name}.git</value></data>
+  <data name="Publish_Visibility" xml:space="preserve"><value>Visibility</value></data>
+  <data name="Publish_Private" xml:space="preserve"><value>Private</value></data>
+  <data name="Publish_Public" xml:space="preserve"><value>Public</value></data>
+  <data name="Publish_PublicNote" xml:space="preserve"><value>Anyone on the web</value></data>
+  <data name="Publish_Advanced" xml:space="preserve"><value>Advanced</value></data>
+  <data name="Publish_Remote" xml:space="preserve"><value>Remote</value></data>
+  <data name="Publish_Protocol" xml:space="preserve"><value>Protocol</value></data>
+  <data name="Publish_Done" xml:space="preserve"><value>Done</value></data>
+  <data name="CreatePull_Title" xml:space="preserve"><value>Create PR</value></data>
+  <data name="CreatePull_BasePlaceholder" xml:space="preserve"><value>Default branch</value></data>
+  <data name="CreatePull_Base" xml:space="preserve"><value>Base branch</value></data>
+  <data name="CreatePull_TitlePlaceholder" xml:space="preserve"><value>Title</value></data>
+  <data name="CreatePull_TitleLabel" xml:space="preserve"><value>Pull request title</value></data>
+  <data name="CreatePull_Description" xml:space="preserve"><value>Pull request description</value></data>
+  <data name="CreatePull_Draft" xml:space="preserve"><value>Draft pull request</value></data>
+  <data name="PickPull_LinkTitle" xml:space="preserve"><value>Link pull request to thread</value></data>
+  <data name="PickPull_CheckoutTitle" xml:space="preserve"><value>Checkout pull request</value></data>
+  <data name="PickPull_Search" xml:space="preserve"><value>Search pull requests</value></data>
+  <data name="PickPull_Placeholder" xml:space="preserve"><value>Pull request number or URL</value></data>
+  <data name="PickPull_Reference" xml:space="preserve"><value>Pull request reference</value></data>
+  <data name="PickPull_Resolving" xml:space="preserve"><value>Resolving pull request...</value></data>
+  <data name="PickPull_Unreadable" xml:space="preserve"><value>Pull requests could not be read for this project.</value></data>
+  <data name="PickPull_Loading" xml:space="preserve"><value>Loading pull requests</value></data>
+  <data name="PickPull_None" xml:space="preserve"><value>This project has no open pull requests.</value></data>
+  <data name="PickPull_NoMatch" xml:space="preserve"><value>No pull request matches {query}.</value></data>
+  <data name="PickPull_Link" xml:space="preserve"><value>Link #{number} to thread</value></data>
+  <data name="PickPull_Unlink" xml:space="preserve"><value>Unlink #{number} from thread</value></data>
+  <data name="PickPull_CheckoutOne" xml:space="preserve"><value>Checkout #{number}</value></data>
+  <data name="PickPull_Checkout" xml:space="preserve"><value>Check out</value></data>
+  <data name="PickPull_CannotLink" xml:space="preserve"><value>Could not link the pull request</value></data>
+  <data name="PickPull_Enter" xml:space="preserve"><value>Enter a pull request number or URL.</value></data>
+  <data name="PickPull_CheckoutFailed" xml:space="preserve"><value>Could not prepare the pull request checkout: {error}</value></data>
+  <data name="List_All" xml:space="preserve"><value>All</value></data>
+  <data name="List_Updated" xml:space="preserve"><value>Updated {time}</value></data>
+  <data name="List_Loading" xml:space="preserve"><value>Loading</value></data>
+  <data name="List_Stale" xml:space="preserve"><value>Showing the last list. Refresh failed: {error}</value></data>
+  <data name="List_MoreControls" xml:space="preserve"><value>More list controls</value></data>
+  <data name="List_Kinds" xml:space="preserve"><value>Pull requests or issues</value></data>
+  <data name="List_Sort" xml:space="preserve"><value>Sort</value></data>
+  <data name="List_Filters" xml:space="preserve"><value>Filters</value></data>
+  <data name="List_Views" xml:space="preserve"><value>Views</value></data>
+  <data name="List_On" xml:space="preserve"><value>On</value></data>
+  <data name="List_ViewName" xml:space="preserve"><value>Name</value></data>
+  <data name="List_ViewTitle" xml:space="preserve"><value>Save current view</value></data>
+  <data name="List_ViewSave" xml:space="preserve"><value>Save</value></data>
+  <data name="List_DeleteView" xml:space="preserve"><value>Delete view</value></data>
+  <data name="List_CheckAgain" xml:space="preserve"><value>Check again</value></data>
+  <data name="List_ClearSearch" xml:space="preserve"><value>Clear search</value></data>
+  <data name="List_ClearFilters" xml:space="preserve"><value>Clear filters</value></data>
+  <data name="List_NothingFound" xml:space="preserve"><value>Nothing matches “{query}”</value></data>
+  <data name="List_NothingMatches" xml:space="preserve"><value>Nothing matches these filters.</value></data>
+  <data name="List_OpenOnGitHub" xml:space="preserve"><value>Open on GitHub</value></data>
+  <data name="List_CopyLink" xml:space="preserve"><value>Copy link</value></data>
+  <data name="List_Row" xml:space="preserve"><value>{title}, #{number}, {project}</value></data>
+  <data name="List_State" xml:space="preserve"><value>State</value></data>
+  <data name="List_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="List_Closed" xml:space="preserve"><value>Closed</value></data>
+  <data name="List_Merged" xml:space="preserve"><value>Merged</value></data>
+  <data name="List_Draft" xml:space="preserve"><value>Draft</value></data>
+  <data name="List_Involvement" xml:space="preserve"><value>Involvement</value></data>
+  <data name="List_Author" xml:space="preserve"><value>Author</value></data>
+  <data name="List_Anyone" xml:space="preserve"><value>Anyone</value></data>
+  <data name="List_Labels" xml:space="preserve"><value>Labels</value></data>
+  <data name="List_Any" xml:space="preserve"><value>Any</value></data>
+  <data name="List_AllProjects" xml:space="preserve"><value>All projects</value></data>
+  <data name="Pulls_Title" xml:space="preserve"><value>Pull requests</value></data>
+  <data name="Pulls_Search" xml:space="preserve"><value>Search pull requests, or label:bug</value></data>
+  <data name="Pulls_SortLabel" xml:space="preserve"><value>Sort pull requests: {sort}</value></data>
+  <data name="Pulls_ViewsLabel" xml:space="preserve"><value>Saved pull request views</value></data>
+  <data name="Pulls_ProviderLabel" xml:space="preserve"><value>Filter by provider: {provider}</value></data>
+  <data name="Pulls_Provider" xml:space="preserve"><value>Provider</value></data>
+  <data name="Pulls_Refresh" xml:space="preserve"><value>Refresh pull requests</value></data>
+  <data name="Pulls_Noun" xml:space="preserve"><value>pull requests</value></data>
+  <data name="Pulls_SortReadiness" xml:space="preserve"><value>Merge readiness</value></data>
+  <data name="Pulls_SortBlocked" xml:space="preserve"><value>Blocked on me</value></data>
+  <data name="Pulls_SortUpdated" xml:space="preserve"><value>Recently updated</value></data>
+  <data name="Pulls_SortNewest" xml:space="preserve"><value>Newest shown</value></data>
+  <data name="Pulls_SortOldest" xml:space="preserve"><value>Oldest shown</value></data>
+  <data name="Pulls_SortLargest" xml:space="preserve"><value>Largest shown</value></data>
+  <data name="Pulls_SortSmallest" xml:space="preserve"><value>Smallest shown</value></data>
+  <data name="Pulls_Reviewing" xml:space="preserve"><value>Reviewing</value></data>
+  <data name="Pulls_Authored" xml:space="preserve"><value>Authored</value></data>
+  <data name="Pulls_DraftsOnly" xml:space="preserve"><value>Drafts only</value></data>
+  <data name="Pulls_HideDrafts" xml:space="preserve"><value>Hide drafts</value></data>
+  <data name="Pulls_Review" xml:space="preserve"><value>Review</value></data>
+  <data name="Pulls_ReviewChanges" xml:space="preserve"><value>Changes requested</value></data>
+  <data name="Pulls_ReviewRequired" xml:space="preserve"><value>Review required</value></data>
+  <data name="Pulls_ReviewNone" xml:space="preserve"><value>No reviews</value></data>
+  <data name="Pulls_ReviewNoneValue" xml:space="preserve"><value>No review</value></data>
+  <data name="Pulls_ReviewApproved" xml:space="preserve"><value>Approved</value></data>
+  <data name="Pulls_Checks" xml:space="preserve"><value>Checks</value></data>
+  <data name="Pulls_ChecksPassing" xml:space="preserve"><value>Passing</value></data>
+  <data name="Pulls_ChecksFailing" xml:space="preserve"><value>Failing</value></data>
+  <data name="Pulls_Project" xml:space="preserve"><value>Project</value></data>
+  <data name="Pulls_Empty" xml:space="preserve"><value>No pull requests</value></data>
+  <data name="Pulls_EmptyText" xml:space="preserve"><value>Pull requests from every project
+in this workspace appear here.</value></data>
+  <data name="Pulls_AddProject" xml:space="preserve"><value>Add project</value></data>
+  <data name="Pulls_NoGh" xml:space="preserve"><value>GitHub CLI not found</value></data>
+  <data name="Pulls_NoGhText" xml:space="preserve"><value>Install gh and run `gh auth login`,
+then check again.</value></data>
+  <data name="Pulls_Failed" xml:space="preserve"><value>Could not load pull requests</value></data>
+  <data name="Pulls_NotFoundText" xml:space="preserve"><value>The hosts were searched for it. Try fewer words, or search by number, author or branch.</value></data>
+  <data name="Pulls_NoMatch" xml:space="preserve"><value>No pull requests match</value></data>
+  <data name="Pulls_CopyCheckout" xml:space="preserve"><value>Copy checkout command</value></data>
+  <data name="Pulls_Pending" xml:space="preserve"><value>Pending</value></data>
+  <data name="Pulls_ChecksPassingTip" xml:space="preserve"><value>Checks passing</value></data>
+  <data name="Pulls_ChecksFailingTip" xml:space="preserve"><value>Checks failing</value></data>
+  <data name="Pulls_ChecksRunningTip" xml:space="preserve"><value>Checks running</value></data>
+  <data name="Pulls_Changes" xml:space="preserve"><value>Changes</value></data>
+  <data name="Pulls_Lines" xml:space="preserve"><value>{added} additions, {removed} deletions</value></data>
+  <data name="Pulls_Branches" xml:space="preserve"><value>{head} → {base}</value></data>
+  <data name="Pulls_CloseTip" xml:space="preserve"><value>Close immediately, or drag across rows to close several</value></data>
+  <data name="Pulls_MergeOne" xml:space="preserve"><value>Merge #{number}</value></data>
+  <data name="Pulls_CloseOne" xml:space="preserve"><value>Close #{number}</value></data>
+  <data name="Pulls_MergeText" xml:space="preserve"><value>{method} into {base} ({project}). This cannot be undone.</value></data>
+  <data name="Pulls_Merged" xml:space="preserve"><value>Merged #{number}</value></data>
+  <data name="Pulls_CloseText" xml:space="preserve"><value>{title} is closed without merging.</value></data>
+  <data name="Pulls_Ready" xml:space="preserve"><value>#{number} is ready for review</value></data>
+  <data name="Pulls_CouldNotClose" xml:space="preserve"><value>Could not close #{number}: {error}</value></data>
+  <data name="Pulls_ClosedAll" xml:space="preserve"><value>Closed {numbers}</value></data>
+  <data name="Pulls_Scope" xml:space="preserve"><value>Pull request scope</value></data>
+  <data name="Pulls_ByState" xml:space="preserve"><value>Filter by state</value></data>
+  <data name="Pulls_ByInvolvement" xml:space="preserve"><value>Filter by involvement</value></data>
+  <data name="Pull_Back" xml:space="preserve"><value>Back to pull requests</value></data>
+  <data name="Pull_OpenRepository" xml:space="preserve"><value>Open repository on host</value></data>
+  <data name="Pull_EditTitle" xml:space="preserve"><value>Edit title</value></data>
+  <data name="Pull_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Pull_StateLabel" xml:space="preserve"><value>{state} pull request</value></data>
+  <data name="Pull_WantsToMerge" xml:space="preserve"><value>wants to merge</value></data>
+  <data name="Pull_CopyBranch" xml:space="preserve"><value>Copy pull request branch</value></data>
+  <data name="Pull_BranchCopied" xml:space="preserve"><value>Branch name copied</value></data>
+  <data name="Pull_StackedOn" xml:space="preserve"><value>Stacked on {base}</value></data>
+  <data name="Pull_LinesTip" xml:space="preserve"><value>Lines changed by file</value></data>
+  <data name="Pull_LoadingBreakdown" xml:space="preserve"><value>Loading breakdown</value></data>
+  <data name="Pull_ChecksTitle" xml:space="preserve"><value>Checks</value></data>
+  <data name="Pull_ChecksLabel" xml:space="preserve"><value>Checks: {summary}</value></data>
+  <data name="Pull_ShowAll" xml:space="preserve"><value>Show all</value></data>
+  <data name="Pull_ShowLess" xml:space="preserve"><value>Show less</value></data>
+  <data name="Pull_Details" xml:space="preserve"><value>Details</value></data>
+  <data name="Pull_CheckOut" xml:space="preserve"><value>Check out</value></data>
+  <data name="Pull_CheckOutTip" xml:space="preserve"><value>Check out this pull request</value></data>
+  <data name="Pull_InWorktree" xml:space="preserve"><value>In a separate worktree</value></data>
+  <data name="Pull_InWorktreeText" xml:space="preserve"><value>Its own folder and thread. Nothing you have open moves.</value></data>
+  <data name="Pull_InRepository" xml:space="preserve"><value>In this repository</value></data>
+  <data name="Pull_InRepositoryText" xml:space="preserve"><value>Switches the branch you are working in.</value></data>
+  <data name="Pull_ActionsLoading" xml:space="preserve"><value>Pull request actions loading</value></data>
+  <data name="Pull_WorkflowsButton" xml:space="preserve"><value>Approve workflows to run</value></data>
+  <data name="Pull_FinishReview" xml:space="preserve"><value>Finish review</value></data>
+  <data name="Pull_Approve" xml:space="preserve"><value>Approve</value></data>
+  <data name="Pull_Ready" xml:space="preserve"><value>Ready for review</value></data>
+  <data name="Pull_ReadyLabel" xml:space="preserve"><value>Ready for review #{number}</value></data>
+  <data name="Pull_MergeNow" xml:space="preserve"><value>Merge now</value></data>
+  <data name="Pull_MergeTip" xml:space="preserve"><value>Merge this pull request ({method})</value></data>
+  <data name="Pull_Conflicts" xml:space="preserve"><value>Resolve conflicts</value></data>
+  <data name="Pull_AutoTip" xml:space="preserve"><value>{label}: the host will merge this on its own once its requirements are met</value></data>
+  <data name="Pull_OpenTip" xml:space="preserve"><value>Open pull request #{number} on host</value></data>
+  <data name="Pull_More" xml:space="preserve"><value>More</value></data>
+  <data name="Pull_MoreTip" xml:space="preserve"><value>More pull request actions</value></data>
+  <data name="Pull_AskQuestion" xml:space="preserve"><value>Ask a question</value></data>
+  <data name="Pull_AskQuestionText" xml:space="preserve"><value>Opens a thread that knows which pull request you mean.</value></data>
+  <data name="Pull_Explain" xml:space="preserve"><value>Explain this PR</value></data>
+  <data name="Pull_WriteGuide" xml:space="preserve"><value>Write guide</value></data>
+  <data name="Pull_RewriteGuide" xml:space="preserve"><value>Rewrite guide</value></data>
+  <data name="Pull_WritingGuide" xml:space="preserve"><value>Writing guide...</value></data>
+  <data name="Pull_Maintainers" xml:space="preserve"><value>Allow edits from maintainers</value></data>
+  <data name="Pull_MaintainersOn" xml:space="preserve"><value>Maintainers can edit</value></data>
+  <data name="Pull_MaintainersOff" xml:space="preserve"><value>Maintainer edits turned off</value></data>
+  <data name="Pull_MergeNowAsk" xml:space="preserve"><value>Merge now…</value></data>
+  <data name="Pull_CloseAsk" xml:space="preserve"><value>Close pull request…</value></data>
+  <data name="Pull_ReopenAsk" xml:space="preserve"><value>Reopen pull request…</value></data>
+  <data name="Pull_CopyNumber" xml:space="preserve"><value>Copy PR number</value></data>
+  <data name="Pull_NumberCopied" xml:space="preserve"><value>PR number copied</value></data>
+  <data name="Pull_NumberNotCopied" xml:space="preserve"><value>Failed to copy PR number</value></data>
+  <data name="Pull_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Pull_Revert" xml:space="preserve"><value>Revert changes</value></data>
+  <data name="Pull_RevertConfirm" xml:space="preserve"><value>Confirm revert?</value></data>
+  <data name="Pull_Reverted" xml:space="preserve"><value>Revert pull request opened</value></data>
+  <data name="Pull_TabSummary" xml:space="preserve"><value>Summary</value></data>
+  <data name="Pull_TabCode" xml:space="preserve"><value>Code</value></data>
+  <data name="Pull_TabTimeline" xml:space="preserve"><value>Timeline</value></data>
+  <data name="Pull_TabGuide" xml:space="preserve"><value>Guide</value></data>
+  <data name="Pull_LoadFailed" xml:space="preserve"><value>Could not load pull request</value></data>
+  <data name="Pull_TryAgain" xml:space="preserve"><value>Try again</value></data>
+  <data name="Pull_LoadingConversation" xml:space="preserve"><value>Loading pull request conversation</value></data>
+  <data name="Pull_Reviewers" xml:space="preserve"><value>Reviewers</value></data>
+  <data name="Pull_ReviewersLoading" xml:space="preserve"><value>Reviewers loading</value></data>
+  <data name="Pull_Description" xml:space="preserve"><value>Description</value></data>
+  <data name="Pull_NoDescription" xml:space="preserve"><value>_No description provided._</value></data>
+  <data name="Pull_EditDescription" xml:space="preserve"><value>Edit description</value></data>
+  <data name="Pull_BodyDone" xml:space="preserve"><value>Description updated</value></data>
+  <data name="Pull_TitleDone" xml:space="preserve"><value>Title updated</value></data>
+  <data name="Pull_Comments" xml:space="preserve"><value>Comments</value></data>
+  <data name="Pull_FilterComments" xml:space="preserve"><value>Filter comments</value></data>
+  <data name="Pull_BotComments" xml:space="preserve"><value>Bot comments</value></data>
+  <data name="Pull_ResolvedComments" xml:space="preserve"><value>Resolved or dismissed</value></data>
+  <data name="Pull_NewestFirst" xml:space="preserve"><value>Newest first</value></data>
+  <data name="Pull_OldestFirst" xml:space="preserve"><value>Oldest first</value></data>
+  <data name="Pull_NoComments" xml:space="preserve"><value>No comments yet.</value></data>
+  <data name="Pull_AddedToChat" xml:space="preserve"><value>Added to chat</value></data>
+  <data name="Pull_NoText" xml:space="preserve"><value>No text.</value></data>
+  <data name="Pull_CopyText" xml:space="preserve"><value>Copy text</value></data>
+  <data name="Pull_AddToChat" xml:space="preserve"><value>Add to chat</value></data>
+  <data name="Pull_EditComment" xml:space="preserve"><value>Edit comment</value></data>
+  <data name="Pull_OpenComment" xml:space="preserve"><value>Open comment on host</value></data>
+  <data name="Pull_FixInThread" xml:space="preserve"><value>Fix in a thread</value></data>
+  <data name="Pull_Saving" xml:space="preserve"><value>Saving</value></data>
+  <data name="Pull_AddReaction" xml:space="preserve"><value>Add a reaction</value></data>
+  <data name="Pull_Reacted" xml:space="preserve"><value>Reaction added</value></data>
+  <data name="Pull_ReactFailed" xml:space="preserve"><value>Could not add the reaction</value></data>
+  <data name="Pull_ReactFailedWhy" xml:space="preserve"><value>Could not add the reaction: {error}</value></data>
+  <data name="Pull_CommentNotSaved" xml:space="preserve"><value>The comment could not be saved</value></data>
+  <data name="Pull_CommentNotSavedWhy" xml:space="preserve"><value>The comment could not be saved: {error}</value></data>
+  <data name="Pull_CommentDone" xml:space="preserve"><value>Comment updated</value></data>
+  <data name="Pull_AddComment" xml:space="preserve"><value>Add a comment</value></data>
+  <data name="Pull_NoReviews" xml:space="preserve"><value>No reviews</value></data>
+  <data name="Pull_RequestReview" xml:space="preserve"><value>Request a review</value></data>
+  <data name="Pull_RequestNeedsWrite" xml:space="preserve"><value>Asking someone to review needs write access on this repository</value></data>
+  <data name="Pull_TakeBack" xml:space="preserve"><value>Take back the review request</value></data>
+  <data name="Pull_TakeBackFrom" xml:space="preserve"><value>Take back the review request to {login}</value></data>
+  <data name="Pull_TakenBack" xml:space="preserve"><value>Review request to {login} taken back</value></data>
+  <data name="Pull_TakeBackFailed" xml:space="preserve"><value>Could not take back the review request to {login}</value></data>
+  <data name="Pull_ReviewRequested" xml:space="preserve"><value>Review requested from {login}</value></data>
+  <data name="Pull_SearchPeople" xml:space="preserve"><value>Search people with access</value></data>
+  <data name="Pull_LoadingPeople" xml:space="preserve"><value>Loading people</value></data>
+  <data name="Pull_NoPeople" xml:space="preserve"><value>Nobody else has access to this repository.</value></data>
+  <data name="Pull_MorePeople" xml:space="preserve"><value>More people exist than are listed here.</value></data>
+  <data name="Pull_Request" xml:space="preserve"><value>Request</value></data>
+  <data name="Pull_NoneYet" xml:space="preserve"><value>None yet</value></data>
+  <data name="Pull_ChangeLabels" xml:space="preserve"><value>Change labels</value></data>
+  <data name="Pull_LabelsNeedTriage" xml:space="preserve"><value>Changing labels needs triage access on this repository</value></data>
+  <data name="Pull_NoLabels" xml:space="preserve"><value>This repository has no labels.</value></data>
+  <data name="Pull_Applied" xml:space="preserve"><value>Applied</value></data>
+  <data name="Pull_Apply" xml:space="preserve"><value>Apply</value></data>
+  <data name="Pull_LabelsDone" xml:space="preserve"><value>Labels updated</value></data>
+  <data name="Pull_NoChecks" xml:space="preserve"><value>No checks reported</value></data>
+  <data name="Pull_Mergeability" xml:space="preserve"><value>Mergeability</value></data>
+  <data name="Pull_LinkedThreads" xml:space="preserve"><value>Linked threads</value></data>
+  <data name="Pull_Untitled" xml:space="preserve"><value>Untitled thread</value></data>
+  <data name="Pull_UnlinkThread" xml:space="preserve"><value>Unlink from this thread</value></data>
+  <data name="Pull_LinkToThread" xml:space="preserve"><value>Link to thread</value></data>
+  <data name="Pull_ComposerMode" xml:space="preserve"><value>Composer mode</value></data>
+  <data name="Pull_Comment" xml:space="preserve"><value>Comment</value></data>
+  <data name="Pull_ReviewMode" xml:space="preserve"><value>Review</value></data>
+  <data name="Pull_ReviewCount" xml:space="preserve"><value>Review ({count})</value></data>
+  <data name="Pull_EditorMode" xml:space="preserve"><value>Markdown editor mode</value></data>
+  <data name="Pull_Write" xml:space="preserve"><value>Write</value></data>
+  <data name="Pull_Preview" xml:space="preserve"><value>Preview</value></data>
+  <data name="Pull_CloseComposer" xml:space="preserve"><value>Close composer</value></data>
+  <data name="Pull_NothingToPreview" xml:space="preserve"><value>_Nothing to preview._</value></data>
+  <data name="Pull_ReviewSummary" xml:space="preserve"><value>Review summary</value></data>
+  <data name="Pull_Composer" xml:space="preserve"><value>Pull request composer</value></data>
+  <data name="Pull_ReviewPlaceholder" xml:space="preserve"><value>Review summary (optional for Approve)</value></data>
+  <data name="Pull_CommentPlaceholder" xml:space="preserve"><value>Leave a comment</value></data>
+  <data name="Pull_Verdict" xml:space="preserve"><value>Review verdict</value></data>
+  <data name="Pull_RequestChanges" xml:space="preserve"><value>Request changes</value></data>
+  <data name="Pull_CloseWithComment" xml:space="preserve"><value>Close with comment</value></data>
+  <data name="Pull_ReopenWithComment" xml:space="preserve"><value>Reopen with comment</value></data>
+  <data name="Pull_DiscardPending" xml:space="preserve"><value>Discard pending line comments</value></data>
+  <data name="Pull_SubmitReview" xml:space="preserve"><value>Submit review</value></data>
+  <data name="Pull_CommentPosted" xml:space="preserve"><value>Comment posted</value></data>
+  <data name="Pull_ReviewSubmitted" xml:space="preserve"><value>Review submitted</value></data>
+  <data name="Pull_ReviewText" xml:space="preserve"><value>Your review will be submitted on GitHub.</value></data>
+  <data name="Pull_RequestTitle" xml:space="preserve"><value>Request changes on #{number}?</value></data>
+  <data name="Pull_MergeTitle" xml:space="preserve"><value>Merge #{number}?</value></data>
+  <data name="Pull_MergeText" xml:space="preserve"><value>{method} into {base}. This cannot be undone.</value></data>
+  <data name="Pull_Merged" xml:space="preserve"><value>Pull request merged</value></data>
+  <data name="Pull_ApproveTitle" xml:space="preserve"><value>Approve #{number}?</value></data>
+  <data name="Pull_ApproveText" xml:space="preserve"><value>Your approval is submitted on GitHub.</value></data>
+  <data name="Pull_OptionalMessage" xml:space="preserve"><value>Optional message</value></data>
+  <data name="Pull_ApprovedDone" xml:space="preserve"><value>Approved #{number}</value></data>
+  <data name="Pull_ReadyTitle" xml:space="preserve"><value>Mark #{number} ready for review?</value></data>
+  <data name="Pull_ReadyText" xml:space="preserve"><value>Reviewers will be notified.</value></data>
+  <data name="Pull_ReadyDone" xml:space="preserve"><value>Marked ready for review</value></data>
+  <data name="Pull_DraftTitle" xml:space="preserve"><value>Convert #{number} to draft?</value></data>
+  <data name="Pull_DraftText" xml:space="preserve"><value>The pull request can no longer be merged until it is ready again.</value></data>
+  <data name="Pull_ToDraft" xml:space="preserve"><value>Convert to draft</value></data>
+  <data name="Pull_DraftDone" xml:space="preserve"><value>Converted to draft</value></data>
+  <data name="Pull_CloseTitle" xml:space="preserve"><value>Close #{number}?</value></data>
+  <data name="Pull_CloseText" xml:space="preserve"><value>The pull request is closed without merging.</value></data>
+  <data name="Pull_CommentFirst" xml:space="preserve"><value> Your comment is posted first.</value></data>
+  <data name="Pull_CloseButton" xml:space="preserve"><value>Close pull request</value></data>
+  <data name="Pull_Closed" xml:space="preserve"><value>Closed #{number}</value></data>
+  <data name="Pull_ReopenTitle" xml:space="preserve"><value>Reopen #{number}?</value></data>
+  <data name="Pull_ReopenText" xml:space="preserve"><value>The pull request is reopened on GitHub.</value></data>
+  <data name="Pull_Reopen" xml:space="preserve"><value>Reopen</value></data>
+  <data name="Pull_ReopenedDone" xml:space="preserve"><value>Pull request reopened</value></data>
+  <data name="Pull_Reopened" xml:space="preserve"><value>Reopened #{number}</value></data>
+  <data name="Pull_ReopenCommentTitle" xml:space="preserve"><value>Reopen #{number} with comment?</value></data>
+  <data name="Pull_ReopenCommentText" xml:space="preserve"><value>Your comment is posted and the pull request is reopened on GitHub.</value></data>
+  <data name="Pull_DeleteBranchTitle" xml:space="preserve"><value>Delete branch {branch}?</value></data>
+  <data name="Pull_DeleteBranchText" xml:space="preserve"><value>This deletes {branch} from {repository}. Local branches and worktrees are not changed.</value></data>
+  <data name="Pull_DeleteBranch" xml:space="preserve"><value>Delete branch</value></data>
+  <data name="Pull_BranchDeleted" xml:space="preserve"><value>Deleted branch {branch}</value></data>
+  <data name="Pull_TheRepository" xml:space="preserve"><value>the repository</value></data>
+  <data name="Pull_AutoOnTitle" xml:space="preserve"><value>Enable auto-merge for #{number}?</value></data>
+  <data name="Pull_AutoOnText" xml:space="preserve"><value>#{number} is merged ({method}) once its requirements are met.</value></data>
+  <data name="Pull_AutoOn" xml:space="preserve"><value>Enable auto-merge</value></data>
+  <data name="Pull_AutoOnDone" xml:space="preserve"><value>Auto-merge enabled</value></data>
+  <data name="Pull_AutoOffTitle" xml:space="preserve"><value>Disable auto-merge for #{number}?</value></data>
+  <data name="Pull_AutoOffText" xml:space="preserve"><value>#{number} will no longer merge by itself.</value></data>
+  <data name="Pull_AutoOff" xml:space="preserve"><value>Disable auto-merge</value></data>
+  <data name="Pull_AutoOffDone" xml:space="preserve"><value>Auto-merge disabled</value></data>
+  <data name="Pull_UpdateTitle" xml:space="preserve"><value>Update #{number} with {base}?</value></data>
+  <data name="Pull_UpdateText" xml:space="preserve"><value>{base} is merged into the branch on GitHub.</value></data>
+  <data name="Pull_Update" xml:space="preserve"><value>Update branch</value></data>
+  <data name="Pull_Updated" xml:space="preserve"><value>Branch updated</value></data>
+  <data name="Pull_RebaseTitle" xml:space="preserve"><value>Update #{number} with rebase?</value></data>
+  <data name="Pull_RebaseText" xml:space="preserve"><value>The branch is rebased on {base} on GitHub.</value></data>
+  <data name="Pull_Rebase" xml:space="preserve"><value>Update with rebase</value></data>
+  <data name="Pull_WorkflowsTitle" xml:space="preserve"><value>Approve workflows to run?</value></data>
+  <data name="Pull_WorkflowsOne" xml:space="preserve"><value>Workflows from this pull request need approval before they run. {count} run will start on GitHub.</value></data>
+  <data name="Pull_WorkflowsMany" xml:space="preserve"><value>Workflows from this pull request need approval before they run. {count} runs will start on GitHub.</value></data>
+  <data name="Pull_WorkflowsRun" xml:space="preserve"><value>Approve and run</value></data>
+  <data name="Pull_WorkflowsDone" xml:space="preserve"><value>Workflows approved</value></data>
+  <data name="Pull_WorktreeTitle" xml:space="preserve"><value>Check out #{number} in a separate worktree?</value></data>
+  <data name="Pull_WorktreeText" xml:space="preserve"><value>Starts a new thread in its own worktree on {head} ({project}). Nothing you have open moves.</value></data>
+  <data name="Pull_HereTitle" xml:space="preserve"><value>Check out #{number} in this repository?</value></data>
+  <data name="Pull_HereText" xml:space="preserve"><value>Runs `gh pr checkout {number}` in {project}. The current branch is switched; uncommitted changes may block it.</value></data>
+  <data name="Pull_CheckedOut" xml:space="preserve"><value>Checked out #{number}</value></data>
+  <data name="Pull_CommandCopied" xml:space="preserve"><value>Checkout command copied</value></data>
+  <data name="Pull_CommandNotCopied" xml:space="preserve"><value>Failed to copy pull request checkout command to the clipboard.</value></data>
+  <data name="Pull_ConflictsHanded" xml:space="preserve"><value>Conflict resolution handed to a new thread</value></data>
+  <data name="Pull_CommentBy" xml:space="preserve"><value>comment by {author}</value></data>
+  <data name="Pull_StaleReview" xml:space="preserve"><value>New commits were pushed. A merge or review still applies to {sha}.</value></data>
+  <data name="Pull_ReviewLatest" xml:space="preserve"><value>Review latest</value></data>
+  <data name="Pull_ShowNewest" xml:space="preserve"><value>Show newest activity first</value></data>
+  <data name="Pull_ShowOldest" xml:space="preserve"><value>Show oldest activity first</value></data>
+  <data name="Pull_ViewCommit" xml:space="preserve"><value>View commit {sha}</value></data>
+  <data name="Pull_Ago" xml:space="preserve"><value>{time} ago</value></data>
+  <data name="Stack_Title" xml:space="preserve"><value>Stack</value></data>
+  <data name="Stack_Button" xml:space="preserve"><value>Stack · {position} of {count}</value></data>
+  <data name="Stack_Tip" xml:space="preserve"><value>View stack #{number}, layer {position} of {count}</value></data>
+  <data name="Stack_Label" xml:space="preserve"><value>Stack {number}, layer {position} of {count}</value></data>
+  <data name="Stack_Checking" xml:space="preserve"><value>Checking the stack with the host…</value></data>
+  <data name="Stack_Failed" xml:space="preserve"><value>Couldn't check stack membership</value></data>
+  <data name="Stack_Gone" xml:space="preserve"><value>This pull request is no longer in a stack.</value></data>
+  <data name="Stack_Of" xml:space="preserve"><value>GitHub stack of {count}: merging a layer lands the ones below it.</value></data>
+  <data name="Stack_Actions" xml:space="preserve"><value>Stack actions</value></data>
+  <data name="Stack_MergeThrough" xml:space="preserve"><value>Merge stack through #{number} into {base} ({count} pull requests)</value></data>
+  <data name="Stack_Merge" xml:space="preserve"><value>Merge stack</value></data>
+  <data name="Stack_MergeText" xml:space="preserve"><value>Merges the {count} pull requests from the bottom up into {base}.</value></data>
+  <data name="Stack_Auto" xml:space="preserve"><value>Auto-merge stack</value></data>
+  <data name="Stack_AutoText" xml:space="preserve"><value>Merge #{number} and its unmerged layers below into {base} using {method} once every one of them meets the requirements on GitHub. This may happen immediately.</value></data>
+  <data name="Stack_Rebase" xml:space="preserve"><value>Rebase stack</value></data>
+  <data name="Stack_RebaseTitle" xml:space="preserve"><value>Rebase {count} pull requests?</value></data>
+  <data name="Stack_RebaseText" xml:space="preserve"><value>Updates every branch in the stack with a rebase.</value></data>
+  <data name="Stack_Cancel" xml:space="preserve"><value>Cancel stack auto-merge</value></data>
+  <data name="Stack_CancelText" xml:space="preserve"><value>Turns off auto-merge for every pull request in the stack.</value></data>
+  <data name="Stack_Retry" xml:space="preserve"><value>Retry stack refresh</value></data>
+  <data name="Stack_Done" xml:space="preserve"><value>{title}: done</value></data>
+  <data name="Code_AllCommits" xml:space="preserve"><value>All commits</value></data>
+  <data name="Code_Scope" xml:space="preserve"><value>Diff scope: {title}</value></data>
+  <data name="Code_Viewed" xml:space="preserve"><value>{viewed}/{total} viewed in Fondation</value></data>
+  <data name="Code_ViewedTip" xml:space="preserve"><value>GitHub's own record of viewed files is not read here, so these ticks are kept by Fondation on this PC. The host's own web UI will not show them.</value></data>
+  <data name="Code_OneHidden" xml:space="preserve"><value>1 test file hidden</value></data>
+  <data name="Code_Hidden" xml:space="preserve"><value>{count} test files hidden</value></data>
+  <data name="Code_Layout" xml:space="preserve"><value>Diff layout</value></data>
+  <data name="Code_Stacked" xml:space="preserve"><value>Stacked diff view</value></data>
+  <data name="Code_Split" xml:space="preserve"><value>Split diff view</value></data>
+  <data name="Code_Options" xml:space="preserve"><value>Diff options</value></data>
+  <data name="Code_HideSpaces" xml:space="preserve"><value>Hide whitespace changes</value></data>
+  <data name="Code_ShowSpaces" xml:space="preserve"><value>Show whitespace changes</value></data>
+  <data name="Code_WrapOn" xml:space="preserve"><value>Enable line wrapping</value></data>
+  <data name="Code_WrapOff" xml:space="preserve"><value>Disable line wrapping</value></data>
+  <data name="Code_HideTests" xml:space="preserve"><value>Hide test files</value></data>
+  <data name="Code_ShowTests" xml:space="preserve"><value>Show test files</value></data>
+  <data name="Code_HideTree" xml:space="preserve"><value>Hide file tree</value></data>
+  <data name="Code_ShowTree" xml:space="preserve"><value>Show file tree</value></data>
+  <data name="Code_ExpandAll" xml:space="preserve"><value>Expand all files</value></data>
+  <data name="Code_CollapseAll" xml:space="preserve"><value>Collapse all files</value></data>
+  <data name="Code_Files" xml:space="preserve"><value>Pull request #{number} files</value></data>
+  <data name="Code_MoreFiles" xml:space="preserve"><value>Load more files</value></data>
+  <data name="Code_LoadingFiles" xml:space="preserve"><value>Loading more files...</value></data>
+  <data name="Code_MoreFailed" xml:space="preserve"><value>Couldn't load this diff.</value></data>
+  <data name="Code_RetryFiles" xml:space="preserve"><value>Retry loading files</value></data>
+  <data name="Code_LoadDiff" xml:space="preserve"><value>Load diff</value></data>
+  <data name="Code_Loading" xml:space="preserve"><value>Loading pull request diff...</value></data>
+  <data name="Code_None" xml:space="preserve"><value>No changes.</value></data>
+  <data name="Code_NoneInCommit" xml:space="preserve"><value>This commit has no file changes.</value></data>
+  <data name="Code_Partial" xml:space="preserve"><value>This preview exceeds the size limit. Changes shown are incomplete.</value></data>
+  <data name="Code_Withheld" xml:space="preserve"><value>The host withheld part of this diff: a binary file, or a change too large to inline.</value></data>
+  <data name="Code_WithheldLabel" xml:space="preserve"><value>Some of this diff was not shown</value></data>
+  <data name="Code_OffDiff" xml:space="preserve"><value>Conversations not on the current diff</value></data>
+  <data name="Code_IsViewed" xml:space="preserve"><value>Viewed</value></data>
+  <data name="Code_Changed" xml:space="preserve"><value>Changed</value></data>
+  <data name="Code_ChangedTip" xml:space="preserve"><value>This file has been pushed to since you marked it viewed.</value></data>
+  <data name="Code_Expand" xml:space="preserve"><value>Expand diff {path}</value></data>
+  <data name="Code_Collapse" xml:space="preserve"><value>Collapse diff {path}</value></data>
+  <data name="Code_SplitCard" xml:space="preserve"><value>Split diff {path}</value></data>
+  <data name="Code_StackedCard" xml:space="preserve"><value>Stacked diff {path}</value></data>
+  <data name="Code_AddRange" xml:space="preserve"><value>Add {range} to chat</value></data>
+  <data name="Code_AddRangeLabel" xml:space="preserve"><value>Add {path} {range} to chat</value></data>
+  <data name="Code_TooLarge" xml:space="preserve"><value>This file is too large to show in full. Counts include all changes.</value></data>
+  <data name="Code_NoText" xml:space="preserve"><value>No text diff for this file.</value></data>
+  <data name="Code_AddToReview" xml:space="preserve"><value>Add to review</value></data>
+  <data name="Code_AddToAgent" xml:space="preserve"><value>Add to agent</value></data>
+  <data name="Code_CopyLine" xml:space="preserve"><value>Copy line</value></data>
+  <data name="Review_Placeholder" xml:space="preserve"><value>Add a comment…</value></data>
+  <data name="Review_LineComment" xml:space="preserve"><value>Line comment</value></data>
+  <data name="Review_Pending" xml:space="preserve"><value>Pending. Sent when you submit the review</value></data>
+  <data name="Review_Discard" xml:space="preserve"><value>Discard this comment</value></data>
+  <data name="Review_Conversation" xml:space="preserve"><value>Conversation on {path}</value></data>
+  <data name="Review_ConversationLine" xml:space="preserve"><value>Conversation on {path} line {line}</value></data>
+  <data name="Review_ResolvedOne" xml:space="preserve"><value>Resolved conversation</value></data>
+  <data name="Review_Outdated" xml:space="preserve"><value>Outdated</value></data>
+  <data name="Review_Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="Review_LoadMore" xml:space="preserve"><value>Load more comments</value></data>
+  <data name="Review_Reply" xml:space="preserve"><value>Reply</value></data>
+  <data name="Review_ReplyLabel" xml:space="preserve"><value>Reply to this conversation</value></data>
+  <data name="Review_Posting" xml:space="preserve"><value>Posting</value></data>
+  <data name="Review_PostReply" xml:space="preserve"><value>Post reply</value></data>
+  <data name="Review_Resolve" xml:space="preserve"><value>Resolve</value></data>
+  <data name="Review_Unresolve" xml:space="preserve"><value>Unresolve</value></data>
+  <data name="Review_Collapse" xml:space="preserve"><value>Collapse</value></data>
+  <data name="Review_ReplyFailed" xml:space="preserve"><value>Reply could not be posted</value></data>
+  <data name="Review_UpdateFailed" xml:space="preserve"><value>The conversation could not be updated</value></data>
+  <data name="Review_UpdateFailedWhy" xml:space="preserve"><value>The conversation could not be updated: {error}</value></data>
+  <data name="Review_Replied" xml:space="preserve"><value>Reply posted</value></data>
+  <data name="Review_Resolved" xml:space="preserve"><value>Conversation resolved</value></data>
+  <data name="Review_Reopened" xml:space="preserve"><value>Conversation reopened</value></data>
+  <data name="Guide_Writing" xml:space="preserve"><value>Writing a review guide</value></data>
+  <data name="Guide_WritingText" xml:space="preserve"><value>An agent is reading the change. A large one takes a few minutes. You can leave; you will be told when it is ready.</value></data>
+  <data name="Guide_None" xml:space="preserve"><value>No review guide yet</value></data>
+  <data name="Guide_NoneText" xml:space="preserve"><value>A guide is a tour of the change: stops through the code in reading order, with the calls only a maintainer can make.</value></data>
+  <data name="Guide_Failed" xml:space="preserve"><value>Could not write a review guide</value></data>
+  <data name="Guide_FailedText" xml:space="preserve"><value>Check the review guide model in Settings → Source control &amp; issues.</value></data>
+  <data name="Guide_Reading" xml:space="preserve"><value>Reading the change...</value></data>
+  <data name="Guide_Rewriting" xml:space="preserve"><value>Rewriting this guide. You will be told when the new one is ready.</value></data>
+  <data name="Guide_Stale" xml:space="preserve"><value>Written before the latest push.</value></data>
+  <data name="Guide_RewriteFailed" xml:space="preserve"><value>Could not rewrite this guide. Check the review guide model in Settings → Source control.</value></data>
+  <data name="Guide_Rewrite" xml:space="preserve"><value>Rewrite</value></data>
+  <data name="Guide_Technical" xml:space="preserve"><value>Technical details</value></data>
+  <data name="Guide_NoDiff" xml:space="preserve"><value>The diff could not be loaded, so excerpts are missing: {error}</value></data>
+  <data name="Guide_NoFiles" xml:space="preserve"><value>This change has no files to tour.</value></data>
+  <data name="Guide_Read" xml:space="preserve"><value>{seen} of {total} read</value></data>
+  <data name="Guide_StopRead" xml:space="preserve"><value>Stop {number}, read</value></data>
+  <data name="Guide_StopLabel" xml:space="preserve"><value>Stop {number}: {title}</value></data>
+  <data name="Guide_LookClosely" xml:space="preserve"><value>Look closely</value></data>
+  <data name="Guide_Tour" xml:space="preserve"><value>Review tour</value></data>
+  <data name="Guide_StopOf" xml:space="preserve"><value>Stop {number} of {total}</value></data>
+  <data name="Guide_Previous" xml:space="preserve"><value>Previous stop</value></data>
+  <data name="Guide_NextStop" xml:space="preserve"><value>Next stop</value></data>
+  <data name="Guide_OpenAt" xml:space="preserve"><value>Open {path} at line {line} in full diff</value></data>
+  <data name="Guide_LoadingFile" xml:space="preserve"><value>Loading {path}...</value></data>
+  <data name="Guide_NotInDiff" xml:space="preserve"><value>{path} lines {start}-{end} are not in the loaded diff.</value></data>
+  <data name="Guide_OpenInCode" xml:space="preserve"><value>Open in Code</value></data>
+  <data name="Guide_Showing" xml:space="preserve"><value>showing {max} of {count} diff lines</value></data>
+  <data name="Guide_Ask" xml:space="preserve"><value>Ask agent</value></data>
+  <data name="Guide_AskPlaceholder" xml:space="preserve"><value>Ask the agent about these lines…</value></data>
+  <data name="Guide_AskAbout" xml:space="preserve"><value>{path} lines {start}-{end}: {question}</value></data>
+  <data name="Guide_Notes" xml:space="preserve"><value>Notes on this stop</value></data>
+  <data name="Guide_Files" xml:space="preserve"><value>Files in this stop</value></data>
+  <data name="Guide_AlsoFiles" xml:space="preserve"><value>Also in this stop</value></data>
+  <data name="Guide_Questions" xml:space="preserve"><value>Questions to consider</value></data>
+  <data name="Guide_AskStop" xml:space="preserve"><value>Ask about this stop</value></data>
+  <data name="Guide_Next" xml:space="preserve"><value>Next: {title}</value></data>
+  <data name="Guide_Finish" xml:space="preserve"><value>Finish review</value></data>
+  <data name="Diff_Scope" xml:space="preserve"><value>Diff scope</value></data>
+  <data name="Diff_ScopeLabel" xml:space="preserve"><value>Diff scope: {title}</value></data>
+  <data name="Diff_Versus" xml:space="preserve"><value>vs</value></data>
+  <data name="Diff_Target" xml:space="preserve"><value>Change comparison target</value></data>
+  <data name="Diff_TargetLabel" xml:space="preserve"><value>Change comparison target. Currently {title}</value></data>
+  <data name="Diff_Automatic" xml:space="preserve"><value>Automatic</value></data>
+  <data name="Diff_Branch" xml:space="preserve"><value>Branch</value></data>
+  <data name="Diff_Remote" xml:space="preserve"><value>Remote</value></data>
+  <data name="Diff_RepositoryTip" xml:space="preserve"><value>Repository: {title}</value></data>
+  <data name="Diff_AllRepositories" xml:space="preserve"><value>All repositories</value></data>
+  <data name="Diff_ProjectFolder" xml:space="preserve"><value>Project folder</value></data>
+  <data name="Diff_Refresh" xml:space="preserve"><value>Refresh diff</value></data>
+  <data name="Diff_WrapOff" xml:space="preserve"><value>Disable diff line wrapping</value></data>
+  <data name="Diff_WrapOn" xml:space="preserve"><value>Enable diff line wrapping</value></data>
+  <data name="Diff_ShowSpaces" xml:space="preserve"><value>Show whitespace changes</value></data>
+  <data name="Diff_IgnoreSpaces" xml:space="preserve"><value>Ignore whitespace changes</value></data>
+  <data name="Diff_MoreActions" xml:space="preserve"><value>More diff actions</value></data>
+  <data name="Diff_CompareWith" xml:space="preserve"><value>Compare with: {title}</value></data>
+  <data name="Diff_LayoutMenu" xml:space="preserve"><value>Layout</value></data>
+  <data name="Diff_StackedMenu" xml:space="preserve"><value>Stacked</value></data>
+  <data name="Diff_SplitMenu" xml:space="preserve"><value>Split</value></data>
+  <data name="Diff_WrapMenu" xml:space="preserve"><value>Wrap lines</value></data>
+  <data name="Diff_SpacesMenu" xml:space="preserve"><value>Ignore whitespace</value></data>
+  <data name="Diff_MarkAll" xml:space="preserve"><value>Mark all as viewed</value></data>
+  <data name="Diff_UnmarkAll" xml:space="preserve"><value>Mark all as not viewed</value></data>
+  <data name="Diff_Push" xml:space="preserve"><value>Push branch</value></data>
+  <data name="Diff_Retry" xml:space="preserve"><value>Retry loading diff</value></data>
+  <data name="Diff_Files" xml:space="preserve"><value>Files</value></data>
+  <data name="Diff_CollapseFolders" xml:space="preserve"><value>Collapse all folders</value></data>
+  <data name="Diff_ExpandFolders" xml:space="preserve"><value>Expand all folders</value></data>
+  <data name="Diff_Folder" xml:space="preserve"><value>Folder {name}</value></data>
+  <data name="Diff_Collapse" xml:space="preserve"><value>Collapse diff</value></data>
+  <data name="Diff_Expand" xml:space="preserve"><value>Expand diff</value></data>
+  <data name="Diff_CopyPath" xml:space="preserve"><value>Copy file path</value></data>
+  <data name="Diff_CollapseFile" xml:space="preserve"><value>Collapse file</value></data>
+  <data name="Diff_ExpandFile" xml:space="preserve"><value>Expand file</value></data>
+  <data name="Diff_CopyAbsolute" xml:space="preserve"><value>Copy absolute path</value></data>
+  <data name="Diff_Unmark" xml:space="preserve"><value>Mark as not viewed</value></data>
+  <data name="Diff_Mark" xml:space="preserve"><value>Mark as viewed</value></data>
+  <data name="Diff_ViewedFailed" xml:space="preserve"><value>Couldn't mark the file as viewed</value></data>
+  <data name="Diff_AddComment" xml:space="preserve"><value>Add a comment</value></data>
+  <data name="Diff_AddCommentMenu" xml:space="preserve"><value>Add a comment…</value></data>
+  <data name="Diff_CommentOn" xml:space="preserve"><value>Comment on {path}…</value></data>
+  <data name="Diff_DeleteComment" xml:space="preserve"><value>Delete comment</value></data>
+  <data name="Diff_CommentLabel" xml:space="preserve"><value>Comment: {text}</value></data>
+  <data name="Linked_NoBranch" xml:space="preserve"><value>No pull request for this branch</value></data>
+  <data name="Linked_Updated" xml:space="preserve"><value>Updated</value></data>
+  <data name="Linked_Watching" xml:space="preserve"><value>Watching for changes</value></data>
+  <data name="Linked_OpenDetails" xml:space="preserve"><value>Open details</value></data>
+  <data name="Linked_StopWatching" xml:space="preserve"><value>Stop watching</value></data>
+  <data name="Linked_Watch" xml:space="preserve"><value>Watch for changes</value></data>
+  <data name="Linked_Dismiss" xml:space="preserve"><value>Dismiss from thread</value></data>
+  <data name="Linked_Unlink" xml:space="preserve"><value>Unlink from thread</value></data>
+  <data name="Linked_Issues" xml:space="preserve"><value>Issues</value></data>
+  <data name="Linked_None" xml:space="preserve"><value>No linked pull requests</value></data>
+  <data name="Linked_RestoreTip" xml:space="preserve"><value>Show dismissed pull requests again</value></data>
+  <data name="Linked_Link" xml:space="preserve"><value>Link pull request</value></data>
+  <data name="Linked_Field" xml:space="preserve"><value>Pull request URL or #42</value></data>
+  <data name="Linked_FieldText" xml:space="preserve"><value>Paste a pull request URL or enter 123 / #123.</value></data>
+  <data name="Linked_LinkButton" xml:space="preserve"><value>Link</value></data>
+  <data name="Linked_ApproveMenu" xml:space="preserve"><value>Approve…</value></data>
+  <data name="Linked_Squash" xml:space="preserve"><value>Squash and merge</value></data>
+  <data name="Linked_CopyCheckout" xml:space="preserve"><value>Copy checkout command</value></data>
+  <data name="Linked_Copied" xml:space="preserve"><value>Copied</value></data>
+  <data name="Linked_UpdatedOn" xml:space="preserve"><value>· updated {date}</value></data>
+  <data name="Linked_Direction" xml:space="preserve"><value>{base} ← {head}</value></data>
+  <data name="Linked_AllPassed" xml:space="preserve"><value>All checks passed</value></data>
+  <data name="Linked_LabelsRow" xml:space="preserve"><value>Labels</value></data>
+  <data name="Linked_ViewFiles" xml:space="preserve"><value>View files changed on GitHub</value></data>
+  <data name="Linked_MergeFailed" xml:space="preserve"><value>Couldn't complete the merge action</value></data>
+  <data name="Linked_ApproveTitle" xml:space="preserve"><value>Approve pull request</value></data>
+  <data name="Linked_ApproveText" xml:space="preserve"><value>Submits an approving review on GitHub.</value></data>
+  <data name="Linked_ApproveField" xml:space="preserve"><value>Review comment (optional)</value></data>
+  <data name="Linked_ApproveFailed" xml:space="preserve"><value>Couldn't submit the review</value></data>
+  <data name="Conflict_Resolve" xml:space="preserve"><value>Resolve conflicts</value></data>
+  <data name="Conflict_Review" xml:space="preserve"><value>Review</value></data>
+  <data name="Conflict_Title" xml:space="preserve"><value>Merge conflicts</value></data>
+  <data name="Conflict_Abort" xml:space="preserve"><value>Abort</value></data>
+  <data name="Conflict_CommitMerge" xml:space="preserve"><value>Commit merge</value></data>
+  <data name="Conflict_Continue" xml:space="preserve"><value>Continue</value></data>
+  <data name="Conflict_Done" xml:space="preserve"><value>Done</value></data>
+  <data name="Conflict_None" xml:space="preserve"><value>No merge or rebase in progress.</value></data>
+  <data name="Conflict_AbortTitle" xml:space="preserve"><value>Abort the {operation}?</value></data>
+  <data name="Conflict_AbortText" xml:space="preserve"><value>Git restores the branch as it was before. Resolutions made here are lost.</value></data>
+  <data name="Conflict_IsResolved" xml:space="preserve"><value>Resolved</value></data>
+  <data name="Conflict_FileResolved" xml:space="preserve"><value>{path}, resolved</value></data>
+  <data name="Conflict_FileKind" xml:space="preserve"><value>{path}, {kind}</value></data>
+  <data name="Conflict_Select" xml:space="preserve"><value>Select a file to resolve.</value></data>
+  <data name="Conflict_FileRemoved" xml:space="preserve"><value>File removed</value></data>
+  <data name="Conflict_Binary" xml:space="preserve"><value>Binary file: keep one side.</value></data>
+  <data name="Conflict_DeletedSide" xml:space="preserve"><value>One side deleted this file: keep or delete it.</value></data>
+  <data name="Conflict_DeleteOurs" xml:space="preserve"><value>Delete (ours)</value></data>
+  <data name="Conflict_KeepOurs" xml:space="preserve"><value>Keep ours</value></data>
+  <data name="Conflict_DeleteTheirs" xml:space="preserve"><value>Delete (theirs)</value></data>
+  <data name="Conflict_KeepTheirs" xml:space="preserve"><value>Keep theirs</value></data>
+  <data name="Conflict_One" xml:space="preserve"><value>1 conflict</value></data>
+  <data name="Conflict_Count" xml:space="preserve"><value>{count} conflicts</value></data>
+  <data name="Conflict_SaveManual" xml:space="preserve"><value>Save and mark resolved</value></data>
+  <data name="Conflict_Base" xml:space="preserve"><value>Base</value></data>
+  <data name="Conflict_BaseTip" xml:space="preserve"><value>Show the common ancestor</value></data>
+  <data name="Conflict_AcceptAll" xml:space="preserve"><value>Accept all</value></data>
+  <data name="Conflict_AllOurs" xml:space="preserve"><value>Accept all ours ({label})</value></data>
+  <data name="Conflict_AllTheirs" xml:space="preserve"><value>Accept all theirs ({label})</value></data>
+  <data name="Conflict_Incoming" xml:space="preserve"><value>incoming</value></data>
+  <data name="Conflict_OursEvery" xml:space="preserve"><value>Ours for every block</value></data>
+  <data name="Conflict_TheirsEvery" xml:space="preserve"><value>Theirs for every block</value></data>
+  <data name="Conflict_BothEvery" xml:space="preserve"><value>Both for every block</value></data>
+  <data name="Conflict_Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="Conflict_EditTip" xml:space="preserve"><value>Edit the file by hand</value></data>
+  <data name="Conflict_Mark" xml:space="preserve"><value>Mark as resolved</value></data>
+  <data name="Conflict_MarkTip" xml:space="preserve"><value>Stage the file as it is on disk; refused while conflict markers remain</value></data>
+  <data name="Conflict_Apply" xml:space="preserve"><value>Apply</value></data>
+  <data name="Conflict_ApplyTip" xml:space="preserve"><value>Write the chosen blocks and stage the file</value></data>
+  <data name="Conflict_ApplyWait" xml:space="preserve"><value>Pick a side for every block</value></data>
+  <data name="Conflict_Block" xml:space="preserve"><value>Conflict {number}</value></data>
+  <data name="Conflict_Ours" xml:space="preserve"><value>Ours</value></data>
+  <data name="Conflict_Theirs" xml:space="preserve"><value>Theirs</value></data>
+  <data name="Conflict_Both" xml:space="preserve"><value>Both</value></data>
+  <data name="Conflict_Pane" xml:space="preserve"><value>{title} · {label}</value></data>
+  <data name="Conflict_Empty" xml:space="preserve"><value>(empty)</value></data>
+  <data name="Branch_Changed" xml:space="preserve"><value>Branch changed from {from} to {to}</value></data>
+  <data name="Git_PrNumber" xml:space="preserve"><value>PR number</value></data>
 
   <!-- area: settings-general -->
   <data name="General_Sidebar" xml:space="preserve"><value>Sidebar</value></data>
@@ -2060,6 +2679,114 @@ New thread in current project: Shift+click</value></data>
   <!-- area: browser -->
 
   <!-- area: issues -->
+  <data name="Issues_Title" xml:space="preserve"><value>Issues</value></data>
+  <data name="Issues_Search" xml:space="preserve"><value>Search issues, or label:bug</value></data>
+  <data name="Issues_SortNewest" xml:space="preserve"><value>Newest</value></data>
+  <data name="Issues_SortLabel" xml:space="preserve"><value>Sort issues: {sort}</value></data>
+  <data name="Issues_ViewsLabel" xml:space="preserve"><value>Saved issue views</value></data>
+  <data name="Issues_TrackerLabel" xml:space="preserve"><value>Filter by tracker: {tracker}</value></data>
+  <data name="Issues_Tracker" xml:space="preserve"><value>Tracker</value></data>
+  <data name="Issues_Refresh" xml:space="preserve"><value>Refresh issues</value></data>
+  <data name="Issues_Noun" xml:space="preserve"><value>issues</value></data>
+  <data name="Issues_AssignedToMe" xml:space="preserve"><value>Assigned to me</value></data>
+  <data name="Issues_OpenedByMe" xml:space="preserve"><value>Opened by me</value></data>
+  <data name="Issues_MentioningMe" xml:space="preserve"><value>Mentioning me</value></data>
+  <data name="Issues_Projects" xml:space="preserve"><value>Projects</value></data>
+  <data name="Issues_AllHidden" xml:space="preserve"><value>Every project is hidden</value></data>
+  <data name="Issues_ShowAll" xml:space="preserve"><value>Show all projects</value></data>
+  <data name="Issues_NoTrackers" xml:space="preserve"><value>No trackers to read</value></data>
+  <data name="Issues_NoTrackersText" xml:space="preserve"><value>Add a project whose remote is on a supported tracker.</value></data>
+  <data name="Issues_Failed" xml:space="preserve"><value>Could not load issues</value></data>
+  <data name="Issues_NotFoundText" xml:space="preserve"><value>Try fewer words, or search by number, author or label:name.</value></data>
+  <data name="Issues_NoMatch" xml:space="preserve"><value>No issues match</value></data>
+  <data name="Issues_Empty" xml:space="preserve"><value>No open issues</value></data>
+  <data name="Issues_EmptyText" xml:space="preserve"><value>Issues from every project in this workspace appear here.</value></data>
+  <data name="Issues_StartThread" xml:space="preserve"><value>Start thread from issue</value></data>
+  <data name="Issues_Hide" xml:space="preserve"><value>Hide {project}</value></data>
+  <data name="Issue_FixMessage" xml:space="preserve"><value>Fix issue #{number} ({url}): {title}</value></data>
+  <data name="Issue_StartFailed" xml:space="preserve"><value>Couldn't start a thread from this issue</value></data>
+  <data name="Issue_LoadFailed" xml:space="preserve"><value>Could not load issue</value></data>
+  <data name="Issue_Loading" xml:space="preserve"><value>Loading issue</value></data>
+  <data name="Issue_Back" xml:space="preserve"><value>Back to issues</value></data>
+  <data name="Issue_OpenedAgo" xml:space="preserve"><value>opened {time} ago</value></data>
+  <data name="Issue_Refresh" xml:space="preserve"><value>Refresh issue</value></data>
+  <data name="Issue_More" xml:space="preserve"><value>More</value></data>
+  <data name="Issue_ChangeLabelsAsk" xml:space="preserve"><value>Change labels…</value></data>
+  <data name="Issue_State" xml:space="preserve"><value>Issue state</value></data>
+  <data name="Issue_CloseCompleted" xml:space="preserve"><value>Close as completed…</value></data>
+  <data name="Issue_CloseNotPlanned" xml:space="preserve"><value>Close as not planned…</value></data>
+  <data name="Issue_ReopenAsk" xml:space="preserve"><value>Reopen…</value></data>
+  <data name="Issue_CloseTitle" xml:space="preserve"><value>Close #{number} as {reason}?</value></data>
+  <data name="Issue_CloseText" xml:space="preserve"><value>The issue is closed on GitHub.</value></data>
+  <data name="Issue_CloseButton" xml:space="preserve"><value>Close issue</value></data>
+  <data name="Issue_ReopenText" xml:space="preserve"><value>The issue is reopened on GitHub.</value></data>
+  <data name="Issue_Activity" xml:space="preserve"><value>Activity</value></data>
+  <data name="Issue_OneComment" xml:space="preserve"><value>1 comment</value></data>
+  <data name="Issue_Comments" xml:space="preserve"><value>{count} comments</value></data>
+  <data name="Issue_CommentsUnavailable" xml:space="preserve"><value>Comments could not be loaded.</value></data>
+  <data name="Issue_LoadMore" xml:space="preserve"><value>Load more</value></data>
+  <data name="Issue_LoadingMore" xml:space="preserve"><value>Loading…</value></data>
+  <data name="Issue_Internal" xml:space="preserve"><value>Internal note</value></data>
+  <data name="Issue_Public" xml:space="preserve"><value>Reply to customer</value></data>
+  <data name="Issue_Audience" xml:space="preserve"><value>Comment audience</value></data>
+  <data name="Issue_Closes" xml:space="preserve"><value>Closes this issue</value></data>
+  <data name="Issue_CommentCloseTitle" xml:space="preserve"><value>Comment and close #{number}?</value></data>
+  <data name="Issue_CommentCloseText" xml:space="preserve"><value>Your comment is posted, then the issue is closed as completed.</value></data>
+  <data name="Issue_CommentClose" xml:space="preserve"><value>Comment and close</value></data>
+  <data name="Issue_CommentedClosed" xml:space="preserve"><value>Commented and closed #{number}</value></data>
+  <data name="Issue_LabelsNeedTriage" xml:space="preserve"><value>Changing labels needs triage access on this tracker.</value></data>
+  <data name="Issue_SearchLabels" xml:space="preserve"><value>Search labels</value></data>
+  <data name="Issue_LabelsUnreadable" xml:space="preserve"><value>The labels could not be read.</value></data>
+  <data name="Issue_NoLabels" xml:space="preserve"><value>This tracker has no labels.</value></data>
+  <data name="Issue_NoLabelMatch" xml:space="preserve"><value>No label matches that.</value></data>
+  <data name="Issue_MoreLabels" xml:space="preserve"><value>More labels exist than are listed here.</value></data>
+  <data name="Issue_Assignees" xml:space="preserve"><value>Assignees</value></data>
+  <data name="Issue_NoAssignee" xml:space="preserve"><value>No one assigned</value></data>
+  <data name="Issue_ChangeAssignees" xml:space="preserve"><value>Change assignees</value></data>
+  <data name="Issue_SearchPeople" xml:space="preserve"><value>Search people</value></data>
+  <data name="Issue_Assign" xml:space="preserve"><value>Assign {name}</value></data>
+  <data name="Issue_AssigneesDone" xml:space="preserve"><value>Assignees updated</value></data>
+  <data name="Issue_LinkedPulls" xml:space="preserve"><value>Linked pull requests</value></data>
+  <data name="Issue_Threads" xml:space="preserve"><value>Threads</value></data>
+  <data name="Issue_LinkedFrom" xml:space="preserve"><value>Linked from {count} threads</value></data>
+  <data name="Issue_Unlink" xml:space="preserve"><value>Unlink from thread</value></data>
+  <data name="Issue_LinkThis" xml:space="preserve"><value>Link to this thread</value></data>
+  <data name="Issue_LinkTip" xml:space="preserve"><value>Link issue to a thread</value></data>
+  <data name="Issue_ClosedAs" xml:space="preserve"><value>Closed as</value></data>
+  <data name="Issue_NotPlanned" xml:space="preserve"><value>Not planned</value></data>
+  <data name="LinkMap_Offline" xml:space="preserve"><value>You appear to be offline.</value></data>
+  <data name="LinkMap_ShowAll" xml:space="preserve"><value>Show each machine on the map</value></data>
+  <data name="LinkMap_ShowFirst" xml:space="preserve"><value>Show the first {count} machines on the map</value></data>
+  <data name="LinkMap_Collapse" xml:space="preserve"><value>Collapse these machines</value></data>
+  <data name="LinkMap_Empty" xml:space="preserve"><value>Drag a plus onto a machine to link them.</value></data>
+  <data name="LinkMap_LinkFrom" xml:space="preserve"><value>Link {name} to another machine</value></data>
+  <data name="LinkMap_LinkOne" xml:space="preserve"><value>Link {count} machine…</value></data>
+  <data name="LinkMap_LinkMany" xml:space="preserve"><value>Link {count} machines…</value></data>
+  <data name="LinkMap_Several" xml:space="preserve"><value>Link several…</value></data>
+  <data name="LinkMap_Select" xml:space="preserve"><value>Select a machine to manage it.</value></data>
+  <data name="LinkMap_Addresses" xml:space="preserve"><value>Addresses</value></data>
+  <data name="LinkMap_Filter" xml:space="preserve"><value>Filter by name</value></data>
+  <data name="LinkMap_FilterLabel" xml:space="preserve"><value>Filter these machines by name</value></data>
+  <data name="LinkMap_Shown" xml:space="preserve"><value>{shown} of {total}</value></data>
+  <data name="LinkMap_NoLinks" xml:space="preserve"><value>No links</value></data>
+  <data name="LinkMap_LinksTo" xml:space="preserve"><value>links to</value></data>
+  <data name="LinkMap_Access" xml:space="preserve"><value>· {access}</value></data>
+  <data name="LinkMap_LinkBack" xml:space="preserve"><value>Link back…</value></data>
+  <data name="LinkMap_Forget" xml:space="preserve"><value>Forget</value></data>
+  <data name="LinkMap_Forgetting" xml:space="preserve"><value>Forgetting…</value></data>
+  <data name="LinkMap_Name" xml:space="preserve"><value>Map of the linked machines</value></data>
+  <data name="LinkMap_Node" xml:space="preserve"><value>{name}, {subtitle}</value></data>
+  <data name="LinkSheet_Text" xml:space="preserve"><value>Agents here can then launch, message and wait on threads on each machine you pick. Each appears under Authorized clients in that machine's Sharing &amp; access, where it can be revoked.</value></data>
+  <data name="LinkSheet_Computers" xml:space="preserve"><value>Computers</value></data>
+  <data name="LinkSheet_All" xml:space="preserve"><value>Select all</value></data>
+  <data name="LinkSheet_None" xml:space="preserve"><value>Select none</value></data>
+  <data name="LinkSheet_Access" xml:space="preserve"><value>Access</value></data>
+  <data name="LinkSheet_AccessNote" xml:space="preserve"><value>An agent never gets more access there than its own mode here. Below full access, it can change only threads this link started, not that machine's own threads, projects or settings.</value></data>
+  <data name="LinkSheet_Back" xml:space="preserve"><value>Also link each machine back to {source}</value></data>
+  <data name="LinkSheet_BackText" xml:space="preserve"><value>Agents there can then work on {source} too.</value></data>
+  <data name="LinkSheet_BackFailed" xml:space="preserve"><value>Could not link {name} back to {source}</value></data>
+  <data name="LinkSheet_Address" xml:space="preserve"><value>Address of this PC</value></data>
+  <data name="LinkSheet_AddressPlaceholder" xml:space="preserve"><value>http://host:port</value></data>
 
   <!-- area: automations -->
 

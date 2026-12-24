@@ -8,6 +8,12 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Fondation.App.Shell;
 
+/// <summary>A page that draws the line of the title itself: a search, menus, the way back.</summary>
+public interface IPageHeader
+{
+    UIElement PageHeader { get; }
+}
+
 /// <summary>The middle column: the header, then the conversation, the new chat, or a page over them.</summary>
 public sealed partial class ContentView : UserControl, ITitleBarContent
 {
@@ -67,6 +73,6 @@ public sealed partial class ContentView : UserControl, ITitleBarContent
         var spec = services.Registry.PageOf(id);
         page = (id, shell.PageArgument, spec.Create(services, shell.PageArgument));
         body.Content = page.Value.View;
-        title.Content = Kit.Text(spec.Title, 14, "Fg", FontWeights.Medium).Id("fd.page.title").Heading(1);
+        title.Content = page.Value.View is IPageHeader own ? own.PageHeader : Kit.Text(spec.Title, 14, "Fg", FontWeights.Medium).Id("fd.page.title").Heading(1);
     }
 }

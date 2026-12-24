@@ -38,6 +38,9 @@ public sealed record ActivityMenuItem(string Id, string Title)
     internal IReadOnlyList<ActivityMenuItem>? Below =>
         Items ?? (Confirm.Length > 0 ? new[] { new ActivityMenuItem(Id + ".confirm", Confirm) { Destructive = true, Run = Run } } : null);
 
+    /// <summary>What the item does in a sentence, under the pointer.</summary>
+    public string Tip { get; init; } = "";
+
     /// <summary>A line that only says something.</summary>
     public bool Disabled { get; init; }
 
@@ -99,9 +102,15 @@ public static class Activity
     /// <summary>Opens the menu 4 under the button; <paramref name="trailing"/>: their right edges meet.</summary>
     public static void ShowMenu(FrameworkElement at, IReadOnlyList<ActivityMenuItem> items, bool trailing = false)
     {
+        Menu(items, trailing).ShowAt(at);
+    }
+
+    /// <summary>The same menu, not shown: for a right click.</summary>
+    public static MenuFlyout Menu(IReadOnlyList<ActivityMenuItem> items, bool trailing = false)
+    {
         var menu = new MenuFlyout { Placement = trailing ? FlyoutPlacementMode.BottomEdgeAlignedRight : FlyoutPlacementMode.BottomEdgeAlignedLeft };
         Add(menu.Items, items);
-        menu.ShowAt(at);
+        return menu;
         static void Add(IList<MenuFlyoutItemBase> into, IReadOnlyList<ActivityMenuItem> items)
         {
             foreach (var i in items)
@@ -109,7 +118,7 @@ public static class Activity
                 if (i.SeparatorBefore) into.Add(new MenuFlyoutSeparator());
                 if (i.Below is { } sub)
                 {
-                    var parent = new MenuFlyoutSubItem { Text = i.Value.Length == 0 ? i.Title : $"{i.Title}   {i.Value}" };
+                    var parent = new MenuFlyoutSubItem { Text = i.Value.Length == 0 ? i.Title : $"{i.Title}   {i.Value}", IsEnabled = !i.Disabled };
                     if (i.Icon != AppIcon.None) parent.Icon = Kit.Icon(i.Icon);
                     Add(parent.Items, sub);
                     into.Add(parent);
@@ -121,6 +130,8 @@ public static class Activity
                 if (i.Icon != AppIcon.None) item.Icon = Kit.Icon(i.Icon);
                 item.IsEnabled = !i.Disabled;
                 if (i.Destructive) item.Foreground = Tokens.Brush("ToneDanger");
+                if (i.Tip.Length > 0) item.Tip(i.Tip);
+                item.Id("fd.menu." + i.Id);
                 item.Click += (_, _) => i.Run?.Invoke();
                 into.Add(item);
             }

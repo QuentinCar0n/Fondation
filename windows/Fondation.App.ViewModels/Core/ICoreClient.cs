@@ -119,6 +119,9 @@ public interface ICoreClient : IDisposable
     /// </summary>
     Task<CoreAnswer> RequestAsync(string method, string path, string? json = null, CancellationToken stop = default);
 
+    /// <summary>The same with a limit of its own: without one the core gives up after 15 seconds.</summary>
+    Task<CoreAnswer> RequestAsync(string method, string path, string? json, TimeSpan limit, CancellationToken stop = default) => RequestAsync(method, path, json, stop);
+
     IReadOnlyList<TimelineEntry> Timeline(string threadId);
 
     /// <summary>

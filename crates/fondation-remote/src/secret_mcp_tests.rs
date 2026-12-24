@@ -144,27 +144,38 @@ async fn a_request_belongs_to_the_chat_of_its_path() {
 #[tokio::test(start_paused = true)]
 async fn the_main_server_answers_in_time_too() {
     let dir = tempfile::tempdir().unwrap();
-    let rt = runtime(dir.path());
+    answers_in_time(&runtime(dir.path()), "/mcp", THREAD).await;
+}
+
+/// The same for the server of a bot turn, whose home thread is in the path.
+#[tokio::test]
+async fn the_server_of_a_bot_answers_in_time_too() {
+    let r = crate::bots_glue::tests::rig(true).await;
+    tokio::time::pause();
+    answers_in_time(&r.rt, &format!("/mcp/bot/{}", r.home), &r.home).await;
+}
+
+async fn answers_in_time(rt: &Arc<FondationRuntime>, path: &str, caller: &str) {
     let mut events = rt.events_tx.subscribe();
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
         "name": "request_secret",
         "arguments": { "label": "API key", "reason": "Deploy", "thread_id": "thr_sec_b" },
         "_meta": { "progressToken": 7 },
     } });
-    let req = axum::http::Request::post("/mcp")
+    let req = axum::http::Request::post(path)
         .header("Host", "127.0.0.1")
         .header("Content-Type", "application/json")
         .header("Accept", "application/json, text/event-stream")
-        .header("Authorization", crate::agent_tokens::bearer_for(THREAD))
+        .header("Authorization", crate::agent_tokens::bearer_for(caller))
         .body(axum::body::Body::from(body.to_string()))
         .unwrap();
-    let app = crate::build_router(Arc::clone(&rt));
+    let app = crate::build_router(Arc::clone(rt));
     let response = tokio::time::timeout(Duration::from_secs(60), app.oneshot(req)).await;
     let response = response.expect("the answer starts within 60 s").unwrap();
     let read = axum::body::to_bytes(response.into_body(), 1 << 20);
     let (body, ()) = tokio::join!(read, async {
         let (thread, request, _) = card(&mut events).await;
-        assert_eq!(thread, THREAD);
+        assert_eq!(thread, caller);
         tokio::time::sleep(Duration::from_secs(120)).await;
         answer(&thread, &request, "typed-value");
     });

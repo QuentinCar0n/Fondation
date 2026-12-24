@@ -116,4 +116,107 @@ public sealed class SettingsUiTest(ITestOutputHelper output)
         catch { AppDriver.Shot("failure", app.Window); throw; }
         finally { Pages(); }
     }
+
+    [UiFact]
+    public async Task Projects_and_lists()
+    {
+        AppDriver.StartFresh();
+        using var app = new AppDriver();
+        try
+        {
+            await Start(app);
+            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "web-shop");
+            File.WriteAllText(Path.Combine(folder, "fondation.json"), """{"scripts":{"dev":"npm run dev","test":"npm test"},"worktreeSubmodules":"none"}""");
+            await AppDriver.CreateThread("thr_set_1", "prj_set_1", "An old plan", "claude");
+            await AppDriver.CreateThread("thr_set_2", "prj_set_2", "Another one", "claude");
+            app.Find("thr_set_2");
+            await AppDriver.Api(HttpMethod.Post, "/api/threads/archive", new { thread_ids = new[] { "thr_set_1", "thr_set_2" }, archived = true });
+            app.SetMode("Dark");
+            app.OpenSettings("projects");
+            Shots(app, "simple-projects-dark");
+            app.SetAdvanced(true);
+
+            app.OpenSettings("projects");
+            app.Click("fd.settings.project.prj_set_1");
+            app.Find("fd.settings.project.name");
+            app.Click("fd.settings.actions.import");
+            AppDriver.Until("the script of the file", () => app.Window.Automation.GetDesktop().FindFirstDescendant(c => c.ByName("dev  npm run dev"))).Patterns.Invoke.Pattern.Invoke();
+            await Told("the action in the daemon", async () => (await AppDriver.Api(HttpMethod.Get, "/api/kv/project-actions.prj_set_1")).ToString().Contains("npm run dev"));
+            Shots(app, "projects-dark");
+            var name = app.Find("fd.settings.project.name").AsTextBox();
+            name.Focus();
+            name.Text = "Web shop";
+            Keyboard.Type(VirtualKeyShort.RETURN);
+            await Told("the new name in the daemon", async () => (await AppDriver.Api(HttpMethod.Get, "/api/shell")).ToString().Contains("Web shop"));
+            Note("a project is renamed, and takes an action of its file");
+
+            // The project stays picked: its own value of a setting of the machine.
+            app.OpenSettings("git-pull-requests");
+            Switch(app, "Start new worktrees from remote by default").Toggle();
+            await Told("the value of the project", async () => (await AppDriver.Api(HttpMethod.Get, "/api/kv/settings.project.prj_set_1.worktreeFromRemote")).ToString() == "False");
+            app.Click("fd.settings.inherit.reset.worktreeFromRemote");
+            AppDriver.Until("the value of the machine again", () => Switch(app, "Start new worktrees from remote by default").ToggleState == ToggleState.On);
+            app.ScrollTo("fd.settings.page", 100);
+            AppDriver.Shot("worktrees-project-dark", app.Window);
+            Note("a project replaces a value of the machine and gives it back");
+
+            app.OpenSettings("projects");
+            app.Click("fd.settings.project.prj_set_1");
+            app.Click("fd.settings.archive.restore.thr_set_1");
+            await Told("the thread back", async () => !(await AppDriver.Api(HttpMethod.Get, "/api/threads/archived")).ToString().Contains("thr_set_1"));
+            app.ScrollTo("fd.settings.page", 100);
+            AppDriver.Shot("archive-dark", app.Window);
+            app.Click("fd.settings.archive.delete.thr_set_2");
+            AppDriver.Until("the question", () => app.Window.FindFirstDescendant("PrimaryButton")).AsButton().Invoke();
+            await Told("the thread gone", async () => !(await AppDriver.Api(HttpMethod.Get, "/api/threads/archived")).ToString().Contains("thr_set_2"));
+            Note("an archived thread comes back, another one is deleted");
+
+            app.OpenSettings("account");
+            app.Click("fd.settings.secrets.add");
+            app.Find("fd.settings.secrets.name").AsTextBox().Text = "Work";
+            app.Find("fd.settings.secrets.account").AsTextBox().Text = "work.1password.com";
+            AppDriver.Shot("secrets-sheet-dark", app.Window);
+            app.Click("fd.settings.secrets.save");
+            await Told("the account in the daemon", async () => (await AppDriver.Api(HttpMethod.Get, "/api/secret-providers")).ToString().Contains("work.1password.com"));
+            app.Find("fd.settings.secrets.edit.work");
+            app.ScrollTo("fd.settings.page", 100);
+            AppDriver.Shot("secrets-dark", app.Window);
+
+            app.OpenSettings("agents");
+            app.Click("fd.settings.mcp.add");
+            app.Find("fd.mcpEditor.name").AsTextBox().Text = "Files";
+            app.Click("fd.mcpEditor.addVariable");
+            AppDriver.Shot("mcp-editor-dark", app.Window);
+            Assert.False(app.Find("fd.mcpEditor.save").IsEnabled);
+            app.Find("fd.mcpEditor.name").AsTextBox().Text = "files";
+            app.Find("fd.mcpEditor.command").AsTextBox().Text = "npx";
+            app.Click("fd.mcpEditor.save");
+            app.Text("Give it a name without spaces.");
+            app.Window.FindFirstDescendant(c => c.ByName("Remove variable"))!.AsButton().Invoke();
+            app.Click("fd.mcpEditor.save");
+            await Told("the server in the daemon", async () => (await AppDriver.Api(HttpMethod.Get, "/api/mcp-servers")).ToString().Contains("files"));
+            app.Find("fd.settings.mcp.more.files");
+            Note("a secret account and an MCP server are in the daemon");
+
+            app.OpenSettings("browser-and-devices");
+            app.ScrollTo("fd.settings.page", 100);
+            app.Click("fd.settings.snap.setup");
+            AppDriver.Shot("snapshots-setup-dark", app.Window);
+            app.Click("fd.settings.snap.go");
+            app.Find("fd.settings.snap.record");
+            AppDriver.Until("the step of the shortcut", () => app.Window.FindFirstDescendant(c => c.ByName("Done")));
+            AppDriver.Shot("snapshots-shortcut-dark", app.Window);
+            app.Click("fd.settings.snap.go");
+            Thread.Sleep(500);
+            AppDriver.Shot("snapshots-dark", app.Window);
+            Note("the test capture works");
+
+            app.SetMode("Light");
+            foreach (var place in new[] { "projects", "account" }) { app.OpenSettings(place); Shots(app, place + "-light"); }
+            app.CloseSettings();
+            app.Quit();
+        }
+        catch { AppDriver.Shot("failure", app.Window); throw; }
+        finally { Pages(); }
+    }
 }

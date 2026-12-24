@@ -136,6 +136,9 @@ public interface ICoreClient : IDisposable
 
     internal Task<TurnSendResult> SendTurnAsync(OutgoingTurn turn, TargetThread? target);
 
+    /// <summary>The client itself, for the models of the core that work on it (diagnostics, the GitHub App); null in a test.</summary>
+    internal FondationClient? Native => null;
+
     /// <summary>The values and the settings the attached machine keeps, with the copy that <paramref name="state"/> holds.</summary>
     internal IMachineData Data(DeviceState state) => PlainMachineData.Of(this);
 

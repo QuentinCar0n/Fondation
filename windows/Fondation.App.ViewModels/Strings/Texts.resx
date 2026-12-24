@@ -2341,6 +2341,291 @@ New thread in current project: Shift+click</value></data>
   <data name="Secrets_CheckName" xml:space="preserve"><value>Check {label}</value></data>
   <data name="Secrets_ResolvedName" xml:space="preserve"><value>{label} resolved</value></data>
   <data name="Secrets_FailedName" xml:space="preserve"><value>{label} failed: {detail}</value></data>
+  <data name="Host_App" xml:space="preserve"><value>GitHub App</value></data>
+  <data name="Host_Account" xml:space="preserve"><value>GitHub account</value></data>
+  <data name="Host_AppDetail" xml:space="preserve"><value>Fondation's own GitHub App: device sign-in, higher rate limit where it is installed.</value></data>
+  <data name="Host_AppLine" xml:space="preserve"><value>A far higher API rate limit than a personal token or CLI login.</value></data>
+  <data name="Host_NotConfigured" xml:space="preserve"><value>GitHub App not configured</value></data>
+  <data name="Host_NotConfiguredDetail" xml:space="preserve"><value>Create the app on github.com, then paste its client ID, slug and name here. Until then, GitHub requests use {fallback}.</value></data>
+  <data name="Host_Guide" xml:space="preserve"><value>Setup guide</value></data>
+  <data name="Host_Configure" xml:space="preserve"><value>Configure</value></data>
+  <data name="Host_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Host_SignIn" xml:space="preserve"><value>Sign in</value></data>
+  <data name="Host_Starting" xml:space="preserve"><value>Starting…</value></data>
+  <data name="Host_EnterCode" xml:space="preserve"><value>Enter this code on GitHub, then approve {app}. It is copied. The server finishes signing in even if you leave the app.</value></data>
+  <data name="Host_CopyOpen" xml:space="preserve"><value>Copy code &amp; open GitHub</value></data>
+  <data name="Host_CopyOpenName" xml:space="preserve"><value>Open github.com/login/device</value></data>
+  <data name="Host_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Host_Waiting" xml:space="preserve"><value>Waiting for GitHub</value></data>
+  <data name="Host_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Host_SignedAs" xml:space="preserve"><value>Signed in as {login}</value></data>
+  <data name="Host_Signed" xml:space="preserve"><value>Signed in</value></data>
+  <data name="Host_SignedDetail" xml:space="preserve"><value>Signed in. GitHub requests use the app's higher rate limit, in repositories where the app is installed.</value></data>
+  <data name="Host_Install" xml:space="preserve"><value>Install on an organization</value></data>
+  <data name="Host_Manage" xml:space="preserve"><value>Manage on GitHub</value></data>
+  <data name="Host_SignOut" xml:space="preserve"><value>Sign out</value></data>
+  <data name="Host_ClientId" xml:space="preserve"><value>Client ID</value></data>
+  <data name="Host_Slug" xml:space="preserve"><value>Slug</value></data>
+  <data name="Host_AppName" xml:space="preserve"><value>App name</value></data>
+  <data name="Host_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Host_GuideTitle" xml:space="preserve"><value>GitHub App setup</value></data>
+  <data name="Host_GuideFailed" xml:space="preserve"><value>The server could not be reached.</value></data>
+  <data name="Host_Done" xml:space="preserve"><value>Done</value></data>
+  <data name="Host_Repositories" xml:space="preserve"><value>Repositories</value></data>
+  <data name="Host_Merge" xml:space="preserve"><value>Default merge method</value></data>
+  <data name="Host_MergeDetail" xml:space="preserve"><value>Pull requests start with this method. Last selected reuses whatever you chose most recently on this device.</value></data>
+  <data name="Host_MergeLast" xml:space="preserve"><value>Last selected</value></data>
+  <data name="Host_MergeSquash" xml:space="preserve"><value>Squash and merge</value></data>
+  <data name="Host_MergeCommit" xml:space="preserve"><value>Create a merge commit</value></data>
+  <data name="Host_MergeRebase" xml:space="preserve"><value>Rebase and merge</value></data>
+  <data name="Host_MergeName" xml:space="preserve"><value>Default pull request merge method</value></data>
+  <data name="Host_MergeReset" xml:space="preserve"><value>Reset default merge method to default</value></data>
+  <data name="Host_Version" xml:space="preserve"><value>Version Control</value></data>
+  <data name="Host_Rescan" xml:space="preserve"><value>Rescan server environment</value></data>
+  <data name="Host_Checking" xml:space="preserve"><value>Checking…</value></data>
+  <data name="Host_Available" xml:space="preserve"><value>Available</value></data>
+  <data name="Host_Missing" xml:space="preserve"><value>Missing</value></data>
+  <data name="Host_Jujutsu" xml:space="preserve"><value>Support for Jujutsu is coming soon.</value></data>
+  <data name="Host_Soon" xml:space="preserve"><value>Coming Soon</value></data>
+  <data name="Host_Nothing" xml:space="preserve"><value>Nothing detected yet</value></data>
+  <data name="Host_NothingDetail" xml:space="preserve"><value>Install Git on the server, add optional hosting integrations or credentials your workspace needs, then rescan.</value></data>
+  <data name="Host_Providers" xml:space="preserve"><value>Source control providers</value></data>
+  <data name="Host_Toggle" xml:space="preserve"><value>Toggle source control account visibility</value></data>
+  <data name="Host_Reveal" xml:space="preserve"><value>Click to reveal account</value></data>
+  <data name="Host_Hide" xml:space="preserve"><value>Click to hide account</value></data>
+  <data name="Host_Details" xml:space="preserve"><value>Toggle {name} details</value></data>
+  <data name="Host_Offer" xml:space="preserve"><value>Offer {name} when adding or publishing a project</value></data>
+  <data name="Host_NotSigned" xml:space="preserve"><value>{name} is not authenticated on this server. Sign in or configure credentials using the {tool} tool on the server host to enable change request features.</value></data>
+  <data name="Host_NotThere" xml:space="preserve"><value>Not available on this server: {hint}</value></data>
+  <data name="Host_Trackers" xml:space="preserve"><value>Issue trackers</value></data>
+  <data name="Host_TrackerLine" xml:space="preserve"><value>Links issues to threads.</value></data>
+  <data name="Host_HintGitHub" xml:space="preserve"><value>Install the GitHub CLI (`winget install GitHub.cli`), then run `gh auth login`.</value></data>
+  <data name="Host_HintOrigin" xml:space="preserve"><value>Install the Origin CLI with `curl -fsSL https://downloads.cursor.com/origin/install.sh | sh`, then run `origin auth login`.</value></data>
+  <data name="Host_HintGitLab" xml:space="preserve"><value>Install the GitLab command-line tool (`glab`) from https://gitlab.com/gitlab-org/cli or your package manager (for example `winget install GLab.GLab`).</value></data>
+  <data name="Host_HintGitCafe" xml:space="preserve"><value>Install the GitCafe CLI with `bun install -g @gitcafe/cli`, then run `cafe auth login --host https://git.cafe/api`.</value></data>
+  <data name="Host_HintForgejo" xml:space="preserve"><value>Install `fj` 0.6 or later from https://codeberg.org/forgejo-contrib/forgejo-cli and run `fj --host &lt;server-url&gt; auth add-token`.</value></data>
+  <data name="Host_HintBitbucket" xml:space="preserve"><value>Install a Bitbucket CLI and sign in, or set an app password on the server.</value></data>
+  <data name="Host_HintAzure" xml:space="preserve"><value>Install the Azure CLI (`winget install Microsoft.AzureCLI`) and the azure-devops extension, then run `az login`.</value></data>
+  <data name="Host_HintLinear" xml:space="preserve"><value>Link Linear issues to threads by pasting an issue URL in a thread. An API key on the server enables search.</value></data>
+  <data name="Host_HintJira" xml:space="preserve"><value>Link Jira issues to threads by pasting an issue URL in a thread. A Jira API token on the server enables search.</value></data>
+  <data name="Host_Use" xml:space="preserve"><value>Use {name} on {host}</value></data>
+  <data name="Host_AccountRow" xml:space="preserve"><value>Account</value></data>
+  <data name="Host_AccountFor" xml:space="preserve"><value>{name} account for {host}</value></data>
+  <data name="Host_Active" xml:space="preserve"><value>Active {name} account ({account})</value></data>
+  <data name="Host_ActivePlain" xml:space="preserve"><value>Active {name} account</value></data>
+  <data name="Host_Hidden" xml:space="preserve"><value>Hidden account</value></data>
+  <data name="Host_AccountN" xml:space="preserve"><value>Account {n}</value></data>
+  <data name="Host_AccountNamed" xml:space="preserve"><value>Account {n} ({login})</value></data>
+  <data name="Host_Gone" xml:space="preserve"><value>The chosen login is no longer signed in, so the active {cli} login is used.</value></data>
+  <data name="Host_UseActive" xml:space="preserve"><value>Use active login</value></data>
+  <data name="Host_SignInFirst" xml:space="preserve"><value>Sign in with {command} on the server host, then rescan to choose accounts here.</value></data>
+  <data name="Host_OwnCredentials" xml:space="preserve"><value>Or use your own credentials</value></data>
+  <data name="Host_StoredHere" xml:space="preserve"><value>Stored on this PC.</value></data>
+  <data name="Host_CreateOne" xml:space="preserve"><value>Create one</value></data>
+  <data name="Host_Rejected" xml:space="preserve"><value>Credential rejected</value></data>
+  <data name="Host_CreateToken" xml:space="preserve"><value>Create a token with read and write access to pull requests and contents.</value></data>
+  <data name="Host_CreateTokenLink" xml:space="preserve"><value>Create a token</value></data>
+  <data name="Host_HostField" xml:space="preserve"><value>Host</value></data>
+  <data name="Host_Token" xml:space="preserve"><value>Token</value></data>
+  <data name="Host_SavedToken" xml:space="preserve"><value>Saved</value></data>
+  <data name="Host_Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Host_SavedFor" xml:space="preserve"><value>Saved for {host}.</value></data>
+  <data name="Host_NoToken" xml:space="preserve"><value>No token saved; the server uses {variable} or the {cli} login.</value></data>
+  <data name="Host_Another" xml:space="preserve"><value>Another account</value></data>
+  <data name="Host_AnotherDetail" xml:space="preserve"><value>Connect a second {name} workspace or user.</value></data>
+  <data name="Host_AddAccount" xml:space="preserve"><value>Add account</value></data>
+  <data name="Host_NewToken" xml:space="preserve"><value>{name} token</value></data>
+  <data name="Host_ForNew" xml:space="preserve"><value>For the new {name} account.</value></data>
+  <data name="Host_Commits" xml:space="preserve"><value>Commits &amp; pull requests</value></data>
+  <data name="Host_Guides" xml:space="preserve"><value>Review guides (beta)</value></data>
+  <data name="Host_GuidesDetail" xml:space="preserve"><value>Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.</value></data>
+  <data name="Host_GuidesName" xml:space="preserve"><value>Review guides</value></data>
+  <data name="Host_Writer" xml:space="preserve"><value>Source control writer model</value></data>
+  <data name="Host_WriterDetail" xml:space="preserve"><value>Model for commit messages, pull request text, and branch or bookmark names. When disabled, use the text generation model configured for this environment.</value></data>
+  <data name="Host_WriterName" xml:space="preserve"><value>Use a separate source control writer model</value></data>
+  <data name="Host_WriterFailed" xml:space="preserve"><value>Source control writer model not saved</value></data>
+  <data name="Host_Review" xml:space="preserve"><value>Review guide model</value></data>
+  <data name="Host_ReviewDetail" xml:space="preserve"><value>Must be a coding agent: it reads the pull request over many steps. Off uses the writer model, or Codex or Claude if that model is a text generator.</value></data>
+  <data name="Host_ReviewName" xml:space="preserve"><value>Use a separate review guide model</value></data>
+  <data name="Host_Instructions" xml:space="preserve"><value>Review guide instructions</value></data>
+  <data name="Host_InstructionsDetail" xml:space="preserve"><value>Your preferences for review guides: what to show first, dwell on, or skip. The guide's format and coverage stay the same.</value></data>
+  <data name="Host_InstructionsExample" xml:space="preserve"><value>Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences.</value></data>
+  <data name="Env_Computers" xml:space="preserve"><value>Computers</value></data>
+  <data name="Env_Map" xml:space="preserve"><value>Map</value></data>
+  <data name="Env_List" xml:space="preserve"><value>List</value></data>
+  <data name="Env_ShowAs" xml:space="preserve"><value>Show environments as</value></data>
+  <data name="Env_Add" xml:space="preserve"><value>Add computer</value></data>
+  <data name="Env_InUse" xml:space="preserve"><value>In use</value></data>
+  <data name="Env_Standby" xml:space="preserve"><value>Standby</value></data>
+  <data name="Env_Offline" xml:space="preserve"><value>Offline</value></data>
+  <data name="Env_Connected" xml:space="preserve"><value>Connected</value></data>
+  <data name="Env_OffState" xml:space="preserve"><value>Off</value></data>
+  <data name="Env_One" xml:space="preserve"><value>{n} machine</value></data>
+  <data name="Env_Many" xml:space="preserve"><value>{n} machines</value></data>
+  <data name="Env_More" xml:space="preserve"><value>More actions for {name}</value></data>
+  <data name="Env_CopyAddress" xml:space="preserve"><value>Copy address</value></data>
+  <data name="Env_Unlink" xml:space="preserve"><value>Unlink {name}…</value></data>
+  <data name="Env_UnlinkTitle" xml:space="preserve"><value>Unlink {name}?</value></data>
+  <data name="Env_UnlinkMessage" xml:space="preserve"><value>This machine will no longer reach that environment until it is paired again.</value></data>
+  <data name="Env_UnlinkButton" xml:space="preserve"><value>Unlink</value></data>
+  <data name="Env_Balance" xml:space="preserve"><value>Load balancing</value></data>
+  <data name="Env_BalanceSwitch" xml:space="preserve"><value>Automatically balance load</value></data>
+  <data name="Env_BalanceNote" xml:space="preserve"><value>New threads start on the machine with the most free resources.</value></data>
+  <data name="Env_Preference" xml:space="preserve"><value>{name} load preference</value></data>
+  <data name="Env_Prefer" xml:space="preserve"><value>Prefer</value></data>
+  <data name="Env_Normal" xml:space="preserve"><value>Normal</value></data>
+  <data name="Env_Less" xml:space="preserve"><value>Less often</value></data>
+  <data name="Env_Manual" xml:space="preserve"><value>Manual only</value></data>
+  <data name="Env_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="Env_SaysPrefer" xml:space="preserve"><value>{name} prefer</value></data>
+  <data name="Env_SaysLess" xml:space="preserve"><value>{name} less often</value></data>
+  <data name="Env_SaysManual" xml:space="preserve"><value>{name} manual only</value></data>
+  <data name="Env_Sharing" xml:space="preserve"><value>Pull request sharing</value></data>
+  <data name="Env_SharingNote" xml:space="preserve"><value>Let trusted machines read pull requests through each other. This device only.</value></data>
+  <data name="Env_Routing" xml:space="preserve"><value>{name} pull request routing</value></data>
+  <data name="Env_Read" xml:space="preserve"><value>Read PRs</value></data>
+  <data name="Env_ReadAct" xml:space="preserve"><value>Read and act</value></data>
+  <data name="Env_SaysAct" xml:space="preserve"><value>{names} read and act</value></data>
+  <data name="Env_SaysRead" xml:space="preserve"><value>{names} read PRs</value></data>
+  <data name="Env_Saved" xml:space="preserve"><value>Saved environments</value></data>
+  <data name="Env_SavedNone" xml:space="preserve"><value>No saved environments</value></data>
+  <data name="Env_SavedNoneDetail" xml:space="preserve"><value>Add one to pair another machine.</value></data>
+  <data name="Env_SwitchOff" xml:space="preserve"><value>Switch off {name}</value></data>
+  <data name="Env_SwitchOn" xml:space="preserve"><value>Switch on {name}</value></data>
+  <data name="Env_Pin" xml:space="preserve"><value>Pin</value></data>
+  <data name="Env_Unpin" xml:space="preserve"><value>Unpin</value></data>
+  <data name="Env_Rename" xml:space="preserve"><value>Rename…</value></data>
+  <data name="Env_RenameTitle" xml:space="preserve"><value>Rename</value></data>
+  <data name="Env_MachineName" xml:space="preserve"><value>Machine name</value></data>
+  <data name="Env_CopyMcp" xml:space="preserve"><value>Copy MCP URL</value></data>
+  <data name="Env_CopyTrace" xml:space="preserve"><value>Copy trace ID</value></data>
+  <data name="Env_Forget" xml:space="preserve"><value>Remove from this device…</value></data>
+  <data name="Env_ForgetTitle" xml:space="preserve"><value>Remove {name} from this device?</value></data>
+  <data name="Env_ForgetMessage" xml:space="preserve"><value>This device forgets the environment and its routes. Pair it again to reconnect.</value></data>
+  <data name="Env_Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Env_ThisMore" xml:space="preserve"><value>More actions for this machine</value></data>
+  <data name="Env_Icon" xml:space="preserve"><value>Icon</value></data>
+  <data name="Env_IconLaptop" xml:space="preserve"><value>Laptop</value></data>
+  <data name="Env_IconDesktop" xml:space="preserve"><value>Desktop</value></data>
+  <data name="Env_IconMini" xml:space="preserve"><value>Mini PC</value></data>
+  <data name="Env_IconStudio" xml:space="preserve"><value>Studio</value></data>
+  <data name="Env_IconServer" xml:space="preserve"><value>Server</value></data>
+  <data name="Env_IconCloud" xml:space="preserve"><value>Cloud</value></data>
+  <data name="Env_IconVm" xml:space="preserve"><value>Virtual machine</value></data>
+  <data name="Env_IconRow" xml:space="preserve"><value>Environment icon</value></data>
+  <data name="Env_IconRowDetail" xml:space="preserve"><value>Machine glyph shown in the sidebar and environment pickers.</value></data>
+  <data name="Env_Connection" xml:space="preserve"><value>Connection</value></data>
+  <data name="Env_RemoteLink" xml:space="preserve"><value>Remote link</value></data>
+  <data name="Env_Ssh" xml:space="preserve"><value>SSH</value></data>
+  <data name="Env_Adding" xml:space="preserve"><value>Adding…</value></data>
+  <data name="Env_Help" xml:space="preserve"><value>Enter its address and a pairing code from it instead.</value></data>
+  <data name="Env_Host" xml:space="preserve"><value>Host</value></data>
+  <data name="Env_Code" xml:space="preserve"><value>Pairing code</value></data>
+  <data name="Env_OrLink" xml:space="preserve"><value>Or paste a pairing link</value></data>
+  <data name="Env_Link" xml:space="preserve"><value>Pairing link</value></data>
+  <data name="Env_Hint" xml:space="preserve"><value>From Sharing &amp; access there, or fondationd pair</value></data>
+  <data name="Env_AddFailed" xml:space="preserve"><value>Failed to add backend.</value></data>
+  <data name="Env_AddEmpty" xml:space="preserve"><value>Enter a backend host and pairing code.</value></data>
+  <data name="Env_AddLate" xml:space="preserve"><value>The other machine did not approve this link in time.</value></data>
+  <data name="Env_AddRefused" xml:space="preserve"><value>Could not link this machine.</value></data>
+  <data name="Env_AddWaiting" xml:space="preserve"><value>Waiting for the other machine to approve this link. Code {code}</value></data>
+  <data name="Env_SshSearch" xml:space="preserve"><value>Search hosts or type devbox</value></data>
+  <data name="Env_SshHost" xml:space="preserve"><value>SSH host {alias}</value></data>
+  <data name="Env_User" xml:space="preserve"><value>Username</value></data>
+  <data name="Env_Port" xml:space="preserve"><value>Port</value></data>
+  <data name="Env_SshHint" xml:space="preserve"><value>Opens an SSH tunnel to the Fondation server on that host, then pairs over it.</value></data>
+  <data name="Share_Version" xml:space="preserve"><value>Version</value></data>
+  <data name="Share_VersionDetail" xml:space="preserve"><value>{version} · {url}</value></data>
+  <data name="Share_UpToDate" xml:space="preserve"><value>Up to date</value></data>
+  <data name="Share_Mcp" xml:space="preserve"><value>MCP URL</value></data>
+  <data name="Share_McpDetail" xml:space="preserve"><value>Give this URL to an agent running on this machine: {url}</value></data>
+  <data name="Share_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Share_Copied" xml:space="preserve"><value>Copied</value></data>
+  <data name="Share_Tunnel" xml:space="preserve"><value>Preview tunnel</value></data>
+  <data name="Share_TunnelDetail" xml:space="preserve"><value>Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.</value></data>
+  <data name="Share_TunnelName" xml:space="preserve"><value>Allow the preview tunnel</value></data>
+  <data name="Share_Approve" xml:space="preserve"><value>Approve new devices</value></data>
+  <data name="Share_ApproveDetail" xml:space="preserve"><value>A device that opens a pairing link waits until you approve it on this PC. Both screens show the same 4-digit code.</value></data>
+  <data name="Share_Always" xml:space="preserve"><value>Always</value></data>
+  <data name="Share_Outside" xml:space="preserve"><value>Outside the local network</value></data>
+  <data name="Share_OutsideDetail" xml:space="preserve"><value>Devices on this Wi-Fi pair with the link alone</value></data>
+  <data name="Share_Never" xml:space="preserve"><value>Never</value></data>
+  <data name="Share_NeverDetail" xml:space="preserve"><value>Anyone with the link can pair</value></data>
+  <data name="Share_Clients" xml:space="preserve"><value>Authorized clients</value></data>
+  <data name="Share_Client" xml:space="preserve"><value>{n} client</value></data>
+  <data name="Share_ClientsN" xml:space="preserve"><value>{n} clients</value></data>
+  <data name="Share_Pending" xml:space="preserve"><value> · 1 pairing link</value></data>
+  <data name="Share_UseMcp" xml:space="preserve"><value>Use in another app (MCP)</value></data>
+  <data name="Share_RevokeOthers" xml:space="preserve"><value>Revoke others</value></data>
+  <data name="Share_RevokeOthersTitle" xml:space="preserve"><value>Revoke every other client?</value></data>
+  <data name="Share_RevokeOthersMessage" xml:space="preserve"><value>All {n} paired devices lose access and must pair again.</value></data>
+  <data name="Share_Revoke" xml:space="preserve"><value>Revoke</value></data>
+  <data name="Share_CreateLink" xml:space="preserve"><value>Create link</value></data>
+  <data name="Share_NoClients" xml:space="preserve"><value>No paired clients.</value></data>
+  <data name="Share_RevokeTitle" xml:space="preserve"><value>Revoke {name}?</value></data>
+  <data name="Share_RevokeMessage" xml:space="preserve"><value>This device loses access and must pair again.</value></data>
+  <data name="Share_Showing" xml:space="preserve"><value>Showing access for</value></data>
+  <data name="Share_ShowingDetail" xml:space="preserve"><value>Choose which environment's access settings this page shows.</value></data>
+  <data name="Share_ShowingNote" xml:space="preserve"><value>Connect to this environment to see its access settings.</value></data>
+  <data name="Share_Reach" xml:space="preserve"><value>Reach this machine via</value></data>
+  <data name="Share_ReachDetail" xml:space="preserve"><value>Endpoint the pairing QR code and URL use.</value></data>
+  <data name="Share_DefaultMark" xml:space="preserve"><value> (default)</value></data>
+  <data name="Share_HiddenMark" xml:space="preserve"><value> · Hidden</value></data>
+  <data name="Share_SetDefault" xml:space="preserve"><value>Set as default</value></data>
+  <data name="Share_Show" xml:space="preserve"><value>Show</value></data>
+  <data name="Share_Hide" xml:space="preserve"><value>Hide</value></data>
+  <data name="Share_Routes" xml:space="preserve"><value>Routes</value></data>
+  <data name="Share_RoutesDetail" xml:space="preserve"><value>Each line from here is a saved route to an environment.</value></data>
+  <data name="Share_Default" xml:space="preserve"><value>Default</value></data>
+  <data name="Share_CopyRoute" xml:space="preserve"><value>Copy route {endpoint}</value></data>
+  <data name="Share_Tailscale" xml:space="preserve"><value>Tailscale HTTPS</value></data>
+  <data name="Share_TailscaleOff" xml:space="preserve"><value>Serve this machine over HTTPS on your tailnet with tailscale serve.</value></data>
+  <data name="Share_TailscaleOn" xml:space="preserve"><value>Served over HTTPS on port {port} of this machine's Tailscale name.</value></data>
+  <data name="Share_TailscaleName" xml:space="preserve"><value>Enable Tailscale HTTPS</value></data>
+  <data name="Share_TailscaleDisable" xml:space="preserve"><value>Disable Tailscale HTTPS?</value></data>
+  <data name="Share_Disable" xml:space="preserve"><value>Disable</value></data>
+  <data name="Share_TailscaleHelp" xml:space="preserve"><value>Runs tailscale serve so devices on your tailnet reach this machine over HTTPS. Requires Tailscale with HTTPS certificates turned on.</value></data>
+  <data name="Share_HttpsPort" xml:space="preserve"><value>HTTPS port</value></data>
+  <data name="Share_SetUp" xml:space="preserve"><value>Set up</value></data>
+  <data name="Share_Local" xml:space="preserve"><value>Local environment</value></data>
+  <data name="Share_LocalDetail" xml:space="preserve"><value>Run agents on this computer. Turn off to use Fondation only with remote environments.</value></data>
+  <data name="Share_LocalOffTitle" xml:space="preserve"><value>Turn off the local environment?</value></data>
+  <data name="Share_LocalOnTitle" xml:space="preserve"><value>Turn on the local environment?</value></data>
+  <data name="Share_LocalOffButton" xml:space="preserve"><value>Restart and turn off</value></data>
+  <data name="Share_LocalOnButton" xml:space="preserve"><value>Restart and turn on</value></data>
+  <data name="Share_LocalOffMessage" xml:space="preserve"><value>Fondation will restart without running a server on this computer. Any agents and terminals running here will stop, and other devices will no longer be able to connect to this computer. Your projects, history, and remote environments are unaffected.</value></data>
+  <data name="Share_LocalOnMessage" xml:space="preserve"><value>Fondation will restart and start running a server on this computer again.</value></data>
+  <data name="Share_Label" xml:space="preserve"><value>Client label</value></data>
+  <data name="Share_LabelExample" xml:space="preserve"><value>e.g. iPad</value></data>
+  <data name="Share_Permissions" xml:space="preserve"><value>Permissions</value></data>
+  <data name="Share_ReadOnly" xml:space="preserve"><value>Read only</value></data>
+  <data name="Share_ReadOnlyDetail" xml:space="preserve"><value>View threads, files, terminals, and diagnostics.</value></data>
+  <data name="Share_Threads" xml:space="preserve"><value>Threads</value></data>
+  <data name="Share_ThreadsDetail" xml:space="preserve"><value>Start, steer, and review threads.</value></data>
+  <data name="Share_Terminals" xml:space="preserve"><value>Terminals</value></data>
+  <data name="Share_TerminalsDetail" xml:space="preserve"><value>Open and type in terminals.</value></data>
+  <data name="Share_Files" xml:space="preserve"><value>Files</value></data>
+  <data name="Share_FilesDetail" xml:space="preserve"><value>Read and change files.</value></data>
+  <data name="Share_Source" xml:space="preserve"><value>Source control</value></data>
+  <data name="Share_SourceDetail" xml:space="preserve"><value>Commit, push, and manage pull requests.</value></data>
+  <data name="Share_Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Share_SettingsDetail" xml:space="preserve"><value>Change settings and providers.</value></data>
+  <data name="Share_Preview" xml:space="preserve"><value>Preview</value></data>
+  <data name="Share_PreviewDetail" xml:space="preserve"><value>Open and drive previews.</value></data>
+  <data name="Share_Access" xml:space="preserve"><value>Access</value></data>
+  <data name="Share_AccessDetail" xml:space="preserve"><value>Pair and revoke other clients.</value></data>
+  <data name="Share_Creating" xml:space="preserve"><value>Creating…</value></data>
+  <data name="Share_ClientName" xml:space="preserve"><value>Client</value></data>
+  <data name="Share_QrName" xml:space="preserve"><value>Pairing link. Scan to open on another device</value></data>
+  <data name="Share_PermissionOne" xml:space="preserve"><value>{n} permission · expires in 1 hour</value></data>
+  <data name="Share_PermissionMany" xml:space="preserve"><value>{n} permissions · expires in 1 hour</value></data>
+  <data name="Share_CodeName" xml:space="preserve"><value>Pairing code {code}</value></data>
+  <data name="Share_CopyLink" xml:space="preserve"><value>Copy link</value></data>
+  <data name="Share_CopyCode" xml:space="preserve"><value>Copy code</value></data>
+  <data name="Share_ShowCode" xml:space="preserve"><value>Show code</value></data>
+  <data name="Share_HideCode" xml:space="preserve"><value>Hide code</value></data>
+  <data name="Share_CreateFailed" xml:space="preserve"><value>Could not create the link.</value></data>
+  <data name="Console_Done" xml:space="preserve"><value>Done. You can close this window.</value></data>
 
   <!-- area: providers -->
 

@@ -139,6 +139,8 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
 
     Task<NewThreadResult?> ICoreClient.CreateThreadAsync(NewThread thread) => client.CreateThreadWith(thread);
 
+    FondationClient? ICoreClient.Native => gone ? null : client;
+
     private (string Machine, CoreMachineData Data)? data;
 
     /// <summary>One for each machine: what the core knows of a change that waits is in it.</summary>

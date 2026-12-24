@@ -159,6 +159,20 @@ In a debug build, `FONDATION_TIMELINE_PERF=<thread id>` loads that thread whole 
 reply at its end, and puts the figures in `app.log`; `FONDATION_PREVIEW_FOLDER=<folder>` puts the previews of its files
 in place of the gallery.
 
+### Git, pull requests and issues
+
+- `AppServices.Git` (`GitServices`) holds the models: `Repo` (state and actions of the repository of the open
+  thread), `Diff`, `Linked`, `Forge` (lists, details and actions of GitHub, with their caches) and `Pulls`.
+- `ForgeRoute.Take(services, url)` opens the address of a pull request in the app or in the browser, as the setting says.
+- A page with a header of its own in the row of the title implements `IPageHeader`.
+- A page is made of `Part`s: each is made again only when what it shows changed, never while a menu is open over it
+  (`IFlyoutHold`), and it keeps the keyboard where it was.
+- `core.RunAsync(plan)` gives a call the time its plan asks for. A plain `RequestAsync` ends after 15 s.
+- `LinkMapView` is made for the page of the computers in the settings. Until it stands there, Ctrl+Shift+F7 opens it
+  in a debug build.
+- UI tests have no GitHub: `FakeGh` puts a `gh.exe` in the account of the test that answers from a JSON file and
+  notes each call. `FakeGh.Set("fail", ...)` makes a command fail.
+
 ### The settings
 
 `SettingsPages/` holds the pages, `Settings/` of the view models what they keep. A page is made again each time it opens.

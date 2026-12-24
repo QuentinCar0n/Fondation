@@ -178,22 +178,37 @@ internal sealed partial class LinkMapView : UserControl
     }
 
     /// <summary>The handle: dragged on another machine, or pressed, it links them.</summary>
-    private Border Plus(LinkNode n)
+    private Handle Plus(LinkNode n)
     {
         var name = Texts.LinkMap_LinkFrom.Fill(("name", n.name));
-        var b = new SoftButton { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), IsTabStop = false, Content = Kit.Text("+", 12, "SettingsMuted") }.Colors("SettingsFill", "SettingsFillHover").Does(() => model.AskSheet(n.id)).Tip(name).Named(name, "fd.linkMap.link." + n.id);
-        // A button keeps the pointer: what is dragged is the place around it.
-        var handle = new Border { Child = b, Background = Tokens.Clear, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), CanDrag = true };
-        b.CanDrag = true;
-        void Start(UIElement _, DragStartingEventArgs e)
+        var handle = new Handle(() => model.AskSheet(n.id));
+        handle.Tip(name).Named(name, "fd.linkMap.link." + n.id);
+        handle.DragStarting += (_, e) =>
         {
             dragged = n.id;
             e.Data.SetText(n.id);
             e.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Link;
-        }
-        handle.DragStarting += Start;
-        b.DragStarting += Start;
+        };
         return handle;
+    }
+
+    /// <summary>A round "+" that can be dragged: a button would keep the pointer.</summary>
+    private sealed partial class Handle : RowSurface
+    {
+        private readonly Border face = new() { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Child = Kit.Text("+", 12, "SettingsMuted").With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; }) };
+        private readonly Action press;
+
+        public Handle(Action press)
+        {
+            this.press = press;
+            (IsTabStop, CanDrag) = (false, true);
+            (HorizontalAlignment, VerticalAlignment, Margin) = (HorizontalAlignment.Right, VerticalAlignment.Center, new Thickness(0, 0, 8, 0));
+            Content = face;
+            Hovered(false);
+        }
+
+        protected override void Press(bool ctrl, bool shift) => press();
+        protected override void Hovered(bool on) => face.Background = Tokens.Brush(on ? "SettingsFillHover" : "SettingsFill");
     }
 
     private Grid Cluster(LinkCluster c)
@@ -260,6 +275,7 @@ internal sealed partial class LinkSheetView : UserControl
         IsTabStop = false;
         var top = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false };
         var address = Fields.Text(model.Address, Texts.LinkSheet_AddressPlaceholder, 320, true, label: Texts.LinkSheet_Address).Id("fd.linkSheet.address");
+        address.HorizontalAlignment = HorizontalAlignment.Left;
         address.TextChanged += (_, _) => model.Address = address.Text;
         var place = Kit.Column(4, Kit.Text(Texts.LinkSheet_Address, 12, "SettingsMuted", FontWeights.Medium), address);
         var levels = Rust.MapAccessLevels();

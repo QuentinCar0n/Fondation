@@ -132,7 +132,7 @@ public sealed partial class GitUiTest
         Write(Shop, ".git/hooks/pre-push", "#!/bin/sh\nexit 0\n");
         Git(Shop, "add", ".");
         Git(Shop, "commit", "-m", "Both files");
-        app.Find("fd.diff");
+        app.Find("fd.diff.file.src/checkout.ts");
         Choose(app, "fd.diff.options", "Push branch");
         app.Find("fd.diff.hooks");
         AppDriver.Shot("hooks-01-dark", app.Window);

@@ -143,4 +143,44 @@ public sealed partial class GitUiTest
         AppDriver.Shot("map-01-folded-light", app.Window);
         Escape();
     });
+
+    /// <summary>The settings of Windows for the eyes: text at 150 %, then a contrast theme.</summary>
+    [UiFact]
+    public Task Large_text_and_a_contrast_theme() => Run("sight", async app =>
+    {
+        using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Accessibility");
+        void Look(string name)
+        {
+            app.Click("fd.pulls.row.prj_1#101");
+            app.Find("fd.pull.mergeability");
+            AppDriver.Shot(name + "-pull", app.Window);
+            Press(app, "fd.pull.tab.code");
+            Says(app, "Conversation on src/checkout.ts line 4");
+            AppDriver.Shot(name + "-code", app.Window);
+            Press(app, "fd.crumb.back");
+            app.Find("fd.pulls.row.prj_1#102");
+            AppDriver.Shot(name + "-list", app.Window);
+        }
+        try
+        {
+            app.Click("fd.sidebar.activity");
+            app.Find("fd.pulls.row.prj_1#101");
+            key.SetValue("TextScaleFactor", 150, Microsoft.Win32.RegistryValueKind.DWord);
+            await Task.Delay(1500);
+            Look("sight-large");
+            key.DeleteValue("TextScaleFactor");
+            SightUiTest.Contrast(true);
+            await Task.Delay(2500);
+            Look("sight-contrast");
+            AppDriver.Keys(Ctrl, VirtualKeyShort.SHIFT, VirtualKeyShort.F7);
+            app.Find("fd.linkMap");
+            AppDriver.Shot("sight-contrast-map", app.Window);
+            Escape();
+        }
+        finally
+        {
+            key.DeleteValue("TextScaleFactor", false);
+            SightUiTest.Contrast(false);
+        }
+    });
 }

@@ -16,12 +16,12 @@ struct ChildRequestEntry: Decodable, Identifiable, Equatable {
 
 @MainActor
 enum ChildRequestsAPI {
-    /// Approvals and simple questions of the sub-agents of `threadId`; an older daemon gives
+    /// Approvals and questions of the sub-agents of `threadId`; an older daemon gives
     /// approvals only. `nil` when the daemon cannot be read.
     static func inline(_ store: FondationStoreViewModel, threadId: String) async -> [ChildRequestEntry]? {
         var list = await fetch(store, threadId, "child-requests")
         if list == nil { list = await fetch(store, threadId, "child-approvals") }
-        return list?.filter { ChildQuestionRow.answersInline($0.item) || $0.item.kind.type == "approval_request" }
+        return list?.filter { ChildQuestion.of($0.item) != nil || $0.item.kind.type == "approval_request" }
     }
 
     private static func fetch(_ store: FondationStoreViewModel, _ threadId: String, _ path: String) async -> [ChildRequestEntry]? {
@@ -93,8 +93,7 @@ public struct MacChildRequestsInline: View {
                     VStack(spacing: 0) {
                         ForEach(entries) { entry in
                             if entry.item.kind.type == "user_input_request" {
-                                ChildQuestionRow(store: store, threadId: entry.threadId, title: entry.title,
-                                                 item: entry.item) { await refresh() }
+                                ChildQuestionView(store: store, entry: entry) { await refresh() }
                             } else {
                                 MacChildApprovalRow(store: store, entry: entry) { await refresh() }
                             }

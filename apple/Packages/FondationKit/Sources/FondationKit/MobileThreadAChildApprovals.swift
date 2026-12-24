@@ -34,8 +34,7 @@ public struct MobileThreadAChildApprovals: View {
                         ForEach(approvals) { entry in
                             // #12: a sub-agent's question is answered here too (CoordinatorChildQuestions.swift).
                             if entry.item.kind.type == "user_input_request" {
-                                ChildQuestionRow(store: store, threadId: entry.threadId, title: entry.title,
-                                                 item: entry.item) { await refresh() }
+                                ChildQuestionView(store: store, entry: entry) { await refresh() }
                             } else {
                                 MobileThreadAChildApprovalRow(store: store, entry: entry) { await refresh() }
                             }
@@ -59,7 +58,7 @@ public struct MobileThreadAChildApprovals: View {
     }
 
     private func refresh() async {
-        // #12: approvals and simple questions of the sub-agents (CoordinatorChildRequests.swift).
+        // #12: approvals and questions of the sub-agents (CoordinatorChildRequests.swift).
         guard let shown = await ChildRequestsAPI.inline(store, threadId: threadId) else { return }
         if shown != approvals { approvals = shown }
     }
@@ -75,7 +74,7 @@ private struct MobileThreadAChildApprovalRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Approval from \(entry.title)")
+            Text("Approval from \(AgentRunText.cleanTitle(entry.title, role: nil))")
                 .textFont(14, weight: .bold)
                 .foregroundStyle(MThread.fg(scheme))
             // [CORE-1] The shared card; this endpoint takes no note.

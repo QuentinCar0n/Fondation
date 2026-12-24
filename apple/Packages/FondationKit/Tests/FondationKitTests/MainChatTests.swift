@@ -156,7 +156,7 @@ struct MainChatDecodingTests {
         let item = try #require(one.requestItem(fetched: nil))
         #expect(item.kind.prompt == "Which database?")
         #expect(item.kind.options == ["sqlite", "postgres"])
-        #expect(ChildQuestionRow.answersInline(item))
+        #expect(ChildQuestion.of(item) == .row(question: nil))
     }
 }
 

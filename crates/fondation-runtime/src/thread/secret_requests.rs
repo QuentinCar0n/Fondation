@@ -104,10 +104,21 @@ fn answered() -> &'static Mutex<HashMap<String, Instant>> {
 pub enum RefUse {
     /// The user typed the value for this use.
     Anywhere,
-    /// From a password manager: a secure page of this site only.
-    Site(Site),
-    /// From a password manager, for a page nobody named.
+    /// From a password manager: a secure page of one of these sites only.
+    Sites(Vec<Site>),
+    /// From a password manager, for a page nobody named and an item without a site.
     SecurePage,
+}
+
+impl RefUse {
+    /// The sites of a saved item, or any secure page when it has none.
+    pub fn of_item(sites: Vec<Site>) -> Self {
+        if sites.is_empty() {
+            Self::SecurePage
+        } else {
+            Self::Sites(sites)
+        }
+    }
 }
 
 struct StoredRef {
@@ -123,11 +134,12 @@ fn refs() -> &'static Mutex<HashMap<String, StoredRef>> {
 
 const REF_TTL: Duration = Duration::from_secs(60 * 60);
 
-pub fn store_ref(value: String) -> String {
+/// For a value the user typed.
+fn store_ref(value: String) -> String {
     store_ref_for(value, RefUse::Anywhere)
 }
 
-pub(crate) fn store_ref_for(value: String, to: RefUse) -> String {
+pub fn store_ref_for(value: String, to: RefUse) -> String {
     let r = format!("secretref_{}", uuid::Uuid::new_v4().simple());
     refs().lock().insert(
         r.clone(),
@@ -151,7 +163,9 @@ pub fn consume_ref(r: &str, page: Option<&str>) -> Result<String, &'static str> 
     let here = || page.and_then(Site::parse).filter(Site::secure);
     let allowed = match &stored.to {
         RefUse::Anywhere => true,
-        RefUse::Site(site) => here().is_some_and(|p| p.same_as(site)),
+        RefUse::Sites(sites) => {
+            here().is_some_and(|page| sites.iter().any(|site| page.same_as(site)))
+        }
         RefUse::SecurePage => here().is_some(),
     };
     if !allowed {

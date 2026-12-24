@@ -85,10 +85,7 @@ pub(crate) fn deliver(
     let refs: Map<String, Value> = values
         .into_iter()
         .map(|(name, v)| {
-            let to = match site {
-                Some(s) => RefUse::Site(s.clone()),
-                None => RefUse::SecurePage,
-            };
+            let to = RefUse::of_item(site.cloned().into_iter().collect());
             (name, json!(typed::store_ref_for(v.into_inner(), to)))
         })
         .collect();

@@ -233,7 +233,7 @@ impl SecretSource for OnePasswordSource {
         self.hub.sources.lock().onepassword.enabled
     }
     async fn items(&self) -> Result<Vec<SavedItem>, SourceFailure> {
-        let items = ps::onepassword_items(&self.op()?).await;
+        let items = ps::onepassword_items(&self.op()?, None).await;
         self.note_lock(&items);
         items
     }

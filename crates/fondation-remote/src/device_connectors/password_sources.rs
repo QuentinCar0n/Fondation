@@ -581,9 +581,16 @@ pub fn signin_status(err: &str) -> &'static str {
     }
 }
 
-/// Every item 1Password lets `op` see, without its fields.
-pub async fn onepassword_items(op: &Path) -> Result<Vec<SavedItem>, SourceFailure> {
-    let list = op_json(op, &["item", "list", "--format", "json"]).await?;
+/// Every item 1Password lets `op` see (in one vault, or in all), without its fields.
+pub async fn onepassword_items(
+    op: &Path,
+    vault: Option<&str>,
+) -> Result<Vec<SavedItem>, SourceFailure> {
+    let mut args = vec!["item", "list", "--format", "json"];
+    if let Some(v) = vault {
+        args.extend(["--vault", v]);
+    }
+    let list = op_json(op, &args).await?;
     let text = |i: &Value, at: &str| i.pointer(at).and_then(Value::as_str).map(String::from);
     Ok(list
         .as_array()
@@ -612,6 +619,29 @@ pub async fn onepassword_items(op: &Path) -> Result<Vec<SavedItem>, SourceFailur
         .collect())
 }
 
+/// The one item with this id or title, from its metadata: what the approval card names.
+pub async fn onepassword_find(
+    op: &Path,
+    wanted: &str,
+    vault: Option<&str>,
+) -> Result<SavedItem, String> {
+    let mut items = onepassword_items(op, vault).await.map_err(|e| e.message)?;
+    if let Some(i) = items.iter().position(|i| i.id == wanted) {
+        return Ok(items.swap_remove(i));
+    }
+    let title = wanted.to_lowercase();
+    items.retain(|i| i.title.trim().to_lowercase() == title);
+    match items.len() {
+        0 => Err(format!(
+            "No 1Password item is named {wanted:?}. Call onepassword_list for the names."
+        )),
+        1 => Ok(items.remove(0)),
+        _ => Err(format!(
+            "Several 1Password items are named {wanted:?}. Ask again with item set to an id from onepassword_list."
+        )),
+    }
+}
+
 /// One item, to find its fields. Only after the user approved its use.
 pub async fn onepassword_item(op: &Path, id: &str) -> Result<Value, SourceFailure> {
     op_json(op, &["item", "get", id, "--format", "json"]).await
@@ -625,7 +655,7 @@ async fn op_json(op: &Path, args: &[&str]) -> Result<Value, SourceFailure> {
         .map_err(|_| SourceFailure::new("error", "Unreadable answer from op."))
 }
 
-/// `onepassword_list`: item names (title, vault, category), never fields or values.
+/// `onepassword_list`: item names (id, title, vault, category), never fields or values.
 pub async fn onepassword_list(op: &Path, vault: Option<&str>) -> Result<Value, String> {
     let mut args = vec!["item", "list", "--format", "json"];
     if let Some(v) = vault {
@@ -640,6 +670,7 @@ pub async fn onepassword_list(op: &Path, vault: Option<&str>) -> Result<Value, S
             a.iter()
                 .map(|i| {
                     json!({
+                        "id": i.get("id").and_then(Value::as_str).unwrap_or(""),
                         "name": i.get("title").and_then(Value::as_str).unwrap_or(""),
                         "vault": i.pointer("/vault/name").and_then(Value::as_str).unwrap_or(""),
                         "category": i.get("category").and_then(Value::as_str).unwrap_or("").to_lowercase(),
@@ -713,13 +744,13 @@ fn field_labels(item: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Item metadata and the reference of `field`: checked before the approval prompt.
+/// The reference of `field` in an item. Only after the user approved its use.
 pub async fn onepassword_resolve(
     op: &Path,
     item: &str,
     field: &str,
     vault: Option<&str>,
-) -> Result<(String, String, String), String> {
+) -> Result<String, String> {
     let mut args = vec!["item", "get", item, "--format", "json"];
     if let Some(v) = vault {
         args.extend(["--vault", v]);
@@ -727,18 +758,14 @@ pub async fn onepassword_resolve(
     let out = run_op(op, &args, OP_TIMEOUT).await?;
     let v: Value =
         serde_json::from_slice(&out).map_err(|_| "Unreadable answer from op.".to_string())?;
-    let title = v
-        .get("title")
-        .and_then(Value::as_str)
-        .unwrap_or(item)
-        .to_string();
-    let (label, reference) = field_reference(&v, field).ok_or_else(|| {
+    let title = v.get("title").and_then(Value::as_str).unwrap_or(item);
+    let (_, reference) = field_reference(&v, field).ok_or_else(|| {
         format!(
             "No field {field:?} in {title:?}. Fields: {}.",
             field_labels(&v).join(", ")
         )
     })?;
-    Ok((title, label, reference))
+    Ok(reference)
 }
 
 /// The value behind a reference. Never logged; the caller delivers it as a file or a secretRef.

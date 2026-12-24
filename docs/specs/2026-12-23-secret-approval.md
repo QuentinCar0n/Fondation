@@ -247,7 +247,10 @@ An agent reads these states. The apps do not have to show them, but a transcript
 `integration_off`, `setup`, `error`, and so on. A manager that is not installed counts as
 absent, not as unavailable: the search goes on without it.
 
-A reference from a manager is used once, on a secure page of its site.
+A reference from a manager is used once, on a secure page of its site. This holds for the
+references of `secret_get` and `onepassword_get` too: the site is the one saved with the item, and
+any secure page when the item has none. Their card names the item, its vault and the place where
+the value goes.
 
 A file (`delivery: "file"`, `secret_get`, `onepassword_get`, extensions) is in
 `<temp dir>/fondation-secrets/d_<daemon>/<delivery>/`. The folders are `0700` and the file is

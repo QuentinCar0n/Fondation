@@ -211,6 +211,13 @@ pub struct SavedItem {
     pub kind: ItemKind,
 }
 
+impl SavedItem {
+    /// The addresses that name a site.
+    pub fn parsed_sites(&self) -> Vec<Site> {
+        self.sites.iter().filter_map(|s| Site::parse(s)).collect()
+    }
+}
+
 /// Why a source gave no answer. `status` is one of the source statuses of the settings page
 /// (`locked`, `approve`, `not_installed`, `cli_missing`, `integration_off`, `error`). The
 /// message never holds a value.

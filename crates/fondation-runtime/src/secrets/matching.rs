@@ -53,10 +53,7 @@ fn fit(item: ItemKind, ask: &Ask) -> Fit {
 
 pub(super) fn matches(ask: &Ask, items: &[&SavedItem]) -> Matched {
     let mut out = Matched::default();
-    let sites: Vec<Vec<Site>> = items
-        .iter()
-        .map(|i| i.sites.iter().filter_map(|s| Site::parse(s)).collect())
-        .collect();
+    let sites: Vec<Vec<Site>> = items.iter().map(|i| i.parsed_sites()).collect();
     let on_site = |i: usize| {
         ask.site
             .as_ref()

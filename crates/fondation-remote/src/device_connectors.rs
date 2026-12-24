@@ -41,14 +41,15 @@ use serde_json::{Value, json};
 use tokio::sync::{Notify, oneshot};
 
 use crate::{FondationRuntime, now_ms};
-use fondation_runtime::secrets;
 
 pub mod password_sources;
+mod secret_delivery;
 mod secret_sources;
 #[cfg(test)]
 mod stored_tests;
 mod vault_backend;
 use password_sources as ps;
+use secret_delivery::{deliver_secret, env_name, place};
 pub(crate) use vault_backend::default_vault;
 pub use vault_backend::{MemoryVault, VaultBackend};
 
@@ -142,19 +143,19 @@ pub const DEVICE_TOOLS: &[DeviceTool] = &[
     DeviceTool {
         name: "secret_get",
         kind: KIND_PASSWORDS,
-        description: "Use a secret from the user's Fondation vault after the user approves this use. Args: name (required), delivery: \"file\" (default: an owner-only file to read in a command, e.g. export NAME=\"$(cat <file>)\") or \"secretRef\" (one-use reference for preview_act). Never returns the value.",
+        description: "Use a secret from the user's Fondation vault after the user approves this use. Args: name (required), delivery: \"file\" (default: an owner-only file to read in a command, e.g. export NAME=\"$(cat <file>)\") or \"secretRef\" (one-use reference for preview_act, on an HTTPS page). Never returns the value.",
         sensitivity: Sensitivity::PerUse,
     },
     DeviceTool {
         name: "onepassword_list",
         kind: KIND_PASSWORDS,
-        description: "List the items of the user's 1Password (name, vault, category), never fields or values. Args: vault (optional vault name or id).",
+        description: "List the items of the user's 1Password (id, name, vault, category), never fields or values. Args: vault (optional vault name or id).",
         sensitivity: Sensitivity::Never,
     },
     DeviceTool {
         name: "onepassword_get",
         kind: KIND_PASSWORDS,
-        description: "Use one field of a 1Password item after the user approves this use. Args: item (name or id, required), field (label such as \"password\", \"username\" or \"API token\"; default \"password\"), vault (optional), delivery: \"file\" (default: an owner-only file to read in a command) or \"secretRef\" (one-use reference for preview_act). Never returns the value.",
+        description: "Use one field of a 1Password item after the user approves this use. Args: item (name or id, required), field (label such as \"password\", \"username\" or \"API token\"; default \"password\"), vault (optional), delivery: \"file\" (default: an owner-only file to read in a command) or \"secretRef\" (one-use reference for preview_act, on an HTTPS page of the item's site). Never returns the value.",
         sensitivity: Sensitivity::PerUse,
     },
 ];
@@ -1187,7 +1188,7 @@ impl Hub {
             choices: vec!["allow_once", "deny"],
             thread_id: thread.id.clone(),
             thread_title: thread.title.clone(),
-            summary: format!("Use the secret {name}"),
+            summary: format!("Use the secret {name} {}", place(&delivery, &[])),
             created_ms: now_ms(),
         };
         let answer = match self.roundtrip(None, req).await {
@@ -1217,7 +1218,7 @@ impl Hub {
         }
         self.persist_vault_index();
         self.record(self.entry(t, None, thread, "ok", Some(1)));
-        deliver_secret(&name, &name, value, &delivery)
+        deliver_secret(&name, &name, value, &delivery, vec![])
     }
 
     /// Asks "Allow once / Deny" on an open app for one secret use (vault or 1Password).
@@ -1279,16 +1280,30 @@ impl Hub {
             return Err("delivery must be \"file\" or \"secretRef\".".into());
         }
         let op = ps::find_op().ok_or("The 1Password CLI (op) is not installed.")?;
+        // The card names the item that will be read, not the words of the agent.
+        let found = match ps::onepassword_find(&op, &item, vault.as_deref()).await {
+            Ok(found) => found,
+            Err(e) => {
+                self.record(self.entry(t, None, thread, "error", None));
+                return Err(e);
+            }
+        };
+        let (item, sites) = (found.title.clone(), found.parsed_sites());
+        let in_vault = found.vault.as_ref().map(|v| format!(" ({v})"));
         self.approve_secret(
             t,
             thread,
-            json!({ "item": item, "field": field, "vault": vault, "delivery": delivery }),
-            format!("Use \"{field}\" of the 1Password item {item}"),
+            json!({ "item": item, "field": field, "vault": found.vault, "delivery": delivery }),
+            format!(
+                "Use \"{field}\" of the 1Password item \"{item}\"{} {}",
+                in_vault.unwrap_or_default(),
+                place(&delivery, &sites)
+            ),
         )
         .await?;
         let read = async {
-            let (_title, _label, reference) =
-                ps::onepassword_resolve(&op, &item, &field, vault.as_deref()).await?;
+            let reference =
+                ps::onepassword_resolve(&op, &found.id, &field, vault.as_deref()).await?;
             ps::onepassword_read(&op, &reference).await
         };
         let value = match read.await {
@@ -1300,7 +1315,7 @@ impl Hub {
         };
         self.record(self.entry(t, None, thread, "ok", Some(1)));
         let env = env_name(&format!("OP_{item}_{field}"));
-        deliver_secret(&format!("{item} / {field}"), &env, value, &delivery)
+        deliver_secret(&format!("{item} / {field}"), &env, value, &delivery, sites)
     }
 
     // Password sources (OnePass, 1Password)
@@ -1391,57 +1406,6 @@ impl Hub {
             }
         });
         Ok(())
-    }
-}
-
-/// Hands a secret value to the agent's tools: an owner-only file (default) or a one-use
-/// `secretRef`. The value never appears in the result.
-fn deliver_secret(shown: &str, env: &str, value: String, delivery: &str) -> Result<Value, String> {
-    if delivery == "secretRef" {
-        let r = crate::secret_requests::store_ref(value);
-        return Ok(json!({
-            "name": shown,
-            "secretRef": r,
-            "note": "One use, for preview_act type. Never print or echo the value."
-        }));
-    }
-    let name = env;
-    {
-        let delivery = format!("vault_{}", uuid::Uuid::new_v4().simple());
-        let files = secrets::files()
-            .write(&delivery, [(name, value.as_str())], secrets::SHORT_TTL)
-            .map_err(|e| e.to_string())?;
-        let path = &files[name];
-        Ok(json!({
-            "name": shown,
-            "file": path.display().to_string(),
-            "usage": format!("export {name}=\"$(cat '{}')\"", path.display()),
-            "expires_in_seconds": secrets::SHORT_TTL.as_secs(),
-            "note": "Read the file only inside the command that needs it. Never print, echo or commit the value."
-        }))
-    }
-}
-
-/// `OP_GitHub_password` -> `OP_GITHUB_PASSWORD`: an environment variable name and file name.
-fn env_name(raw: &str) -> String {
-    let mut out: String = raw
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_uppercase()
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    while out.contains("__") {
-        out = out.replace("__", "_");
-    }
-    let out = out.trim_matches('_').chars().take(64).collect::<String>();
-    if out.is_empty() {
-        "OP_SECRET".into()
-    } else {
-        out
     }
 }
 
@@ -2122,6 +2086,14 @@ mod tests {
         handle_rpc(hub, &thread(), &body).await.unwrap()
     }
 
+    /// The JSON answer of a tool call that worked.
+    async fn tool_json(hub: &Hub, name: &str, args: Value) -> Value {
+        let v = rpc(hub, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}})).await;
+        let text = v["result"]["content"][0]["text"].as_str().unwrap();
+        assert_eq!(v["result"]["isError"], false, "{text}");
+        serde_json::from_str(text).unwrap()
+    }
+
     #[tokio::test]
     async fn tools_list_only_shows_enabled_connectors() {
         let h = hub();
@@ -2310,8 +2282,26 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(text.contains("secretref_") && !text.contains("sk-test"));
+        let out: Value = serde_json::from_str(&text).unwrap();
+        let r = out["secretRef"].as_str().unwrap();
+        assert_eq!(
+            crate::secret_requests::consume_ref(r, Some("http://site.test/")),
+            Err("wrong_site")
+        );
+        assert_eq!(
+            crate::secret_requests::consume_ref(r, Some("https://site.test/")).unwrap(),
+            "sk-test-not-real-123"
+        );
         let seen = dev.await.unwrap();
         assert_eq!(seen.len(), 2);
+        assert_eq!(
+            seen[0].summary,
+            "Use the secret TEST_API_KEY for a command the agent runs"
+        );
+        assert_eq!(
+            seen[1].summary,
+            "Use the secret TEST_API_KEY on a page in the browser"
+        );
         assert!(h.vault_list()[0].last_used_ms.is_some());
         assert!(
             !serde_json::to_string(&h.log_entries(None, 50))
@@ -2612,7 +2602,7 @@ mod tests {
             r#"#!/bin/sh
 case "$1 $2" in
   "account list") echo '[{"url":"my.1password.com"}]' ;;
-  "item list") echo '[{"id":"i1","title":"Fake Item","category":"LOGIN","vault":{"id":"v1","name":"Test"}}]' ;;
+  "item list") echo '[{"id":"i1","title":"Fake Item","category":"LOGIN","vault":{"id":"v1","name":"Test"},"urls":[{"primary":true,"href":"https://example.com/login"}]},{"id":"i2","title":"Loose Item","category":"PASSWORD","vault":{"id":"v1","name":"Test"}},{"id":"i3","title":"Twin","category":"LOGIN"},{"id":"i4","title":"Twin","category":"LOGIN"}]' ;;
   "item get") echo '{"id":"i1","title":"Fake Item","vault":{"id":"v1","name":"Test"},"fields":[{"id":"password","label":"password","purpose":"PASSWORD"}]}' ;;
   "read --no-newline") [ "$3" = "op://v1/i1/password" ] && printf 'fake-op-value-42' || exit 1 ;;
   *) exit 1 ;;
@@ -2638,14 +2628,15 @@ esac
             .unwrap()
             .to_string();
         let out: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(out["count"], 1);
+        assert_eq!(out["count"], 4);
         assert_eq!(out["items"][0]["name"], "Fake Item");
+        assert_eq!(out["items"][3]["id"], "i4");
 
         h.register(device("mac1", "macos", vec![]));
         let dev = spawn_device(Arc::clone(&h), "mac1", |r| {
             assert_eq!(r.tool, "onepassword_get");
             assert_eq!(r.choices, vec!["allow_once", "deny"]);
-            let deny = r.args["delivery"] == "secretRef";
+            let deny = r.args["field"] == "username";
             DeviceAnswer {
                 decision: Some(if deny { "deny" } else { "allow_once" }.into()),
                 ..Default::default()
@@ -2663,23 +2654,54 @@ esac
         assert!(file.ends_with("OP_FAKE_ITEM_PASSWORD"));
         assert_eq!(std::fs::read_to_string(file).unwrap(), "fake-op-value-42");
         let _ = std::fs::remove_file(file);
-        let v = rpc(&h, json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"onepassword_get","arguments":{"item":"Fake Item","delivery":"secretRef"}}})).await;
+        let v = rpc(&h, json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"onepassword_get","arguments":{"item":"Fake Item","field":"username"}}})).await;
         assert_eq!(v["result"]["isError"], true);
-        assert_eq!(dev.await.unwrap().len(), 2);
+        // A reference is for the site of the item, or for a secure page when it has none.
+        for (item, page) in [
+            ("fake item", "https://app.example.com/"),
+            ("i2", "https://any.test/"),
+        ] {
+            let out = tool_json(
+                &h,
+                "onepassword_get",
+                json!({ "item": item, "delivery": "secretRef" }),
+            )
+            .await;
+            let r = out["secretRef"].as_str().unwrap();
+            let mut refused = vec![None, Some("http://app.example.com/")];
+            if item == "fake item" {
+                refused.push(Some("https://example.com.other.test/"));
+            }
+            for at in refused {
+                assert_eq!(
+                    crate::secret_requests::consume_ref(r, at),
+                    Err("wrong_site"),
+                    "{item} {at:?}"
+                );
+            }
+            assert_eq!(
+                crate::secret_requests::consume_ref(r, Some(page)).unwrap(),
+                "fake-op-value-42"
+            );
+        }
+        // Two items with this name: nobody is asked before the agent says which.
+        let v = rpc(&h, json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"onepassword_get","arguments":{"item":"Twin"}}})).await;
+        assert_eq!(v["result"]["isError"], true);
+        let asked: Vec<String> = dev.await.unwrap().into_iter().map(|r| r.summary).collect();
+        assert_eq!(
+            asked,
+            [
+                "Use \"password\" of the 1Password item \"Fake Item\" (Test) for a command the agent runs",
+                "Use \"username\" of the 1Password item \"Fake Item\" (Test) for a command the agent runs",
+                "Use \"password\" of the 1Password item \"Fake Item\" (Test) on example.com",
+                "Use \"password\" of the 1Password item \"Loose Item\" (Test) on a page in the browser",
+            ]
+        );
         let log = serde_json::to_string(&h.log_entries(Some(KIND_PASSWORDS), 50)).unwrap();
         assert!(!log.contains("fake-op-value") && log.contains("Denied"));
         let src = h.password_sources().await;
         assert_eq!(src["sources"][2]["status"], "connected");
         unsafe { std::env::remove_var("FONDATION_OP_PATH") };
-    }
-
-    #[test]
-    fn env_names() {
-        assert_eq!(
-            env_name("OP_GitHub (work)_API token"),
-            "OP_GITHUB_WORK_API_TOKEN"
-        );
-        assert_eq!(env_name("__"), "OP_SECRET");
     }
 
     #[test]

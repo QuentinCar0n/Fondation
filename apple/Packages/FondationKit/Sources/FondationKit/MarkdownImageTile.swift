@@ -247,7 +247,8 @@ struct MarkdownImageViewer: View {
                         .tag(i)
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: entries.count > 1 ? .automatic : .never))
+            // No dots: the title says 2/2, and they covered the picture.
+            .tabViewStyle(.page(indexDisplayMode: .never))
             .onChange(of: index) { onPage(index) }
             .background(Color.black.ignoresSafeArea())
             .navigationTitle(title)

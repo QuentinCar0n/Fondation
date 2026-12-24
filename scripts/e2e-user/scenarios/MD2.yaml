@@ -33,13 +33,16 @@ steps:
   - mac: { count: "fd.media.image", equals: 2 }
   - sleep: 1200
   - mac: { screenshot: "MD2-images-light" }
-  # Quick Look, out of the picture and back into it.
-  - mac: { press: "fd.media.image" }
-  - mac: { visible: "AXWindow|Draft A", timeout_ms: 5000 }
+  # Quick Look, out of the picture and back into it. A real click: the panel looks for its files in the
+  # window that has the keyboard, and `press` leaves the app behind the others.
+  - mac: { tap: "fd.media.image" }
+  - mac: { visible: "AXStaticText||||Draft A", timeout_ms: 5000 }
   - sleep: 800
   - mac: { dump: "MD2-viewer" }
+  - mac: { key: "right" }
+  - mac: { visible: "AXStaticText||||Draft B", timeout_ms: 3000 }
   - mac: { esc: true }
-  - mac: { gone: "AXWindow|Draft A", timeout_ms: 3000 }
+  - mac: { gone: "AXStaticText||||Draft B", timeout_ms: 3000 }
   # One call, two items: a video and a sound never share a card.
   - daemon:
       post: "/mcp"

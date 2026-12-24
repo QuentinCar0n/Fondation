@@ -9,17 +9,20 @@ import SwiftUI
 // `QuickLookZoom.shared.show(url, from: id)`. Reduce Motion: no source is given, and the panel fades.
 
 /// A file of the panel. While it has no address yet, the panel says that it loads (#29).
-@MainActor
-final class QuickLookItem: NSObject {
-    var url: URL?
+/// Quick Look asks for the address on its own threads: an item of the main actor stopped the app there.
+final class QuickLookItem: NSObject, QLPreviewItem, @unchecked Sendable {
     let title: String?
     /// The thumbnail it comes from.
     let source: String
+    private let lock = NSLock()
+    private var file: URL?
 
-    init(url: URL?, title: String? = nil, source: String) { (self.url, self.title, self.source) = (url, title, source) }
-}
+    init(url: URL?, title: String? = nil, source: String) { (file, self.title, self.source) = (url, title, source) }
 
-extension QuickLookItem: @preconcurrency QLPreviewItem {
+    var url: URL? {
+        get { lock.withLock { file } }
+        set { lock.withLock { file = newValue } }
+    }
     var previewItemURL: URL! { url }
     var previewItemTitle: String! { title ?? url?.lastPathComponent }
 }

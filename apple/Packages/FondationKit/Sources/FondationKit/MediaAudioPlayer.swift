@@ -47,9 +47,11 @@ public final class MediaAudioPlayer {
     var active: Bool { phase == .playing || phase == .loading }
     func phase(of f: MediaFile) -> Phase { file?.id == f.id ? phase : .paused }
     func position(of f: MediaFile) -> Double { file?.id == f.id ? position : left[f.id] ?? 0 }
+    /// The length of the item stays on the card when the sound opens: the decoder often finds some
+    /// hundredths less, and 1:00 became 0:59. A length that was wrong is corrected.
     func duration(of f: MediaFile) -> Double {
-        if file?.id == f.id, duration > 0 { return duration }
-        return f.seconds > 0 ? f.seconds : lengths[f.id] ?? 0
+        let real = file?.id == f.id && duration > 0 ? duration : lengths[f.id] ?? 0
+        return f.seconds > 0 && (real == 0 || abs(real - f.seconds) < 1) ? f.seconds : real
     }
 
     // MARK: Controls

@@ -35,6 +35,17 @@ import Testing
         }
     }
 
+    /// Quick Look reads the file on its own threads. An item of the main actor stopped the app there.
+    @Test func theFileIsReadOnAnyThread() async {
+        let file = URL(fileURLWithPath: "/tmp/a.png")
+        let item = QuickLookItem(url: nil, source: "a")
+        item.url = file
+        // By name, as Quick Look does: nothing goes back to the main thread first.
+        let (url, title) = await Task.detached { (item.value(forKey: "previewItemURL") as? URL, item.value(forKey: "previewItemTitle") as? String) }.value
+        #expect(url == file)
+        #expect(title == "a.png")
+    }
+
     @Test func reduceMotionAndAMissingThumbnailFade() {
         let (window, view) = thumbnail()
         let zoom = QuickLookZoom()

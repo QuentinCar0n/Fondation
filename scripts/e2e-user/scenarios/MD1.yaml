@@ -120,16 +120,21 @@ steps:
   - ios: { visible: "1/2", timeout_ms: 3000 }
   - ios: { tap: "fd.media.viewer.close" }
   - ios: { gone: "fd.media.viewer", timeout_ms: 3000 }
-  # Dark, then a large text size.
+  # Dark, then a large text size. The audit is at the end of the chat: over the pictures, the composer
+  # covers the line of their card, and the contrast of words under a glass bar always fails.
   - simulator: { appearance: "dark" }
   - sleep: 1200
   - ios: { screenshot: "MD1-images-dark" }
+  - ios: { tap: "Scroll to end" }
+  - ios: { gone: "Scroll to end", timeout_ms: 5000 }
+  - sleep: 1200
+  - ios: { screenshot: "MD1-feed-end-dark" }
   - audit: { screen: "media-chat-dark", debt: [dynamicType, hitRegion] }
   - simulator: { content_size: "accessibility-extra-large" }
   - sleep: 1500
-  - ios: { screenshot: "MD1-images-dark-large" }
-  - ios: { swipe: "up", on: "fd.thread.view" }
-  - sleep: 1200
   - ios: { screenshot: "MD1-feed-end-dark-large" }
+  - ios: { swipe: "down", on: "fd.thread.view" }
+  - sleep: 1200
+  - ios: { screenshot: "MD1-images-dark-large" }
 teardown:
   - simulator: { appearance: "dark", content_size: "large" }

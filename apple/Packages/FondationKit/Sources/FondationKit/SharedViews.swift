@@ -76,8 +76,7 @@ public struct InlineHTMLView: NSViewRepresentable {
     public let html: String
     public init(html: String) { self.html = html }
     public func makeNSView(context: Context) -> WKWebView {
-        let cfg = WKWebViewConfiguration()
-        let wv = WKWebView(frame: .zero, configuration: cfg)
+        let wv = WKWebView(frame: .zero, configuration: Self.configuration())
         wv.setValue(false, forKey: "drawsBackground")
         wv.loadHTMLString(html, baseURL: nil)
         return wv
@@ -89,7 +88,7 @@ public struct InlineHTMLView: UIViewRepresentable {
     public let html: String
     public init(html: String) { self.html = html }
     public func makeUIView(context: Context) -> WKWebView {
-        let wv = WKWebView(frame: .zero)
+        let wv = WKWebView(frame: .zero, configuration: Self.configuration())
         wv.isOpaque = false
         wv.backgroundColor = .clear
         wv.loadHTMLString(html, baseURL: nil)
@@ -98,6 +97,15 @@ public struct InlineHTMLView: UIViewRepresentable {
     public func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 #endif
+
+extension InlineHTMLView {
+    /// The page has no address, so WebKit gives it no storage: its data store is in memory.
+    @MainActor static func configuration() -> WKWebViewConfiguration {
+        let c = WKWebViewConfiguration()
+        c.websiteDataStore = .nonPersistent()
+        return c
+    }
+}
 
 /// Une ligne de la timeline telle que la minimap la représente : un repère par ligne affichée
 /// (message, réponse, pli "Worked for", carte), pour que la bande "à l'écran" couvre exactement

@@ -25,7 +25,7 @@ Edit Control Center or the Lock Screen, choose **Add a Control**, then **Dictate
 | Action | What it does | Gives back |
 |---|---|---|
 | **New Chat** | Opens a new chat. Choose the project, agent, Mac, text, and **Dictate**. | |
-| **Open Chat** | Opens a recent, pinned or searched chat. | |
+| **Open Chat** | Opens a recent, pinned or searched chat. On iPhone and iPad, **Dictate** starts talking in it. | |
 | **Send Message** | Sends text to a chat, without opening the app. | The chat |
 | **Start Task** | Creates a chat in a project and sends its first message. | The new chat |
 | **Get Chats** | Lists recent, pinned, working or waiting chats, in one project if you want. | Chats |
@@ -35,7 +35,7 @@ Edit Control Center or the Lock Screen, choose **Add a Control**, then **Dictate
 | **Decline Request** | Declines one request. | |
 | **Open Project** | Opens a new chat in a project. | |
 | **Open Worktree** | Opens the latest chat of a worktree. | |
-| **Open Pull Request** | Opens a pull request by its number. | |
+| **Open Pull Request** | Opens a pull request of a project by its number. | |
 | **Stop**, **Pause** and **Resume Dictation** | Control the dictation that is running. | |
 
 The results have details you can use in the next step, such as the state of a chat, its project, or

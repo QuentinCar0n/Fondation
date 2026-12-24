@@ -171,11 +171,11 @@ final class MobileShortcutHost {
             if let id = n.agentId, let p = store.providers.first(where: { $0.instanceId == id }), let model = p.defaultModel ?? p.models.first?.id {
                 UserDefaults.standard.set(model, forKey: "fondation.mobile.model") // as a pick in the composer
             }
-            guard await dictationIsFree(n.dictate) else { return }
+            guard !n.dictate || !showRunningTake() else { return }
             let project = openDraft(n.projectId)
             await handOver(n.text, dictate: n.dictate, threadId: nil, projectId: project, store: store)
         case .chat(let id, let text, let dictate):
-            guard await dictationIsFree(dictate) else { return }
+            guard !dictate || !showRunningTake() else { return }
             NotificationCenter.default.post(name: .mobileB2PushThread, object: id)
             await handOver(text, dictate: dictate, threadId: id, projectId: nil, store: store)
         case .project(let id):
@@ -214,17 +214,18 @@ final class MobileShortcutHost {
         store.reconnect(to: url)
     }
 
-    /// One take at a time. A press while one records shows its draft instead of stopping it or losing
-    /// words; a take still writing its text gets a moment to end.
-    private func dictationIsFree(_ wanted: Bool) async -> Bool {
-        guard wanted else { return true }
+    /// One take at a time. A press while one records shows its draft instead of stopping it or losing words.
+    private func showRunningTake() -> Bool {
         let d = MobileDictation.shared
-        if d.recording || d.session.isPaused {
-            if let key = MSGlobalVoice.shared.ownerKey { MSDictationLaunch.openDraft(key) }
-            return false
-        }
-        await waitUntil(6) { d.session.phase == .idle }
-        return !Task.isCancelled && d.session.phase == .idle
+        guard d.recording || d.session.isPaused else { return false }
+        if let key = MSGlobalVoice.shared.ownerKey { MSDictationLaunch.openDraft(key) }
+        return true
+    }
+
+    /// Why the dictation asked for does not start, nil when it can.
+    nonisolated static func dictationProblem(available: Bool, idle: Bool) -> ShortcutFailure? {
+        if !available { return .dictationOff }
+        return idle ? nil : .dictationBusy
     }
 
     /// Shows a fresh new chat and returns the project its draft belongs to.
@@ -249,9 +250,16 @@ final class MobileShortcutHost {
         try? await Task.sleep(for: .milliseconds(700)) // the push or pop, and the new composer
         await waitUntil(4) { store.selectedThreadId == threadId }
         guard !Task.isCancelled, store.selectedThreadId == threadId else { return }
-        let speaks = dictate && MSGlobalVoice.isAvailable
-        MobileComposerInbox.deliver(text ?? "", threadId: threadId, projectId: projectId, action: speaks ? .dictate : nil)
-        guard speaks else { return }
+        if let text { MobileComposerInbox.deliver(text, threadId: threadId, projectId: projectId, action: nil) }
+        guard dictate else { return }
+        // The last take may still be writing its text: the chat is open meanwhile.
+        let available = MSGlobalVoice.isAvailable, session = MobileDictation.shared.session
+        if available { await waitUntil(20) { session.phase == .idle } }
+        guard !Task.isCancelled, store.selectedThreadId == threadId else { return }
+        if let problem = Self.dictationProblem(available: available, idle: session.phase == .idle) {
+            return MobileThreadPRLinks.alert("Couldn't start dictation", Self.words(problem))
+        }
+        MobileComposerInbox.deliver("", threadId: threadId, projectId: projectId, action: .dictate)
         MobileKeyboard.dismiss() // the voice bar, not the keyboard
         try? await Task.sleep(for: .seconds(1))
         // No composer took it (an unknown chat, a sheet over it): it must not start a microphone later.

@@ -154,9 +154,12 @@ final class MacShortcutHost {
         case .chat(let id, _, _): show(chat: id)
         case .worktree(let path):
             if let chat = (try? await ShortcutService.known())?.newestChat(inWorktree: path) { show(chat: chat.id) }
-        case .pullRequest(let number, _):
-            ActivityRoute.open(.pullRequest, number)
-            command("pullRequests")
+        case .pullRequest(let number, let projectId):
+            guard (try? await connectedStore()) != nil else {
+                _ = ToastCenter.shared.show(.error, "Couldn't open the pull request", description: "Fondation's service is not running.")
+                return
+            }
+            await ActivityRoute.open(number: number, projectId: projectId, store: store)
         case .approvals:
             if let chat = (try? await ShortcutService.directory())?.chats(.needsYou).min(by: { $0.updatedAtMs < $1.updatedAtMs }) { show(chat: chat.id) }
         case .status: command("devicesSettings")

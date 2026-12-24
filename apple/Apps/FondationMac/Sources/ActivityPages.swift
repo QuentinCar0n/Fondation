@@ -930,7 +930,7 @@ struct PullRequestsPage: View {
             if let sel = selected {
                 VStack(spacing: 0) {
                     ActivityDetailHeader(slots: headerSlots, title: "Pull requests", crumb: .pullRequest(sel) { selected = nil })
-                    PullRequestDetailPage(store: store, item: sel, onBack: { selected = nil }, onChanged: { reload() }, showsBreadcrumb: false)
+                    PullRequestDetailPage(store: store, item: sel, onBack: { selected = nil }, onChanged: { reload() }, showsBreadcrumb: false).id(sel.id)
                 }
             } else {
                 VStack(spacing: 0) {
@@ -952,7 +952,7 @@ struct PullRequestsPage: View {
         }
         .task(id: ActivityLoadKey(state: state, limit: limit, nonce: nonce)) { await load() }
         .onChange(of: state) { limit = activityFirstPage; loadMoreError = nil }
-        .forgeConfirm($pending)
+        .forgeConfirm($pending).modifier(FoundPullRequest(selected: $selected)) // Open Pull Request in Shortcuts (#3)
     }
 
     /// Relit la liste (annule la lecture en cours).

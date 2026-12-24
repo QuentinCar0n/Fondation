@@ -15,6 +15,8 @@ enum PadEntry: Equatable {
     case openThread(String)
     case draft(projectId: String?)
     case compose
+    /// Back to the new chat that is being dictated. `homeProjectId`: the project of the start page's draft.
+    case dictationDraft(key: String, homeProjectId: String?)
     case screen(MobileScreensRoute)
     case replaceScreen(MobileScreensRoute, root: Bool)
     case replaceTop(threadId: String, instant: Bool)
@@ -64,6 +66,9 @@ enum PadEntry: Equatable {
             chatsSelection = nil
             lastUnavailableThread = nil
             chatsPath = []
+        case .dictationDraft(let key, let homeProjectId):
+            if key == Self.draftKey(homeProjectId) { route(.compose); return }
+            select(.draft(MobileVoiceKey.projectId(ofDraft: key)))
         case .screen(let r):
             tab = .chats
             chatsPath.append(.screen(r))

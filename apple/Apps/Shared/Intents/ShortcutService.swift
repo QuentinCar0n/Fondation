@@ -43,6 +43,14 @@ enum ShortcutService {
         return fresh
     }
 
+    /// The last list this device saw of the Mac in use.
+    static var saved: ShortcutDirectory? { ShortcutDirectory.saved(for: host.baseURL) }
+
+    /// One chat as the Mac holds it, active or settled.
+    static func thread(_ id: String) async throws -> ThreadSummary {
+        try await get("api/threads/\(id)", as: TimelinePage.self).thread
+    }
+
     /// For pickers: the Mac's list, else the last one this device saw.
     static func known(agents: Bool = false) async throws -> ShortcutDirectory {
         do { return try await directory(agents: agents) } catch {

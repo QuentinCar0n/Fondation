@@ -102,10 +102,10 @@ struct MobileNativeRoot: View {
         // openSettings(navigation, "SettingsScheduledTasks")) : commande `scheduledSettings` de FondationKit.
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fondation.command"))) { n in
             if (n.object as? String) == "scheduledSettings" { paletteSheet = .settings("Scheduled tasks") }
-            if (n.object as? String) == "compose" { compose() } // [ios-parity2] raccourci « New task »
+            if (n.object as? String) == "compose" { closeRootSheets(); compose() } // [ios-parity2] raccourci « New task »
             if (n.object as? String) == "usage" { tab = .usage } // [ios-parity2] widget Usage
             // Dictation Live Activity on a new-chat draft (#19): back to the Chats root, which holds that draft.
-            if (n.object as? String) == "dictationDraft" { tab = .chats; path = [] }
+            if (n.object as? String) == "dictationDraft" { closeRootSheets(); tab = .chats; path = [] }
         }
     }
 
@@ -234,12 +234,14 @@ struct MobileNativeRoot: View {
                     if path.isEmpty || n.userInfo?["root"] as? Bool == true { path = [.screen(r)] } else { path[path.count - 1] = .screen(r) }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .mobileScreensProjectAdded)) { n in
+                    closeRootSheets()
                     tab = .chats; path = [.draft(n.object as? String)]
                 }
                 // use-open-thread-pull-requests.ts : pastille PR d'une ligne de fil.
                 .onReceive(NotificationCenter.default.publisher(for: .mobileOpenThreadPR)) { n in
                     guard let number = n.userInfo?["number"] as? UInt64 else { return }
                     MobileThreadPRLinks.openPullRequest(store: store, number: number, projectId: n.userInfo?["projectId"] as? String) { pr in
+                        closeRootSheets()
                         MobilePRRouter.shared.pending = pr
                         tab = .pullRequests
                     }
@@ -519,14 +521,14 @@ struct MobileNativeRoot: View {
     private func pushExternal(_ route: MobileRoute) {
         // Settings or another sheet of the root stayed in front: the chat of a tapped notification
         // opened under it, out of sight.
-        phoneSettingsOpen = false; paletteSheet = nil; screenSheet = nil; showPalette = false
-        // Then what a chat itself has open: Terminal, Files, Connectors, the model sheet.
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            guard let root = scene.keyWindow?.rootViewController, root.presentedViewController != nil else { continue }
-            root.dismiss(animated: true)
-        }
+        closeRootSheets()
         tab = .chats
         MobileLaunchRoute.push(route, onto: &path)
+    }
+
+    private func closeRootSheets() {
+        phoneSettingsOpen = false; paletteSheet = nil; screenSheet = nil; showPalette = false; showWelcome = false
+        MobileRootSheets.dismissPresented() // and what a chat itself has open: Terminal, Files, Connectors, the model sheet
     }
 
     /// A chat (or, on iPad, any page) covers the home: the full list on iPhone does not, it keeps the draft.

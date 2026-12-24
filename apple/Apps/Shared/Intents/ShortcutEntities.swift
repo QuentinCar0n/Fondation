@@ -45,10 +45,7 @@ struct ChatEntityQuery: EntityStringQuery {
     @MainActor
     func entities(for identifiers: [String]) async throws -> [ChatEntity] {
         // The saved list first: a shortcut that names its chat starts without waiting for the Mac.
-        if let saved = ShortcutDirectory.saved(for: ShortcutService.host.baseURL)?.chats(ids: identifiers), saved.count == identifiers.count {
-            return saved.map(ChatEntity.init)
-        }
-        return try await ShortcutService.known().chats(ids: identifiers).map(ChatEntity.init)
+        try await ShortcutDirectory.chosenChats(identifiers, saved: ShortcutService.saved, thread: ShortcutService.thread).map(ChatEntity.init)
     }
 
     @MainActor
@@ -87,7 +84,9 @@ struct ProjectEntity: AppEntity {
 struct ProjectEntityQuery: EntityStringQuery {
     @MainActor
     func entities(for identifiers: [String]) async throws -> [ProjectEntity] {
-        try await ShortcutService.known().projects.filter { identifiers.contains($0.id) }.map(ProjectEntity.init)
+        try await ShortcutDirectory.chosenItems(identifiers, saved: ShortcutService.saved?.projects) {
+            try await ShortcutService.known().projects
+        }.map(ProjectEntity.init)
     }
 
     @MainActor
@@ -124,7 +123,9 @@ struct WorktreeEntity: AppEntity {
 struct WorktreeEntityQuery: EntityStringQuery {
     @MainActor
     func entities(for identifiers: [String]) async throws -> [WorktreeEntity] {
-        try await ShortcutService.known().worktrees.filter { identifiers.contains($0.id) }.map(WorktreeEntity.init)
+        try await ShortcutDirectory.chosenItems(identifiers, saved: ShortcutService.saved?.worktrees) {
+            try await ShortcutService.known().worktrees
+        }.map(WorktreeEntity.init)
     }
 
     @MainActor
@@ -160,7 +161,9 @@ struct AgentEntity: AppEntity {
 struct AgentEntityQuery: EntityQuery {
     @MainActor
     func entities(for identifiers: [String]) async throws -> [AgentEntity] {
-        try await ShortcutService.known(agents: true).agents.filter { identifiers.contains($0.id) }.map(AgentEntity.init)
+        try await ShortcutDirectory.chosenItems(identifiers, saved: ShortcutService.saved?.agents) {
+            try await ShortcutService.known(agents: true).agents
+        }.map(AgentEntity.init)
     }
 
     @MainActor

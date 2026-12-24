@@ -67,7 +67,10 @@ struct PadRoot: View {
             }
             .modifier(MobilePaletteHost(store: store, show: $showPalette, sheet: $paletteSheet, activeThreadId: activeThreadId) { runPalette($0) })
             .modifier(MobileLinkedThreadHost(store: store)) // [ios-threads] LinkedThreadSheet
-            .modifier(PadEntryBridge(nav: nav, store: store, screenSheet: $screenSheet, paletteSheet: $paletteSheet))
+            .modifier(PadEntryBridge(nav: nav, store: store, screenSheet: $screenSheet, paletteSheet: $paletteSheet) {
+                screenSheet = nil; paletteSheet = nil; showPalette = false; showWelcome = false
+                MobileRootSheets.dismissPresented()
+            })
             .modifier(PadLaunchRouteTracker(nav: nav, store: store)) // écran d'ouverture (dernier fil)
             .task(id: store.baseURL) { MobileScreensFavicons.shared.base = store.baseURL } // [ios-screens] favicons de projet
             .task {

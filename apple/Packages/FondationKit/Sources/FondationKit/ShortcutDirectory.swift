@@ -67,13 +67,17 @@ public struct ShortcutDirectory: Codable, Equatable, Sendable {
             ($0.id, ProjectDefaults(agentId: $0.defaultProviderInstanceId, modelId: $0.defaultModelId, runtimeMode: $0.defaultRuntimeMode))
         }, uniquingKeysWith: { a, _ in a })
         let names = Dictionary(shell.projects.map { ($0.id, $0.isNoProject ? "" : $0.name) }, uniquingKeysWith: { a, _ in a })
-        chats = Self.ranked(shell.activeThreads.filter { $0.isSideChat != true && $0.archivedAtMs == nil }.map { t in
-            let title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            return Chat(id: t.id, title: title.isEmpty ? "Chat" : title, projectId: t.projectId, projectName: names[t.projectId] ?? "",
-                        branch: t.branch, worktreePath: t.worktreePath, pinned: t.pinned == true, phase: Self.phase(t),
-                        updatedAtMs: t.updatedAtMs, runtimeMode: t.runtimeMode)
+        chats = Self.ranked(shell.activeThreads.filter { $0.isSideChat != true && $0.archivedAtMs == nil }.map {
+            Self.chat($0, projectName: names[$0.projectId] ?? "")
         })
         agents = providers.filter(\.available).map { Item(id: $0.instanceId, name: $0.label) }
+    }
+
+    static func chat(_ t: ThreadSummary, projectName: String) -> Chat {
+        let title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Chat(id: t.id, title: title.isEmpty ? "Chat" : title, projectId: t.projectId, projectName: projectName,
+                    branch: t.branch, worktreePath: t.worktreePath, pinned: t.pinned == true, phase: phase(t),
+                    updatedAtMs: t.updatedAtMs, runtimeMode: t.runtimeMode)
     }
 
     static func phase(_ t: ThreadSummary) -> Phase {
@@ -146,6 +150,33 @@ public struct ShortcutDirectory: Codable, Equatable, Sendable {
         return words.allSatisfy { hay.contains($0) }
     }
 
+    // MARK: What a shortcut already chose
+
+    /// The chats a shortcut names. The saved copy answers at once; a chat it no longer lists (a settled one)
+    /// is read by itself with `thread`. A deleted chat is missing from the result; a Mac that does not
+    /// answer is an error, not a missing chat.
+    @MainActor
+    public static func chosenChats(_ ids: [String], saved: ShortcutDirectory?,
+                                   thread: (String) async throws -> ThreadSummary) async throws -> [Chat] {
+        var found: [Chat] = []
+        for id in ids {
+            if let chat = saved?.chats.first(where: { $0.id == id }) { found.append(chat); continue }
+            do {
+                let t = try await thread(id)
+                found.append(chat(t, projectName: saved?.projects.first { $0.id == t.projectId }?.name ?? ""))
+            } catch ShortcutFailure.chatGone { continue }
+        }
+        return found
+    }
+
+    /// The projects, worktrees or agents a shortcut names: from the saved copy when it holds them all, so the
+    /// action opens without waiting for a Mac that sleeps, else from `load`.
+    @MainActor
+    public static func chosenItems(_ ids: [String], saved: [Item]?, load: () async throws -> [Item]) async throws -> [Item] {
+        if let saved, Set(ids).isSubset(of: saved.map(\.id)) { return saved.filter { ids.contains($0.id) } }
+        return try await load().filter { ids.contains($0.id) }
+    }
+
     // MARK: Last copy on the device
 
     static let key = "fondation.shortcuts.directory.v1"
@@ -210,7 +241,7 @@ public enum ShortcutFailure: Error, Equatable, Sendable, CustomLocalizedStringRe
     case savedForLater
     case refused(String)
     case requestClosed, answerUnconfirmed, notConfirmedByOwner
-    case dictationOff
+    case dictationOff, dictationBusy
     case emptyMessage, chatGone, noProject
 
     public var localizedStringResource: LocalizedStringResource {
@@ -230,6 +261,7 @@ public enum ShortcutFailure: Error, Equatable, Sendable, CustomLocalizedStringRe
         case .answerUnconfirmed: "The answer could not be confirmed. Check the request in its chat."
         case .notConfirmedByOwner: "Nothing was answered. Confirm it's you, then try again."
         case .dictationOff: "Dictation is off. Turn it on in Settings > Voice."
+        case .dictationBusy: "The last dictation is still being transcribed. Try again in a moment."
         case .emptyMessage: "The message is empty. Add some text."
         case .chatGone: "This chat is no longer on your Mac. Pick another one."
         case .noProject: "This project is no longer on your Mac. Pick another one."
@@ -242,6 +274,7 @@ public enum ShortcutFailure: Error, Equatable, Sendable, CustomLocalizedStringRe
         case .some(200..<300): nil
         case .some(401): .removed
         case .some(403): .refused("this device may not do that.")
+        case .some(404): .chatGone
         default: .unreachable
         }
     }

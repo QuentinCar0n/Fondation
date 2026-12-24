@@ -116,6 +116,13 @@ final class MobileShortcutTests: XCTestCase {
         XCTAssertNil(PendingShortcutStore().take())
     }
 
+    /// A press that cannot dictate says why instead of nothing (#3).
+    func testAPressThatCannotDictateSaysWhy() {
+        XCTAssertNil(MobileShortcutHost.dictationProblem(available: true, idle: true))
+        XCTAssertEqual(MobileShortcutHost.dictationProblem(available: true, idle: false), .dictationBusy)
+        XCTAssertEqual(MobileShortcutHost.dictationProblem(available: false, idle: true), .dictationOff)
+    }
+
     /// The whole way in the running app: one ask, and the new chat's own composer starts the dictation.
     func testOneAskStartsDictationInTheNewChat() async throws {
         try XCTSkipUnless(MSGlobalVoice.isAvailable, "no speech recognition on this device")

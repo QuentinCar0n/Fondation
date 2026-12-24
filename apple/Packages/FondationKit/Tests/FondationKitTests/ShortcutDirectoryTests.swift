@@ -74,6 +74,39 @@ struct ShortcutDirectoryTests {
         #expect(d.chats(ids: ["ask", "deleted", "new"]).map(\.id) == ["ask", "new"])
     }
 
+    /// A shortcut set on a chat still opens it once the chat settled and left the active list.
+    @MainActor
+    @Test func aChosenChatThatSettledIsReadByItself() async throws {
+        let d = try Self.directory(Self.sample)
+        let settled = try JSONDecoder().decode(ThreadSummary.self, from: JSONSerialization.data(withJSONObject:
+            Self.thread("settled", "Old plan", project: "p2", at: 3, ["settled_at_ms": 4])))
+        var asked: [String] = []
+        let found = try await ShortcutDirectory.chosenChats(["settled", "ask", "deleted"], saved: d) { id in
+            asked.append(id)
+            guard id == "settled" else { throw ShortcutFailure.chatGone }
+            return settled
+        }
+        #expect(found.map(\.id) == ["settled", "ask"])
+        #expect(found.first?.projectName == "Café")
+        #expect(asked == ["settled", "deleted"]) // the saved chat did not wait for the Mac
+        await #expect(throws: ShortcutFailure.unreachable) {
+            _ = try await ShortcutDirectory.chosenChats(["settled"], saved: d) { _ in throw ShortcutFailure.unreachable }
+        }
+    }
+
+    /// New Chat with a project and an agent opens at once while the Mac sleeps.
+    @MainActor
+    @Test func aChosenProjectDoesNotWaitForTheMac() async throws {
+        let d = try Self.directory(Self.sample)
+        var loads = 0
+        func load() async throws -> [ShortcutDirectory.Item] { loads += 1; return d.projects + [.init(id: "p9", name: "New")] }
+        #expect(try await ShortcutDirectory.chosenItems(["p2"], saved: d.projects, load: load).map(\.id) == ["p2"])
+        #expect(loads == 0)
+        #expect(try await ShortcutDirectory.chosenItems(["p9"], saved: d.projects, load: load).map(\.id) == ["p9"])
+        #expect(try await ShortcutDirectory.chosenItems(["p2"], saved: nil, load: load).map(\.id) == ["p2"])
+        #expect(loads == 2)
+    }
+
     @Test func aWorktreeOpensItsNewestChat() throws {
         let d = try Self.directory(Self.sample)
         #expect(d.worktrees == [.init(id: "/wt/login", name: "fix/login", detail: "Fondation")])
@@ -122,6 +155,7 @@ struct ShortcutDirectoryTests {
         #expect(ShortcutFailure.of(status: nil) == .unreachable)
         #expect(ShortcutFailure.of(status: 503) == .unreachable)
         #expect(ShortcutFailure.of(status: 401) == .removed)
+        #expect(ShortcutFailure.of(status: 404) == .chatGone)
     }
 
     @Test func onlyAConfirmedAnswerIsASuccess() {
@@ -133,7 +167,7 @@ struct ShortcutDirectoryTests {
 
     @Test func everyFailureHasItsOwnWords() {
         let all: [ShortcutFailure] = [.unreachable, .signedOut, .notPaired, .removed, .savedForLater, .refused("no."), .requestClosed,
-                                      .answerUnconfirmed, .notConfirmedByOwner, .dictationOff, .emptyMessage, .chatGone, .noProject]
+                                      .answerUnconfirmed, .notConfirmedByOwner, .dictationOff, .dictationBusy, .emptyMessage, .chatGone, .noProject]
         let words = all.map { String(localized: $0.localizedStringResource) }
         #expect(Set(words).count == all.count)
         #expect(words.allSatisfy { !$0.isEmpty && !$0.contains("!") })

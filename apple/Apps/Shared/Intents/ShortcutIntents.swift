@@ -10,17 +10,34 @@ import Foundation
 
 struct OpenChatIntent: OpenIntent {
     static let title: LocalizedStringResource = "Open Chat"
+    #if os(iOS)
+    static let description = IntentDescription("Opens a chat, with dictation on if you want. Nothing is sent.", categoryName: "Chats",
+                                               searchKeywords: ["conversation", "thread", "dictate", "voice", "microphone"])
+    #else
     static let description = IntentDescription("Opens a chat.", categoryName: "Chats", searchKeywords: ["conversation", "thread"])
+    #endif
 
     @Parameter(title: "Chat") var target: ChatEntity
+    #if os(iOS)
+    /// Optional: an OpenIntent may require only its target.
+    @Parameter(title: "Dictate") var dictate: Bool?
 
+    static var parameterSummary: some ParameterSummary { Summary("Open \(\.$target)") { \.$dictate } }
+    #else
     static var parameterSummary: some ParameterSummary { Summary("Open \(\.$target)") }
+    #endif
 
     init() {}
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        #if os(iOS)
+        let speaks = dictate == true && MSGlobalVoice.isAvailable
+        AppShortcutHost.shared.open(.chat(id: target.id, text: nil, dictate: speaks))
+        if dictate == true, !speaks { throw ShortcutFailure.dictationOff }
+        #else
         AppShortcutHost.shared.open(.chat(id: target.id, text: nil, dictate: false))
+        #endif
         return .result()
     }
 }

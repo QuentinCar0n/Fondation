@@ -613,7 +613,7 @@ struct FondationMacRootView: View {
         .task(id: store.baseURL) { await sb.migrateLegacyArchived(store); await store.refreshArchivedThreads() }
         .onReceive(NotificationCenter.default.publisher(for: ProjectsSettingsPage.togglePinNotification)) { n in if let id = n.object as? String { sb.toggleProjectPin(id) } }
         .onReceive(NotificationCenter.default.publisher(for: ScheduledSettingsPage.openThreadNotification)) { n in
-            if let id = n.object as? String { showSettings = false; store.selectedThreadId = id }
+            if let id = n.object as? String { showSettings = false; if let bot = store.bots.first(where: { $0.homeThreadId == id }) { openBot(bot.id) } else { page = nil; store.selectedThreadId = id } }
         }
         .onReceive(NotificationCenter.default.publisher(for: SettingsRootView.openWelcomeNotification)) { _ in
             showSettings = false; showWelcome = true; welcomeGate.settle()
@@ -4010,7 +4010,7 @@ struct FondationMacRootView: View {
         case "thread.regenerateTitle": guard let t else { return false }; regenerateTitles([t.id])
         case "thread.stop": guard let t else { return false }; banners.stopRequestedAt[t.id] = Date(); Task { await store.cancelRun(threadId: t.id) }
         case "rename": guard let t else { return false }; headerRenaming = true; renameText = t.title
-        case "pullRequests": page = .pullRequests
+        case "pullRequests": showSettings = false; page = .pullRequests
         case "issues": page = .issues
         case "welcome": showWelcome = true; welcomeGate.settle()
         case "addProject": showAddProject = true
@@ -4455,7 +4455,7 @@ struct FondationMacRootView: View {
 
     private func startDraft(projectId: String? = nil) {
         if let projectId { draftProjectId = projectId }
-        page = nil
+        page = nil; showSettings = false // a shortcut can ask while Settings is open (#3)
         store.selectedThreadId = nil
         store.currentPage = nil
         store.draftRequested = true
@@ -4533,7 +4533,7 @@ struct FondationMacRootView: View {
         case "back": if page != nil { page = nil } else { goBack() }
         case "forward": goForward()
         case "usage": page = .usage
-        case "pullRequests": page = .pullRequests
+        case "pullRequests": showSettings = false; page = .pullRequests
         case "issues": page = .issues
         case "workflows": page = .workflows
         case "health": page = .health

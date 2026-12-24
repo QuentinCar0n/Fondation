@@ -1,0 +1,201 @@
+id: MEM1
+title: Memory page, add, search, edit, delete, approve, bring back, in light, dark and the largest text (iPhone and Mac)
+persona: P4
+lane: [nightly]
+# Issue #15, docs/specs/2026-12-21-central-memory.md. The page is Settings > Memory. `/learn` makes the
+# replay agent propose each following line as a memory, unasked: it waits in Pending, and the open
+# page shows it by itself (live event memories.updated). Only made-up facts.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - daemon: { put: "/api/memories/config", body: { inject: true, extract: true } }
+  - let: { pid: "shell.projects.find((p) => p.name === 'notes-app').id" }
+  - daemon: { delete: "/api/memories?scope=user" }
+  - daemon: { delete: "/api/memories?scope=project:${pid}" }
+  - daemon: { post: "/api/memories", body: { scope: "user", text: "Answer in short sentences.", pinned: true } }
+  - daemon: { post: "/api/memories", body: { scope: "project:${pid}", subject: "deploy day", text: "Staging deploys on Friday." } }
+  - daemon: { post: "/api/memories", body: { scope: "project:${pid}", subject: "deploy day", text: "Staging deploys on Monday." } }
+  - daemon: { create_thread: { title: "MEM1 learning", project: "notes-app" } }
+
+  # iPhone, light. The page opens on Pending and fills by itself.
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Memory", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "#central-memory-row", timeout_ms: 15000 }
+  - ios: { visible: "Staging deploys on Monday." }
+  - ios: { gone: "Staging deploys on Friday.", timeout_ms: 2000 }
+  - sleep: 800
+  - ios: { screenshot: "MEM1-list-light" }
+  - ios: { dump: "MEM1-list" }
+  - ios: { min_size: "#central-memory-add" }
+  - ios: { tap: { label: "Pending" } }
+  - ios: { visible: "Nothing to review", timeout_ms: 5000 }
+  - daemon: { send: "Notes from the team\n/learn\ntest command: The tests run with make check.\ndeploy day: Staging deploys on Tuesday.\noffice plants: The plants are watered on Sundays." }
+  - ios: { visible: "The tests run with make check.", timeout_ms: 15000 }
+  - ios: { visible: "Replaces: Staging deploys on Monday." }
+  - ios: { count: "#central-memory-approve", equals: 3 }
+  - ios: { min_size: "#central-memory-approve" }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-pending-light" }
+  - ios: { dump: "MEM1-pending" }
+  # The newest is first: the plants go, the two others stay for good.
+  - ios: { tap: "#central-memory-reject" }
+  - ios: { gone: "The plants are watered on Sundays.", timeout_ms: 8000 }
+  - ios: { tap: "#central-memory-approve" }
+  - ios: { gone: "Staging deploys on Tuesday.", timeout_ms: 8000 }
+  - ios: { tap: "#central-memory-approve" }
+  - ios: { visible: "Nothing to review", timeout_ms: 8000 }
+  - daemon: { get: "/api/memories?status=active", as: list }
+  - let: { active: "vars.list.json.memories.map((m) => m.text)" }
+  - check: { daemon: "vars.active.includes('Staging deploys on Tuesday.') && vars.active.includes('The tests run with make check.')", blocking: true }
+  - check: { daemon: "!vars.active.includes('Staging deploys on Monday.')", blocking: true }
+
+  # Add. A password is refused and the text stays in the editor.
+  - ios: { tap: { label: "Memories" } }
+  - ios: { visible: "#central-memory-search", timeout_ms: 5000 }
+  - ios: { tap: "#central-memory-add" }
+  - ios: { visible: "#central-memory-text", timeout_ms: 5000 }
+  - ios: { type: "#central-memory-text", text: "The wifi password is Tulip-Garden-4821" }
+  - ios: { tap: "#central-memory-save" }
+  - ios: { visible: "#central-memory-refusal", timeout_ms: 8000 }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-refusal-light" }
+  - ios: { tap: "Cancel" }
+  - ios: { gone: "#central-memory-text", timeout_ms: 5000 }
+  - ios: { tap: "#central-memory-add" }
+  - ios: { visible: "#central-memory-text", timeout_ms: 5000 }
+  - ios: { type: "#central-memory-text", text: "Design reviews are on Wednesday" }
+  - ios: { tap: "#central-memory-save" }
+  - ios: { gone: "#central-memory-text", timeout_ms: 8000 }
+  - ios: { visible: "Design reviews are on Wednesday" }
+
+  # Search, edit and delete it.
+  - ios: { type: "#central-memory-search", text: "wednes" }
+  - ios: { gone: "Answer in short sentences.", timeout_ms: 5000 }
+  - ios: { count: "#central-memory-row", equals: 1 }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-search-light" }
+  - ios: { tap: "Memory actions" }
+  - ios: { tap: { label: "Edit" } }
+  - ios: { visible: "#central-memory-text", timeout_ms: 5000 }
+  - ios: { type: "#central-memory-text", text: " at ten " }
+  - ios: { screenshot: "MEM1-edit-light" }
+  - ios: { tap: "#central-memory-save" }
+  - ios: { gone: "#central-memory-text", timeout_ms: 8000 }
+  - daemon: { get: "/api/memories?status=active", as: list }
+  - let: { edited: "vars.list.json.memories.filter((m) => m.text.includes('at ten')).length" }
+  - check: { daemon: "vars.edited === 1", blocking: true }
+  - ios: { tap: "Memory actions" }
+  - ios: { tap: { label: "Delete" } }
+  - ios: { visible: "#central-memory-delete-confirm", timeout_ms: 5000 }
+  - sleep: 400
+  - ios: { screenshot: "MEM1-delete-light" }
+  - ios: { tap: "#central-memory-delete-confirm" }
+  - ios: { visible: "No memory matches this search.", timeout_ms: 8000 }
+  - ios: { tap: "Clear search" }
+  - ios: { visible: "Answer in short sentences.", timeout_ms: 5000 }
+
+  # Two past memories, Friday and Monday: Friday comes back in the place of Tuesday.
+  - ios: { swipe: "up" }
+  - ios: { tap: "#central-memory-past", timeout_ms: 5000 }
+  - ios: { visible: "Replaced by: Staging deploys on Tuesday.", timeout_ms: 5000 }
+  - ios: { count: "#central-memory-restore", equals: 2 }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-past-light" }
+  - ios: { tap: { id: "central-memory-restore", index: 1 } }
+  - ios: { visible: "Replaced by: Staging deploys on Friday.", timeout_ms: 8000 }
+  - ios: { tap: "Close" }
+  - ios: { gone: "Past memories", timeout_ms: 5000 }
+
+  # Dark, then the largest text: nothing is cut, the buttons stay on screen.
+  - daemon: { send: "One more\n/learn\nrelease notes: Release notes are written before the build, never after it." }
+  - simulator: { appearance: "dark" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Memory", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Pending 1", timeout_ms: 15000 }
+  - sleep: 800
+  - ios: { screenshot: "MEM1-list-dark" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - sleep: 1200
+  - ios: { screenshot: "MEM1-list-dark-largest" }
+  - ios: { tap: { label: "Pending 1" } }
+  - ios: { visible: "#central-memory-approve", timeout_ms: 5000 }
+  - ios: { min_size: "#central-memory-approve" }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-pending-dark-largest" }
+  - ios: { dump: "MEM1-pending-largest" }
+  - simulator: { appearance: "light" }
+  - sleep: 800
+  - ios: { screenshot: "MEM1-pending-light-largest" }
+  - simulator: { content_size: "large" }
+
+  # The Mac, light: the same page, the memory that waits is approved here.
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "memory" } }
+  - mac: { visible: "=central-memory-row", timeout_ms: 20000 }
+  - mac: { visible: "Staging deploys on Friday." }
+  - sleep: 1500
+  - mac: { screenshot: "MEM1-list-light" }
+  - mac: { dump: "MEM1-list" }
+  - mac: { press: "Pending 1" }
+  - mac: { visible: "Release notes are written before the build", timeout_ms: 5000 }
+  - sleep: 600
+  - mac: { screenshot: "MEM1-pending-light" }
+  - mac: { press: "=central-memory-approve" }
+  - mac: { visible: "Nothing to review", timeout_ms: 8000 }
+  # The page is open: what an agent proposes now appears without a reload.
+  - daemon: { send: "Another one\n/learn\nmeeting room: The team meets in the blue room." }
+  - mac: { visible: "The team meets in the blue room.", timeout_ms: 15000 }
+  - mac: { press: "=central-memory-reject" }
+  - mac: { visible: "Nothing to review", timeout_ms: 8000 }
+  - mac: { press: "AXButton|Memories" }
+  - mac: { press: "=central-memory-add" }
+  - mac: { visible: "=central-memory-text", timeout_ms: 5000 }
+  - mac: { type: "=central-memory-text", text: "Icons come from the shared set" }
+  - sleep: 400
+  - mac: { screenshot: "MEM1-add-light" }
+  - mac: { press: "=central-memory-save" }
+  - mac: { gone: "=central-memory-text", timeout_ms: 8000 }
+  - mac: { visible: "Icons come from the shared set", timeout_ms: 5000 }
+  - mac: { type: "=central-memory-search", text: "icons" }
+  - mac: { gone: "Answer in short sentences.", timeout_ms: 5000 }
+  - mac: { count: "=central-memory-row", equals: 1 }
+  - mac: { press: "Memory actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|Edit" }
+  - mac: { visible: "=central-memory-text", timeout_ms: 5000 }
+  - mac: { type: "=central-memory-text", text: " always " }
+  - mac: { press: "=central-memory-save" }
+  - mac: { gone: "=central-memory-text", timeout_ms: 8000 }
+  - daemon: { get: "/api/memories?status=active", as: list }
+  - let: { edited: "vars.list.json.memories.filter((m) => m.text.includes('always')).length" }
+  - check: { daemon: "vars.edited === 1", blocking: true }
+  - mac: { press: "Memory actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|Delete" }
+  - mac: { visible: "=central-memory-delete-confirm", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-delete-confirm" }
+  - mac: { visible: "No memory matches this search.", timeout_ms: 8000 }
+  - mac: { press: "Clear search" }
+  - mac: { visible: "Answer in short sentences.", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-past" }
+  - mac: { visible: "Replaced by: Staging deploys on Friday.", timeout_ms: 5000 }
+  - sleep: 600
+  - mac: { screenshot: "MEM1-past-light" }
+  - mac: { press: "AXButton|Close" }
+  # Dark, with the largest text of the Mac app.
+  - daemon: { send: "Last one\n/learn\ncode review: Every change is read by a second person before it ships." }
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "memory", E2E_TEXT_SIZE: "20" } }
+  - mac: { visible: "Pending 1", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { screenshot: "MEM1-list-dark-largest" }
+  - mac: { press: "Pending 1" }
+  - mac: { visible: "=central-memory-approve", timeout_ms: 5000 }
+  - sleep: 600
+  - mac: { screenshot: "MEM1-pending-dark-largest" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "memory" } }
+  - mac: { visible: "=central-memory-row", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { screenshot: "MEM1-list-dark" }
+teardown:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "system" } }
+  - daemon: { delete: "/api/memories?scope=user" }
+  - daemon: { delete: "/api/memories?scope=project:${pid}" }

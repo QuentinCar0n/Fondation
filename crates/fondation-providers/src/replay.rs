@@ -513,14 +513,9 @@ impl ProviderAdapter for ReplayAdapter {
             }))
             .await;
 
-        // `/coordinate` (#12): a coordinator chat starts one sub-agent per following line
-        // through its `fondation-agents` MCP server, then ends its turn (replay_coordinate.rs).
-        if lower.contains("/coordinate") {
-            let tasks = coordinate::tasks(&req.text);
-            let text = match coordinate::start_all(&req.session_mcp.servers, &tasks).await {
-                Ok(ids) => format!("Started {} sub-agents: {}.", ids.len(), tasks.join("; ")),
-                Err(e) => format!("Could not start sub-agents: {e}"),
-            };
+        // `/coordinate` (#12) and `/learn` (#15): the agent calls the tools of its session once per
+        // following line, then ends its turn (replay_coordinate.rs).
+        if let Some(text) = coordinate::answer(&req.session_mcp.servers, &req.text).await {
             let _ = tx
                 .send(ProviderEvent::ItemUpserted(TurnItem {
                     id: format!("itm_{}", uuid::Uuid::now_v7().simple()),

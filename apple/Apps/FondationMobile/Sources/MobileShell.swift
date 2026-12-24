@@ -90,7 +90,9 @@ struct MobileShellView: View {
     @State private var triggers = ComposerTriggerController()
     @State private var dictation = MobileDictation.shared
     /// Brouillon de ce composer pour la dictée globale (MobileSettingsGlobalVoice.swift).
-    private var voiceKey: String { embeddedThreadId ?? store.selectedThreadId ?? "draft:\(embeddedProjectId ?? "")" }
+    private var voiceKey: String { MobileVoiceKey.key(embeddedThreadId: embeddedThreadId, openThreadId: openThreadId, projectId: embeddedProjectId) }
+    /// This composer owns the take in progress: only it shows the recording bar (issue #10).
+    private var ownsTake: Bool { MobileVoiceKey.showsBar(key: voiceKey, owner: MSGlobalVoice.shared.ownerKey, recording: dictation.recording) }
     /// Account of the open thread, shown when its provider has more than one account and the
     /// thread is not on the default one (the main account or the project's default instance), or
     /// when its account was deleted. On the default account the header stays title and project.
@@ -103,7 +105,7 @@ struct MobileShellView: View {
         return account?.label ?? ProviderAccountLookup.label(instanceId: id, providers: store.providers)
     }
 
-    private var voiceLabel: String { store.selectedThread?.title ?? "New chat" }
+    private var voiceLabel: String { openThread?.title ?? "New chat" }
     @State private var showModelPicker = false
     /// iPhone new chat: the branch sheet, opened from the + menu (the context row left the bar).
     @State private var showDraftBranches = false
@@ -1245,10 +1247,10 @@ struct MobileShellView: View {
             // Rangée d'accessoires : contrôles de 44 pt à 4 pt du bord (rayon 22 dans un coin de 26 : concentrique).
             // iPhone pendant la dictée (style app Claude) : [X] [forme d'onde] [stop] [envoyer].
             // A risky mode (Full access) stays visible as one quiet line, the chip itself left the row.
-            if !dictation.recording && isPad { MobilePermissionNote(permission: $permission) }
+            if !ownsTake && isPad { MobilePermissionNote(permission: $permission) }
             composerAccessoryRow
         }
-        .animation(MobileMotion.snappy, value: dictation.recording)
+        .animation(MobileMotion.snappy, value: ownsTake)
         .animation(MobileMotion.snappy, value: openThread?.runState.isPausedLimit)
         .mobileComposerGlass(RoundedRectangle(cornerRadius: isPad ? 20 : 26, style: .continuous),
                              fallback: FStyle.newComposerBg(scheme), border: FStyle.newComposerBorder(scheme))
@@ -1257,7 +1259,7 @@ struct MobileShellView: View {
 
     @ViewBuilder
     private var composerAccessoryRow: some View {
-        if !isPad && dictation.recording {
+        if !isPad && ownsTake {
             dictationRow
                 .padding(.horizontal, 4)
                 .padding(.bottom, 4)
@@ -1297,7 +1299,7 @@ struct MobileShellView: View {
                 MobileComposerSendControl(
                     store: store, canSend: canSend, followUp: MobileFollowUp(rawValue: store.followUpSetting) ?? .auto,
                     blockedReason: sendBlockedReason, // [threads-B1]
-                    draftEmpty: promptText.isEmpty && pendingAttachments.isEmpty && uploads.items.isEmpty && !dictation.recording,
+                    draftEmpty: promptText.isEmpty && pendingAttachments.isEmpty && uploads.items.isEmpty && !ownsTake,
                     onSend: { submit($0) }, sendButton: AnyView(sendButton(size: 36)))
             }
             .padding(.horizontal, isPad ? 8 : 4)
@@ -1405,7 +1407,7 @@ struct MobileShellView: View {
         // text. Stop, wait for the take to end (the slowest engine gives up after 20 s) and for its text to
         // reach the field, then send that. Sending at once, or after a fixed 3 s, sent a field the final
         // text then rewrote, or an empty one: the message was lost (issue #16).
-        if dictation.recording || dictation.session.phase == .finishing {
+        if MSGlobalVoice.shared.ownerKey == voiceKey, dictation.recording || dictation.session.phase == .finishing {
             dictation.stop()
             Task {
                 for _ in 0..<250 where dictation.recording || dictation.preparing {

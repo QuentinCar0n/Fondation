@@ -40,7 +40,6 @@ struct PadRoot: View {
             .mobileTurnHaptics(store)
             .mobileColorScheme()
             .environment(nav)
-            .overlay { MSGlobalVoicePill() } // [ios-settings] dictée globale
             .onChange(of: hiddenTabsRaw) { _, raw in nav.applyHiddenTabs(raw) }
             .task(id: store.isConnected) {
                 guard store.isConnected else { return }

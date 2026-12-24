@@ -263,7 +263,6 @@ struct MobileNativeRoot: View {
         // Barre système masquée (sur chaque onglet) : iPhone, barre d'onglets de l'accueil (MobileHomeTabBar) ;
         // iPad, MobileTabDock (onglets + pastille "New chat").
         .modifier(MobileStandardTabBar(enabled: phone)) // iPhone : barre Liquid Glass standard, réduite au défilement
-        .overlay { MSGlobalVoicePill() } // [ios-settings] global dictation
         .overlay(alignment: .bottom) {
             if phone {
                 EmptyView() // barre système Liquid Glass (onglets ci-dessus)

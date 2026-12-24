@@ -5,9 +5,9 @@ import FondationKit
 // Contrôle global de dictée :
 // - La dictée (MobileDictation.shared, framework Speech) survit à la sortie de l'écran du brouillon. Le texte
 //   reconnu va au brouillon d'origine (`pending`, repris quand l'écran revient).
-// - Pastille de bord d'écran tant que le brouillon dicté n'est pas visible : niveau (appui = retour au brouillon,
-//   libellé = titre du brouillon) et « Stop voice input », roue pendant la préparation, ou en cas d'erreur
-//   « Dismiss voice input error », libellé d'erreur et « Retry dictation » (ou « Open microphone settings »).
+// - No floating control, ever (owner decision, issue #10). The recording bar shows in the composer that owns
+//   the take. Anywhere else the take stops from the mic of any other composer, or from the Live Activity
+//   (Dynamic Island, Lock Screen, Notification Center).
 // - Bouton « Voice » (engrenage) à la place du micro quand la dictée n'est pas disponible après une erreur :
 //   ouvre Settings > Voice.
 
@@ -18,24 +18,11 @@ final class MSGlobalVoice {
     /// Brouillon qui reçoit la dictée en cours : id de thread ou `draft:<projet>`.
     var ownerKey: String?
     var label: String?
-    /// Composers on screen, counted by draft key: a screen rebuilt with the same key (the home after a
-    /// chat, a push and pop) shows its new copy before the old one leaves. A set lost the key then, and
-    /// the edge pill showed on top of the composer's own recording bar (issue #10).
-    var visibleOwners: [String: Int] = [:]
     var pending: [String: String] = [:]
     /// Texte partiel de la dictée en cours, par brouillon (affiché dans le champ, remplacé par le final).
     var live: [String: String] = [:]
     /// Change à chaque texte partiel ou final : un seul `onChange` dans le brouillon applique les deux dans l'ordre.
     var revision = 0
-
-    init() {
-        #if DEBUG
-        // Preuve de la pastille d'erreur sans micro réel : propriétaire et titre du brouillon injectés.
-        let env = ProcessInfo.processInfo.environment
-        ownerKey = env["FONDATION_VOICE_OWNER"] ?? UserDefaults.standard.string(forKey: "FONDATION_VOICE_OWNER")
-        label = env["FONDATION_VOICE_LABEL"] ?? UserDefaults.standard.string(forKey: "FONDATION_VOICE_LABEL")
-        #endif
-    }
 
     /// Démarre (ou arrête) la dictée pour le brouillon `key`.
     func toggle(key: String, label: String) {
@@ -106,18 +93,6 @@ final class MSGlobalVoice {
         pending.removeValue(forKey: key)
     }
 
-    func retry() {
-        let d = MobileDictation.shared
-        d.dismissError()
-        d.start(onText: { [weak self] text in self?.deliver(text) }, onPartial: { [weak self] in self?.setLive($0) })
-    }
-
-    var showsPill: Bool {
-        let d = MobileDictation.shared
-        guard let ownerKey, d.recording || d.preparing || d.error != nil else { return false }
-        return (visibleOwners[ownerKey] ?? 0) == 0
-    }
-
     /// Dictée activée dans Settings > Voice et reconnaissance Speech disponible.
     static var isAvailable: Bool {
         let key = "fondation.mobile.dictation"
@@ -126,7 +101,7 @@ final class MSGlobalVoice {
     }
 }
 
-/// Ajoute le texte dicté au brouillon visible et marque le brouillon comme affiché. Pendant l'écoute,
+/// Ajoute le texte dicté au brouillon visible. Pendant l'écoute,
 /// le texte partiel s'affiche dans le champ après le texte déjà tapé, puis le texte final le remplace.
 struct MSGlobalVoiceOwner: ViewModifier {
     let key: String
@@ -137,14 +112,8 @@ struct MSGlobalVoiceOwner: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onAppear {
-                voice.visibleOwners[key, default: 0] += 1
-                apply()
-            }
-            .onDisappear {
-                voice.visibleOwners[key] = max(0, (voice.visibleOwners[key] ?? 1) - 1)
-                if let base { text = base; self.base = nil }
-            }
+            .onAppear { apply() }
+            .onDisappear { if let base { text = base; self.base = nil } }
             .onChange(of: voice.revision) { _, _ in apply() }
             .onChange(of: voice.pending[key]) { _, v in if v != nil { apply() } }
             .onChange(of: text) { old, new in
@@ -183,97 +152,5 @@ struct MSVoiceSettingsButton: View {
             NavigationStack { MobileSettingsVoice(store: store) }
                 .onDisappear { MobileDictation.shared.dismissError() }
         }
-    }
-}
-
-/// Pastille de bord d'écran (EdgeDictationPill).
-struct MSGlobalVoicePill: View {
-    @State private var voice = MSGlobalVoice.shared
-    @State private var dictation = MobileDictation.shared
-    @State private var pulse = false
-    /// Début de l'enregistrement en cours.
-    @State private var recordingSince: Date?
-
-    private func status(at now: Date) -> String {
-        if dictation.recording, let start = recordingSince {
-            let s = max(0, Int(now.timeIntervalSince(start)))
-            return "Recording \(s / 60):\(String(format: "%02d", s % 60))"
-        }
-        if dictation.preparing { return recordingSince != nil ? "Transcribing" : "Preparing" }
-        return "Recording 0:00"
-    }
-
-    var body: some View {
-        if voice.showsPill {
-            let label = voice.label ?? "Draft"
-            HStack(spacing: 4) {
-                if let err = dictation.error, err == .noSpeech {
-                    Text(err.shortLabel).textFont(12).foregroundStyle(MStyle.danger).padding(.horizontal, 10)
-                    Button { dictation.dismissError() } label: { Image(systemName: "xmark").glyphFont(13).foregroundStyle(MStyle.muted).frame(width: 30, height: 30) }
-                        .buttonStyle(.plain).accessibilityLabel("Dismiss voice input error")
-                } else {
-                    Button { if dictation.error != nil { dictation.dismissError() } else { dictation.cancel() } } label: {
-                        Image(systemName: "xmark").glyphFont(13).foregroundStyle(MStyle.muted).frame(width: 30, height: 30)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(dictation.error != nil ? "Dismiss voice input error" : "Cancel dictation")
-                    if let err = dictation.error {
-                        Button { openDraft() } label: {
-                            Text(err.shortLabel).textFont(12).foregroundStyle(MStyle.danger).lineLimit(1)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain).accessibilityLabel(err.shortLabel)
-                        let settings = err == .microphoneBlocked
-                        if MSGlobalVoice.isAvailable || settings {
-                            Button {
-                                if settings {
-                                    dictation.cancel()
-                                    if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
-                                } else { voice.retry() }
-                            } label: { Image(systemName: "mic").glyphFont(16).foregroundStyle(MStyle.primary).frame(width: 30, height: 30) }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(settings ? "Open microphone settings" : "Retry dictation")
-                        }
-                    } else {
-                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                            let st = status(at: ctx.date)
-                            Button { openDraft() } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "waveform").glyphFont(15).foregroundStyle(MStyle.primary)
-                                        .symbolEffect(.variableColor.iterative, isActive: dictation.recording)
-                                    Text(st).textFont(12).monospacedDigit().foregroundStyle(MStyle.muted).lineLimit(1)
-                                }
-                                .padding(.horizontal, 8).frame(minHeight: 30)
-                            }
-                            .buttonStyle(.plain).accessibilityLabel("\(st), dictating into \(label)")
-                        }
-                        if dictation.recording {
-                            Button { dictation.stop() } label: { Image(systemName: "stop.fill").glyphFont(14).foregroundStyle(MStyle.primary).frame(width: 30, height: 30) }
-                                .buttonStyle(.plain).accessibilityLabel("Stop voice input")
-                        } else {
-                            ProgressView().controlSize(.small).frame(width: 30, height: 30).accessibilityLabel("Preparing voice input")
-                        }
-                    }
-                }
-            }
-            .padding(.leading, 4).padding(.trailing, 6).frame(minHeight: 36)
-            .onChange(of: dictation.recording, initial: true) { _, rec in
-                if rec { recordingSince = .now } else if !dictation.preparing { recordingSince = nil }
-            }
-            .onChange(of: dictation.preparing) { _, busy in if !busy && !dictation.recording { recordingSince = nil } }
-            .frame(maxWidth: dictation.error != nil ? 280 : nil)
-            .background(MStyle.card, in: UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18))
-            .overlay(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18).stroke(MStyle.border, lineWidth: 1))
-            .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            .padding(.bottom, 64 + 12)
-            .transition(.opacity)
-            .accessibilityElement(children: .contain)
-        }
-    }
-
-    private func openDraft() {
-        guard let key = voice.ownerKey, !key.hasPrefix("draft:") else { return }
-        NotificationCenter.default.post(name: .mobileOpenThreadFromIssue, object: key)
     }
 }

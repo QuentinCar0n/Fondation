@@ -263,7 +263,7 @@ public sealed class CookieImport(AppModel app, BrowserProfiles profiles, CookieS
             if (cookies.Count == 0) { Go(Step.Done, Texts.Cookies_None); return; }
             var count = await Task.Run(() => profiles.Keep(name, cookies));
             if (Into is null) profiles.Add(name);
-            var said = (count == 1 ? Texts.Cookies_ImportedOne : Texts.Cookies_Imported).Fill(("n", count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
+            var said = count == 1 ? Texts.Cookies_ImportedOne : Texts.Cookies_Imported.Fill(("n", count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)));
             Go(Step.Done, said);
             app.Toasts.Show(ToastKind.Success, said, name);
         }

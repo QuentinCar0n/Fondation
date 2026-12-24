@@ -44,12 +44,20 @@ public sealed class AppDriver : IDisposable
     public static void StartFresh()
     {
         if (!Environment.UserName.StartsWith("fdui-", StringComparison.Ordinal)) throw new InvalidOperationException("these tests run through scripts/windows/ui-test.ps1");
-        foreach (var name in new[] { "Fondation", "fondationd-launcher", "fondationd" }) foreach (var p in Process.GetProcessesByName(name)) { p.Kill(); p.WaitForExit(5000); }
+        foreach (var p in Ours("Fondation", "fondationd-launcher", "fondationd")) { p.Kill(); p.WaitForExit(5000); }
         Until("the data of the test before gone", () =>
         {
             try { if (Directory.Exists(Home)) Directory.Delete(Home, true); return true; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
         }, 20);
+    }
+
+    /// <summary>The processes of these names in the session of this test: another one of the machine may run its own.</summary>
+    public static List<Process> Ours(params string[] names)
+    {
+        using var self = Process.GetCurrentProcess();
+        var session = self.SessionId;
+        return [.. names.SelectMany(Process.GetProcessesByName).Where(p => p.SessionId == session)];
     }
 
     public AppDriver(string arguments = "")
@@ -290,7 +298,8 @@ public sealed class AppDriver : IDisposable
     {
         Mouse.Position = new System.Drawing.Point(0, 0);
         Thread.Sleep(900);
-        using var image = Capture.Element(window);
+        // UI Automation says now and then that it could not answer.
+        using var image = Until("a picture of the window", () => Capture.Element(window), 10);
         Assert.True(image.Bitmap.Width > 300, "the window has no size");
         image.ToFile(Path.Combine(Shots, name + ".png"));
     }

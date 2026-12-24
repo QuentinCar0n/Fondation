@@ -38,7 +38,7 @@ public sealed class DevicesUiTest(ITestOutputHelper output)
     }
 
     /// <summary>The settings of the browser and the devices, at the devices.</summary>
-    private static void Settings(AppDriver app) { app.OpenSettings("browser-and-devices"); app.Reach("fd.settings.devices.check"); }
+    private static void Settings(AppDriver app) { app.OpenSettings("browser-and-devices"); app.Reach("fd.settings.devices.check"); app.ScrollTo("fd.settings.page", 75); }
 
     [UiFact]
     public async Task This_PC_says_that_it_has_no_devices()
@@ -84,7 +84,7 @@ public sealed class DevicesUiTest(ITestOutputHelper output)
                 at.Click("fd.panel.launcher.mdevice");
                 at.Find("fd.device");
                 // The assistant, the first time.
-                if (AppDriver.Until("the panel", () => at.Window.FindFirstDescendant("fd.device.setup.continue") ?? at.Window.FindFirstDescendant("fd.panel.device.list"), 30).AutomationId == "fd.device.setup.continue")
+                if (AppDriver.Until("the panel", () => at.Window.FindFirstDescendant("fd.device.setup.continue") ?? at.Window.FindFirstDescendant("fd.panel.device.start"), 30).AutomationId == "fd.device.setup.continue")
                 {
                     Both(at, "device-setup");
                     for (var i = 0; i < 2; i++)
@@ -96,7 +96,7 @@ public sealed class DevicesUiTest(ITestOutputHelper output)
                     AppDriver.Shot("device-setup-agents", at.Window);
                     at.Click("fd.device.setup.done");
                 }
-                at.Find("fd.panel.device.list");
+                at.Find("fd.panel.device.start");
                 at.Find("fd.device.wall");
                 Thread.Sleep(1500);
                 Both(at, "device-list");

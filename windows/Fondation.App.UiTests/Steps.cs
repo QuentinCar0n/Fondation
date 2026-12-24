@@ -1,4 +1,4 @@
-using System.Diagnostics;
+
 using FlaUI.Core.AutomationElements;
 using Xunit.Abstractions;
 
@@ -13,14 +13,15 @@ internal static class Steps
         try { run(); }
         catch
         {
+            var log = Path.Combine(AppDriver.Home, "app", "app.log");
+            if (File.Exists(log)) File.Copy(log, Path.Combine(Environment.GetEnvironmentVariable("FONDATION_UI_SHOTS") ?? Path.GetTempPath(), $"app-failure-{DateTime.Now:HHmmss}.log.png"), true);
+            if (app.HasExited) throw;
             AppDriver.Shot("failure-" + DateTime.Now.ToString("HHmmss"), app.Window);
             foreach (var e in app.Window.FindAllDescendants())
             {
                 try { if (e.Properties.AutomationId.ValueOrDefault is { Length: > 0 } id) output.WriteLine($"  {id} | {e.Properties.Name.ValueOrDefault?.ReplaceLineEndings(" ")} | {e.Properties.ItemStatus.ValueOrDefault} | off={e.Properties.IsOffscreen.ValueOrDefault}"); }
                 catch (System.Runtime.InteropServices.COMException) { }
             }
-            var log = Path.Combine(AppDriver.Home, "app", "app.log");
-            if (File.Exists(log)) File.Copy(log, Path.Combine(Environment.GetEnvironmentVariable("FONDATION_UI_SHOTS") ?? Path.GetTempPath(), "app.log.png"), true);
             throw;
         }
     }
@@ -46,7 +47,7 @@ internal static class Steps
     public static void EndDaemon(AppDriver app)
     {
         app.Quit();
-        AppDriver.Until("the end of the daemon", () => Process.GetProcessesByName("fondationd").Length + Process.GetProcessesByName("fondationd-launcher").Length == 0, 20);
+        AppDriver.Until("the end of the daemon", () => AppDriver.Ours("fondationd", "fondationd-launcher").Count == 0, 20);
         app.Dispose();
     }
 

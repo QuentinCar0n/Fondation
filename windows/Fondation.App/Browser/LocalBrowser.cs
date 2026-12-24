@@ -98,10 +98,12 @@ internal sealed partial class LocalBrowser : GroupView
         page.Command += c => model.Run(c);
         page.Keyboard += _ => Take();
         KeyDown += (_, e) => { if (e.Key == VirtualKey.Escape && ChatViews.RowSurface.Down(VirtualKey.Shift)) { page.TakeKeyboard(false); e.Handled = true; } };
+        void Covered(string _) => FrameworkElementAutomationPeer.FromElement(this)?.InvalidatePeer();
         this.While(() =>
         {
             model.Changed += Show;
             model.AddressAsked += FocusAddress;
+            services.Shell.Overlays.Changed += Covered;
             var c = services.Commands;
             commands = [c.Flag("previewFocus", HasFocus)];
             model.Attach(page);
@@ -111,11 +113,24 @@ internal sealed partial class LocalBrowser : GroupView
         {
             model.Changed -= Show;
             model.AddressAsked -= FocusAddress;
+            services.Shell.Overlays.Changed -= Covered;
             foreach (var c in commands) c.Dispose();
             model.Detach(page);
             page.Close();
         });
         Show();
+    }
+
+    /// <summary>
+    /// A screen reader that has read the page finds nothing after it: the tree of the page does not lead back to the app.
+    /// So the page comes last here, and is left out while a sheet lies over the window.
+    /// </summary>
+    protected override IList<AutomationPeer> Arrange(IList<AutomationPeer> held)
+    {
+        if (page.WebPeer is not { } web || !held.Contains(web)) return held;
+        List<AutomationPeer> rest = [.. held.Where(p => p != web)];
+        if (services.Shell.Overlays.Top is null) rest.Add(web);
+        return rest;
     }
 
     private bool HasFocus()
@@ -247,7 +262,7 @@ internal sealed partial class LocalBrowser : GroupView
             .Colors(null, "Fg06").Named($"{Texts.Browser_Size}, {model.Device.preset}", "fd.browser.preset");
         preset.Does(() => Activity.ShowMenu(preset, [.. Rust.BrowserPresets().Select(p => new ActivityMenuItem(p.name, p.label) { Checked = p.name == model.Device.preset, Run = () => model.ChoosePreset(p.name) })]));
         var locked = model.Device.lockAspect;
-        var turn = Bar(AppIcon.Refresh, Texts.Browser_Rotate, () => Change(new BrowserDeviceChange.Rotate()), "rotate");
+        var turn = Bar(AppIcon.Turn, Texts.Browser_Rotate, () => Change(new BrowserDeviceChange.Rotate()), "rotate");
         Enable(turn, v.canRotate);
         deviceBar.BorderBrush = Tokens.Brush("Border", 0.7);
         deviceBar.BorderThickness = new Thickness(0, 0, 0, 1);
@@ -260,7 +275,7 @@ internal sealed partial class LocalBrowser : GroupView
     /// <summary>The bottom left corner, dragged: to the left it widens, down it lengthens. The arrows do the same.</summary>
     private FrameworkElement Handle()
     {
-        var grip = new ResizeCorner { Width = 18, Height = 18, CornerRadius = new CornerRadius(5), Padding = new Thickness(0), Content = Kit.Icon(AppIcon.Maximize, 11, "TextMuted"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4) };
+        var grip = new SoftButton { Width = 18, Height = 18, CornerRadius = new CornerRadius(5), Padding = new Thickness(0), Content = Kit.Icon(AppIcon.Maximize, 11, "TextMuted") };
         grip.Background = Glass.Brush();
         ViewSize? from = null;
         Windows.Foundation.Point at = default;
@@ -278,12 +293,18 @@ internal sealed partial class LocalBrowser : GroupView
             from = null;
             e.Handled = true;
         };
-        return grip.Tip(Texts.Browser_Resize).Named(Texts.Browser_Resize, "fd.browser.resize");
+        return new ResizeCorner(grip.Tip(Texts.Browser_Resize).Named(Texts.Browser_Resize, "fd.browser.resize"));
     }
 
-    private sealed partial class ResizeCorner : SoftButton
+    /// <summary>Around the button: a class made from it cannot take its style.</summary>
+    private sealed partial class ResizeCorner : Grid
     {
-        public ResizeCorner() => ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeNortheastSouthwest);
+        public ResizeCorner(SoftButton grip)
+        {
+            (HorizontalAlignment, VerticalAlignment, Margin) = (HorizontalAlignment.Left, VerticalAlignment.Bottom, new Thickness(4));
+            ProtectedCursor = InputSystemCursor.Create(InputSystemCursorShape.SizeNortheastSouthwest);
+            Children.Add(grip);
+        }
     }
 
     // The drawing

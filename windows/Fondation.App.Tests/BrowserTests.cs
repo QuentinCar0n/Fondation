@@ -179,7 +179,7 @@ public sealed class BrowserTests : IDisposable
 
     // The machine's browser
 
-    private const string Tabs = """[{"tabId":"a","url":"http://localhost:3000/","title":"Shop","headless":true,"threadId":"t1"}]""";
+    private const string Tabs = """[{"tab_id":"a","url":"http://localhost:3000/","title":"Shop","headless":true,"thread_id":"t1"}]""";
 
     [Fact]
     public async Task A_page_that_an_agent_opens_shows_in_the_panel_and_closes()

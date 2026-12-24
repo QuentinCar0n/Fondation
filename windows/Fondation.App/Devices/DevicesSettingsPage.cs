@@ -30,7 +30,7 @@ public sealed partial class DevicesSettingsPage : UserControl
         devices = services.Devices!;
         IsTabStop = false;
         var rows = new Rows(services);
-        Content = Kit.Column(0, rows.ScopeBar("devices"), devices.Available ? null : Kit.Text(Texts.Device_Unavailable, 13, "CautionText", wrap: true).Pad(12, 0, 12, 16).Id("fd.settings.devices.unavailable"), tools, sources, new DeviceHostsSection(services));
+        Content = Kit.Column(0, rows.ScopeBar("devices"), devices.Available ? null : Kit.Text(Texts.Device_Unavailable, 13, "SettingsMuted", wrap: true).Pad(12, 0, 12, 16).Id("fd.settings.devices.unavailable"), tools, sources, new DeviceHostsSection(services));
         rows.OnPref(sources, k => k == DeviceSync.SourcesPref, Sources);
         this.While(() => { devices.Changed += Sources; if (devices.Available) _ = devices.Panel?.Refresh(); _ = CheckAsync(); }, () => devices.Changed -= Sources);
         Tools(rows);
@@ -122,7 +122,8 @@ public sealed partial class DevicesSettingsPage : UserControl
         public ToolInfo(string tool, (bool? Found, string Version) t)
         {
             IsTabStop = false;
-            var name = (t.Found switch { null => Texts.DeviceSet_InfoChecking, false => Texts.DeviceSet_InfoNone, _ => t.Version.Length == 0 ? Texts.DeviceSet_InfoUnknown : Texts.DeviceSet_InfoVersion }).Fill(("tool", tool), ("version", t.Version));
+            var name = t.Found == true && t.Version.Length > 0 ? Texts.DeviceSet_InfoVersion.Fill(("tool", tool), ("version", t.Version))
+                : (t.Found switch { null => Texts.DeviceSet_InfoChecking, false => Texts.DeviceSet_InfoNone, _ => Texts.DeviceSet_InfoUnknown }).Fill(("tool", tool));
             var on = t.Found == true;
             Content = SoftButton.OfIcon(AppIcon.Info, name, null, 18, 13, "SettingsMuted").With(b => b.Flyout = new Flyout
             {

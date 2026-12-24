@@ -54,6 +54,7 @@ internal sealed partial class DeviceOpenPage : GroupView
             sheet.HorizontalAlignment = HorizontalAlignment.Right;
             sheet.Width = Math.Min(288, Math.Max(200, room.ActualWidth));
         }
+        sheet.Shown(false);
         room.SizeChanged += (_, _) => Fit();
         Content = Kit.Stack(0, ("Auto", live.Count > 1 ? Jump(device, live) : null), ("*", room));
         this.Named(device.name, "fd.device.open");
@@ -108,9 +109,9 @@ internal sealed partial class DeviceOpenPage : GroupView
             new("float", Texts.Device_Float) { Icon = AppIcon.Layers, Run = () => { devices.Panel?.FloatDevice(open.Device.id); } }, new("close", Texts.Device_ClosePanel) { Icon = AppIcon.Close, Run = ClosePanel },
             new("off", Texts.Device_PowerOff) { Icon = AppIcon.StopCircle, Destructive = true, SeparatorBefore = true, Run = () => _ = devices.Panel?.StopDevices([open.Device.id]) },
         ], true), "more");
-        rail.Child = Kit.Column(4, Button(AppIcon.CheckList, Texts.Device_All, () => devices.Panel?.OpenDevice(null), "back"), Line(),
-            Button(AppIcon.Map, Texts.Device_Home, () => Key("home"), "home", open.CanTouch, Texts.Device_HomeOff), Button(AppIcon.Reset, Texts.Device_Rotate, () => _ = open.RotateAsync(), "rotate", open.CanTouch, Texts.Device_RotateOff), Line(),
-            Button(dark ? AppIcon.Sunrise : AppIcon.Contrast, dark ? Texts.Device_Light : Texts.Device_Dark, () => Act(new DeviceAction.SetAppearance(dark ? "light" : "dark")), "appearance", d?.appearance is not null), size,
+        rail.Child = Kit.Column(4, Button(AppIcon.Tiles, Texts.Device_All, () => devices.Panel?.OpenDevice(null), "back"), Line(),
+            Button(AppIcon.Home, Texts.Device_Home, () => Key("home"), "home", open.CanTouch, Texts.Device_HomeOff), Button(AppIcon.Turn, Texts.Device_Rotate, () => _ = open.RotateAsync(), "rotate", open.CanTouch, Texts.Device_RotateOff), Line(),
+            Button(dark ? AppIcon.Sun : AppIcon.Contrast, dark ? Texts.Device_Light : Texts.Device_Dark, () => Act(new DeviceAction.SetAppearance(dark ? "light" : "dark")), "appearance", d?.appearance is not null), size,
             Button(AppIcon.Wrench, Texts.Device_Tools, () => Tools(!toolsOpen), "tools", pressed: toolsOpen),
             Button(AppIcon.Camera, open.Capturing ? Texts.Device_Shooting : Texts.Device_Shot, () => _ = open.CaptureAsync(new CaptureStore(services.Log).Folder), "screenshot", shown && !open.Capturing), more, Line(),
             Button(AppIcon.Extension, Texts.Device_3D, () => { }, "3d", false, Texts.Device_3DOff), Button(AppIcon.Device, Texts.Device_Flat, () => { }, "flat", shown, pressed: true));
@@ -146,7 +147,7 @@ internal sealed partial class DeviceOpenPage : GroupView
             chips.Children.Add(new SoftButton { Padding = new Thickness(4, 3, 8, 3), CornerRadius = new CornerRadius(7), Content = Kit.Row(6, face, Kit.Text(d.name, 12, "Text", on ? FontWeights.SemiBold : FontWeights.Normal)) }
                 .Colors(on ? "Pill" : null, "Fg06", on ? "AccentBorder" : "CardBorder").Does(() => devices.Panel?.OpenDevice(d.id)).Tip((on ? Texts.Device_OpenNow : Texts.Device_JumpTo).Fill(("name", d.name))).Named((on ? Texts.Device_OpenNowName : Texts.Device_JumpTo).Fill(("name", d.name)), "fd.device.jump"));
         }
-        var wall = SoftButton.OfIcon(AppIcon.CheckList, Texts.Device_Jump, () => devices.Panel?.OpenDevice(null), 28, 14, "Text").With(b => b.Background = Tokens.Brush("Pill", 0.6)).Id("fd.device.jump.all");
+        var wall = SoftButton.OfIcon(AppIcon.Tiles, Texts.Device_Jump, () => devices.Panel?.OpenDevice(null), 28, 14, "Text").With(b => b.Background = Tokens.Brush("Pill", 0.6)).Id("fd.device.jump.all");
         return new Border { Padding = new Thickness(12, 6, 12, 6), BorderBrush = Tokens.Brush("Border"), BorderThickness = new Thickness(0, 0, 0, 1), Child = Kit.Line(8, ("Auto", wall), ("*", new ScrollViewer { Content = chips, HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled })) };
     }
 }

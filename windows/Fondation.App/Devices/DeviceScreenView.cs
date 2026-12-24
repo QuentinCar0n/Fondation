@@ -208,7 +208,7 @@ internal sealed partial class FloatingDevice : UserControl
     {
         this.devices = devices;
         IsTabStop = false;
-        (HorizontalAlignment, VerticalAlignment, Margin) = (HorizontalAlignment.Right, VerticalAlignment.Bottom, new Thickness(0, 0, 20, 20));
+        (HorizontalAlignment, VerticalAlignment, Margin) = (HorizontalAlignment.Right, VerticalAlignment.Bottom, new Thickness(0, 0, 12, 13));
         void Draw()
         {
             var id = devices.Floating;

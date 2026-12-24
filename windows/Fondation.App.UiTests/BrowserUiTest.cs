@@ -28,6 +28,9 @@ public sealed class BrowserUiTest(ITestOutputHelper output)
         /// <summary>The cookies of the last request.</summary>
         public string Cookies { get; private set; } = "";
 
+        /// <summary>How often its first page was asked for.</summary>
+        public int Visits { get; private set; }
+
         public Shop()
         {
             listener.Start();
@@ -50,6 +53,7 @@ public sealed class BrowserUiTest(ITestOutputHelper output)
                 if (await reader.ReadLineAsync() is not { } first) return;
                 var path = first.Split(' ')[1];
                 while (await reader.ReadLineAsync() is { Length: > 0 } line) if (line.StartsWith("Cookie:", StringComparison.OrdinalIgnoreCase) && path == "/") Cookies = line;
+                if (path == "/") Visits++;
                 var body = path switch
                 {
                     "/cart" => "<title>Your cart</title><h1>Your cart</h1><p>Two lamps.</p><a href='/'>Back to the shop</a>",
@@ -212,8 +216,10 @@ public sealed class BrowserUiTest(ITestOutputHelper output)
             app.Click("fd.panel.tab.diff");
             Thread.Sleep(500);
             app.Click("fd.panel.tab.browser");
-            var page = app.Find("fd.browser.page");
-            AppDriver.Until("the page again", () => page.FindFirstDescendant(c => c.ByName("Open the cart")), 20);
+            app.Find("fd.browser.page");
+            AppDriver.Until("the page again", () => shop.Visits > 1, 20);
+            Thread.Sleep(1500);
+            AppDriver.Shot("browser-again", app.Window);
             app.Click("fd.browser.take");
             AppDriver.Until("the page has the keyboard", () => app.Find("fd.browser.take").Name == "Release control", 10);
             Keyboard.Type("shade");
@@ -259,10 +265,10 @@ public sealed class BrowserUiTest(ITestOutputHelper output)
             Assert.Equal("Imported 1 cookie", app.Find("fd.cookies.said").Name);
             AppDriver.Shot("cookies-done", app.Window);
             app.Click("fd.cookies.done");
-            app.Click("fd.settings.browser.profile.Firefox");
+            app.Click("fd.settings.browser.profile.Firefox cookies");
             Menu(app, "Set as default");
-            app.Click("fd.settings.browser.profile.Firefox");
-            Menu(app, "Rename Firefox");
+            app.Click("fd.settings.browser.profile.Firefox cookies");
+            Menu(app, "Rename Firefox cookies");
             app.Find("fd.settings.browser.name").AsTextBox().Text = "Shop";
             app.Click("fd.settings.browser.name.ok");
             app.Find("fd.settings.browser.profile.Shop");
@@ -290,7 +296,9 @@ public sealed class BrowserUiTest(ITestOutputHelper output)
         using var shop = new Shop();
         using var app = await StartAsync();
         await Task.Delay(2500);
-        await AppDriver.Api(HttpMethod.Post, "/api/preview", new { tabId = "tab_agent", url = shop.Url + "ask", title = "Ask", headless = true, threadId = "thr_main" });
+        // The browser of the machine is Edge here: an agent opens a page in it with this tool.
+        var opened = (await AppDriver.Api(HttpMethod.Post, "/mcp", new { jsonrpc = "2.0", id = 1, method = "tools/call", @params = new { name = "preview_open", arguments = new { thread_id = "thr_main", url = shop.Url + "ask" } } })).GetRawText();
+        output.WriteLine(opened[..Math.Min(400, opened.Length)]);
         Guard(app, () =>
         {
             app.Find("fd.server");
@@ -317,5 +325,39 @@ public sealed class BrowserUiTest(ITestOutputHelper output)
             Press(app, "PrimaryButton");
             app.Find("fd.browser");
         });
+    }
+
+    [UiFact]
+    public async Task A_website_that_waits_for_a_person()
+    {
+        using var shop = new Shop();
+        var app = await StartAsync();
+        EndDaemon(app);
+        var at = DateTimeOffset.UtcNow.AddMinutes(-3).ToUnixTimeMilliseconds();
+        using (var seed = new Seed(AppDriver.Data))
+        {
+            seed.Add("thr_main", "r1", at, new { type = "user_message", text = "Order two lamps.", attachments = Array.Empty<object>(), is_steer = false });
+            seed.Add("thr_main", "r1", at + 1000, new { type = "browser_intervention", request_id = "int_1", tab_id = "tab_old", url = shop.Url, title = "The lamp shop", reasons = new[] { "password" }, status = "resolved" });
+            seed.Add("thr_main", "r1", at + 2000, new { type = "browser_intervention", request_id = "int_2", tab_id = "tab_agent", url = shop.Url + "ask", title = "Ask", reasons = new[] { "captcha", "two_factor" }, status = "pending" });
+        }
+        app = Open();
+        try
+        {
+            AppDriver.Until("the daemon again", () => File.Exists(Path.Combine(AppDriver.Data, "daemon.json")), 60);
+            AppDriver.Until("the thread", () => app.Shows("thr_main"), 60);
+            await AppDriver.Api(HttpMethod.Post, "/api/preview", new { tab_id = "tab_agent", url = shop.Url + "ask", title = "Ask", width = 1280, height = 800, appearance = "light", headless = true, thread_id = "thr_main" });
+            Guard(app, () =>
+            {
+                app.Click("thr_main");
+                Named(app, "This website needs you");
+                Named(app, "Done, thank you");
+                app.Find("fd.browser.intervention.take");
+                Both(app, "browser-intervention");
+                app.Click("fd.browser.intervention.take");
+                app.Find("fd.server");
+                AppDriver.Shot("browser-intervention-taken", app.Window);
+            });
+        }
+        finally { app.Dispose(); }
     }
 }

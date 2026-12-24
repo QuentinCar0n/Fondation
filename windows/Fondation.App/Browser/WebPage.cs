@@ -3,6 +3,7 @@ using Fondation.App.Browser;
 using Fondation.App.Controls;
 using Fondation.App.Theme;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using Windows.Storage.Streams;
@@ -115,6 +116,9 @@ internal sealed partial class WebPage : UserControl, IBrowserPage
     }
 
     public bool HasKeyboard { get; private set; }
+
+    /// <summary>What a screen reader has of the web view.</summary>
+    public AutomationPeer? WebPeer => FrameworkElementAutomationPeer.CreatePeerForElement(view);
 
     /// <summary>The drawing over the page, for its picture; null: there is none.</summary>
     public Func<UIElement?>? Drawing { get; set; }

@@ -172,6 +172,22 @@ in place of the gallery.
 - UI tests have no GitHub: `FakeGh` puts a `gh.exe` in the account of the test that answers from a JSON file and
   notes each call. `FakeGh.Set("fail", ...)` makes a command fail.
 
+### Automations, workflows, the browser and the devices
+
+- `services.Automations`, `services.Workflows`: the lists, one page and the queue of the automations, the runs and the
+  files of the workflows. `ListWatch.FollowAsync` follows a list that the daemon answers when it changes.
+- The browser has two sides. `BrowserModel` drives the web view of this PC behind `IBrowserPage` (`WebPage`), one
+  data folder for each profile (`BrowserProfiles`). `services.ServerBrowser` follows the tabs that agents drive in the
+  machine's browser, which show first. `Show(tabId)` opens the panel on one.
+- `services.Devices` holds the panel of the devices (`DevicePanel` of the core). fondationd on Windows has no device
+  routes: it does not announce `simulators`, and the panel and the settings say so. Sentences of the core about
+  simulators go through `DevicesModel.Words`.
+- `Announce` of `services.Notices` tells something that is not in the history of a thread, with what a click does.
+- UI tests: `Steps` has what several tests do, `FakeDevices` stands before the real daemon and answers its device
+  routes, `Seed.Database` makes an SQLite file. A web view leaves its content in the tree of UI Automation, so a
+  test finds a link of the page by its name.
+- A web view is closed when it leaves the window and is made anew when it comes back.
+
 ### The settings
 
 `SettingsPages/` holds the pages, `Settings/` of the view models what they keep. A page is made again each time it opens.

@@ -91,12 +91,18 @@ internal static class QueueRows
         ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         for (var i = 0; i < d.queue.Count; i++) list.Items.Add(Item(services, model, id, d.queue[i], i, d.queue.Count, showProject, menus));
         list.DragItemsStarting += (_, e) => { e.Data.RequestedOperation = DataPackageOperation.Move; foreach (var o in e.Items.OfType<ListViewItem>()) o.Opacity = 0.4; };
-        list.DragItemsCompleted += (sender, e) =>
+        list.DragItemsCompleted += (_, e) => { foreach (var o in e.Items.OfType<ListViewItem>()) o.Opacity = 1; };
+        // The list moves its row by itself: taken out, then put in. Once all are there, the queue gets the new order.
+        list.Items.VectorChanged += (_, _) =>
         {
-            foreach (var o in e.Items.OfType<ListViewItem>()) o.Opacity = 1;
-            if (e.Items.FirstOrDefault() is not ListViewItem { Tag: string key }) return;
-            int from = keys.IndexOf(key), to = list.Items.Cast<ListViewItem>().ToList().FindIndex(x => (string)x.Tag == key);
-            if (to >= 0 && from != to) _ = model.ReorderAsync(id, from, to > from ? to + 1 : to);
+            if (list.Items.Count != keys.Count) return;
+            var now = list.Items.OfType<ListViewItem>().Select(x => (string)x.Tag).ToList();
+            if (now.Count != keys.Count || now.SequenceEqual(keys)) return;
+            // A step down looks like the next row's step up: both give the same order.
+            var moved = keys.Find(k => now.Where(x => x != k).SequenceEqual(keys.Where(x => x != k)));
+            if (moved is null) return;
+            int from = keys.IndexOf(moved), to = now.IndexOf(moved);
+            list.DispatcherQueue.TryEnqueue(() => _ = model.ReorderAsync(id, from, to > from ? to + 1 : to));
         };
         return list;
     }

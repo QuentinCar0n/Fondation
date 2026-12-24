@@ -129,7 +129,8 @@ fun ConnectionChip(graph: AppGraph, navigator: Navigator, modifier: Modifier = M
         Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 6.dp), Alignment.Center) {
             val shape = RoundedCornerShape(if (expanded) 14.dp else 15.dp)
             Column(
-                Modifier.clip(shape).background(c.fg.copy(alpha = 0.06f))
+                // The list goes under it: an opaque ground keeps the words readable.
+                Modifier.clip(shape).background(c.screen).background(c.fg.copy(alpha = 0.06f))
                     .combinedClickable(
                         enabled = !success, onClickLabel = details, onLongClick = { if (!unpaired) menu = true },
                         onClick = { haptics.play(HapticLevel.Tap); expanded = !expanded },

@@ -168,7 +168,11 @@ pub struct CdpEvent {
     pub session_id: Option<String>,
 }
 
-type Pending = Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>;
+/// The calls that wait for a result. `None` once the connection ended: a later call has nobody to
+/// answer it.
+type Pending = Mutex<Option<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
+
+const CLOSED: &str = "browser connection closed";
 
 /// One WebSocket to the browser endpoint, with flattened target sessions.
 pub struct Cdp {
@@ -188,7 +192,7 @@ impl Cdp {
             .map_err(|e| format!("cdp connect: {e}"))?;
         let (mut sink, mut stream) = ws.split();
         let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
-        let pending: Arc<Pending> = Arc::new(Mutex::new(HashMap::new()));
+        let pending: Arc<Pending> = Arc::new(Mutex::new(Some(HashMap::new())));
         let (events, _) = broadcast::channel(4096);
         tokio::spawn(async move {
             while let Some(m) = rx.recv().await {
@@ -211,7 +215,8 @@ impl Cdp {
                     continue;
                 };
                 if let Some(id) = v.get("id").and_then(Value::as_u64) {
-                    if let Some(tx) = p2.lock().remove(&id) {
+                    let waiting = p2.lock().as_mut().and_then(|calls| calls.remove(&id));
+                    if let Some(tx) = waiting {
                         let res = match v.get("error") {
                             Some(e) => Err(e
                                 .get("message")
@@ -231,8 +236,8 @@ impl Cdp {
                 }
             }
             // Socket gone: fail every waiting call.
-            for (_, tx) in p2.lock().drain() {
-                let _ = tx.send(Err("browser connection closed".into()));
+            for (_, tx) in p2.lock().take().into_iter().flatten() {
+                let _ = tx.send(Err(CLOSED.into()));
             }
         });
         Ok(Arc::new(Cdp {
@@ -271,16 +276,17 @@ impl Cdp {
             msg["sessionId"] = json!(s);
         }
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().insert(id, tx);
+        self.pending.lock().as_mut().ok_or(CLOSED)?.insert(id, tx);
+        let forget = || self.pending.lock().as_mut().map(|calls| calls.remove(&id));
         if self.tx.send(Message::Text(msg.to_string().into())).is_err() {
-            self.pending.lock().remove(&id);
-            return Err("browser connection closed".into());
+            forget();
+            return Err(CLOSED.into());
         }
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(r)) => r,
-            Ok(Err(_)) => Err("browser connection closed".into()),
+            Ok(Err(_)) => Err(CLOSED.into()),
             Err(_) => {
-                self.pending.lock().remove(&id);
+                forget();
                 Err(format!("{method} timed out"))
             }
         }
@@ -557,6 +563,25 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A browser that crashed: nobody waits 30 seconds to learn it, and the next tab gets a new one.
+    #[tokio::test]
+    async fn a_call_after_the_browser_ended_fails_at_once() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
+            let _ = ws.next().await;
+        });
+        let cdp = Cdp::connect(&url).await.unwrap();
+        for n in 0..3 {
+            let call = cdp.call(None, "Browser.getVersion", json!({}));
+            let out = tokio::time::timeout(Duration::from_secs(2), call).await;
+            let closed = Err("browser connection closed".to_string());
+            assert_eq!(out, Ok(closed), "call {n}");
+        }
+    }
 
     #[test]
     fn playwright_shell_is_preferred_and_newest_first() {

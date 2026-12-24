@@ -485,9 +485,11 @@ async fn api_link_code(
     cfg.root_sign_pub = None;
     cfg.status = "pending".into();
     c.st.save(cfg);
+    let (code, code_v2) = crate::cloud_relay::own_codes(&c.rt, &c.st);
     Ok(Json(json!({
         "status": "pending",
-        "code": v["code"],
+        "code": code,
+        "code_v2": code_v2,
         "host_id": id,
         "name": machine_name(),
         "expires_ms": expires_ms,
@@ -585,5 +587,43 @@ mod tests {
         // Another relay database: ids start over.
         assert!(l.claim("https://b", 2, 3_000));
         assert_eq!(l.seen.len(), 1);
+    }
+
+    /// `fondationd connect link` prints the code of this machine's keys, whatever code the
+    /// account service answers with.
+    #[tokio::test]
+    async fn the_link_code_comes_from_this_machines_keys() {
+        let app = Router::new().route(
+            "/v1/hosts/link",
+            post(|| async {
+                Json(json!({
+                    "host_token": "fht_test", "expires_at": "2099-01-01T00:00:00Z",
+                    "code": "0000-0000", "code_v2": "0000-0000-0000-0",
+                }))
+            }),
+        );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let account_url = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move {
+            let _ = axum::serve(l, app).await;
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let rt = crate::cloud_relay::tests::test_runtime(dir.path());
+        let st = CloudState::load(dir.path());
+        let sign = crate::cloud_relay::host_sign_pub(&rt);
+        let body = LinkCodeBody {
+            account_url,
+            root_fingerprint: None,
+        };
+        let ctx = Ctx {
+            rt,
+            st: Arc::clone(&st),
+        };
+        let Json(v) = api_link_code(State(ctx), Json(body)).await.unwrap();
+        assert_eq!(v["code"], certs::approval_code(&sign, &st.noise_public));
+        assert_eq!(
+            v["code_v2"],
+            certs::approval_code_v2(&sign, &st.noise_public)
+        );
     }
 }

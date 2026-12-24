@@ -5,7 +5,7 @@ use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 use std::sync::Arc;
 
-pub(super) fn test_runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
+pub(crate) fn test_runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
     let identity =
         fondation_auth::HostIdentity::load_or_create(&dir.join("identity.json")).unwrap();
     let store = Arc::new(fondation_store::FondationStore::open(dir).unwrap());
@@ -50,6 +50,7 @@ impl TestDevice {
             name: "Test iPhone".into(),
             platform: "ios".into(),
             approval_code: certs::approval_code(&sign, &self.noise_pub),
+            approval_code_v2: certs::approval_code_v2(&sign, &self.noise_pub),
             noise: self.noise_pub.clone(),
             status: "approved".into(),
             verified,
@@ -431,4 +432,62 @@ fn account_url_must_be_https_unless_local() {
     assert!(check_account_url("http://evil.example").is_err());
     assert!(check_account_url("ftp://account.fondation.dev").is_err());
     assert!(check_account_url("not a url").is_err());
+}
+
+/// An account service that answers a join request with codes of other keys.
+async fn request_server() -> String {
+    let app = Router::new().route(
+        "/v1/hosts/requests",
+        post(|| async {
+            Json(json!({
+                "request_id": "host_x", "host_token": "fht_test", "status": "pending",
+                "code": "0000-0000", "code_v2": "0000-0000-0000-0",
+            }))
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(l, app).await;
+    });
+    format!("http://{addr}")
+}
+
+/// Every local answer gives the codes of this machine's own keys: 13 characters in `code_v2`,
+/// and the 8 that apps before them read in `code`.
+#[tokio::test]
+async fn a_waiting_machine_shows_the_codes_of_its_own_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let rt = test_runtime(dir.path());
+    let st = CloudState::load(dir.path());
+    let sign = host_sign_pub(&rt);
+    let short = certs::approval_code(&sign, &st.noise_public);
+    let long = certs::approval_code_v2(&sign, &st.noise_public);
+    assert_eq!((short.len(), long.len()), (9, 16));
+    let ctx = || {
+        State(Ctx {
+            rt: Arc::clone(&rt),
+            st: Arc::clone(&st),
+        })
+    };
+
+    let body = RequestBody {
+        account_url: request_server().await,
+        address: "a@example.com".into(),
+        root_fingerprint: None,
+    };
+    let query = IdentityQuery {
+        purpose: "enroll".into(),
+        bound: "dev_x".into(),
+    };
+    let answers = [
+        api_request(ctx(), Json(body)).await.unwrap().0,
+        api_status(ctx()).await.0,
+        api_identity(ctx(), Query(query)).await.unwrap().0,
+    ];
+    for v in answers {
+        assert_eq!(v["code"], short.as_str(), "{v}");
+        assert_eq!(v["code_v2"], long.as_str(), "{v}");
+    }
+    assert_eq!(st.config().status, "pending");
 }

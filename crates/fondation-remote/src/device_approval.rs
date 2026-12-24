@@ -43,6 +43,10 @@ pub struct DeviceRequest {
     /// Device label as the device describes itself, e.g. "iPhone 17 Pro (Safari)".
     pub device: String,
     pub verification_code: String,
+    /// The 13-character approval code of a Fondation Connect device. `verification_code` then
+    /// holds the 8-character form, for apps before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification_code_v2: Option<String>,
     pub created_ms: i64,
     pub expires_ms: i64,
     /// "pending" | "approved" | "denied" | "expired"
@@ -74,6 +78,7 @@ impl DeviceRequests {
             id: id.clone(),
             device,
             verification_code: format!("{digits:06}"),
+            verification_code_v2: None,
             created_ms: now,
             expires_ms: now + REQUEST_TTL_MS,
             status: if require_approval {
@@ -135,19 +140,24 @@ impl DeviceRequests {
 impl DeviceRequests {
     /// Files a pending request whose code is the device's Fondation Connect approval code,
     /// so the Mac toast and the device show the same code.
-    pub fn file_with_code(&self, device: &str, code: &str, now: i64) -> DeviceRequest {
+    pub fn file_with_code(
+        &self,
+        device: &str,
+        code: &str,
+        code_v2: &str,
+        now: i64,
+    ) -> DeviceRequest {
         let mut req = self.file(device, true, now);
         req.verification_code = code.to_string();
-        if let Some(r) = self.map.lock().get_mut(&req.id) {
-            r.verification_code = code.to_string();
-        }
+        req.verification_code_v2 = Some(code_v2.to_string());
+        self.map.lock().insert(req.id.clone(), req.clone());
         req
     }
 }
 
 /// A Fondation Connect device waits for approval on this machine (cloud_relay.rs).
-pub fn file_relay_request(device: &str, code: &str, now: i64) -> DeviceRequest {
-    requests().file_with_code(device, code, now)
+pub fn file_relay_request(device: &str, code: &str, code_v2: &str, now: i64) -> DeviceRequest {
+    requests().file_with_code(device, code, code_v2, now)
 }
 
 /// A device redeeming a pairing link waits for approval on this machine (client_pairing.rs).
@@ -301,6 +311,20 @@ mod tests {
         assert!(r.decide(&a.id, false, 3_000).is_err());
         assert_eq!(r.decide(&b.id, false, 3_000).unwrap().status, "denied");
         assert!(r.pending(3_000).is_empty());
+    }
+
+    /// A Connect device's request carries both forms of its approval code; a pairing request
+    /// has its 6 digits only.
+    #[test]
+    fn a_connect_request_carries_both_codes() {
+        let r = DeviceRequests::default();
+        let filed = r.file_with_code("iPhone", "QYBE-BVNM", "783A-MRRV-TGP8-1", 1_000);
+        let v = serde_json::to_value(&r.pending(2_000)[0]).unwrap();
+        assert_eq!(v["id"], filed.id.as_str());
+        assert_eq!(v["verification_code"], "QYBE-BVNM");
+        assert_eq!(v["verification_code_v2"], "783A-MRRV-TGP8-1");
+        let pairing = serde_json::to_value(r.file("iPad", true, 1_000)).unwrap();
+        assert!(pairing.get("verification_code_v2").is_none(), "{pairing}");
     }
 
     #[test]

@@ -1,0 +1,154 @@
+id: IM1
+title: iPhone images in the composer (one then six, one removed, a message sent and a chat left during the uploads, an image opened and closed, Reduce Motion)
+persona: P2
+lane: [nightly]
+devices: [ios]
+# Issue #25. The pictures are the six of a new simulator, chosen in the system picker. Each upload lasts 4.5 s
+# (-FONDATION_UPLOAD_SLOW). The run video (video/ios-run.mp4) is the evidence, at the end of a long chat: the first image makes
+# room without a jump, each picture has its place at once, the message grows out of the composer. The first picture is chosen
+# twice: one chip.
+steps:
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "make", "${root}/media"]
+  - daemon: { create_thread: { title: "IM1 other ${uid}" }, as: other }
+  - daemon: { send: "/echo Other.", thread: "${other}" }
+  - daemon: { create_thread: { title: "IM1 images ${uid}" } }
+  - daemon: { send: "/echo turn 1" }
+  - daemon: { settle: true }
+  - daemon: { seed_turns: 12 }
+  - daemon:
+      post: "/mcp"
+      as: draft
+      body:
+        jsonrpc: "2.0"
+        id: 1
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments:
+            thread_id: "${thread}"
+            files:
+              - { path: "${root}/media/draft-a.png", alt: "The home screen in dark mode", caption: "Draft A" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-FONDATION_UPLOAD_SLOW", "1"] }
+  - ios: { visible: "fd.home.recent.${thread}", timeout_ms: 20000 }
+  - sleep: 1500
+  - ios: { tap: "fd.home.recent.${thread}" }
+  - ios: { visible: "Add attachment", timeout_ms: 10000 }
+  - sleep: 2000
+  # An image of a reply: opened, closed.
+  - ios: { tap: "fd.media.image", timeout_ms: 10000 }
+  - ios: { visible: "fd.media.viewer", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { screenshot: "IM1-reply-image-open" }
+  - ios: { tap: "fd.media.viewer.close" }
+  - ios: { gone: "fd.media.viewer", timeout_ms: 3000 }
+  - sleep: 1500
+  - ios: { screenshot: "IM1-reply-image-closed" }
+  # One image.
+  - ios: { tap: "Add attachment" }
+  - ios: { tap: "Photos" }
+  - ios: { visible: { id: "PXGGridLayout-Info" }, timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { tap: { id: "PXGGridLayout-Info", index: 0 } }
+  - ios: { tap: { id: "Add", label: "Done" } } # the check mark of the picker
+  - ios: { visible: "Remove ", timeout_ms: 5000 }
+  - ios: { count: "Remove ", equals: 1 }
+  - ios: { screenshot: "IM1-one-image" }
+  - sleep: 6000
+  # Six more, the first of them again.
+  - ios: { tap: "Add attachment" }
+  - ios: { tap: "Photos" }
+  - ios: { visible: { id: "PXGGridLayout-Info" }, timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { tap: { id: "PXGGridLayout-Info", index: 0 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", index: 1 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", index: 2 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", index: 3 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", index: 4 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", index: 5 } }
+  - ios: { tap: { id: "Add", label: "Done" } }
+  - sleep: 1200
+  - ios: { screenshot: "IM1-six-images-on-their-way" }
+  - ios: { gone: "Uploading", timeout_ms: 30000 }
+  - ios: { count: "Remove ", equals: 6, timeout_ms: 5000 }
+  - ios: { screenshot: "IM1-six-images" }
+  # One removed: the others close the gap.
+  - ios: { tap: { label: "Remove ", index: 2 } }
+  - sleep: 1500
+  - ios: { count: "Remove ", equals: 5, timeout_ms: 5000 }
+  - ios: { screenshot: "IM1-one-removed" }
+  - ios: { type: "fd.composer.field", text: "IM1 five ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('IM1 five') && attachments.length == 5) == 1", timeout_ms: 20000 }
+  - sleep: 2500
+  - ios: { screenshot: "IM1-five-sent" }
+  # An image of the sent message: opened, closed.
+  - let: { sent: "items.filter((i) => i.kind.type === 'user_message').pop().kind.attachments[0].filename" }
+  - ios: { tap: { label: "Open ${sent}", index: 0 }, timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { screenshot: "IM1-sent-image-open" }
+  - ios: { tap: "fd.media.viewer.close" }
+  - sleep: 1500
+  - ios: { screenshot: "IM1-sent-image-closed" }
+  # Sent during the upload: it waits, then leaves once, with its image.
+  - ios: { tap: "Add attachment" }
+  - ios: { tap: "Photos" }
+  - ios: { visible: { id: "PXGGridLayout-Info" }, timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { tap: { id: "PXGGridLayout-Info", index: 3 } }
+  - ios: { tap: { id: "Add", label: "Done" } }
+  - ios: { type: "fd.composer.field", text: "IM1 waits ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - sleep: 700
+  - ios: { screenshot: "IM1-message-waits" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('IM1 waits') && attachments.length == 1) == 1", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 2000 }
+  # The chat is left during the upload: its image is there on the way back, and not in the other chat.
+  - ios: { tap: "Add attachment" }
+  - ios: { tap: "Photos" }
+  - ios: { visible: { id: "PXGGridLayout-Info" }, timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { tap: { id: "PXGGridLayout-Info", index: 4 } }
+  - ios: { tap: { id: "Add", label: "Done" } }
+  - sleep: 800
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.home.recent.${other}", timeout_ms: 8000 }
+  - ios: { tap: "fd.home.recent.${other}" }
+  - ios: { visible: "Add attachment", timeout_ms: 10000 }
+  - sleep: 6000
+  - ios: { count: "Remove ", equals: 0, timeout_ms: 2000 }
+  - ios: { screenshot: "IM1-other-chat" }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.home.recent.${thread}", timeout_ms: 8000 }
+  - ios: { tap: "fd.home.recent.${thread}" }
+  - ios: { visible: "Remove ", timeout_ms: 10000 }
+  - ios: { count: "Remove ", equals: 1 }
+  - ios: { screenshot: "IM1-image-kept" }
+  - ios: { type: "fd.composer.field", text: "IM1 kept ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('IM1 kept') && attachments.length == 1) == 1", timeout_ms: 20000 }
+  # Reduce Motion: fades only, no zoom of the picture.
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-FONDATION_REDUCE_MOTION", "1", "-FONDATION_UPLOAD_SLOW", "1"] }
+  - ios: { visible: "Add attachment", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { tap: "Add attachment" }
+  - ios: { tap: "Photos" }
+  - ios: { visible: { id: "PXGGridLayout-Info" }, timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { tap: { id: "PXGGridLayout-Info", index: 1 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", index: 2 } }
+  - ios: { tap: { id: "Add", label: "Done" } }
+  - ios: { gone: "Uploading", timeout_ms: 30000 }
+  - sleep: 1000
+  - ios: { tap: { label: "Remove ", index: 0 } }
+  - sleep: 1500
+  - ios: { type: "fd.composer.field", text: "IM1 still ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('IM1 still') && attachments.length == 1) == 1", timeout_ms: 20000 }
+  - sleep: 1500
+  - let: { sent: "items.filter((i) => i.kind.type === 'user_message').pop().kind.attachments[0].filename" }
+  - ios: { tap: { label: "Open ${sent}", index: 0 }, timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { screenshot: "IM1-sent-image-open-reduce-motion" }
+  - ios: { tap: "fd.media.viewer.close" }
+  - sleep: 1500

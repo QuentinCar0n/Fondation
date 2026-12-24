@@ -35,9 +35,14 @@ struct DictationHardware: Sendable {
     /// Writes the audio of the journal. A test can fill the disk.
     var writeAudio: DictationAudioWriter.Write = DictationAudioWriter.toDisk
 
-    static let live = DictationHardware(makeSource: { DictationRecorder() },
-                                        microphoneAllowed: { await DictationPermission.microphone() },
-                                        speechAuthorized: { await AppleSpeech.authorize() })
+    static var live: DictationHardware {
+        #if DEBUG
+        if let sound = DictationBenchSound.asked { return DictationBenchSound.hardware(sound) }
+        #endif
+        return DictationHardware(makeSource: { DictationRecorder() },
+                                 microphoneAllowed: { await DictationPermission.microphone() },
+                                 speechAuthorized: { await AppleSpeech.authorize() })
+    }
 }
 
 /// Compteurs d'une prise, remplis sur le fil audio (diagnostic).

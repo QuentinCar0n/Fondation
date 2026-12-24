@@ -552,7 +552,11 @@ final class CommandServer: XCTestCase {
     private func target(_ cmd: [String: Any]) throws -> (XCUIElementQuery, XCUIElement) {
         let all = app.descendants(matching: .any)
         let query: XCUIElementQuery
-        if let id = cmd["id"] as? String {
+        if let id = cmd["id"] as? String, let label = cmd["label"] as? String {
+            // Both: one element of a sheet of the system (the photo picker) when the app behind it has the same names.
+            // An index does not reach it, it belongs to another process.
+            query = all.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS[c] %@", id, label))
+        } else if let id = cmd["id"] as? String {
             // An id ending in "." is a prefix: "fd.sidebar.thread." counts every thread row.
             query = id.hasSuffix(".") ? all.matching(NSPredicate(format: "identifier BEGINSWITH %@", id))
                                       : all.matching(identifier: id)

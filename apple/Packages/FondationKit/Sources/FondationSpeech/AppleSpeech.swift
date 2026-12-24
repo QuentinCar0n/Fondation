@@ -25,7 +25,12 @@ public enum AppleSpeech {
     }
 
     /// The person, or a profile, refused speech recognition. Never asks: a retry in the background has nobody to ask.
-    static var refused: Bool { [.denied, .restricted].contains(SFSpeechRecognizer.authorizationStatus()) }
+    static var refused: Bool {
+        #if DEBUG
+        if DictationBenchSound.asked != nil { return true } // only the engine of the bench answers
+        #endif
+        return [.denied, .restricted].contains(SFSpeechRecognizer.authorizationStatus())
+    }
 
     public static func locale(_ l: DictationLanguage) -> Locale { Locale(identifier: l.localeIdentifier ?? "en-US") }
 

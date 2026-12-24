@@ -1,0 +1,54 @@
+id: DV3
+title: Mac dictation (ten seconds with one loud syllable, then the service stops during a take while another chat is opened)
+persona: P1
+lane: [nightly]
+devices: [mac]
+# Issues #10 and #18, the Mac side of DV1 and DV2. The film of the run shows the meter and the composer.
+steps:
+  - sh: "mkdir -p '${root}/speech' && touch '${root}/speech/ggml-tiny.bin' && pwd"
+  - daemon: { restart: "SIGTERM", env: { FONDATION_SPEECH_HELPER: "${sh}/scripts/e2e-user/fixtures/speech-helper.mjs", FONDATION_SPEECH_DIR: "${root}/speech" } }
+  - sh: "defaults write com.ultra.fondation.mac.e2e dictation.engine local"
+  - daemon: { create_thread: { title: "DV3 other ${uid}" }, as: other }
+  - daemon: { create_thread: { title: "DV3 said ${uid}" } }
+  - daemon: { send: "/echo Ready." }
+  - daemon: { settle: true }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DICTATION_SOUND: "4 0.3 6" } }
+  - mac: { visible: "Start voice input", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { press: "Start voice input" }
+  - mac: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 10000
+  - mac: { screenshot: "DV3-quiet-room" }
+  - mac: { press: "Stop voice input" }
+  - sleep: 4000
+  - mac: { screenshot: "DV3-syllable-text" }
+  - mac: { tap: "fd.composer.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='alpha') == 1", timeout_ms: 20000 }
+  - daemon: { settle: true }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DICTATION_SOUND: "1 0.5 6 0.5 6 0.5 1" } }
+  - mac: { visible: "Start voice input", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { press: "Start voice input" }
+  - mac: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 8500
+  - daemon: { service: "stop" }
+  - sleep: 8000
+  - mac: { screenshot: "DV3-service-stopped" }
+  - mac: { press: "Stop voice input" }
+  - sleep: 5000
+  - mac: { screenshot: "DV3-take-over-without-service" }
+  - mac: { tap: "fd.sidebar.thread.${other}" }
+  - sleep: 1500
+  - daemon: { service: "start" }
+  - sleep: 25000
+  - mac: { screenshot: "DV3-other-chat-after-return" }
+  - mac: { value: "fd.composer.field", equals: "", timeout_ms: 2000 }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - sleep: 2000
+  - mac: { screenshot: "DV3-words-in-their-chat" }
+  - mac: { tap: "fd.composer.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='alpha bravo charlie') == 1", timeout_ms: 30000 }
+teardown:
+  - sh: "defaults delete com.ultra.fondation.mac.e2e dictation.engine || true"
+  - daemon: { service: "start" }
+  - daemon: { restart: "SIGTERM", env: {} }

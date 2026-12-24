@@ -174,7 +174,7 @@ Endpoints: `GET /health` -> `{"ok":true}`. `POST /cmd` with one JSON command, an
 
 | `op` | Fields | Does |
 |---|---|---|
-| `tap` | `id` or `label`, `index` (default 0), `timeout_ms` | Waits for the element to exist and be hittable, taps it. |
+| `tap` | `id` or `label` (both: the element that has the two), `index` (default 0), `timeout_ms` | Waits for the element to exist and be hittable, taps it. |
 | `doubleTap` | `id` or `label`, `timeout_ms` | Waits for the element on screen, taps its centre twice as fast as a finger (scenario step `double_tap`, BT1 and QU1: one page pushed, one answer sent). |
 | `type` | `id`, `text`, `clear` (bool) | Taps the field, optionally clears it, types the text. |
 | `key` | `key` (`return`, `delete`) | Types that key into the focused element. |
@@ -319,6 +319,16 @@ for the approval (`timeout_ms`, default 10 s), keeps it pending `n` ms, fails if
 answered it meanwhile, then answers. `hold_approval: { ms, timeout_ms }` never answers: it waits
 for the approval and checks it is still pending after `ms` (sets `${approval}`). A thread created
 in Auto-accept or Full access approves by itself: hold approvals on `mode: supervised` threads.
+
+**A dictation without a microphone** (DV1, DV2, DV3). Never the microphone of the Mac. Debug builds of both apps read
+`FONDATION_DICTATION_SOUND` (launch argument on iOS, environment on the Mac): seconds of quiet room and of voice in turn,
+`"3 0.3 2 1"` being 3 s of room, a syllable of 0.3 s, 2 s of room and 1 s of voice, then the room until the take ends. The
+word `call` between two numbers pauses the take there, as a phone call does, until Resume. The daemon answers with
+`fixtures/speech-helper.mjs`, one word per voice in order (alpha, bravo, charlie...), so lost, repeated or swapped sound shows
+in the text. It is set with `daemon: { restart: "SIGTERM", env: { FONDATION_SPEECH_HELPER, FONDATION_SPEECH_DIR } }`; the
+teardown gives `env: {}`. The folder needs a file named `ggml-tiny.bin` (empty), and the app the engine `mac` (iOS) or `local` (Mac).
+
+**The service away** (daemon step). `service: stop`, then `service: start` on the same data. `freeze` keeps the connections open instead.
 
 **A command that prints for a while** (CMD1, WK5). `fixtures/command-agent.mjs` is an agent that speaks ACP: it is
 registered with `daemon: { post: "/api/providers" }`, and `/build <n>` in a message makes it print n numbered lines, one per

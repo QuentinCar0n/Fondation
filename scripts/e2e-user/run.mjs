@@ -514,7 +514,16 @@ async function daemonStep(a, vars) {
     ctx.frozenPid = a.freeze ? d.child.pid : null;
     return { value: a.freeze ? "frozen" : "running" };
   }
+  // `service: stop | start`: the daemon is gone, as when the person quits the service, then back on the same data.
+  if (a.service) {
+    if (a.service === "stop") await d.stop();
+    else if (!d.child) await d.start();
+    notePids();
+    return { value: a.service };
+  }
   if (a.restart) {
+    // `env: { ... }`: variables of the daemon from now on; `env: {}` takes them back.
+    if (a.env) d.env = a.env;
     await d.stop(a.restart);
     const ms = await d.start();
     notePids();

@@ -2994,6 +2994,351 @@ then check again.</value></data>
   <data name="Snap_SaveFinish" xml:space="preserve"><value>Save and finish</value></data>
 
   <!-- area: browser -->
+  <data name="Browser_Back" xml:space="preserve"><value>Back</value></data>
+  <data name="Browser_Forward" xml:space="preserve"><value>Forward</value></data>
+  <data name="Browser_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Browser_Address" xml:space="preserve"><value>Search or enter URL</value></data>
+  <data name="Browser_OpenSystem" xml:space="preserve"><value>Open in system browser</value></data>
+  <data name="Browser_ResetZoom" xml:space="preserve"><value>Reset zoom</value></data>
+  <data name="Browser_TakeControl" xml:space="preserve"><value>Take control</value></data>
+  <data name="Browser_ReleaseControl" xml:space="preserve"><value>Release control</value></data>
+  <data name="Browser_Float" xml:space="preserve"><value>Float preview over chat</value></data>
+  <data name="Browser_Menu" xml:space="preserve"><value>Preview menu</value></data>
+  <data name="Browser_Annotate" xml:space="preserve"><value>Annotate elements, regions, and drawings</value></data>
+  <data name="Browser_CancelAnnotate" xml:space="preserve"><value>Cancel annotation</value></data>
+  <data name="Browser_Screenshot" xml:space="preserve"><value>Screenshot</value></data>
+  <data name="Browser_StartRecording" xml:space="preserve"><value>Start recording</value></data>
+  <data name="Browser_StopRecording" xml:space="preserve"><value>Stop recording</value></data>
+  <data name="Browser_Find" xml:space="preserve"><value>Find on page</value></data>
+  <data name="Browser_FindName" xml:space="preserve"><value>Find in page</value></data>
+  <data name="Browser_HardReload" xml:space="preserve"><value>Hard reload</value></data>
+  <data name="Browser_Zoom" xml:space="preserve"><value>Zoom</value></data>
+  <data name="Browser_ZoomIn" xml:space="preserve"><value>Zoom in</value></data>
+  <data name="Browser_ZoomOut" xml:space="preserve"><value>Zoom out</value></data>
+  <data name="Browser_ResetZoomTo" xml:space="preserve"><value>Reset zoom ({n}%)</value></data>
+  <data name="Browser_ShowDevice" xml:space="preserve"><value>Show device toolbar</value></data>
+  <data name="Browser_HideDevice" xml:space="preserve"><value>Hide device toolbar</value></data>
+  <data name="Browser_ClearCookies" xml:space="preserve"><value>Clear cookies</value></data>
+  <data name="Browser_ClearCache" xml:space="preserve"><value>Clear cache</value></data>
+  <data name="Browser_NotFound" xml:space="preserve"><value>Not found</value></data>
+  <data name="Browser_Previous" xml:space="preserve"><value>Previous match</value></data>
+  <data name="Browser_Next" xml:space="preserve"><value>Next match</value></data>
+  <data name="Browser_CloseFind" xml:space="preserve"><value>Close find bar</value></data>
+  <data name="Browser_Draw" xml:space="preserve"><value>Draw on the preview</value></data>
+  <data name="Browser_Undo" xml:space="preserve"><value>Undo stroke</value></data>
+  <data name="Browser_ClearDrawing" xml:space="preserve"><value>Clear drawing</value></data>
+  <data name="Browser_CopyDrawing" xml:space="preserve"><value>Copy annotated screenshot</value></data>
+  <data name="Browser_Done" xml:space="preserve"><value>Done</value></data>
+  <data name="Browser_Saved" xml:space="preserve"><value>Screenshot saved</value></data>
+  <data name="Browser_Dismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="Browser_Attach" xml:space="preserve"><value>Attach to chat</value></data>
+  <data name="Browser_CopyPath" xml:space="preserve"><value>Copy path</value></data>
+  <data name="Browser_Copied" xml:space="preserve"><value>Copied!</value></data>
+  <data name="Browser_Reveal" xml:space="preserve"><value>Show in File Explorer</value></data>
+  <data name="Browser_FilmSaved" xml:space="preserve"><value>Recording saved</value></data>
+  <data name="Browser_Width" xml:space="preserve"><value>Width</value></data>
+  <data name="Browser_Height" xml:space="preserve"><value>Height</value></data>
+  <data name="Browser_Lock" xml:space="preserve"><value>Lock aspect ratio</value></data>
+  <data name="Browser_Unlock" xml:space="preserve"><value>Unlock aspect ratio</value></data>
+  <data name="Browser_Rotate" xml:space="preserve"><value>Rotate</value></data>
+  <data name="Browser_CloseDevice" xml:space="preserve"><value>Close device toolbar</value></data>
+  <data name="Browser_Size" xml:space="preserve"><value>Size of the page</value></data>
+  <data name="Browser_Resize" xml:space="preserve"><value>Resize browser viewport from bottom-left corner</value></data>
+  <data name="Browser_Unreachable" xml:space="preserve"><value>This site can’t be reached</value></data>
+  <data name="Browser_NoAnswer" xml:space="preserve"><value>{host} did not answer.</value></data>
+  <data name="Browser_Try" xml:space="preserve"><value>Try:</value></data>
+  <data name="Browser_TryConnection" xml:space="preserve"><value>•  Checking the connection</value></data>
+  <data name="Browser_TryProxy" xml:space="preserve"><value>•  Checking the proxy and the firewall</value></data>
+  <data name="Browser_Reload" xml:space="preserve"><value>Reload</value></data>
+  <data name="Browser_OpenBrowser" xml:space="preserve"><value>Open in browser</value></data>
+  <data name="Browser_Details" xml:space="preserve"><value>Details</value></data>
+  <data name="Browser_NoWebView" xml:space="preserve"><value>The web view could not start.</value></data>
+  <data name="Browser_None" xml:space="preserve"><value>No preview yet</value></data>
+  <data name="Browser_NoneDetail" xml:space="preserve"><value>Type a URL above, or run a dev script. Local servers this thread starts will show up here automatically.</value></data>
+  <data name="Browser_Recent" xml:space="preserve"><value>Recently used</value></data>
+  <data name="Browser_Clear" xml:space="preserve"><value>Clear</value></data>
+  <data name="Browser_ClearHistory" xml:space="preserve"><value>Clear history</value></data>
+  <data name="Browser_RemoveRecent" xml:space="preserve"><value>Remove from history</value></data>
+  <data name="Browser_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Browser_CopyLink" xml:space="preserve"><value>Copy link</value></data>
+  <data name="Browser_Servers" xml:space="preserve"><value>Local servers</value></data>
+  <data name="Browser_Listening" xml:space="preserve"><value>Listening</value></data>
+  <data name="Browser_ServersNote" xml:space="preserve"><value>Select a live local server to open it in this browser tab.</value></data>
+  <data name="Browser_Floating" xml:space="preserve"><value>Floating browser preview</value></data>
+  <data name="Browser_OpenPanelName" xml:space="preserve"><value>Open preview in right panel</value></data>
+  <data name="Browser_OpenPanel" xml:space="preserve"><value>Open in right panel</value></data>
+  <data name="Browser_PopName" xml:space="preserve"><value>Pop preview into separate window</value></data>
+  <data name="Browser_Pop" xml:space="preserve"><value>Pop into separate window</value></data>
+  <data name="Browser_ClosePopName" xml:space="preserve"><value>Close popped-out preview</value></data>
+  <data name="Browser_ClosePop" xml:space="preserve"><value>Close separate window</value></data>
+  <data name="Browser_CloseFloatName" xml:space="preserve"><value>Close floating preview</value></data>
+  <data name="Browser_CloseFloat" xml:space="preserve"><value>Close</value></data>
+  <data name="Browser_TakeFirst" xml:space="preserve"><value>Take control to navigate this tab</value></data>
+  <data name="Browser_OpenHere" xml:space="preserve"><value>Open on this computer</value></data>
+  <data name="Browser_OpenHereFailed" xml:space="preserve"><value>Unable to open in browser</value></data>
+  <data name="Browser_ForwardFailed" xml:space="preserve"><value>localhost:{port} runs on another machine, and port forwarding isn't available for it right now.</value></data>
+  <data name="Browser_ForwardPort" xml:space="preserve"><value>Forward localhost:{port}</value></data>
+  <data name="Browser_Forwarding" xml:space="preserve"><value>Forwarded to localhost:{port} on this machine. Click to stop.</value></data>
+  <data name="Browser_SameMachine" xml:space="preserve"><value>This environment runs on this computer, so localhost:{port} already reaches it.</value></data>
+  <data name="Browser_CloseAgent" xml:space="preserve"><value>Close agent browser</value></data>
+  <data name="Browser_CloseAgents" xml:space="preserve"><value>Close {n} agent browsers</value></data>
+  <data name="Browser_CloseAgentAsk" xml:space="preserve"><value>Close browser while the agent is using it?</value></data>
+  <data name="Browser_CloseAgentsAsk" xml:space="preserve"><value>Close {n} browsers while the agent is using them?</value></data>
+  <data name="Browser_CloseAgentDetail" xml:space="preserve"><value>The agent is actively controlling this browser. Closing it may interrupt the current browser action.</value></data>
+  <data name="Browser_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Browser_CloseFailed" xml:space="preserve"><value>Could not close the browser</value></data>
+  <data name="Browser_Agent" xml:space="preserve"><value>Agent</value></data>
+  <data name="Browser_AgentTab" xml:space="preserve"><value>Agent tab</value></data>
+  <data name="Browser_AgentTip" xml:space="preserve"><value>The agent opened this page with Agent browser access.</value></data>
+  <data name="Browser_Reconnecting" xml:space="preserve"><value>Reconnecting preview…</value></data>
+  <data name="Browser_Connecting" xml:space="preserve"><value>Connecting to browser...</value></data>
+  <data name="Browser_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Browser_CopyCommand" xml:space="preserve"><value>Copy {command}</value></data>
+  <data name="Browser_TryAgain" xml:space="preserve"><value>Try again</value></data>
+  <data name="Browser_Reconnect" xml:space="preserve"><value>Reconnect</value></data>
+  <data name="Browser_Username" xml:space="preserve"><value>Username</value></data>
+  <data name="Browser_Password" xml:space="preserve"><value>Password</value></data>
+  <data name="Browser_DismissDialog" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="Browser_Accept" xml:space="preserve"><value>Accept</value></data>
+  <data name="Browser_TakeToRespond" xml:space="preserve"><value>Take control to respond.</value></data>
+  <data name="Browser_ChooseFor" xml:space="preserve"><value>Choose files for the page</value></data>
+  <data name="Browser_Choose" xml:space="preserve"><value>Choose an option</value></data>
+  <data name="Browser_ChooseName" xml:space="preserve"><value>Page select options</value></data>
+  <data name="Browser_Downloaded" xml:space="preserve"><value>{name} from {host} was downloaded instead.</value></data>
+  <data name="Browser_Download" xml:space="preserve"><value>Download {name}</value></data>
+  <data name="Browser_TakeFailed" xml:space="preserve"><value>Could not take control</value></data>
+  <data name="Browser_ReleaseFailed" xml:space="preserve"><value>Could not hand the page back</value></data>
+  <data name="Browser_HandBack" xml:space="preserve"><value>Hand back</value></data>
+  <data name="Browser_Page" xml:space="preserve"><value>Browser page</value></data>
+  <data name="Browser_Pdf" xml:space="preserve"><value>PDF document</value></data>
+  <data name="Browser_RenameFailed" xml:space="preserve"><value>Could not rename {name}</value></data>
+  <data name="Browser_ProfileInUse" xml:space="preserve"><value>The browser has this profile open. Restart the app, then try again.</value></data>
+  <data name="Browser_ClearFailed" xml:space="preserve"><value>Could not clear {name}'s data</value></data>
+  <data name="BrowserSet_Access" xml:space="preserve"><value>Agent access</value></data>
+  <data name="BrowserSet_Agent" xml:space="preserve"><value>Agent browser access</value></data>
+  <data name="BrowserSet_AgentDetail" xml:space="preserve"><value>Allow agents to use the shared browser. Projects can override it.</value></data>
+  <data name="BrowserSet_Browsing" xml:space="preserve"><value>Browsing</value></data>
+  <data name="BrowserSet_Profiles" xml:space="preserve"><value>Browser profiles</value></data>
+  <data name="BrowserSet_ProfilesDetail" xml:space="preserve"><value>Profiles separate cookies and logins. Incognito data is cleared when the app closes.</value></data>
+  <data name="BrowserSet_Add" xml:space="preserve"><value>Add profile</value></data>
+  <data name="BrowserSet_New" xml:space="preserve"><value>New profile</value></data>
+  <data name="BrowserSet_Blank" xml:space="preserve"><value>Blank profile</value></data>
+  <data name="BrowserSet_Import" xml:space="preserve"><value>Import from</value></data>
+  <data name="BrowserSet_ProfileName" xml:space="preserve"><value>Profile name</value></data>
+  <data name="BrowserSet_AddButton" xml:space="preserve"><value>Add</value></data>
+  <data name="BrowserSet_NoBrowser" xml:space="preserve"><value>No supported browsers found</value></data>
+  <data name="BrowserSet_Connect" xml:space="preserve"><value>Connect to an environment to import cookies</value></data>
+  <data name="BrowserSet_Default" xml:space="preserve"><value>Default</value></data>
+  <data name="BrowserSet_Options" xml:space="preserve"><value>{name} options</value></data>
+  <data name="BrowserSet_Rename" xml:space="preserve"><value>Rename {name}</value></data>
+  <data name="BrowserSet_RenameButton" xml:space="preserve"><value>Rename</value></data>
+  <data name="BrowserSet_SetDefault" xml:space="preserve"><value>Set as default</value></data>
+  <data name="BrowserSet_ClearData" xml:space="preserve"><value>Clear cookies and cache</value></data>
+  <data name="BrowserSet_Remove" xml:space="preserve"><value>Remove profile and data</value></data>
+  <data name="BrowserSet_RemoveTitle" xml:space="preserve"><value>Remove {name}?</value></data>
+  <data name="BrowserSet_RemoveDetail" xml:space="preserve"><value>Its cookies and logins are deleted. Tabs already open in this profile stay open until you close them.</value></data>
+  <data name="BrowserSet_RemoveButton" xml:space="preserve"><value>Remove profile</value></data>
+  <data name="BrowserSet_Links" xml:space="preserve"><value>Open links in</value></data>
+  <data name="BrowserSet_LinksDetail" xml:space="preserve"><value>Where links in the chat and terminal open. Hold Ctrl while clicking a link to open it in your default browser either way.</value></data>
+  <data name="BrowserSet_System" xml:space="preserve"><value>Your default browser</value></data>
+  <data name="BrowserSet_App" xml:space="preserve"><value>Fondation browser</value></data>
+  <data name="BrowserSet_LinksReset" xml:space="preserve"><value>Reset link target to default</value></data>
+  <data name="BrowserSet_Engine" xml:space="preserve"><value>Search engine</value></data>
+  <data name="BrowserSet_EngineDetail" xml:space="preserve"><value>What the address bar searches when you type something that isn't a URL.</value></data>
+  <data name="BrowserSet_Custom" xml:space="preserve"><value>Custom</value></data>
+  <data name="BrowserSet_Url" xml:space="preserve"><value>Custom search URL</value></data>
+  <data name="BrowserSet_UrlGood" xml:space="preserve"><value>Use %s where the search terms go.</value></data>
+  <data name="BrowserSet_UrlBad" xml:space="preserve"><value>Enter an http or https URL containing %s. Searches use DuckDuckGo until then.</value></data>
+  <data name="BrowserSet_UrlExample" xml:space="preserve"><value>https://example.com/search?q=%s</value></data>
+  <data name="BrowserSet_Viewport" xml:space="preserve"><value>Default browser viewport</value></data>
+  <data name="BrowserSet_ViewportDetail" xml:space="preserve"><value>Tab size for you and agents. Fill fits the panel; other sizes show the device toolbar.</value></data>
+  <data name="BrowserSet_Fill" xml:space="preserve"><value>Fill panel</value></data>
+  <data name="BrowserSet_Responsive" xml:space="preserve"><value>Responsive</value></data>
+  <data name="BrowserSet_Standard" xml:space="preserve"><value>Standard</value></data>
+  <data name="BrowserSet_Width" xml:space="preserve"><value>Default viewport width</value></data>
+  <data name="BrowserSet_Height" xml:space="preserve"><value>Default viewport height</value></data>
+  <data name="BrowserSet_Landscape" xml:space="preserve"><value>Rotate to landscape</value></data>
+  <data name="BrowserSet_Portrait" xml:space="preserve"><value>Rotate to portrait</value></data>
+  <data name="BrowserSet_Zoom" xml:space="preserve"><value>Default browser zoom</value></data>
+  <data name="BrowserSet_ZoomDetail" xml:space="preserve"><value>Page zoom applied to new browser tabs.</value></data>
+  <data name="BrowserSet_Look" xml:space="preserve"><value>Default browser appearance</value></data>
+  <data name="BrowserSet_LookDetail" xml:space="preserve"><value>The color scheme pages are told to prefer. System follows your OS setting.</value></data>
+  <data name="BrowserSet_LookSystem" xml:space="preserve"><value>System</value></data>
+  <data name="BrowserSet_LookLight" xml:space="preserve"><value>Light</value></data>
+  <data name="BrowserSet_LookDark" xml:space="preserve"><value>Dark</value></data>
+  <data name="BrowserSet_LookReset" xml:space="preserve"><value>Reset default browser appearance to default</value></data>
+  <data name="BrowserSet_Recordings" xml:space="preserve"><value>Recordings</value></data>
+  <data name="BrowserSet_Rate" xml:space="preserve"><value>Browser recording frame rate</value></data>
+  <data name="BrowserSet_RateDetail" xml:space="preserve"><value>Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.</value></data>
+  <data name="BrowserSet_Fps" xml:space="preserve"><value>{n} fps</value></data>
+  <data name="Cookies_Title" xml:space="preserve"><value>Import cookies from {browser}</value></data>
+  <data name="Cookies_Into" xml:space="preserve"><value>Into</value></data>
+  <data name="Cookies_New" xml:space="preserve"><value>New profile</value></data>
+  <data name="Cookies_NewDetail" xml:space="preserve"><value>Created for these cookies</value></data>
+  <data name="Cookies_Limit" xml:space="preserve"><value>You’ve reached the profile limit</value></data>
+  <data name="Cookies_LimitDetail" xml:space="preserve"><value>You've reached the profile limit. Choose an existing profile to import into.</value></data>
+  <data name="Cookies_Existing" xml:space="preserve"><value>Existing profile</value></data>
+  <data name="Cookies_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Cookies_Import" xml:space="preserve"><value>Import</value></data>
+  <data name="Cookies_Quit" xml:space="preserve"><value>Quit {browser} to import</value></data>
+  <data name="Cookies_QuitDetail" xml:space="preserve"><value>{browser} keeps its cookie file locked while it runs. Quit it, then continue.</value></data>
+  <data name="Cookies_Continue" xml:space="preserve"><value>Continue</value></data>
+  <data name="Cookies_Importing" xml:space="preserve"><value>Importing cookies…</value></data>
+  <data name="Cookies_Done" xml:space="preserve"><value>Done</value></data>
+  <data name="Cookies_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Cookies_Again" xml:space="preserve"><value>Try again</value></data>
+  <data name="Cookies_None" xml:space="preserve"><value>No cookies found</value></data>
+  <data name="Cookies_Failed" xml:space="preserve"><value>No cookies were imported for {machine}. {why}</value></data>
+  <data name="Cookies_Imported" xml:space="preserve"><value>Imported {n} cookies</value></data>
+  <data name="Cookies_ImportedOne" xml:space="preserve"><value>Imported 1 cookie</value></data>
+  <data name="Cookies_Unreadable" xml:space="preserve"><value>Could not open the cookie database.</value></data>
+  <data name="Cookies_NoKey" xml:space="preserve"><value>Windows did not return the key of this browser.</value></data>
+  <data name="Cookies_Closed" xml:space="preserve"><value>{browser} keeps its cookies for itself on this PC: no other program can read them.</value></data>
+  <data name="Browser_DownloadFailed" xml:space="preserve"><value>Could not download the file</value></data>
+  <data name="Device_Title" xml:space="preserve"><value>Device</value></data>
+  <data name="Device_Unavailable" xml:space="preserve"><value>Fondation on this PC cannot list devices yet.</value></data>
+  <data name="Device_Install" xml:space="preserve"><value>Install</value></data>
+  <data name="Device_Installing" xml:space="preserve"><value>Installing device tools…</value></data>
+  <data name="Device_InstallTip" xml:space="preserve"><value>Install agent-device with npm</value></data>
+  <data name="Device_Warning" xml:space="preserve"><value>Device discovery on This machine reported a warning.</value></data>
+  <data name="Device_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Device_RetryTip" xml:space="preserve"><value>Retry device discovery on This machine</value></data>
+  <data name="Device_Retrying" xml:space="preserve"><value>Retrying…</value></data>
+  <data name="Device_Details" xml:space="preserve"><value>Details</value></data>
+  <data name="Device_DetailsTip" xml:space="preserve"><value>Details for This machine</value></data>
+  <data name="Device_HideDetails" xml:space="preserve"><value>Hide details</value></data>
+  <data name="Device_DismissWarning" xml:space="preserve"><value>Dismiss device warning for This machine</value></data>
+  <data name="Device_ErrorTip" xml:space="preserve"><value>Show what the device host answered</value></data>
+  <data name="Device_DismissError" xml:space="preserve"><value>Dismiss device error</value></data>
+  <data name="Device_List" xml:space="preserve"><value>Android Devices</value></data>
+  <data name="Device_ThisMachine" xml:space="preserve"><value>This machine</value></data>
+  <data name="Device_Host" xml:space="preserve"><value>Device host</value></data>
+  <data name="Device_Refresh" xml:space="preserve"><value>Refresh devices</value></data>
+  <data name="Device_SetUp" xml:space="preserve"><value>Set up devices</value></data>
+  <data name="Device_StopAll" xml:space="preserve"><value>Stop all devices</value></data>
+  <data name="Device_Row" xml:space="preserve"><value>This machine · {runtime} · {state}</value></data>
+  <data name="Device_Running" xml:space="preserve"><value>Running</value></data>
+  <data name="Device_Stopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="Device_Stop" xml:space="preserve"><value>Stop</value></data>
+  <data name="Device_StopName" xml:space="preserve"><value>Stop {name}</value></data>
+  <data name="Device_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Device_Start" xml:space="preserve"><value>Start</value></data>
+  <data name="Device_OpenName" xml:space="preserve"><value>Open {name}</value></data>
+  <data name="Device_StartName" xml:space="preserve"><value>Start {name}</value></data>
+  <data name="Device_Back" xml:space="preserve"><value>Back to devices</value></data>
+  <data name="Device_All" xml:space="preserve"><value>All devices</value></data>
+  <data name="Device_Home" xml:space="preserve"><value>Home</value></data>
+  <data name="Device_HomeOff" xml:space="preserve"><value>Home needs agent-device for device input.</value></data>
+  <data name="Device_Rotate" xml:space="preserve"><value>Rotate device</value></data>
+  <data name="Device_RotateOff" xml:space="preserve"><value>Rotation needs agent-device for device input.</value></data>
+  <data name="Device_Light" xml:space="preserve"><value>Switch device to light mode</value></data>
+  <data name="Device_Dark" xml:space="preserve"><value>Switch device to dark mode</value></data>
+  <data name="Device_TextSize" xml:space="preserve"><value>Device text size</value></data>
+  <data name="Device_Tools" xml:space="preserve"><value>Device tools</value></data>
+  <data name="Device_Shot" xml:space="preserve"><value>Save screenshot</value></data>
+  <data name="Device_Shooting" xml:space="preserve"><value>Capturing screenshot</value></data>
+  <data name="Device_More" xml:space="preserve"><value>More device actions</value></data>
+  <data name="Device_3D" xml:space="preserve"><value>3D view</value></data>
+  <data name="Device_3DOff" xml:space="preserve"><value>3D requires the H.264 stream</value></data>
+  <data name="Device_Flat" xml:space="preserve"><value>Flat view</value></data>
+  <data name="Device_Float" xml:space="preserve"><value>Float device over chat</value></data>
+  <data name="Device_ClosePanel" xml:space="preserve"><value>Close device panel</value></data>
+  <data name="Device_PowerOff" xml:space="preserve"><value>Power off device</value></data>
+  <data name="Device_Saved" xml:space="preserve"><value>Saved {file}</value></data>
+  <data name="Device_Controls" xml:space="preserve"><value>Device controls</value></data>
+  <data name="Device_Screen" xml:space="preserve"><value>Tap to touch the device. Drag to swipe or scroll. Touch and hold to long press.</value></data>
+  <data name="Device_Type" xml:space="preserve"><value>Type on device</value></data>
+  <data name="Device_TypeSend" xml:space="preserve"><value>Type the text on the device</value></data>
+  <data name="Device_Return" xml:space="preserve"><value>Press Return on the device</value></data>
+  <data name="Device_ToolsTitle" xml:space="preserve"><value>Tools</value></data>
+  <data name="Device_CloseTools" xml:space="preserve"><value>Close tools</value></data>
+  <data name="Device_Reading" xml:space="preserve"><value>Reading device settings…</value></data>
+  <data name="Device_App" xml:space="preserve"><value>App</value></data>
+  <data name="Device_Foreground" xml:space="preserve"><value>Foreground</value></data>
+  <data name="Device_Terminate" xml:space="preserve"><value>Terminate</value></data>
+  <data name="Device_Relaunch" xml:space="preserve"><value>Relaunch</value></data>
+  <data name="Device_Url" xml:space="preserve"><value>https://… or myapp://</value></data>
+  <data name="Device_OpenUrl" xml:space="preserve"><value>Open</value></data>
+  <data name="Device_Package" xml:space="preserve"><value>Package name to launch</value></data>
+  <data name="Device_Launch" xml:space="preserve"><value>Launch</value></data>
+  <data name="Device_Settings" xml:space="preserve"><value>Device</value></data>
+  <data name="Device_Appearance" xml:space="preserve"><value>Appearance</value></data>
+  <data name="Device_LightOption" xml:space="preserve"><value>Light</value></data>
+  <data name="Device_DarkOption" xml:space="preserve"><value>Dark</value></data>
+  <data name="Device_TextSizeRow" xml:space="preserve"><value>Text size</value></data>
+  <data name="Device_Unknown" xml:space="preserve"><value>Unknown</value></data>
+  <data name="Device_Filter" xml:space="preserve"><value>Color filter</value></data>
+  <data name="Device_FilterNone" xml:space="preserve"><value>None</value></data>
+  <data name="Device_Motion" xml:space="preserve"><value>Reduce Motion</value></data>
+  <data name="Device_Contrast" xml:space="preserve"><value>Increase Contrast</value></data>
+  <data name="Device_Accessibility" xml:space="preserve"><value>Accessibility</value></data>
+  <data name="Device_Frames" xml:space="preserve"><value>Overlay element frames</value></data>
+  <data name="Device_Location" xml:space="preserve"><value>Location</value></data>
+  <data name="Device_Latitude" xml:space="preserve"><value>Latitude</value></data>
+  <data name="Device_Longitude" xml:space="preserve"><value>Longitude</value></data>
+  <data name="Device_Preset" xml:space="preserve"><value>Preset…</value></data>
+  <data name="Device_Set" xml:space="preserve"><value>Set</value></data>
+  <data name="Device_Clear" xml:space="preserve"><value>Clear</value></data>
+  <data name="Device_Permissions" xml:space="preserve"><value>Permissions</value></data>
+  <data name="Device_AppId" xml:space="preserve"><value>App ID</value></data>
+  <data name="Device_Permission" xml:space="preserve"><value>Permission</value></data>
+  <data name="Device_Grant" xml:space="preserve"><value>Grant</value></data>
+  <data name="Device_Revoke" xml:space="preserve"><value>Revoke</value></data>
+  <data name="Device_Reset" xml:space="preserve"><value>Reset</value></data>
+  <data name="Device_Push" xml:space="preserve"><value>Push notification</value></data>
+  <data name="Device_Alert" xml:space="preserve"><value>Alert text</value></data>
+  <data name="Device_Send" xml:space="preserve"><value>Send</value></data>
+  <data name="Device_OpenFirst" xml:space="preserve"><value>Open an app first.</value></data>
+  <data name="Device_Log" xml:space="preserve"><value>Event log</value></data>
+  <data name="Device_NoEvents" xml:space="preserve"><value>No events yet.</value></data>
+  <data name="Device_CloseFloat" xml:space="preserve"><value>Close device preview</value></data>
+  <data name="Device_ReturnFloat" xml:space="preserve"><value>Return device to the panel</value></data>
+  <data name="Device_Live" xml:space="preserve"><value>Live devices</value></data>
+  <data name="Device_LiveHint" xml:space="preserve"><value>Click a screen to open it</value></data>
+  <data name="Device_Jump" xml:space="preserve"><value>All live devices</value></data>
+  <data name="Device_OpenNow" xml:space="preserve"><value>{name} (open)</value></data>
+  <data name="Device_OpenNowName" xml:space="preserve"><value>{name}, open</value></data>
+  <data name="Device_JumpTo" xml:space="preserve"><value>Jump to {name}</value></data>
+  <data name="Device_SetupDetail" xml:space="preserve"><value>Review what runs on this environment before using simulators and emulators.</value></data>
+  <data name="Device_SetupBack" xml:space="preserve"><value>Back</value></data>
+  <data name="Device_Continue" xml:space="preserve"><value>Continue</value></data>
+  <data name="Device_Done" xml:space="preserve"><value>Done</value></data>
+  <data name="Device_Allow" xml:space="preserve"><value>Allow agents to control devices</value></data>
+  <data name="Device_Updating" xml:space="preserve"><value>Updating agent access…</value></data>
+  <data name="Device_Ready" xml:space="preserve"><value>Agent tools are ready.</value></data>
+  <data name="DeviceSet_Title" xml:space="preserve"><value>Devices</value></data>
+  <data name="DeviceSet_Check" xml:space="preserve"><value>Check versions</value></data>
+  <data name="DeviceSet_Checking" xml:space="preserve"><value>Checking…</value></data>
+  <data name="DeviceSet_Use" xml:space="preserve"><value>Use devices</value></data>
+  <data name="DeviceSet_UseDetail" xml:space="preserve"><value>Open simulators and emulators in the Device panel. Android tools: {state}</value></data>
+  <data name="DeviceSet_UseTip" xml:space="preserve"><value>The Device panel uses adb on this PC. Install Android Studio or the platform tools to list emulators and devices.</value></data>
+  <data name="DeviceSet_Hub" xml:space="preserve"><value>Device hub</value></data>
+  <data name="DeviceSet_Agents" xml:space="preserve"><value>Agents can use devices</value></data>
+  <data name="DeviceSet_AgentsDetail" xml:space="preserve"><value>New agent sessions can open and drive these devices. agent-device: {state}</value></data>
+  <data name="DeviceSet_AgentsTip" xml:space="preserve"><value>Agents drive devices through Fondation's device tools (boot, screenshot, shutdown). agent-device adds taps and typing when installed.</value></data>
+  <data name="DeviceSet_AgentsLabel" xml:space="preserve"><value>Agent device access</value></data>
+  <data name="DeviceSet_AgentTool" xml:space="preserve"><value>Agent device</value></data>
+  <data name="DeviceSet_State" xml:space="preserve"><value>checking</value></data>
+  <data name="DeviceSet_Installed" xml:space="preserve"><value>Installed</value></data>
+  <data name="DeviceSet_NotInstalled" xml:space="preserve"><value>Not installed</value></data>
+  <data name="DeviceSet_InfoChecking" xml:space="preserve"><value>{tool}: checking. Show details</value></data>
+  <data name="DeviceSet_InfoNone" xml:space="preserve"><value>{tool}: not installed. Show details</value></data>
+  <data name="DeviceSet_InfoUnknown" xml:space="preserve"><value>{tool}: version unknown. Show details</value></data>
+  <data name="DeviceSet_InfoVersion" xml:space="preserve"><value>{tool}: version {version}. Show details</value></data>
+  <data name="DeviceSet_NotRunning" xml:space="preserve"><value>Not running</value></data>
+  <data name="DeviceSet_VersionUnknown" xml:space="preserve"><value>Version unknown</value></data>
+  <data name="DeviceSet_None" xml:space="preserve"><value>None</value></data>
+  <data name="DeviceSet_Sources" xml:space="preserve"><value>Device sources</value></data>
+  <data name="DeviceSet_Add" xml:space="preserve"><value>Add source</value></data>
+  <data name="DeviceSet_AddButton" xml:space="preserve"><value>Add</value></data>
+  <data name="DeviceSet_Example" xml:space="preserve"><value>ssh://user@host</value></data>
+  <data name="DeviceSet_Local" xml:space="preserve"><value>Local emulators</value></data>
+  <data name="DeviceSet_LocalDetail" xml:space="preserve"><value>Simulators and emulators installed on this environment's machine. {n} found.</value></data>
+  <data name="DeviceSet_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="DeviceSet_ShutDown" xml:space="preserve"><value>Shut down</value></data>
+  <data name="DeviceSet_Boot" xml:space="preserve"><value>Boot</value></data>
+  <data name="DeviceSet_Remote" xml:space="preserve"><value>Remote device source, listed in the Device panel</value></data>
+  <data name="DeviceSet_Remove" xml:space="preserve"><value>Remove {source}</value></data>
 
   <!-- area: issues -->
   <data name="Issues_Title" xml:space="preserve"><value>Issues</value></data>
@@ -3115,6 +3460,364 @@ then check again.</value></data>
   <data name="LinkMap_ThisApp" xml:space="preserve"><value>This app</value></data>
 
   <!-- area: automations -->
+  <data name="Automation_Title" xml:space="preserve"><value>Automations</value></data>
+  <data name="Automation_Stopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="Automation_StoppedTip" xml:space="preserve"><value>Automations are stopped. Resume them from an automation's page.</value></data>
+  <data name="Automation_New" xml:space="preserve"><value>New automation</value></data>
+  <data name="Automation_NewDetail" xml:space="preserve"><value>Pick a template. Trigger, steps and output are filled in; everything stays editable.</value></data>
+  <data name="Automation_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Automation_Running" xml:space="preserve"><value>A night is running</value></data>
+  <data name="Automation_On" xml:space="preserve"><value>On</value></data>
+  <data name="Automation_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="Automation_ToReview" xml:space="preserve"><value>{n} to review</value></data>
+  <data name="Automation_Waiting" xml:space="preserve"><value>{n} waiting for your review</value></data>
+  <data name="Automation_Soon" xml:space="preserve"><value>Coming soon</value></data>
+  <data name="Automation_CreateTip" xml:space="preserve"><value>Create “{name}”</value></data>
+  <data name="Automation_SoonTip" xml:space="preserve"><value>{name} is coming soon</value></data>
+  <data name="Automation_CreateFailed" xml:space="preserve"><value>Request failed</value></data>
+  <data name="Automation_ChangeFailed" xml:space="preserve"><value>Could not change the automation</value></data>
+  <data name="Automation_ReportFailed" xml:space="preserve"><value>Could not open the report</value></data>
+  <data name="Automation_ReportFailedDetail" xml:space="preserve"><value>The report could not be downloaded. Try again.</value></data>
+  <data name="Automation_LabelWord" xml:space="preserve"><value>label</value></data>
+  <data name="Automation_Stop" xml:space="preserve"><value>Stop</value></data>
+  <data name="Automation_StopTip" xml:space="preserve"><value>Stop the current night after cancelling the agent's turn</value></data>
+  <data name="Automation_AllStopped" xml:space="preserve"><value>All automations are stopped. No night starts until you resume.</value></data>
+  <data name="Automation_Resume" xml:space="preserve"><value>Resume</value></data>
+  <data name="Automation_Overview" xml:space="preserve"><value>Overview</value></data>
+  <data name="Automation_Queue" xml:space="preserve"><value>Queue</value></data>
+  <data name="Automation_Runs" xml:space="preserve"><value>Runs</value></data>
+  <data name="Automation_Reports" xml:space="preserve"><value>Reports</value></data>
+  <data name="Automation_Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Automation_StepWatch" xml:space="preserve"><value>Watch issues</value></data>
+  <data name="Automation_StepWorktree" xml:space="preserve"><value>Worktree</value></data>
+  <data name="Automation_StepFix" xml:space="preserve"><value>Fix</value></data>
+  <data name="Automation_StepTests" xml:space="preserve"><value>Tests</value></data>
+  <data name="Automation_StepScreens" xml:space="preserve"><value>Screens + diagram</value></data>
+  <data name="Automation_StepPdf" xml:space="preserve"><value>PDF</value></data>
+  <data name="Automation_StepPr" xml:space="preserve"><value>Draft PR</value></data>
+  <data name="Automation_Review" xml:space="preserve"><value>Needs your review</value></data>
+  <data name="Automation_LastNight" xml:space="preserve"><value>from last night</value></data>
+  <data name="Automation_ReviewNone" xml:space="preserve"><value>Nothing to review. Fixed issues show up here in the morning with their PDF report and draft PR.</value></data>
+  <data name="Automation_Pdf" xml:space="preserve"><value>PDF</value></data>
+  <data name="Automation_Report" xml:space="preserve"><value>Report</value></data>
+  <data name="Automation_Pr" xml:space="preserve"><value>PR</value></data>
+  <data name="Automation_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Automation_RetryTip" xml:space="preserve"><value>Put the issue back in tonight's queue</value></data>
+  <data name="Automation_Reviewed" xml:space="preserve"><value>Mark as reviewed</value></data>
+  <data name="Automation_OpenReport" xml:space="preserve"><value>Open report</value></data>
+  <data name="Automation_OpenPr" xml:space="preserve"><value>Open pull request</value></data>
+  <data name="Automation_OpenIssue" xml:space="preserve"><value>Open issue on GitHub</value></data>
+  <data name="Automation_RetryTonight" xml:space="preserve"><value>Retry tonight</value></data>
+  <data name="Automation_Tonight" xml:space="preserve"><value>Tonight's queue</value></data>
+  <data name="Automation_Drag" xml:space="preserve"><value>drag to reorder</value></data>
+  <data name="Automation_QueueNone" xml:space="preserve"><value>No issue queued. Add the label {label} to a GitHub issue in a project of this automation.</value></data>
+  <data name="Automation_Tried" xml:space="preserve"><value>{n} tried</value></data>
+  <data name="Automation_Fixed" xml:space="preserve"><value>Fixed</value></data>
+  <data name="Automation_Failed" xml:space="preserve"><value>Failed</value></data>
+  <data name="Automation_Blocked" xml:space="preserve"><value>Blocked</value></data>
+  <data name="Automation_Skipped" xml:space="preserve"><value>Skipped</value></data>
+  <data name="Automation_StatusRunning" xml:space="preserve"><value>Running</value></data>
+  <data name="Automation_Queued" xml:space="preserve"><value>Queued</value></data>
+  <data name="Automation_Unknown" xml:space="preserve"><value>Unknown</value></data>
+  <data name="Automation_FixedWeek" xml:space="preserve"><value>Fixed this week</value></data>
+  <data name="Automation_Success" xml:space="preserve"><value>Success rate</value></data>
+  <data name="Automation_Average" xml:space="preserve"><value>Avg time / issue</value></data>
+  <data name="Automation_Cost" xml:space="preserve"><value>Cost last night</value></data>
+  <data name="Automation_QueueIntro" xml:space="preserve"><value>Open issues labeled {label} in {scope}, in passing order.</value></data>
+  <data name="Automation_Refresh" xml:space="preserve"><value>Refresh from GitHub</value></data>
+  <data name="Automation_Refreshing" xml:space="preserve"><value>Refreshing…</value></data>
+  <data name="Automation_QueueEmpty" xml:space="preserve"><value>The queue is empty.</value></data>
+  <data name="Automation_More" xml:space="preserve"><value>More actions</value></data>
+  <data name="Automation_ToTop" xml:space="preserve"><value>Move to top</value></data>
+  <data name="Automation_OpenGitHub" xml:space="preserve"><value>Open on GitHub</value></data>
+  <data name="Automation_Remove" xml:space="preserve"><value>Remove from queue</value></data>
+  <data name="Automation_QueueNote" xml:space="preserve"><value>A removed issue stays out until you requeue it from a run. An issue that loses its label leaves the queue at the next refresh.</value></data>
+  <data name="Automation_RunsNone" xml:space="preserve"><value>No night yet. The first one starts at {time}.</value></data>
+  <data name="Automation_Digest" xml:space="preserve"><value>{fixed} fixed · {failed} failed · {blocked} blocked · {reason}</value></data>
+  <data name="Automation_Requeue" xml:space="preserve"><value>Requeue</value></data>
+  <data name="Automation_ReportsNone" xml:space="preserve"><value>No report yet. Every issue the night works on gets a one-page PDF.</value></data>
+  <data name="Automation_General" xml:space="preserve"><value>General</value></data>
+  <data name="Automation_Name" xml:space="preserve"><value>Name</value></data>
+  <data name="Automation_OnRow" xml:space="preserve"><value>On</value></data>
+  <data name="Automation_Issues" xml:space="preserve"><value>Issues</value></data>
+  <data name="Automation_Label" xml:space="preserve"><value>Label</value></data>
+  <data name="Automation_LabelExample" xml:space="preserve"><value>fondation:auto</value></data>
+  <data name="Automation_Projects" xml:space="preserve"><value>Projects</value></data>
+  <data name="Automation_AllProjects" xml:space="preserve"><value>All projects</value></data>
+  <data name="Automation_SomeProjects" xml:space="preserve"><value>Selected projects</value></data>
+  <data name="Automation_Night" xml:space="preserve"><value>Night</value></data>
+  <data name="Automation_Window" xml:space="preserve"><value>Window</value></data>
+  <data name="Automation_WindowStart" xml:space="preserve"><value>Start of the window</value></data>
+  <data name="Automation_WindowEnd" xml:space="preserve"><value>End of the window</value></data>
+  <data name="Automation_To" xml:space="preserve"><value>to</value></data>
+  <data name="Automation_LocalTime" xml:space="preserve"><value>local time</value></data>
+  <data name="Automation_Days" xml:space="preserve"><value>Days</value></data>
+  <data name="Automation_DayLetters" xml:space="preserve"><value>S M T W T F S</value></data>
+  <data name="Automation_Budget" xml:space="preserve"><value>Budget</value></data>
+  <data name="Automation_BudgetDetail" xml:space="preserve"><value>USD per night · no new issue starts once reached</value></data>
+  <data name="Automation_Agent" xml:space="preserve"><value>Agent</value></data>
+  <data name="Automation_Engine" xml:space="preserve"><value>Engine</value></data>
+  <data name="Automation_EngineUsual" xml:space="preserve"><value>Project default</value></data>
+  <data name="Automation_Tries" xml:space="preserve"><value>Tries per issue</value></data>
+  <data name="Automation_DraftPr" xml:space="preserve"><value>Draft pull request</value></data>
+  <data name="Automation_AgentNote" xml:space="preserve"><value>The agent works in a fresh worktree of the project, never merges, and opens a pull request only when its tests pass.</value></data>
+  <data name="Automation_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Automation_Saved" xml:space="preserve"><value>Saved.</value></data>
+  <data name="Automation_RunNow" xml:space="preserve"><value>Run now</value></data>
+  <data name="Automation_RunNowTip" xml:space="preserve"><value>Start a night now, outside the window (for testing)</value></data>
+  <data name="Automation_Started" xml:space="preserve"><value>Started. Follow it in the Runs tab.</value></data>
+  <data name="Automation_StopAll" xml:space="preserve"><value>Stop all automations</value></data>
+  <data name="Automation_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Automation_DeleteTitle" xml:space="preserve"><value>Delete “{name}”?</value></data>
+  <data name="Automation_DeleteDetail" xml:space="preserve"><value>Its queue, runs and reports are deleted. Pull requests already opened stay on GitHub.</value></data>
+  <data name="Automation_MoveUp" xml:space="preserve"><value>Move up</value></data>
+  <data name="Automation_MoveDown" xml:space="preserve"><value>Move down</value></data>
+  <data name="Schedule_Title" xml:space="preserve"><value>Scheduled tasks</value></data>
+  <data name="Schedule_New" xml:space="preserve"><value>New task</value></data>
+  <data name="Schedule_Edit" xml:space="preserve"><value>Edit task</value></data>
+  <data name="Schedule_Loading" xml:space="preserve"><value>Loading scheduled tasks…</value></data>
+  <data name="Schedule_LoadError" xml:space="preserve"><value>Could not load scheduled tasks: {name}</value></data>
+  <data name="Schedule_NoAnswer" xml:space="preserve"><value>The environment did not answer.</value></data>
+  <data name="Schedule_None" xml:space="preserve"><value>No scheduled tasks</value></data>
+  <data name="Schedule_NoneDetail" xml:space="preserve"><value>No tasks match this environment and project selection.</value></data>
+  <data name="Schedule_UpdateFailed" xml:space="preserve"><value>Could not update scheduled task</value></data>
+  <data name="Schedule_OpenThread" xml:space="preserve"><value>Open thread</value></data>
+  <data name="Schedule_Enable" xml:space="preserve"><value>Enable {title}</value></data>
+  <data name="Schedule_Actions" xml:space="preserve"><value>Actions for {title}</value></data>
+  <data name="Schedule_EditItem" xml:space="preserve"><value>Edit</value></data>
+  <data name="Schedule_Deliveries" xml:space="preserve"><value>Deliveries</value></data>
+  <data name="Schedule_RunNow" xml:space="preserve"><value>Run now</value></data>
+  <data name="Schedule_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Schedule_DeleteTitle" xml:space="preserve"><value>Delete "{title}"?</value></data>
+  <data name="Schedule_DeleteDetail" xml:space="preserve"><value>This cannot be undone.</value></data>
+  <data name="Schedule_Detail" xml:space="preserve"><value>Run a prompt automatically on an interval, at a fixed time, once at a set date, or when a webhook is called.</value></data>
+  <data name="Schedule_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Schedule_Create" xml:space="preserve"><value>Create task</value></data>
+  <data name="Schedule_Save" xml:space="preserve"><value>Save task</value></data>
+  <data name="Schedule_Saving" xml:space="preserve"><value>Saving…</value></data>
+  <data name="Schedule_Reconnect" xml:space="preserve"><value>Reconnect this environment before saving.</value></data>
+  <data name="Schedule_Gone" xml:space="preserve"><value>This scheduled task no longer exists.</value></data>
+  <data name="Schedule_Name" xml:space="preserve"><value>Name</value></data>
+  <data name="Schedule_NameExample" xml:space="preserve"><value>e.g. Check for Sentry issues</value></data>
+  <data name="Schedule_Project" xml:space="preserve"><value>Project</value></data>
+  <data name="Schedule_NoProject" xml:space="preserve"><value>Select a project</value></data>
+  <data name="Schedule_Destination" xml:space="preserve"><value>Destination</value></data>
+  <data name="Schedule_NewThread" xml:space="preserve"><value>New thread each run</value></data>
+  <data name="Schedule_Continue" xml:space="preserve"><value>One thread, same conversation</value></data>
+  <data name="Schedule_Fresh" xml:space="preserve"><value>One thread, fresh session</value></data>
+  <data name="Schedule_Bot" xml:space="preserve"><value>A bot</value></data>
+  <data name="Schedule_BotField" xml:space="preserve"><value>Bot</value></data>
+  <data name="Schedule_BotsLoading" xml:space="preserve"><value>Loading bots…</value></data>
+  <data name="Schedule_BotsNone" xml:space="preserve"><value>No bots yet</value></data>
+  <data name="Schedule_BotsFailed" xml:space="preserve"><value>Could not load bots</value></data>
+  <data name="Schedule_BotNote" xml:space="preserve"><value>Each run goes to the bot's inbox. The bot works on it in its own thread.</value></data>
+  <data name="Schedule_BotHook" xml:space="preserve"><value>Requests to this URL become tasks for the bot. Each action needs your approval.</value></data>
+  <data name="Schedule_FirstRun" xml:space="preserve"><value>First run starts it</value></data>
+  <data name="Schedule_Untitled" xml:space="preserve"><value>Untitled thread</value></data>
+  <data name="Schedule_SearchThreads" xml:space="preserve"><value>Search all threads...</value></data>
+  <data name="Schedule_SearchName" xml:space="preserve"><value>Search threads</value></data>
+  <data name="Schedule_NoThreads" xml:space="preserve"><value>No threads found.</value></data>
+  <data name="Schedule_Thread" xml:space="preserve"><value>Destination thread</value></data>
+  <data name="Schedule_ThreadDeletes" xml:space="preserve"><value>Deleting the thread also deletes this task.</value></data>
+  <data name="Schedule_Workspace" xml:space="preserve"><value>Workspace</value></data>
+  <data name="Schedule_Worktree" xml:space="preserve"><value>Create a new worktree</value></data>
+  <data name="Schedule_Root" xml:space="preserve"><value>Use the project checkout</value></data>
+  <data name="Schedule_Existing" xml:space="preserve"><value>Use a specific checkout</value></data>
+  <data name="Schedule_Branch" xml:space="preserve"><value>Base branch</value></data>
+  <data name="Schedule_BranchUsual" xml:space="preserve"><value>Default branch</value></data>
+  <data name="Schedule_Path" xml:space="preserve"><value>Checkout path</value></data>
+  <data name="Schedule_PathExample" xml:space="preserve"><value>/path/to/checkout</value></data>
+  <data name="Schedule_Prompt" xml:space="preserve"><value>Prompt</value></data>
+  <data name="Schedule_PromptExample" xml:space="preserve"><value>What should the agent do each time this runs?</value></data>
+  <data name="Schedule_Model" xml:space="preserve"><value>Model</value></data>
+  <data name="Schedule_NoModels" xml:space="preserve"><value>No models available</value></data>
+  <data name="Schedule_Schedule" xml:space="preserve"><value>Schedule</value></data>
+  <data name="Schedule_Type" xml:space="preserve"><value>Schedule type</value></data>
+  <data name="Schedule_AtTime" xml:space="preserve"><value>At a time</value></data>
+  <data name="Schedule_Once" xml:space="preserve"><value>Once</value></data>
+  <data name="Schedule_Interval" xml:space="preserve"><value>Every interval</value></data>
+  <data name="Schedule_Webhook" xml:space="preserve"><value>On webhook</value></data>
+  <data name="Schedule_Legacy" xml:space="preserve"><value>This task uses a legacy interval below one minute. Saving updates it to at least one minute.</value></data>
+  <data name="Schedule_RunOn" xml:space="preserve"><value>Run on</value></data>
+  <data name="Schedule_RunAt" xml:space="preserve"><value>Run at</value></data>
+  <data name="Schedule_On" xml:space="preserve"><value>on</value></data>
+  <data name="Schedule_DayLetters" xml:space="preserve"><value>Su Mo Tu We Th Fr Sa</value></data>
+  <data name="Schedule_Days" xml:space="preserve"><value>Days to run</value></data>
+  <data name="Schedule_Every" xml:space="preserve"><value>Run every</value></data>
+  <data name="Schedule_Minute" xml:space="preserve"><value>minute</value></data>
+  <data name="Schedule_Minutes" xml:space="preserve"><value>minutes</value></data>
+  <data name="Schedule_Gate" xml:space="preserve"><value>Gate script</value></data>
+  <data name="Schedule_Optional" xml:space="preserve"><value>optional</value></data>
+  <data name="Schedule_GateExample" xml:space="preserve"><value>test -n "$(git status --porcelain)"</value></data>
+  <data name="Schedule_GateNote" xml:space="preserve"><value>Runs before each scheduled run. The agent starts only if it exits 0.</value></data>
+  <data name="Schedule_Enabled" xml:space="preserve"><value>Enabled</value></data>
+  <data name="Schedule_EnabledNote" xml:space="preserve"><value>Disabled tasks stay saved but do not run.</value></data>
+  <data name="Schedule_HookUrl" xml:space="preserve"><value>Webhook URL</value></data>
+  <data name="Schedule_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Schedule_Copied" xml:space="preserve"><value>Copied</value></data>
+  <data name="Schedule_Rotate" xml:space="preserve"><value>Rotate</value></data>
+  <data name="Schedule_RotateTitle" xml:space="preserve"><value>Rotate this webhook URL? The current URL stops working.</value></data>
+  <data name="Schedule_RotateFailed" xml:space="preserve"><value>Could not rotate webhook URL</value></data>
+  <data name="Schedule_UrlLater" xml:space="preserve"><value>The URL appears after you save.</value></data>
+  <data name="Schedule_RelayUrl" xml:space="preserve"><value>Fondation Connect webhook URL</value></data>
+  <data name="Schedule_RelayOnline" xml:space="preserve"><value>Public URL through Fondation Connect. While this PC is offline the relay keeps requests sealed for 24 hours and replays them in order.</value></data>
+  <data name="Schedule_RelayOffline" xml:space="preserve"><value>Fondation Connect is unreachable right now, so a hosted agent can use this URL after the tunnel recovers: {url}</value></data>
+  <data name="Schedule_RelaySign" xml:space="preserve"><value>Requests to the public URL are refused until this task requires a signature. Generate a secret to keep them running.</value></data>
+  <data name="Schedule_HookNote" xml:space="preserve"><value>Each request runs the prompt. Use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}} or {{request}} in the prompt; only what it names reaches the agent.</value></data>
+  <data name="Schedule_Skip" xml:space="preserve"><value>Skip requests older than</value></data>
+  <data name="Schedule_SkipHint" xml:space="preserve"><value>minutes, optional</value></data>
+  <data name="Schedule_SkipExample" xml:space="preserve"><value>Run every request</value></data>
+  <data name="Schedule_Replay" xml:space="preserve"><value>Duplicate request key</value></data>
+  <data name="Schedule_TemplateHint" xml:space="preserve"><value>template, optional</value></data>
+  <data name="Schedule_ReplayNote" xml:space="preserve"><value>Requests with the same key run only once within 7 days.</value></data>
+  <data name="Schedule_Coalesce" xml:space="preserve"><value>Coalesce key</value></data>
+  <data name="Schedule_Window" xml:space="preserve"><value>Coalesce window</value></data>
+  <data name="Schedule_WindowHint" xml:space="preserve"><value>seconds, 10–3600</value></data>
+  <data name="Schedule_CoalesceNote" xml:space="preserve"><value>Coalescing runs the latest payload once when the window from the first delivery closes. Empty keys run normally.</value></data>
+  <data name="Schedule_Filters" xml:space="preserve"><value>Filters</value></data>
+  <data name="Schedule_AddFilter" xml:space="preserve"><value>Add filter</value></data>
+  <data name="Schedule_Equals" xml:space="preserve"><value>equals</value></data>
+  <data name="Schedule_NotEquals" xml:space="preserve"><value>does not equal</value></data>
+  <data name="Schedule_In" xml:space="preserve"><value>is one of</value></data>
+  <data name="Schedule_StartsWith" xml:space="preserve"><value>starts with</value></data>
+  <data name="Schedule_Exists" xml:space="preserve"><value>exists</value></data>
+  <data name="Schedule_FilterPath" xml:space="preserve"><value>Filter {n} path</value></data>
+  <data name="Schedule_FilterTest" xml:space="preserve"><value>Filter {n} test</value></data>
+  <data name="Schedule_FilterValue" xml:space="preserve"><value>Filter {n} value</value></data>
+  <data name="Schedule_FilterRemove" xml:space="preserve"><value>Remove filter {n}</value></data>
+  <data name="Schedule_FilterNote" xml:space="preserve"><value>Runs only when every filter matches. Other requests are logged as filtered. Separate “is one of” values with commas; a value can't contain a comma.</value></data>
+  <data name="Schedule_Sign" xml:space="preserve"><value>Require signature</value></data>
+  <data name="Schedule_SignNote" xml:space="preserve"><value>Reject requests without a valid HMAC-SHA256 signature of the body.</value></data>
+  <data name="Schedule_Header" xml:space="preserve"><value>Header</value></data>
+  <data name="Schedule_Prefix" xml:space="preserve"><value>Prefix</value></data>
+  <data name="Schedule_PrefixNone" xml:space="preserve"><value>None</value></data>
+  <data name="Schedule_Encoding" xml:space="preserve"><value>Encoding</value></data>
+  <data name="Schedule_Secret" xml:space="preserve"><value>Secret</value></data>
+  <data name="Schedule_SecretKept" xml:space="preserve"><value>Unchanged</value></data>
+  <data name="Schedule_SecretShared" xml:space="preserve"><value>Shared secret</value></data>
+  <data name="Schedule_Generate" xml:space="preserve"><value>Generate secret</value></data>
+  <data name="Schedule_NewSecret" xml:space="preserve"><value>New secret</value></data>
+  <data name="Schedule_GenerateNote" xml:space="preserve"><value>Send x-fondation-timestamp (unix seconds) and x-fondation-signature: sha256= followed by the hex HMAC-SHA256 of "timestamp.body". Requests more than 5 minutes old are refused.</value></data>
+  <data name="Schedule_Signing" xml:space="preserve"><value>Webhook signing secret</value></data>
+  <data name="Schedule_ShownOnce" xml:space="preserve"><value>Shown once. Copy it into the sender now; it cannot be read again.</value></data>
+  <data name="Schedule_SecretFailed" xml:space="preserve"><value>Could not generate a secret</value></data>
+  <data name="Schedule_LoadFailed" xml:space="preserve"><value>Could not load scheduled tasks</value></data>
+  <data name="Schedule_LoadFailedDetail" xml:space="preserve"><value>The environment did not answer. Try again.</value></data>
+  <data name="Schedule_Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Schedule_DeliveriesTitle" xml:space="preserve"><value>Deliveries · {title}</value></data>
+  <data name="Schedule_DeliveriesDetail" xml:space="preserve"><value>Recent requests to this task's webhook URL.</value></data>
+  <data name="Schedule_Back" xml:space="preserve"><value>Back</value></data>
+  <data name="Schedule_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Schedule_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Schedule_DeliveriesLoading" xml:space="preserve"><value>Loading deliveries…</value></data>
+  <data name="Schedule_DeliveriesNone" xml:space="preserve"><value>No requests yet.</value></data>
+  <data name="Schedule_DeliveriesFailed" xml:space="preserve"><value>Could not load deliveries.</value></data>
+  <data name="Schedule_DeliveryLoading" xml:space="preserve"><value>Loading delivery…</value></data>
+  <data name="Schedule_DeliveryFailed" xml:space="preserve"><value>Could not load delivery.</value></data>
+  <data name="Schedule_Verified" xml:space="preserve"><value>Signature verified</value></data>
+  <data name="Schedule_HeadersBlock" xml:space="preserve"><value>Headers</value></data>
+  <data name="Schedule_QueryBlock" xml:space="preserve"><value>Query</value></data>
+  <data name="Workflow_Title" xml:space="preserve"><value>Workflows</value></data>
+  <data name="Workflow_Crumb" xml:space="preserve"><value>Workflows breadcrumb</value></data>
+  <data name="Workflow_Off" xml:space="preserve"><value>Workflows are off</value></data>
+  <data name="Workflow_OffDetail" xml:space="preserve"><value>Turn them on for this server in Settings → Labs.</value></data>
+  <data name="Workflow_Environment" xml:space="preserve"><value>Environment</value></data>
+  <data name="Workflow_ThisMachine" xml:space="preserve"><value>This machine</value></data>
+  <data name="Workflow_How" xml:space="preserve"><value>How to show workflows</value></data>
+  <data name="Workflow_Runs" xml:space="preserve"><value>Runs</value></data>
+  <data name="Workflow_Questions" xml:space="preserve"><value>Questions</value></data>
+  <data name="Workflow_Definitions" xml:space="preserve"><value>Definitions</value></data>
+  <data name="Workflow_FilterRuns" xml:space="preserve"><value>Filter runs</value></data>
+  <data name="Workflow_FilterQuestions" xml:space="preserve"><value>Filter questions</value></data>
+  <data name="Workflow_All" xml:space="preserve"><value>All workflows</value></data>
+  <data name="Workflow_One" xml:space="preserve"><value>Workflow</value></data>
+  <data name="Workflow_AllKinds" xml:space="preserve"><value>All kinds</value></data>
+  <data name="Workflow_KindName" xml:space="preserve"><value>Kind of question</value></data>
+  <data name="Workflow_HideSkipped" xml:space="preserve"><value>Hide skipped</value></data>
+  <data name="Workflow_Newest" xml:space="preserve"><value>Newest first</value></data>
+  <data name="Workflow_Oldest" xml:space="preserve"><value>Oldest first</value></data>
+  <data name="Workflow_Order" xml:space="preserve"><value>Order</value></data>
+  <data name="Workflow_Scope" xml:space="preserve"><value>Runs to show</value></data>
+  <data name="Workflow_NeedsYou" xml:space="preserve"><value>Needs you</value></data>
+  <data name="Workflow_AllRuns" xml:space="preserve"><value>All runs</value></data>
+  <data name="Workflow_BackToQuestion" xml:space="preserve"><value>Back to question</value></data>
+  <data name="Workflow_Esc" xml:space="preserve"><value>Esc</value></data>
+  <data name="Workflow_FileProblem" xml:space="preserve"><value>A workflow file has a problem.</value></data>
+  <data name="Workflow_FileProblemRest" xml:space="preserve"><value>The last version that did keeps running.</value></data>
+  <data name="Workflow_Loading" xml:space="preserve"><value>Loading workflow runs</value></data>
+  <data name="Workflow_LoadFailed" xml:space="preserve"><value>Could not load workflow runs</value></data>
+  <data name="Workflow_LoadFailedDetail" xml:space="preserve"><value>The server did not answer.</value></data>
+  <data name="Workflow_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Workflow_NoRuns" xml:space="preserve"><value>No workflow runs yet</value></data>
+  <data name="Workflow_NoRunsDetail" xml:space="preserve"><value>Start one from Definitions.</value></data>
+  <data name="Workflow_NothingWaits" xml:space="preserve"><value>Nothing waits on you.</value></data>
+  <data name="Workflow_NoMatch" xml:space="preserve"><value>No run matches the filter.</value></data>
+  <data name="Workflow_Run" xml:space="preserve"><value>Run {name}</value></data>
+  <data name="Workflow_Status" xml:space="preserve"><value>Status {status}</value></data>
+  <data name="Workflow_Stop" xml:space="preserve"><value>Stop</value></data>
+  <data name="Workflow_Resume" xml:space="preserve"><value>Resume</value></data>
+  <data name="Workflow_Cancel" xml:space="preserve"><value>Cancel run</value></data>
+  <data name="Workflow_OpenRun" xml:space="preserve"><value>Open run</value></data>
+  <data name="Workflow_BackToRuns" xml:space="preserve"><value>Back to the runs</value></data>
+  <data name="Workflow_OwnPage" xml:space="preserve"><value>Open on its own page</value></data>
+  <data name="Workflow_OpenFile" xml:space="preserve"><value>Open the file</value></data>
+  <data name="Workflow_Story" xml:space="preserve"><value>What the run did</value></data>
+  <data name="Workflow_TheRun" xml:space="preserve"><value>The run</value></data>
+  <data name="Workflow_BackToList" xml:space="preserve"><value>Back to the list</value></data>
+  <data name="Workflow_PickedRun" xml:space="preserve"><value>The picked run</value></data>
+  <data name="Workflow_WhyPaused" xml:space="preserve"><value>Why it paused</value></data>
+  <data name="Workflow_Kept" xml:space="preserve"><value>Only the failed step runs again; what finished before it is kept.</value></data>
+  <data name="Workflow_Keys" xml:space="preserve"><value>Keyboard shortcuts</value></data>
+  <data name="Workflow_KeyDigits" xml:space="preserve"><value>1–9</value></data>
+  <data name="Workflow_KeyAnswer" xml:space="preserve"><value>answer</value></data>
+  <data name="Workflow_KeyReason" xml:space="preserve"><value>reason</value></data>
+  <data name="Workflow_KeyRead" xml:space="preserve"><value>read the run</value></data>
+  <data name="Workflow_KeyLinked" xml:space="preserve"><value>open linked item</value></data>
+  <data name="Workflow_KeyBack" xml:space="preserve"><value>back to the decision</value></data>
+  <data name="Workflow_KeyTab" xml:space="preserve"><value>move between controls</value></data>
+  <data name="Workflow_Waiting" xml:space="preserve"><value>Questions waiting on you</value></data>
+  <data name="Workflow_Answered" xml:space="preserve"><value>Answered</value></data>
+  <data name="Workflow_AnswerName" xml:space="preserve"><value>Answer {choice}</value></data>
+  <data name="Workflow_Skip" xml:space="preserve"><value>Skip</value></data>
+  <data name="Workflow_OpenLinked" xml:space="preserve"><value>Open linked item</value></data>
+  <data name="Workflow_ReasonHint" xml:space="preserve"><value>Reason (r). Goes with whichever answer you pick.</value></data>
+  <data name="Workflow_Reason" xml:space="preserve"><value>Reason</value></data>
+  <data name="Workflow_BackToDecision" xml:space="preserve"><value>Back to decision</value></data>
+  <data name="Workflow_AgentThread" xml:space="preserve"><value>Agent thread</value></data>
+  <data name="Workflow_Working" xml:space="preserve"><value>Working</value></data>
+  <data name="Workflow_ThreadWaiting" xml:space="preserve"><value>Waiting</value></data>
+  <data name="Workflow_OpenThread" xml:space="preserve"><value>Open thread</value></data>
+  <data name="Workflow_OpenPr" xml:space="preserve"><value>Open pull request</value></data>
+  <data name="Workflow_OpenIssue" xml:space="preserve"><value>Open issue</value></data>
+  <data name="Workflow_PickedQuestion" xml:space="preserve"><value>The picked question</value></data>
+  <data name="Workflow_NotListed" xml:space="preserve"><value>This run no longer lists it.</value></data>
+  <data name="Workflow_Dismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="Workflow_NewFile" xml:space="preserve"><value>New file</value></data>
+  <data name="Workflow_FilesFailed" xml:space="preserve"><value>Could not read the workflow files</value></data>
+  <data name="Workflow_FilesLoading" xml:space="preserve"><value>Loading the workflow files…</value></data>
+  <data name="Workflow_FileName" xml:space="preserve"><value>File name</value></data>
+  <data name="Workflow_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Workflow_RunNow" xml:space="preserve"><value>Run now</value></data>
+  <data name="Workflow_Drop" xml:space="preserve"><value>Load the file and drop my changes</value></data>
+  <data name="Workflow_CopyPath" xml:space="preserve"><value>Copy path</value></data>
+  <data name="Workflow_Copied" xml:space="preserve"><value>Copied</value></data>
+  <data name="Workflow_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Workflow_DeleteFile" xml:space="preserve"><value>Delete file</value></data>
+  <data name="Workflow_NotLoaded" xml:space="preserve"><value>The file on disk does not load. The last version that did keeps running.</value></data>
+  <data name="Workflow_Unsaved" xml:space="preserve"><value>Unsaved changes</value></data>
+  <data name="Workflow_EditorLoading" xml:space="preserve"><value>Loading the editor…</value></data>
+  <data name="Workflow_Editor" xml:space="preserve"><value>Workflow definition</value></data>
+  <data name="Workflow_Folder" xml:space="preserve"><value>Every file in {dir} defines workflows. A change to one is picked up without a restart.</value></data>
+  <data name="Workflow_LeaveTitle" xml:space="preserve"><value>Leave without saving? Your changes to this file are lost.</value></data>
+  <data name="Workflow_Leave" xml:space="preserve"><value>Leave</value></data>
+  <data name="Workflow_DeleteTitle" xml:space="preserve"><value>Delete {file}? The workflows it defines can no longer be started.</value></data>
+  <data name="Workflow_DeleteDetail" xml:space="preserve"><value>The file leaves the workflows folder. Runs already started keep their history.</value></data>
+  <data name="Workflow_DeletedLate" xml:space="preserve"><value>Deleted, but what runs has not caught up yet.</value></data>
+  <data name="Workflow_ActionFailed" xml:space="preserve"><value>Could not change the run</value></data>
+  <data name="Workflow_Chip" xml:space="preserve"><value>Workflow run</value></data>
+  <data name="Workflow_ChipTip" xml:space="preserve"><value>Open the workflow run that started this thread</value></data>
+  <data name="Workflow_ChipName" xml:space="preserve"><value>Open workflow run</value></data>
+  <data name="Workflow_NoLink" xml:space="preserve"><value>This link does not say which run this is from.</value></data>
 
   <!-- area: settings-system -->
   <data name="About_App" xml:space="preserve"><value>App</value></data>

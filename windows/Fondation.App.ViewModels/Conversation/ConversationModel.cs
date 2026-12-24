@@ -268,7 +268,10 @@ public sealed class ConversationModel
             case MarkdownLinkTarget.Thread t: OpenThread(t.threadId); break;
             case MarkdownLinkTarget.Skill { instructionsPath: { } path }: OpenFile(path); break;
             case MarkdownLinkTarget.Web or MarkdownLinkTarget.Mail:
-                if (PullRequestAsked?.Invoke(link.url) != true) app.OpenLink(link.url);
+                if (PullRequestAsked?.Invoke(link.url) == true) break;
+                // Settings > Browser > Open links in.
+                if (link.target is MarkdownLinkTarget.Web && OpensLinksInApp()) OpenInBrowser(link.url);
+                else app.OpenLink(link.url);
                 break;
         }
     }
@@ -293,6 +296,9 @@ public sealed class ConversationModel
     }
 
     public Action<string>? BrowserAsked { get; set; }
+
+    /// <summary>A link of the web opens in the browser of the panel; the area Browser says it.</summary>
+    public Func<bool> OpensLinksInApp { get; set; } = () => false;
 
     /// <summary>Types a command in the terminal of the thread: the panel area sets it, and "Run in terminal" is then offered.</summary>
     public Action<string>? Terminal { get; set; }

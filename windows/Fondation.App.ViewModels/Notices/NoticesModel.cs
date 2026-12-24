@@ -262,9 +262,19 @@ public sealed class NoticesModel : IDisposable
     public void OpenFromSystem(string key, string? threadId)
     {
         system.BringToFront();
+        if (clicks.Remove(key, out var open)) { app.Shell.Overlays.Close(OverlayIds.Settings); open(); return; }
         Do(center.SetRead(key, true));
         if (threadId is { Length: > 0 }) OpenThread(threadId);
         else ShowInbox(true);
+    }
+
+    private readonly Dictionary<string, Action> clicks = [];
+
+    /// <summary>A notification of Windows of another area (a night that ended, a page that waits); <paramref name="open"/>: its click.</summary>
+    public void Announce(string id, string title, string body, bool sound, Action open)
+    {
+        clicks[id] = open;
+        system.Show(new SystemNotice(id, title, body, "", "", null, sound, NoticeInterruption.Active), []);
     }
 
     private void OpenThread(string id)

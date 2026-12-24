@@ -28,6 +28,9 @@ public sealed record MachineInfo(string Id, string Name, string Version, ushort 
 {
     /// <summary>What the daemon uses at rest: "24.1 MB", or "".</summary>
     public string Memory { get; init; } = "";
+
+    /// <summary>What it can do, by the names it announces: "simulators".</summary>
+    public IReadOnlyList<string> Capabilities { get; init; } = [];
 }
 
 public sealed record ShellInfo(

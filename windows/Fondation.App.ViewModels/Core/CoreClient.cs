@@ -29,7 +29,7 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
             s.activeThreads.ConvertAll(t => new ThreadInfo(t.id, t.projectId, t.title, t.status, t.updatedAtMs) { Full = t }),
             s.settledCount)
         {
-            Machine = s.environment is { } e ? new MachineInfo(e.environmentId, e.name, e.daemonVersion, (ushort)e.protocolVersion, (ushort)e.minProtocolVersion) { Memory = e.idleRssKb > 0 ? Rust.IdleMemoryText(e.idleRssKb) : "" } : null,
+            Machine = s.environment is { } e ? new MachineInfo(e.environmentId, e.name, e.daemonVersion, (ushort)e.protocolVersion, (ushort)e.minProtocolVersion) { Memory = e.idleRssKb > 0 ? Rust.IdleMemoryText(e.idleRssKb) : "", Capabilities = e.capabilities } : null,
         }
         : null;
 

@@ -54,6 +54,7 @@ public sealed class SurfaceOffer
             "pr" => facts.PullRequests.Any(p => p.HeadRef == (shell.Current?.Full.branch ?? facts.Git?.Branch)) ? null : Texts.Panel_NoPullRequest,
             "linked" => facts.PullRequests.Count + facts.Issues.Count > 0 ? null : Texts.Panel_NoLinked,
             "sidechat" => shell.Current?.Full.lastSeq > 0 ? null : Texts.Panel_NeedsMessage,
+            DeviceId => app.Core.Shell?.Machine is { Capabilities: { Count: > 0 } known } && !known.Contains(Devices.DevicesModel.Feature) ? Texts.Device_Unavailable : null,
             "agents" => shell.HasThread ? null : Texts.Panel_NeedsThread,
             _ => null,
         };

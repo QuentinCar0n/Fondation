@@ -81,6 +81,14 @@ public static class TokenTable
             ["SurfaceBorder"] = Pick(0x16FFFFFF, 0x14000000),
             ["FailureMark"] = Pick(0xFFDBA861, 0xFFA86B14),
             ["Guest"] = 0xFFD946EF,
+            // AutomationColors: its pink as words and lines, then as a fill with what is written on it.
+            ["AutoPink"] = Pick(0xFFF472B6, 0xFFDB2777),
+            ["AutoPinkFill"] = 0xFFDB2777,
+            ["OnAutoPink"] = 0xFFFFFFFF,
+            ["AutoOk"] = Pick(0xFF22C55E, 0xFF15803D),
+            ["AutoWarn"] = Pick(0xFFF59E0B, 0xFFB45309),
+            ["AutoBad"] = Pick(0xFFEF4444, 0xFFDC2626),
+            ["AutoRunning"] = Pick(0xFF60A5FA, 0xFF2563EB),
             ["Selection"] = Mix(Themed(p?.canvas, 0x000000, 0xFFFFFF), accent, dark ? 0.45 : 0.30),
             // Accent
             ["Accent"] = accent,
@@ -288,9 +296,9 @@ public static class TokenTable
     private static readonly HashSet<string> Marks =
     [
         "Accent", "AccentBorder", "AccentSoft", "FocusRing", "Send", "ControlFill", "SelectedRow", "SettingsSwitchOn",
-        "SettingsSwitchOnSoft", "SettingsNavPill", "SettingsHighlight", "AuBlue", "AuBlueRing", "AccentToggle", "HueAccent", "RowHighlight",
+        "SettingsSwitchOnSoft", "SettingsNavPill", "SettingsHighlight", "AuBlue", "AuBlueRing", "AccentToggle", "HueAccent", "RowHighlight", "AutoPinkFill",
     ];
-    private static readonly HashSet<string> OnMarks = ["OnAccent", "OnSend", "OnControlFill", "SettingsSwitchThumb", "SettingsSegmentSelected"];
+    private static readonly HashSet<string> OnMarks = ["OnAutoPink", "OnAccent", "OnSend", "OnControlFill", "SettingsSwitchThumb", "SettingsSegmentSelected"];
     private static readonly HashSet<string> Veils =
     [
         "FgHover", "FgActive", "FgActiveTab", "AuFgHover", "AuFgHighlight", "AuTopLight", "DataHover", "DataPressed", "SegmentHover",
@@ -303,7 +311,7 @@ public static class TokenTable
         "ToneProactive", "CapsuleProgress", "CapsuleFailure", "CapsuleSuccess", "SettingsStrong", "SettingsMuted", "SettingsPlaceholder",
         "SettingsNavMuted", "SettingsNavIcon", "SettingsThemeCardHover", "SettingsSwitchOff", "SegmentLine", "SegmentText", "ErrorText",
         "CautionText", "AuFg", "AuMuted", "AuSwitchOff", "DataPrimary", "DataSecondary", "DataTertiary", "DataGrid", "DataSeparator", "Border", "Divider",
-        "Hairline",
+        "Hairline", "AutoPink", "AutoOk", "AutoWarn", "AutoBad", "AutoRunning",
     ];
 
     private static uint Solid(uint rgb) => rgb | 0xFF000000;

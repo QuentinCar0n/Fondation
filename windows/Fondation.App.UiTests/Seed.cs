@@ -94,7 +94,8 @@ internal sealed class Seed : IDisposable
         return to.ToArray();
     }
 
-    private void Run(string sql, params object[] values)
+    /// <summary>A statement with its values: ?1, ?2.</summary>
+    public void Run(string sql, params object[] values)
     {
         Check(sqlite3_prepare16_v2(db, sql, -1, out var statement, 0));
         for (var i = 0; i < values.Length; i++)

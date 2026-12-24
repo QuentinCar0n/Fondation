@@ -25,7 +25,6 @@ internal static class SettingsSystemArea
         app.SettingsPage("archived", s => new ArchivePage(s));
         app.SettingsPage("secrets", s => new SecretsPage(s));
         app.SettingsPage("maintenance", s => new MaintenancePage(s));
-        app.SettingsPage("devices", s => new DevicesParts(s));
         app.SettingsPage("labs", s => new LabsPage(s));
     }
 }

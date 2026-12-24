@@ -10,19 +10,6 @@ using uniffi.fondation_client_core;
 
 namespace Fondation.App.SettingsPages;
 
-/// <summary>
-/// Settings > Devices, its parts of this list: the hosts and the Macs over SSH. The area browser has the page and its
-/// switches; it registers its own and puts these parts in it.
-/// </summary>
-public sealed partial class DevicesParts : UserControl
-{
-    public DevicesParts(AppServices services)
-    {
-        IsTabStop = false;
-        Content = Kit.Column(0, new Rows(services).ScopeBar("devices"), new DeviceHostsSection(services));
-    }
-}
-
 /// <summary>Simlock gateways and Expo accounts the machine takes devices from (SettingsDeviceHosts.swift).</summary>
 public sealed partial class DeviceHostsSection : UserControl
 {

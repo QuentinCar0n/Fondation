@@ -33,11 +33,12 @@ internal sealed partial class ThreadHead : UserControl
         var setup = head.Setup;
         // Made again only when it says something else: the card has its own folds.
         var account = services.Providers.ThreadAccount(thread?.providerInstanceId);
-        var now = $"{account?.label} {parent?.id} {parent?.title} {setup?.phase} {setup?.setupScriptRunning} {string.Join(',', setup?.stages.Select(s => s.id + s.status + s.detail + string.Concat(s.tail)) ?? [])}";
+        var now = $"{account?.label} {parent?.id} {parent?.title} {setup?.phase} {setup?.setupScriptRunning} {thread?.linkOrigin} {string.Join(',', setup?.stages.Select(s => s.id + s.status + s.detail + string.Concat(s.tail)) ?? [])}";
         if (now == drawn) return;
         drawn = now;
         column.Children.Clear();
         if (account is not null) column.Children.Add(new ChatViews.AccountChip(services.Providers, thread!.providerInstanceId, account.label));
+        if (thread is { linkOrigin: "workflow" }) column.Children.Add(new AutomationViews.WorkflowChip(services, thread.id));
         if (parent is not null) column.Children.Add(Dividers.Of(AppIcon.Delegated, Texts.Timeline_SubagentOf, parent.title, () => services.Shell.Open(parent.id)));
         if (setup is { phase: "done", setupScriptRunning: true }) column.Children.Add(SetupChip(setup));
         else if (setup is not null && setup.phase != "done") column.Children.Add(new WorktreeSetupCard(setup, services));

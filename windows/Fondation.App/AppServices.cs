@@ -48,6 +48,15 @@ public sealed class AppServices : AppModel
     public Surfaces.SurfaceOffer? Offer { get; set; }
     public Surfaces.TerminalsModel? Terminals { get; set; }
 
+    /// <summary>The nights, the scheduled tasks and the workflows; the area Automations makes them.</summary>
+    public Automations.AutomationsModel? Automations { get; set; }
+    public Automations.WorkflowsModel? Workflows { get; set; }
+
+    /// <summary>The profiles of the browser, the tabs of the machine's browser; the area Browser makes them.</summary>
+    public Browser.BrowserProfiles? BrowserProfiles { get; set; }
+    public Browser.ServerBrowserModel? ServerBrowser { get; set; }
+    public Devices.DevicesModel? Devices { get; set; }
+
     /// <summary>The surfaces of the blank tab, in their order; the keys open the same.</summary>
     public IReadOnlyList<SurfaceSpec> Offered() => Offer is not { } offer ? Registry.Surfaces
         : [.. offer.Offered(Registry.Surfaces.Select(s => (s.Id, s.Advanced))).Select(id => Registry.SurfaceOf(id)!)];

@@ -113,7 +113,8 @@ const IOS_PROJECT = path.join(REPO, "apple/Apps/FondationMobile/FondationMobile.
 const IOS_SCHEME = process.env.E2E_IOS_SCHEME ?? "FondationMobile";
 const MAC_PROJECT = path.join(REPO, "apple/Apps/FondationMac/FondationMac.xcodeproj");
 const DAEMON_BIN = process.env.E2E_DAEMON_BIN ?? path.join(REPO, "target/debug/fondationd");
-const AX_BIN = path.join(BUILD, "mac-ax");
+// E2E_AX_BIN: a mac-ax of one's own, compiled there when it is missing. A shared build keeps the one it was made with.
+const AX_BIN = process.env.E2E_AX_BIN ?? path.join(BUILD, "mac-ax");
 // One lock per driven resource, under /tmp so every session sees the same files.
 // The agents locks around simulator and Mac test app use (lib/bench.mjs agentsLockDirs: the
 // legacy one for the Mac app or "iPhone", one for the Mac app, one per simulator), and the one
@@ -337,6 +338,8 @@ async function uiAction(name, drv, a, vars, mark) {
   // `press: <target>, then: { value | visible | gone }`: the press and what it must do (lib/press.mjs).
   if (a.press !== undefined && a.then) r = await pressThen(drv, a.press, a.then, { timeoutMs: a.timeout_ms, sleep });
   else if (a.press !== undefined) r = a.choose ? await drv.choose(a.press, a.choose) : await drv.press(a.press);
+  // `menu: <target>, choose: <item>`: the context menu, by a right click on the Mac and a long press on the iPhone.
+  else if (a.menu !== undefined) r = await drv.menu(a.menu, a.choose);
   else if (a.tap !== undefined) r = await drv.tap(a.tap);
   else if (a.hover !== undefined) r = await drv.hover?.(a.hover) ?? { ok: false, error: "hover: Mac only" };
   else if (a.double_tap !== undefined) r = await drv.doubleTap?.(a.double_tap) ?? { ok: false, error: "double_tap: iOS only" };
@@ -407,6 +410,8 @@ async function uiAction(name, drv, a, vars, mark) {
   else if (a.notification !== undefined) r = name === "ios" ? await drv.cmd({ op: "notification", text: a.notification, timeout_ms: timeout }) : { ok: false, error: "notification: iOS only" };
   else throw new StepError(`unknown ${name} action ${JSON.stringify(a)}`);
   const ms = (seenAt ?? Date.now()) - mark;
+  // `ms_as: <name>`: the time since the last action, for a later check (`vars.mac_<name>`, `vars.ios_<name>`; CO5).
+  if (a.ms_as) vars[`${name}_${a.ms_as}`] = ms;
   if (!r?.ok && !a.optional) throw new StepError(`${name}: ${r?.error ?? "failed"} (${JSON.stringify(a)})`);
   if (sla != null) {
     ctx.perf.sla.push({ device: name, what: a.visible ?? a.gone ?? a.value, ms, sla });

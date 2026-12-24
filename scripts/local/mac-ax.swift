@@ -182,6 +182,16 @@ func click(_ p: CGPoint) throws {
     CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
 }
 
+/// A right click, sent as events: AXShowMenu would hold the caller until the menu closes.
+func rightClick(_ p: CGPoint) throws {
+    try ensureOnTop(p)
+    glide(to: p)
+    usleep(200_000)
+    CGEvent(mouseEventSource: nil, mouseType: .rightMouseDown, mouseCursorPosition: p, mouseButton: .right)?.post(tap: .cghidEventTap)
+    usleep(80_000)
+    CGEvent(mouseEventSource: nil, mouseType: .rightMouseUp, mouseCursorPosition: p, mouseButton: .right)?.post(tap: .cghidEventTap)
+}
+
 let keyCodes: [String: CGKeyCode] = {
     var m: [String: CGKeyCode] = [
         "return": 36, "enter": 36, "esc": 53, "escape": 53, "tab": 48, "space": 49,
@@ -286,6 +296,10 @@ func run(_ a: [String]) throws -> String {
         let p = try point(a, 1)
         if cmd == "click" { try click(p) } else { try ensureOnTop(p); glide(to: p) }
         return "\(cmd) \(Int(p.x)) \(Int(p.y))"
+    case "rightclick":
+        let p = try point(a, 1)
+        try rightClick(p)
+        return "rightclick \(Int(p.x)) \(Int(p.y))"
     case "esc":
         try activateForKeys()
         postKey(53, flags: [])

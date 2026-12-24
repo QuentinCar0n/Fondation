@@ -205,6 +205,7 @@ Element lookup: an `id` ending in `.` is a prefix (`fd.sidebar.thread.` matches 
 | Command | Does |
 |---|---|
 | `dump [depth]`, `press <text> [nth]`, `frame <text> [nth]`, `click x y`, `hover x y`, `esc`, `move x y` | Unchanged. |
+| `rightclick x y` | A right click there, for a context menu. |
 | `type <text> <string>` | Focuses the element (AXFocused, else click) and types the string with real key events. |
 | `setvalue <text> <string>` | Sets AXValue directly (fast path for long pastes). |
 | `key <combo>` | Real key events: `cmd+return`, `return`, `esc`, `cmd+n`, `cmd+k`, `up`, `tab`, `shift+tab`... |
@@ -329,6 +330,11 @@ when a line is missing, doubled or out of order. A hole that closes within `time
 `{ gone: <target> }` presses once and waits for that result (`timeout_ms`, default 3 s). It fails when the result does not come,
 when it was there before the press, and for every AXPress error but -25200: that one also comes when the press worked and
 replaced the pressed element, so the result decides and the code is kept in the journal (`lib/press.mjs`).
+
+**Context menus.** `menu: <target>` with `choose: <item>` opens the context menu of the target (right click on the Mac, long
+press on the iPhone) and chooses the item with exactly those words. The step says that the item was chosen: check what it did.
+`E2E_AX_BIN` names a `mac-ax` outside the build folder, compiled there when it is missing, for a run with `--no-build` on a build
+whose own `mac-ax` is older than a command the scenario needs.
 
 **Touch targets** (iOS step). `min_size: <target>` with `size` (default 44) fails unless the
 element's frame is at least that wide and tall (BT1).

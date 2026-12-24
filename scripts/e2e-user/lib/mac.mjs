@@ -149,6 +149,26 @@ export class MacDriver {
     }
     return r;
   }
+  /// Right clicks `target` and chooses `item` in its context menu, by its exact words.
+  async menu(target, item) {
+    const w = await this.ready(target);
+    if (!w.ok) return { ok: false, error: `not found after 5 s: ${target}` };
+    const f = await this.cmd("frame", target);
+    if (!f.ok) return f;
+    const [x, y, wd, h] = String(f.value).split(/\s+/).map(Number);
+    const c = await this.cmd("rightclick", Math.round(x + wd / 2), Math.round(y + h / 2));
+    if (!c.ok) return c;
+    const row = `AXMenuItem|${item}|`;
+    if (!(await this.cmd("wait", row, 3000)).ok) {
+      await this.cmd("key", "esc");
+      return { ok: false, error: `no "${item}" in the context menu of ${target}` };
+    }
+    const r = await this.cmd("press", row);
+    // The menu closes under the press, which may then answer -25200 (see lib/press.mjs). A closed menu says that the item was
+    // chosen, not that it did its work: the scenario checks that.
+    if (!r.ok && /^AXPress error -25200$/.test(r.error ?? "") && (await this.cmd("gone", row, 1000)).ok) return { ok: true, value: `${item} (${r.error}, the menu closed)` };
+    return r;
+  }
   async type(target, text) {
     await this.ready(target);
     if (text.length > 400) return this.cmd("setvalue", target, text);

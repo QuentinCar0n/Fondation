@@ -11,12 +11,43 @@ use serde_json::{Value, json};
 
 use super::audience::{self, Ask};
 use super::inject::{agent_of, turn_scopes};
-use super::shared;
+use super::{CentralConfig, shared};
 use crate::FondationRuntime;
 
 pub const NAMES: &[&str] = &["memory_recall", "memory_remember", "memory_forget"];
 
-pub fn tool_list() -> Vec<Value> {
+fn config(rt: Option<&Arc<FondationRuntime>>) -> CentralConfig {
+    rt.and_then(shared).map(|c| c.config()).unwrap_or_default()
+}
+
+/// What a session is told about the memory, with the switches as they are.
+pub fn note(rt: &Arc<FondationRuntime>) -> String {
+    let cfg = config(Some(rt));
+    let read = if cfg.inject {
+        "memory_recall finds what is remembered about the user and this project, "
+    } else {
+        ""
+    };
+    let save = if cfg.extract {
+        "memory_remember saves one durable fact, preference or procedure (with a short subject, so newer facts replace older ones)"
+    } else {
+        "memory_remember saves one durable fact with a short subject, only when the user asks you to remember it"
+    };
+    format!(
+        "Fondation memory, shared by every agent and provider: {read}{save}, memory_forget marks a wrong one. With a conversation backup, memory_search, memory_get and memory_recent search past conversations and memory_note saves a note. Never store secrets or health information."
+    )
+}
+
+/// The tools of a session. Reading is closed while "Give memories to agents" is off.
+pub fn tool_list(rt: Option<&Arc<FondationRuntime>>) -> Vec<Value> {
+    let mut tools = all_tools();
+    if !config(rt).inject {
+        tools.retain(|t| t["name"] != "memory_recall");
+    }
+    tools
+}
+
+fn all_tools() -> Vec<Value> {
     vec![
         json!({
             "name": "memory_recall",
@@ -116,6 +147,10 @@ pub fn run(
         return Err(audience::REFUSED.into());
     }
     let c = shared(rt).ok_or("The memory store could not open.")?;
+    let cfg = c.config();
+    if name == "memory_recall" && !cfg.inject {
+        return Err("The user turned off \"Give memories to agents\" in Memory.".into());
+    }
     let (project, scopes) = turn_scopes(rt, thread_id);
     let log = |detail: &str, n: usize| {
         super::super::global(rt).log_access(thread_id, name, detail, n as u32);
@@ -142,6 +177,10 @@ pub fn run(
             Ok(serde_json::to_string_pretty(&json!({ "memories": list })).unwrap_or_default())
         }
         "memory_remember" => {
+            let asked = audience::person_asks(rt, thread_id, Ask::Remember);
+            if !cfg.extract && !asked {
+                return Err("The user turned off \"Learn from chats\" in Memory: save something only when they ask you to remember it.".into());
+            }
             let text = arg(args, "text").ok_or("memory_remember needs a text.")?;
             let kind = arg(args, "kind")
                 .and_then(Kind::parse)
@@ -178,7 +217,7 @@ pub fn run(
                 .confidence(0.7);
             m.replaces = replaced.map(|old| old.id);
             // Owner decision 2: active at once only when the person asked for it in this turn.
-            if !audience::person_asks(rt, thread_id, Ask::Remember) {
+            if !asked {
                 m.status = Status::Pending;
             }
             let mut out = c.write(m)?;
@@ -198,7 +237,9 @@ pub fn run(
                     .hold(&out.memory.id, crate::now_ms())
                     .map_err(|e| e.to_string())?;
             }
-            Ok(remembered(&out, &similar))
+            // With reading off, the answer shows no other memory either.
+            let shown: &[Memory] = if cfg.inject { &similar } else { &[] };
+            Ok(remembered(&out, shown))
         }
         "memory_forget" => {
             let id = arg(args, "id").ok_or("memory_forget needs an id.")?;

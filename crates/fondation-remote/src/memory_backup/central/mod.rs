@@ -35,6 +35,8 @@ pub mod inject;
 mod inject_tests;
 pub mod maintain;
 #[cfg(test)]
+mod switch_tests;
+#[cfg(test)]
 mod tests;
 pub mod tools;
 

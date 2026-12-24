@@ -9,16 +9,16 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
-use super::{MemoryBackup, ON_NOTE, SERVER_NAME};
+use super::{MemoryBackup, SERVER_NAME};
 
 /// Longest file `memory_get` returns (characters); the rest is cut with a marker.
 const GET_MAX_CHARS: usize = 60_000;
 
-/// Backup tools, then the central memory tools (#15).
-pub fn tool_list() -> Value {
+/// Backup tools, then the central memory tools (#15) that the settings leave open.
+fn tool_list(svc: &MemoryBackup) -> Value {
     let mut v = backup_tool_list();
     if let Value::Array(a) = &mut v {
-        a.extend(super::central::tools::tool_list());
+        a.extend(super::central::tools::tool_list(svc.runtime().as_ref()));
     }
     v
 }
@@ -110,13 +110,19 @@ pub async fn call_tool(
     }
 }
 
+impl MemoryBackup {
+    fn runtime(&self) -> Option<Arc<crate::FondationRuntime>> {
+        self.rt.as_ref().and_then(std::sync::Weak::upgrade)
+    }
+}
+
 fn run_tool(
     svc: &MemoryBackup,
     thread_id: &str,
     name: &str,
     args: &Value,
 ) -> Result<String, String> {
-    let rt = svc.rt.as_ref().and_then(std::sync::Weak::upgrade);
+    let rt = svc.runtime();
     // `memory_recall` answers with the memories of the project only.
     if name != "memory_recall"
         && let Some(rt) = &rt
@@ -223,11 +229,11 @@ pub async fn rpc(svc: &Arc<MemoryBackup>, thread_id: &str, msg: Value) -> Option
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": false } },
                 "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
-                "instructions": ON_NOTE,
+                "instructions": svc.runtime().map(|rt| super::central::tools::note(&rt)),
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tool_list() })),
+        "tools/list" => Ok(json!({ "tools": tool_list(svc) })),
         "tools/call" => {
             let name = params
                 .get("name")

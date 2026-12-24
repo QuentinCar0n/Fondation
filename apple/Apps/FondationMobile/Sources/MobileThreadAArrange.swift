@@ -24,9 +24,9 @@ enum MobileThreadArrange {
     static func activeOrdered(_ threads: [ThreadSummary]) -> [ThreadSummary] { ThreadListOrder.active(threads) }
 
     /// Fils visibles de la section Pinned, dans l'ordre affiché.
-    static func pinned(_ shell: ShellSnapshot?, nowMs: Int64) -> [ThreadSummary] {
+    @MainActor static func pinned(_ shell: ShellSnapshot?, nowMs: Int64) -> [ThreadSummary] {
         pinnedOrdered((shell?.activeThreads ?? []).filter {
-            $0.isSideChat != true && $0.pinned == true && ($0.snoozedUntilMs ?? 0) <= nowMs
+            $0.isSideChat != true && $0.pinned == true && ($0.snoozedUntilMs ?? 0) <= nowMs && !MainChatCenter.shared.owns($0) // #28
         })
     }
 
@@ -399,7 +399,7 @@ struct MobileThreadArrangementSheet: View {
 
     private var sections: (pinned: [ThreadSummary], active: [ThreadSummary], snoozed: [ThreadSummary], settled: [ThreadSummary]) {
         let now = nowMs
-        let all = (store.shell?.activeThreads ?? []).filter { $0.isSideChat != true }
+        let all = (store.shell?.activeThreads ?? []).filter { $0.isSideChat != true && !MainChatCenter.shared.owns($0) } // #28
         let snoozed = all.filter { ($0.snoozedUntilMs ?? 0) > now }.sorted { ($0.snoozedUntilMs ?? 0) < ($1.snoozedUntilMs ?? 0) }
         let awake = all.filter { ($0.snoozedUntilMs ?? 0) <= now }
         var base = store.settledThreads

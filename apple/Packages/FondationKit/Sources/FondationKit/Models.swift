@@ -347,8 +347,12 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     /// `media` (#29): images sent together, or one video or audio file, and the line for the group.
     public let media: [MediaFileDTO]?
     public let caption: String?
+    /// `chat_updates` (#28): news of other chats in the main chat, and how many were left out.
+    public let updates: ChatUpdateList?
+    public let more: Int?
 
     enum CodingKeys: String, CodingKey {
+        case updates, more
         case previewPath = "preview_path"
         case previewTargetValue = "preview_target"
         case startedAtMs = "started_at_ms"

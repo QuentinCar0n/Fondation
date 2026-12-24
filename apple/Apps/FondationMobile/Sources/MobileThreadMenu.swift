@@ -36,9 +36,11 @@ struct MobileThreadMenuTop: View {
                     MobileThreadMenuModel.shared.renameText = t.title
                     MobileThreadMenuModel.shared.renaming = t
                 } label: { Label("Rename", systemImage: "pencil") }
-                Button {
-                    Task { await store.updateThread(threadId: t.id, pinned: t.pinned != true) }
-                } label: { Label(t.pinned == true ? "Unpin" : "Pin", systemImage: t.pinned == true ? "pin.slash" : "pin") }
+                if !MainChatCenter.shared.owns(t) { // #28: always first, once
+                    Button {
+                        Task { await store.updateThread(threadId: t.id, pinned: t.pinned != true) }
+                    } label: { Label(t.pinned == true ? "Unpin" : "Pin", systemImage: t.pinned == true ? "pin.slash" : "pin") }
+                }
                 Button { MobileScreens.push(.guestShare(threadId: t.id)) } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
@@ -107,6 +109,11 @@ struct MobileThreadMenuBottom: View {
             Button { MobileCopy.copy("fondation://thread/\(t.id)", confirmation: "Link copied") } label: {
                 Label("Copy Link", systemImage: "link")
             }
+            if !MainChatCenter.shared.owns(t) { leaving(t) } // #28: the daemon refuses both while it is on
+        }
+    }
+
+    @ViewBuilder private func leaving(_ t: ThreadSummary) -> some View {
             Button {
                 Task {
                     let r = await store.archiveThreads([t.id])
@@ -122,7 +129,6 @@ struct MobileThreadMenuBottom: View {
             Button(role: .destructive) { MobileThreadMenuModel.shared.deleting = t } label: {
                 Label("Delete", systemImage: "trash")
             }
-        }
     }
 }
 

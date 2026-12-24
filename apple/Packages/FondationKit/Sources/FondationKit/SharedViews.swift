@@ -659,6 +659,7 @@ public struct TurnItemRow: View {
 
         case "created_thread":
             TimelineCreatedThreadRow(item: item, callbacks: callbacks)
+        case "chat_updates": MainChatUpdatesRow(item: item, callbacks: callbacks) // #28
 
         case "workflow_opening":
             if let wf = item.kind.workflow { WorkflowOpeningBlock(workflow: wf, callbacks: callbacks) }

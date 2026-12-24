@@ -330,6 +330,7 @@ struct MobileThreadsSettings: View {
                     }
                 }
                 if filter.projectId == nil { MobileTitleGenerationSection(store: store) }
+                if filter.projectId == nil { MobileMainChatSection() } // #28
                 if filter.projectId == nil { MobileCoordinatorLimitsSection(store: store) }
                 MSSection("Preview browser") {
                     MSSwitch(icon: "globe", label: "Agent browser access", subtitle: MSManagedPolicy.shared.subtitle("agentBrowserAccess"), hint: "Allow agents to use the in-app preview browser.", isOn: prefs.bool(store, msScopedKey("agentBrowserAccess")), disabled: MSManagedPolicy.shared.locked("agentBrowserAccess"))

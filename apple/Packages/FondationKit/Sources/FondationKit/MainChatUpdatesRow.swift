@@ -1,0 +1,299 @@
+import FondationWidgetCore
+import SwiftUI
+
+// A `chat_updates` item of the main chat (#28): one line per chat that needs the person, stopped,
+// failed or finished. The line opens the chat. A decision that waits shows the request card of that
+// chat under its line, and the answer goes to that chat: nothing here answers for the person.
+
+struct MainChatUpdatesRow: View {
+    let item: TurnItem
+    let callbacks: TurnItemCallbacks
+
+    var body: some View {
+        let updates = item.kind.updates?.all ?? []
+        let named = MainChatWords.sameTitle(updates.map { ($0.threadId, $0.title) })
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(updates) { update in
+                MainChatUpdateView(update: update, namesProject: named.contains(update.title),
+                                   onOpen: { callbacks.onOpenChildThread(update.threadId) })
+            }
+            if let more = item.kind.more, more > 0 {
+                MainChatLiveButton { Text("\(more) more") }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .e2eMarker("fd.mainChat.updates", value: item.id)
+    }
+}
+
+private struct MainChatUpdateView: View {
+    let update: ChatUpdateDTO
+    let namesProject: Bool
+    let onOpen: () -> Void
+    @Environment(\.timelineStore) private var store
+    private var center: MainChatCenter { .shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            MainChatLine(status: update.status, title: update.title, project: namesProject ? update.projectName : nil,
+                         detail: line, dim: update.clearedAtMs != nil, spoken: spoken, action: onOpen)
+                .accessibilityIdentifier("fd.mainChat.update")
+            if update.isOpen, let store {
+                if let decision = update.decision, let request = update.requestItem(fetched: center.item(for: decision)) {
+                    MainChatRequestCard(item: request, store: store).id(decision.requestId)
+                }
+            }
+            MainChatRefs(refs: update.refs, threadId: update.threadId)
+        }
+        .task(id: update.isOpen ? update.decision?.requestId : nil) {
+            guard update.isOpen, let decision = update.decision, center.item(for: decision) == nil,
+                  !["approval", "user_input"].contains(decision.kind) else { return }
+            await center.find(decision, in: update.threadId)
+        }
+    }
+
+    /// The card has the question: the line repeats it only when no card shows.
+    private var line: String? {
+        if update.isOpen, let decision = update.decision {
+            return update.requestItem(fetched: center.item(for: decision)) == nil ? MainChatWords.ask(decision) : nil
+        }
+        return update.words
+    }
+
+    private var spoken: String {
+        [update.title, update.projectName, update.spokenState, update.words ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+extension ChatUpdateDTO {
+    var status: FStatus {
+        if happened == .needsDecision || happened == .blocked, clearedAtMs != nil { return .done }
+        return switch happened {
+        case .needsDecision: .needsYou
+        case .blocked: .paused
+        case .failed: .failed
+        case .finished: .done
+        case .other: .idle
+        }
+    }
+
+    var spokenState: String {
+        if clearedAtMs != nil { return "Done" }
+        return switch happened {
+        case .needsDecision: "Needs you"
+        case .blocked: "Blocked"
+        case .failed: "Failed"
+        case .finished: "Finished"
+        case .other: ""
+        }
+    }
+
+    /// What the line says after the name of the chat.
+    var words: String? {
+        if let decision { return MainChatWords.ask(decision) }
+        if happened == .blocked, clearedAtMs == nil, let resetAtMs { return MainChatWords.resets(resetAtMs) }
+        return detail.flatMap { $0.isEmpty ? nil : $0 }
+    }
+}
+
+extension MainChatWords {
+    /// The question, and what it is about when that is a command.
+    static func ask(_ decision: ChatDecisionDTO) -> String? {
+        let text = decision.command ?? decision.question
+        return text.isEmpty ? nil : text
+    }
+
+    static func resets(_ ms: Int64) -> String {
+        "Resets \(TimestampFormat.current.time(Date(timeIntervalSince1970: Double(ms) / 1000)))"
+    }
+
+    /// Titles two different chats have: their line then names the project too.
+    static func sameTitle(_ chats: [(id: String, title: String)]) -> Set<String> {
+        let ids = Dictionary(grouping: chats, by: \.title).mapValues { Set($0.map(\.id)).count }
+        return Set(ids.filter { $0.value > 1 }.keys)
+    }
+}
+
+/// One line for one chat: its state by shape and color, its name, what it says. All of it is another
+/// chat's text: shown as it is, no Markdown, no links.
+struct MainChatLine: View {
+    let status: FStatus?
+    let title: String
+    var project: String?
+    var detail: String?
+    var dim = false
+    var trailing: String?
+    let spoken: String
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    #if os(iOS)
+    @TextSize private var size: CGFloat = 16
+    private static let height: CGFloat = 44
+    #else
+    @TextSize private var size: CGFloat = 14
+    private static let height: CGFloat = 32
+    #endif
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                if let status {
+                    Image(systemName: status.symbol)
+                        .font(.system(size: size - 2, weight: .medium))
+                        .foregroundStyle(dim ? FStyle.textDim(scheme) : status.color)
+                        .frame(width: size + 4)
+                }
+                text
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
+                    .truncationMode(.tail)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let trailing {
+                    Text(trailing)
+                        .font(.system(size: size - 2)).monospacedDigit()
+                        .foregroundStyle(FStyle.textDim(scheme))
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
+            }
+            .padding(.vertical, 6)
+            .frame(minHeight: Self.height)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityHint("Opens the chat")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { action() }
+    }
+
+    private var text: Text {
+        let name = Text(verbatim: title).fontWeight(.medium).foregroundStyle(dim ? FStyle.textMuted(scheme) : FStyle.fg(scheme))
+        let rest = [project, detail].compactMap { $0 }.filter { !$0.isEmpty }
+        guard !rest.isEmpty else { return name.font(.system(size: size)) }
+        let more = Text(verbatim: rest.joined(separator: ", ")).foregroundStyle(FStyle.textMuted(scheme))
+        return Text("\(name)  \(more)").font(.system(size: size))
+    }
+}
+
+/// The request of another chat, drawn by the card its own chat uses. The answer goes to that chat.
+struct MainChatRequestCard: View {
+    let item: TurnItem
+    let store: FondationStoreViewModel
+
+    var body: some View {
+        #if os(macOS)
+        if item.kind.type == "user_input_request" {
+            MainChatQuestionForm(item: item, store: store)
+        } else {
+            card
+        }
+        #else
+        card
+        #endif
+    }
+
+    private var card: some View {
+        TurnItemRow(item: item, callbacks: Self.callbacks(store, threadId: item.threadId))
+    }
+
+    static func callbacks(_ store: FondationStoreViewModel, threadId: String) -> TurnItemCallbacks {
+        TurnItemCallbacks(
+            onApprove: { id, mode, note in
+                #if os(iOS)
+                Haptics.play(.approval(mode: mode))
+                #endif
+                Task { await store.respondApproval(threadId: threadId, requestId: id, mode: mode, feedback: note) }
+            },
+            onAnswerQuestion: { id, answer in Task { await store.respondUserInput(threadId: threadId, requestId: id, answer: answer) } },
+            onSubmitSecret: { id, value, keep in Task { await store.respondSecret(threadId: threadId, requestId: id, secretValue: value, saveToKeychain: keep) } },
+            onApprovePlan: { id, approved, note in Task { await store.approvePlan(threadId: threadId, itemId: id, approved: approved, feedback: note) } },
+            onOpenChildThread: { MainChatCenter.shared.openChat($0) },
+            onRequestAction: { action in Task { await store.respond(to: action, threadId: threadId) } },
+            onRequestActionChecked: { await store.respondChecked(to: $0, threadId: threadId) }
+        )
+    }
+}
+
+#if os(macOS)
+/// A question of another chat on the Mac, where a chat's own questions sit in its composer's drawer:
+/// the same form, in a card.
+struct MainChatQuestionForm: View {
+    let item: TurnItem
+    let store: FondationStoreViewModel
+    @State private var drafts: [String: PendingUserInputDraft] = [:]
+    @State private var active = 0
+    @State private var responding = false
+    @State private var error: String?
+    @Environment(\.colorScheme) private var scheme
+
+    private var plain: Bool { (item.kind.questions ?? []).isEmpty }
+    private var questions: [UserInputQuestionDTO] {
+        guard plain else { return item.kind.questions ?? [] }
+        return [PendingUserInput.plainQuestion(prompt: item.kind.prompt ?? "", options: item.kind.options ?? [],
+                                               multiSelect: item.kind.multiSelect == true)]
+    }
+
+    var body: some View {
+        QuestionFormCard(questions: questions, drafts: $drafts, active: $active, layout: .mac,
+                         responding: responding, error: error, dismissible: plain || item.kind.dismissible == true,
+                         onSubmit: { submit($0) }, onDismiss: { dismiss() })
+            .padding(14)
+            .frame(maxWidth: 480, alignment: .leading)
+            .background(FondationPalette.surfaceCard(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(FondationPalette.strongBorder(scheme)))
+            .padding(.leading, 26)
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .contain)
+            .e2eMarker("fd.question.card", value: item.kind.requestId ?? "")
+    }
+
+    private func submit(_ answers: [String: UserInputAnswerDTO]) {
+        let text = plain ? PendingUserInput.plainAnswer(answers, options: item.kind.options ?? []) : nil
+        if plain, text == nil { return }
+        send { id in
+            if let text { return await store.respondUserInput(threadId: item.threadId, requestId: id, answer: text) ? nil : "Could not submit answers." }
+            return await store.respondUserInput(threadId: item.threadId, requestId: id, answers: answers)
+        }
+    }
+
+    private func dismiss() {
+        send { id in
+            if plain { return await store.respondUserInput(threadId: item.threadId, requestId: id, answer: "") ? nil : "Could not submit answers." }
+            return await store.dismissUserInput(threadId: item.threadId, requestId: id)
+        }
+    }
+
+    /// One answer per request. The daemon then clears the entry and the card leaves with it.
+    private func send(_ answer: @escaping (String) async -> String?) {
+        guard !responding, let id = item.kind.requestId else { return }
+        responding = true
+        error = nil
+        Task {
+            error = await answer(id)
+            if error != nil { responding = false }
+        }
+    }
+}
+#endif
+
+/// Files and pages the finished turn made. They stay in their chat, nothing is copied.
+private struct MainChatRefs: View {
+    let refs: [ChatRefDTO]
+    let threadId: String
+
+    var body: some View {
+        let files = refs.flatMap(\.media).map {
+            AssetRef(hashBlake3: $0.hashBlake3, filename: $0.filename, mime: $0.mime, sizeBytes: $0.sizeBytes)
+        }
+        if !files.isEmpty {
+            TimelineMessageAttachments(attachments: files)
+                .padding(.leading, 26)
+                .padding(.bottom, 6)
+        }
+        MainChatArtifacts(refs: refs.filter { $0.artifact != nil }, threadId: threadId)
+    }
+}

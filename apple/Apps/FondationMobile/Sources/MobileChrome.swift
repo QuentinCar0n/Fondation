@@ -84,8 +84,8 @@ enum TimelineBlock: Identifiable {
             "created_thread", "workflow_opening",
             // [threads-B] Provider change divider, its own row.
             "handoff",
-            // #12: a sub-agent's result card in a coordinator chat.
-            "subagent_report",
+            // #12: a sub-agent's result card in a coordinator chat. #28: news of other chats.
+            "subagent_report", "chat_updates",
         ]
         let items = ArtifactRows.arranged(planned) {
             standalone.contains($0.kind.type) || $0.isMcpCard || $0.isFreshSessionDivider || ["assistant_message", "subagent"].contains($0.kind.type)

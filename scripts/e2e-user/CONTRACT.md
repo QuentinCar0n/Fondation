@@ -118,6 +118,12 @@ identifier/value: no visible change, no layout change, no new text.
 | `fd.artifact.pane` | One page on screen (two while comparing) | |
 | `fd.artifact.ask` / `.send` | "Ask for a change" field and its send button | |
 | `fd.artifact.status` | Pill over the page while the agent updates it, or when it failed | |
+| `fd.mainChat.row` | First row of the chats list (iPhone, iPad, Mac): the main chat, or the offer to open it | |
+| `fd.mainChat.updates` / `.update` | Main chat: one `chat_updates` item, one line per chat in it (repeated). Its request is the usual `fd.question.card` or `fd.approval.card` | |
+| `fd.mainChat.status` | Main chat: the line above the message field, opens the live view | |
+| `fd.mainChat.live.section` | Live view: header of one state | `<state> <count>` |
+| `fd.mainChat.live.chat` / `.close` / `.empty` | Live view: one chat (repeated), Close, no chat active | |
+| `fd.settings.mainChat` | Settings > Agents: the main chat, on or off | |
 | `fd.jumpspace.entry` | iPhone chats More menu: "Mac screen", shown while Jumpspace is on and remote control allowed. A menu item keeps neither its id nor its label on iOS: scenarios find it by the title "Mac screen" | |
 | `fd.jumpspace.computers` | iOS Computers screen: the "Connect to <Mac>" row | |
 | `fd.jumpspace.view` | iOS full screen Mac viewer | |

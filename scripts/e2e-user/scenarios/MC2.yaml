@@ -1,0 +1,67 @@
+id: MC2
+title: Mac main chat (first in the sidebar, a question and a command from other projects answered there)
+persona: P4
+lane: [nightly]
+devices: [mac]
+# Issue #28, the Mac side of MC1. The row may be an offer (new daemon) or the chat itself (MC1 ran).
+steps:
+  - daemon: { settings: { theme: "light" } }
+  - mac: { launch: true }
+  - mac: { visible: "fd.mainChat.row", timeout_ms: 20000 }
+  - mac: { count: "fd.mainChat.row", equals: 1 }
+  - mac: { esc: true, optional: true } # brings the window to the front
+  - sleep: 1500
+  - mac: { screenshot: "MC2-offer-light", optional: true }
+  - mac: { press: "fd.mainChat.row" }
+  - set: { thread: "thr_main_chat" }
+  - wait: { daemon: "thread.id == 'thr_main_chat'", timeout_ms: 10000 }
+  - sleep: 1500
+  - mac: { screenshot: "MC2-empty-light", optional: true }
+  - daemon: { create_thread: { title: "Desktop network", project: "long-docs", mode: supervised }, as: asker }
+  - daemon: { send: "/question", thread: "${asker}" }
+  - mac: { visible: "fd.question.card", timeout_ms: 20000 }
+  - mac: { visible: "fd.mainChat.update" }
+  - sleep: 1200
+  - mac: { screenshot: "MC2-question-light", optional: true }
+  - mac: { dump: "MC2-question" }
+  - mac: { press: "QUIC 0-RTT (Recommandé)" }
+  - sleep: 600
+  - mac: { press: "fd.question.submit", optional: true }
+  - set: { thread: "${asker}" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - check: { daemon: "question.answer.indexOf('QUIC 0-RTT') >= 0", blocking: true }
+  - mac: { gone: "fd.question.card", timeout_ms: 10000 }
+  - sleep: 1500
+  - mac: { screenshot: "MC2-answered-light", optional: true }
+  - daemon: { create_thread: { title: "Ship the site", project: "notes-app", mode: supervised }, as: ship }
+  - daemon: { send: "/approve", thread: "${ship}" }
+  - daemon: { create_thread: { title: "Check the feeds", project: "notes-app" }, as: links }
+  - daemon: { send: "/fail", thread: "${links}" }
+  - daemon: { create_thread: { title: "Index the site", project: "long-docs" }, as: index }
+  - daemon: { send: "/hang", thread: "${index}" }
+  - mac: { visible: "fd.approval.card", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { screenshot: "MC2-approval-light", optional: true }
+  - mac: { press: "fd.mainChat.status" }
+  - mac: { visible: "fd.mainChat.live.chat", timeout_ms: 8000 }
+  - sleep: 1200
+  - mac: { screenshot: "MC2-live-light", optional: true }
+  - mac: { dump: "MC2-live" }
+  - mac: { esc: true, optional: true }
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "thr_main_chat", E2E_TEXT_SIZE: "20" } }
+  - mac: { visible: "fd.approval.card", timeout_ms: 20000 }
+  - mac: { esc: true, optional: true }
+  - sleep: 2000
+  - mac: { screenshot: "MC2-approval-dark-largest", optional: true }
+  - mac: { press: "fd.approval.approve" }
+  - set: { thread: "${ship}" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - check: { daemon: "count(items where kind=='approval_request' && decision != null) == 1", blocking: true }
+  - mac: { count: "fd.sidebar.thread.thr_main_chat", equals: 0 }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "agents" } }
+  - mac: { visible: "fd.settings.mainChat", timeout_ms: 15000 }
+  - sleep: 1000
+  - mac: { screenshot: "MC2-settings-dark", optional: true }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${index}", reason: "bench" } }

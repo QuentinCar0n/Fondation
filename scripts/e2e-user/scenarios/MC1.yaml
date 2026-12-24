@@ -1,0 +1,89 @@
+id: MC1
+title: iPhone main chat (offered once, first in the list, a question from another project answered there)
+persona: P4
+lane: [nightly]
+devices: [ios]
+# Issue #28, docs/specs/2026-12-23-main-chat.md. The main chat is opened from its row, a chat of
+# another project asks a question, the person answers it in the main chat, and the first chat goes on.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.mainChat.row", timeout_ms: 20000 }
+  - ios: { count: "fd.mainChat.row", equals: 1 }
+  - sleep: 1500
+  - ios: { screenshot: "MC1-offer-light" }
+  - ios: { tap: "fd.mainChat.row" }
+  - ios: { value: "fd.thread.view", equals: "thr_main_chat", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "MC1-empty-light" }
+  # A chat of another project asks. Its question comes to the main chat with its own card.
+  - daemon: { create_thread: { title: "Mobile network", project: "long-docs", mode: supervised }, as: asker }
+  - daemon: { send: "/question", thread: "${asker}" }
+  - set: { thread: "thr_main_chat" }
+  - wait: { daemon: "count(items where kind=='chat_updates') >= 1", timeout_ms: 20000 }
+  - ios: { visible: "fd.question.card", timeout_ms: 15000 }
+  - ios: { visible: "fd.mainChat.update" }
+  - ios: { count: "fd.question.card", equals: 1 }
+  - sleep: 1200
+  - ios: { screenshot: "MC1-question-light" }
+  - ios: { dump: "MC1-question" }
+  - ios: { tap: "QUIC 0-RTT (Recommandé)" }
+  - sleep: 600
+  - ios: { tap: "fd.question.submit" }
+  - set: { thread: "${asker}" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - check: { daemon: "question.answer.indexOf('QUIC 0-RTT') >= 0", blocking: true }
+  - ios: { gone: "fd.question.card", timeout_ms: 10000 }
+  - sleep: 1500
+  - ios: { screenshot: "MC1-answered-light" }
+  # A command to approve, a chat that fails and a chat that works: the live view.
+  - daemon: { create_thread: { title: "Ship the route", project: "notes-app", mode: supervised }, as: ship }
+  - daemon: { send: "/approve", thread: "${ship}" }
+  - daemon: { create_thread: { title: "Check the links", project: "notes-app" }, as: links }
+  - daemon: { send: "/fail", thread: "${links}" }
+  - daemon: { create_thread: { title: "Index the docs", project: "long-docs" }, as: index }
+  - daemon: { send: "/hang", thread: "${index}" }
+  - ios: { visible: "fd.approval.card", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "MC1-approval-light" }
+  - ios: { tap: "fd.mainChat.status" }
+  - ios: { visible: "fd.mainChat.live.chat", timeout_ms: 8000 }
+  - sleep: 1200
+  - ios: { screenshot: "MC1-live-light" }
+  - ios: { dump: "MC1-live" }
+  - simulator: { appearance: "dark" }
+  - sleep: 1200
+  - ios: { screenshot: "MC1-live-dark" }
+  - ios: { tap: "fd.mainChat.live.close" }
+  - sleep: 1200
+  - ios: { screenshot: "MC1-approval-dark" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - sleep: 1500
+  - ios: { screenshot: "MC1-approval-dark-largest" }
+  - simulator: { content_size: "large" }
+  - sleep: 1000
+  - ios: { tap: "fd.approval.approve" }
+  - set: { thread: "${ship}" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - check: { daemon: "count(items where kind=='approval_request' && decision != null) == 1", blocking: true }
+  # First in the list, once, whatever Pinned holds.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.mainChat.row", timeout_ms: 20000 }
+  - ios: { count: "fd.mainChat.row", equals: 1 }
+  - ios: { count: "#fd.sidebar.thread.thr_main_chat", equals: 0 }
+  - sleep: 1500
+  - ios: { screenshot: "MC1-list-dark" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - sleep: 1500
+  - ios: { screenshot: "MC1-list-dark-largest" }
+  - simulator: { content_size: "large" }
+  # Off in Settings: the row goes, the switch stays.
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Agents", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.settings.mainChat", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { screenshot: "MC1-settings-dark" }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${index}", reason: "bench" } }
+  - daemon: { settings: { theme: "dark" } }
+  - simulator: { appearance: "dark", content_size: "large" }

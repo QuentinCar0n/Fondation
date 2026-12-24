@@ -72,6 +72,11 @@ public struct MacChildRequestsInline: View {
     }
 
     public var body: some View {
+        // The main chat (#28) answers for every chat, read again on events.
+        if threadId == MainChat.threadId, MainChatCenter.shared.isOn { MainChatComposerStack(store: store) } else { list }
+    }
+
+    private var list: some View {
         VStack(spacing: 0) {
             if !entries.isEmpty {
                 ScrollView {

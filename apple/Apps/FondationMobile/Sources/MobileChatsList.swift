@@ -231,7 +231,7 @@ struct MobileChatsListModel {
         let visits = MobileThreadVisits.shared
         // [bots] Bots' home threads and their projects' threads live on the bot pages, not in the lists.
         func hidden(_ t: ThreadSummary) -> Bool {
-            MobileBotsData.hidesThread(projectId: t.projectId, threadId: t.id, homeThreadIds: botHomeThreadIds)
+            MobileBotsData.hidesThread(projectId: t.projectId, threadId: t.id, homeThreadIds: botHomeThreadIds) || MainChatCenter.shared.owns(t) // #28: its own row
         }
         func keep(_ t: ThreadSummary) -> Bool {
             // Project filter: the scoped project and the projects grouped with it (Project grouping).
@@ -406,8 +406,8 @@ struct MobileChatsListScreen: View {
         } else if store.shell == nil {
             loadingState
         } else {
-            // iPhone: the destinations of the old More menu head the page.
-            if !sidebar && query.isEmpty && !selecting {
+            if !selecting { MobileMainChatRow(store: store, query: query, messageHits: query.isEmpty ? [] : messageSearch.threadIds, selectedThreadId: selectedThreadId, onOpen: onOpen) } // #28
+            if !sidebar && query.isEmpty && !selecting { // iPhone: the destinations of the old More menu
                 MobileChatsDestinations(store: store, onArchived: { showArchived = true })
             }
             filterChips

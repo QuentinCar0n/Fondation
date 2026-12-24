@@ -974,8 +974,10 @@ struct FondationMacRootView: View {
                 .textFont(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
         } else if !searchQuery.isEmpty {
             let hits = sidebarSearchHits
+            let mainHit = mainChat?.title.localizedCaseInsensitiveContains(searchQuery.trimmingCharacters(in: .whitespaces)) == true
+            if mainHit { mainChatRow }
             ForEach(hits) { cardRow($0) }
-            let messageHits = store.searchResults.filter { h in !hits.contains { $0.id == h.threadId } }
+            let messageHits = store.searchResults.filter { h in !hits.contains { $0.id == h.threadId } && !(mainHit && h.threadId == MainChat.threadId) }
             if !messageHits.isEmpty {
                 sectionLabel("In messages")
                 ForEach(messageHits.prefix(12)) { h in
@@ -993,12 +995,13 @@ struct FondationMacRootView: View {
                     }
                 }
             }
-            if hits.isEmpty && messageHits.isEmpty {
+            if hits.isEmpty && messageHits.isEmpty && !mainHit {
                 Text("No matching chats").textFont(FStyle.small).foregroundStyle(FStyle.textMuted(scheme)).padding(17)
             }
         } else if boringSidebar && !flatOverride {
             // "Boring sidebar" (group by project), same model as the iOS list (design/chat-list):
             // Pinned, Chats without a project, then Projects (3 latest chats each), Snoozed and Settled below.
+            mainChatRow
             draftRow
             automationsSection
             botsSection
@@ -1018,6 +1021,7 @@ struct FondationMacRootView: View {
             Spacer(minLength: 12)
             sidebarShelves
         } else {
+            mainChatRow
             automationsSection
             botsSection
             if store.shell != nil && sidebarProjects.isEmpty && pinnedThreads.isEmpty && activeThreads.isEmpty {
@@ -1118,6 +1122,12 @@ struct FondationMacRootView: View {
         }
         .buttonStyle(.plain)
     }
+
+    /// The main chat (#28, MacMainChat.swift): first, once, whatever the project filter.
+    private var mainChatRow: some View {
+        MacMainChatRow(store: store, selected: store.selectedThreadId == MainChat.threadId, onOpen: { open($0) }, menu: mainChatSMItems)
+    }
+    private var mainChat: ThreadSummary? { visibleThreads.first(where: MainChatCenter.shared.owns) }
 
     /// Automations section (AutomationsSidebarSection.swift), above the bots.
     private var automationsSection: some View {
@@ -1229,7 +1239,7 @@ struct FondationMacRootView: View {
     /// Réveillé d'un snooze et pas encore vu : badge "Woke".
     private func isWoke(_ t: ThreadSummary) -> Bool { (t.snoozedUntilMs ?? .max) <= nowMs }
 
-    private var scopedThreads: [ThreadSummary] { visibleThreads.filter(inScope) }
+    private var scopedThreads: [ThreadSummary] { visibleThreads.filter { inScope($0) && !MainChatCenter.shared.owns($0) } }
     private var snoozedThreads: [ThreadSummary] {
         scopedThreads.filter(isSnoozed).sorted { ($0.snoozedUntilMs ?? 0) < ($1.snoozedUntilMs ?? 0) }
     }
@@ -3872,7 +3882,7 @@ struct FondationMacRootView: View {
 
     /// Ordre de navigation Thread: Previous / Next / Jump (ordre affiché de la sidebar).
     private var navigationOrder: [ThreadSummary] {
-        pinnedThreads + groupedActive.flatMap(\.threads) + (showWorkingDrawer ? workingThreads : [])
+        [mainChat].compactMap { $0 } + pinnedThreads + groupedActive.flatMap(\.threads) + (showWorkingDrawer ? workingThreads : [])
     }
 
     private func stepThread(_ d: Int) {
@@ -3899,6 +3909,7 @@ struct FondationMacRootView: View {
             guard let s = projectScripts.first(where: { $0.id.uuidString == id }) else { return false }
             runScript(s); return true
         }
+        if let t, MainChatCenter.shared.owns(t), ["thread.pin", "thread.settle", "thread.archive"].contains(cmd) { return false } // #28
         switch cmd {
         case "commandPalette.toggle":
             if showFilePicker || showProjectSearch { showFilePicker = false; showProjectSearch = false }
@@ -4083,7 +4094,19 @@ struct FondationMacRootView: View {
         return items
     }
 
+    /// The main chat stays first: no Pin, Snooze, Settle, Archive, Delete or Move while it is on (#28).
+    private func mainChatSMItems(_ thread: ThreadSummary) -> [SMItem] {
+        var items = findSMItems(thread)
+        if !thread.runState.isWorking {
+            items.append(SMItem(title: "Mark as Unread", icon: "envelope.badge", separatorBefore: true) { snoozes.markUnread(thread.id) })
+        }
+        if store.selectedThreadId == thread.id { items.append(SMItem(title: "Rename…", icon: "pencil") { renameAction(thread) }) }
+        items.append(SMItem(title: "Copy", icon: "doc.on.doc", separatorBefore: true, children: copySMItems(thread)))
+        return items
+    }
+
     private func threadSMItems(_ thread: ThreadSummary) -> [SMItem] {
+        if MainChatCenter.shared.owns(thread) { return mainChatSMItems(thread) }
         if isBotHomeThread(thread.id) { return botHomeSMItems(thread) }
         if !advancedUI { return simpleThreadSMItems(thread) }
         let running = thread.runState.isWorking

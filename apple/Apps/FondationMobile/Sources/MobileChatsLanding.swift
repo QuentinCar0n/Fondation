@@ -194,14 +194,15 @@ struct MobileHomeRecents: View {
     static func recent(_ store: FondationStoreViewModel, limit: Int) -> [ThreadSummary] {
         let homes = MobileBotsData.homeThreadIds(store)
         let archived = store.archivedThreadIds
-        return (store.shell?.activeThreads ?? [])
+        let threads = store.shell?.activeThreads ?? []
+        let main = threads.filter(MainChatCenter.shared.owns) // #28: first, once
+        return main + threads
             .filter { t in
-                !archived.contains(t.id) && t.isSideChat != true && t.parentThreadId == nil
+                !archived.contains(t.id) && t.isSideChat != true && t.parentThreadId == nil && !MainChatCenter.shared.owns(t)
                     && !MobileBotsData.hidesThread(projectId: t.projectId, threadId: t.id, homeThreadIds: homes)
             }
             .sorted { $0.updatedAtMs > $1.updatedAtMs }
-            .prefix(limit)
-            .map { $0 }
+            .prefix(limit - main.count)
     }
 
     var body: some View {
@@ -237,7 +238,11 @@ struct MobileHomeRecentRow: View {
     let thread: ThreadSummary
     let action: () -> Void
 
-    private var needsYou: Bool { thread.runState.isAwaitingInput || thread.pendingApprovals > 0 }
+    /// The main chat (#28) needs you when any chat does.
+    private var isMain: Bool { MainChatCenter.shared.owns(thread) }
+    private var needsYou: Bool {
+        thread.runState.isAwaitingInput || thread.pendingApprovals > 0 || (isMain && (MainChatCenter.shared.overview?.counts["waiting"] ?? 0) > 0)
+    }
     private var working: Bool { thread.runState.isWorking }
 
     /// The title's first line, trimmed: a title that still holds the prompt's later lines would
@@ -283,7 +288,7 @@ struct MobileHomeRecentRow: View {
         } else if working {
             Circle().fill(MStyle.primary).frame(width: 8, height: 8)
         } else {
-            Image(systemName: "bubble.left")
+            Image(systemName: isMain ? MobileMainChat.symbol : "bubble.left")
                 .glyphFont(14, weight: .regular)
                 .foregroundStyle(MStyle.fg.opacity(0.55))
         }

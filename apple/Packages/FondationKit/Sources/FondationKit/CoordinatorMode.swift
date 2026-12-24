@@ -14,9 +14,10 @@ public enum CoordinatorMode {
         on ? "Coordinator mode on: real work goes to background agents" : "Coordinator mode off"
     }
 
-    /// A sub-agent cannot coordinate (one level only, owner decision 6): no switch on its menu.
+    /// A sub-agent cannot coordinate (one level only, owner decision 6), and the main chat always
+    /// does (#28): no switch on their menus.
     public static func canSwitch(_ thread: ThreadSummary) -> Bool {
-        thread.linkOrigin != "delegate" && thread.isSideChat != true
+        thread.linkOrigin != "delegate" && thread.isSideChat != true && !MainChat.isMain(thread)
     }
 
     /// Why the switch is off for this chat's provider, if it is: an ACP agent that takes no HTTP

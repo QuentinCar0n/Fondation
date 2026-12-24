@@ -70,6 +70,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         configureNoticeCenter(store)
         MobileApprovalOutbox.shared.start(store) // [IOS-3] answers from notifications waiting for the Mac
         NoticePresenceSync.shared.start(platform: "ios") { [weak store] in store?.isConnected == true ? store?.baseURL : nil }
+        MobileMainChat.start(store) // #28
         MSPush.shared.start()
         if let tap = pendingTap {
             pendingTap = nil

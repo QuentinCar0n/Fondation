@@ -44,6 +44,7 @@ struct ThreadsSettingsPage: View {
         }
         .disabled(!scopeProject.isEmpty)
         .advancedOnly()
+        if scopeProject.isEmpty { MacMainChatSetting() } // #28
         SSection("New chats") {
             SRow(uiMode == .advanced ? "Model" : "Default model", info: defaultModel.isEmpty ? "Default model for new chats, selected automatically. Projects can override it." : "Default model for new chats. Projects can override it.") {
                 HStack(spacing: 6) {

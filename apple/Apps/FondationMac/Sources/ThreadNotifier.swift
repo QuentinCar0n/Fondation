@@ -34,6 +34,7 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
         track()
         trackSelection()
         NoticePresenceSync.shared.start(platform: "macos") { [weak store] in store?.isConnected == true ? store?.baseURL : nil }
+        MacMainChat.start(store) // #28
         for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.appStateChanged() }

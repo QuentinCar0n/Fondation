@@ -20,8 +20,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import app.fondation.android.ui.thread.feed.FeedItem
-import app.fondation.android.ui.thread.feed.FixedItem
 import app.fondation.android.ui.thread.feed.ReplyItem
+import app.fondation.android.ui.thread.feed.RowItem
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
@@ -98,15 +98,17 @@ class FeedScroll(val list: LazyListState, private val endPx: Float, private val 
         }
         if (following) { toEnd(); return }
         if (before === items || before.isEmpty()) return
-        // A fixed row (header, "Load earlier activity") keeps its place in the list, not on the
-        // screen: the first message on screen is the one to hold.
+        // A fixed row (header, "Load earlier activity") and a day keep their place in the list, not on
+        // the screen: the first message on screen is the one to hold.
         val shown = list.layoutInfo.visibleItemsInfo
         val top = shown.firstOrNull() ?: return
-        if (before.getOrNull(top.index) !is FixedItem) return
-        val held = shown.firstOrNull { before.getOrNull(it.index) !is FixedItem } ?: return
+        if (before.getOrNull(top.index).isMessage()) return
+        val held = shown.firstOrNull { before.getOrNull(it.index).isMessage() } ?: return
         val at = items.indexOfFirst { it.key == held.key }
         if (at >= 0 && at != held.index) list.requestScrollToItem(at, -held.offset)
     }
+
+    private fun FeedItem?.isMessage() = this is RowItem || this is ReplyItem
 
     /** After each layout. */
     internal fun measured() { list.layoutInfo.visibleItemsInfo.forEach { heights[it.key] = it.size } }

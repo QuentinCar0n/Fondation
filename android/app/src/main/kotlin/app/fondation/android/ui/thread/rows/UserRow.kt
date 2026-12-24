@@ -98,7 +98,7 @@ fun UserRow(entry: TimelineEntry, message: TimelineUserMessage, actions: Timelin
                 sender?.let { SenderLinks(it, actions) }
             }
         }
-        MessageMenu(menu, message, actions, onEdit = { editing = true }) { menu = false }
+        Box(Modifier.align(Alignment.BottomEnd)) { MessageMenu(menu, message, actions, onEdit = { editing = true }) { menu = false } }
     }
     if (editing) EditFromHere(message, { editing = false }) { files -> editing = false; actions.editFromHere(entry, message, files) }
 }

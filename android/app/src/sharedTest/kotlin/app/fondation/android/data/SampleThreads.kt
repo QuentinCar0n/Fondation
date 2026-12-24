@@ -145,6 +145,19 @@ All green now."""
         return FakeThread(view("media", "Files, pictures and pages"), w.items)
     }
 
+    /** What the other samples do not show: quotes, skills, senders, links of each kind, things that fail. */
+    val extras: FakeThread get() {
+        val w = ThreadWriter("extras")
+        w.user("[Assistant quote](fondation-citation://v1/local/extras/reply?text=the%20cookie&start=4&end=14&prefix=See%20&suffix=%20now&comment=Which%20one%3F)\n\nUse \$release-notes for this.", id = "quoted")
+        w.reply("Look at [the handler](src/auth/login.ts), at [the thread](fondation://thread/t3), at [the server](http://localhost:3000/) and run \$release-notes.\n\n![Nowhere](ftp://nowhere/x.png)\n\n```mermaid\npie\n  \"a\": 1\n```", id = "links")
+        w.user("The night run is over.") { put("sender", buildJsonObject { put("attribution", "app") }) }
+        w.item("handoff") { put("from_provider", "claude-default"); put("to_provider", "claude-default"); put("from_model", "claude-sonnet"); put("to_model", "claude-opus") }
+        w.item("workflow_opening") { put("workflow", buildJsonObject { put("title", "Night"); put("script", (1..30).joinToString("\n") { "step($it)" }) }) }
+        w.item("reasoning") { put("text", "Nothing else to say."); put("duration_ms", 900) }
+        w.item("error") { put("code", "account_verification"); put("message", "Verify it\nmore of the raw text"); put("verification_url", "https://example.com/verify"); put("provider_instance_id", "claude-default") }
+        return FakeThread(view("extras", "What is left"), w.items)
+    }
+
     /** A turn that runs. [startedAgoMs]: for its timer. */
     fun running(items: (ThreadWriter) -> Unit, status: String = "running", startedAgoMs: Long = 134_000): FakeThread {
         val w = ThreadWriter("run")

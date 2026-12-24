@@ -63,7 +63,11 @@ fun FondationSheet(onClose: () -> Unit, modifier: Modifier = Modifier, size: She
 fun SheetHeader(title: String, modifier: Modifier = Modifier, leading: @Composable () -> Unit = {}, trailing: @Composable () -> Unit = {}) {
     Box(modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp), Alignment.Center) {
         PageTitle(title, Modifier.padding(horizontal = 64.dp))
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) { leading(); trailing() }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            // Boxes: without a leading button, the trailing one stays at the end.
+            Box { leading() }
+            Box { trailing() }
+        }
     }
 }
 

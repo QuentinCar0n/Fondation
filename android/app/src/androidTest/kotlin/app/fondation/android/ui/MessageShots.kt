@@ -16,6 +16,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.espresso.Espresso
@@ -111,7 +112,7 @@ class MessageShots {
         Espresso.pressBack()
         settle()
         scrollTo("long#1")
-        hold("11 to 50")
+        compose.onAllNodes(hasContentDescription("11 to 50", substring = true)).onFirst().performTouchInput { longClick() }
         shot("table-menu-light")
     }
 
@@ -155,7 +156,7 @@ class MessageShots {
         val t = SampleThreads.running({ it.item("run_interrupt_result") { put("message", "The worktree could not be prepared.") } }, status = "idle")
         t.view = t.view.copy(snoozedUntilMs = System.currentTimeMillis() + 7_300_000)
         open(t, dark = false) { it.worktree(setup.replace("\"running\"", "\"failed\"").replace("\"started_at_ms\"", "\"error\":\"exit code 1\",\"started_at_ms\"")) }
-        compose.waitUntil(8_000) { compose.onAllNodes(hasText("Worktree setup failed", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(8_000) { compose.onAllNodes(hasContentDescription("Worktree setup failed", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         shot("worktree-failed-snoozed-light")
     }
 
@@ -168,6 +169,83 @@ class MessageShots {
         repeat(3) { compose.onNode(list).performTouchInput { swipeDownBy() } }
         compose.waitUntil(8_000) { compose.onAllNodes(hasTestTag("fd.thread.statusLine")).fetchSemanticsNodes().isNotEmpty() }
         shot("status-strip-dark")
+    }
+
+    /** A machine with two accounts and a skill. */
+    private fun FakeCoreClient.catalog() { requestImpl = { _, path, _ ->
+        when (path) {
+            "/api/providers" -> JsonResponse(200u, """[{"instance_id":"claude-default","label":"Claude","driver_kind":"claude","available":true,"models":[]},{"instance_id":"acc_work","label":"Claude work","driver_kind":"claude","available":true,"models":[]}]""", null, emptyList())
+            "/api/accounts" -> JsonResponse(200u, """[{"id":"main","provider":"claude","label":"Claude","kind":"main","instance_id":"claude-default"},{"id":"acc_work","provider":"claude","label":"Claude work","kind":"managed","instance_id":"acc_work"}]""", null, emptyList())
+            "/api/composer/catalog" -> JsonResponse(200u, """{"skills":[{"name":"release-notes","description":"Writes the notes of a version.","path":"/skills/release-notes/SKILL.md"}]}""", null, emptyList())
+            else -> JsonResponse(404u, null, null, emptyList())
+        }
+    } }
+
+    @Test fun extrasDark() = walkExtras(true)
+    @Test fun extrasLight() = walkExtras(false)
+    private fun walkExtras(dark: Boolean) {
+        val t = SampleThreads.extras
+        t.view = t.view.copy(providerInstanceId = "acc_work")
+        open(t, dark) { it.catalog() }
+        val tone = if (dark) "dark" else "light"
+        compose.waitUntil(8_000) { compose.onAllNodes(hasText("Claude work", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        scrollTo("header")
+        shot("extras-1-$tone")
+        scrollTo("slot:end")
+        tapLabel("Show details")
+        scrollTo("slot:end")
+        shot("extras-2-$tone")
+        tap("Show full script")
+        shot("extras-3-$tone")
+    }
+
+    @Test fun aSkillAndAQuoteOfAMessage() {
+        open(SampleThreads.extras) { it.catalog() }
+        scrollTo("quoted")
+        compose.waitUntil(8_000) { compose.onAllNodes(hasContentDescription("Skill release-notes. Show details")).fetchSemanticsNodes().isNotEmpty() }
+        tapLabel("Skill release-notes. Show details")
+        shot("skill-dark")
+        Espresso.pressBack()
+        settle()
+        tap("Which one?")
+        shot("quote-sent-dark")
+    }
+
+    @Test fun thePictureHasItsMenuAndIsSaved() {
+        open(SampleThreads.media)
+        scrollTo("pictures")
+        compose.onAllNodes(hasContentDescription("Runs per day")).onFirst().performTouchInput { longClick() }
+        shot("image-menu-dark")
+        tap("Save image")
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Saved to Photos", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun thePagesOpenOverTheScreen() {
+        val h = open(SampleThreads.media)
+        val visual = SampleThreads.media.let { "media-6" }
+        scrollTo(visual)
+        tapLabel("Open Load by hour")
+        shot("visual-dark")
+        tapLabel("Exit full screen")
+        compose.runOnUiThread { h.shell.openThread("media"); h.shell.openFromOutside(app.fondation.android.ui.shell.Route.McpApp("e", "media", "media-7")) }
+        compose.waitUntil(8_000) { compose.onAllNodes(hasText("Kanban")).fetchSemanticsNodes().isNotEmpty() }
+        shot("mcp-screen-dark")
+    }
+
+    @Test fun aCompactionThatRuns() {
+        open(SampleThreads.running({ it.reply("Enough was said to make a summary of it.") }, status = "compacting"))
+        shot("compacting-dark")
+    }
+
+    @Test fun anErrorStaysAboveTheComposer() {
+        val h = open(SampleThreads.talk) { it.sendFailure = uniffi.fondation_client_core.ClientException.Server(500u, "The disk of the machine is full.") }
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("Go on")
+        tapLabel("Send")
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("disk of the machine", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        Espresso.closeSoftKeyboard()
+        shot("error-dark")
+        tapLabel("Dismiss error")
+        assert(h.client.sendCalls.size == 1)
     }
 
     private fun androidx.compose.ui.test.TouchInjectionScope.swipeDownBy() { down(androidx.compose.ui.geometry.Offset(centerX, centerY - 300f)); moveBy(androidx.compose.ui.geometry.Offset(0f, 700f), 200); up() }

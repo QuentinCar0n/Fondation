@@ -162,7 +162,7 @@ class ThreadTest {
 
     private fun choose(text: String) {
         var node: AccessibilityNodeInfo? = null
-        val end = System.currentTimeMillis() + 8_000
+        val end = System.currentTimeMillis() + 25_000
         while (node == null && System.currentTimeMillis() < end) { node = systemMenu(text) ?: systemMenu("More options")?.also { press(it) }?.let { null }; Thread.sleep(250) }
         press(checkNotNull(node) { "no \"$text\" in the menu of the selection" })
         compose.waitForIdle()
@@ -177,7 +177,7 @@ class ThreadTest {
     @Test fun aWordOfAReplyIsCitedAndItsMessageFoundAgain() {
         val h = open(SampleThreads.client(SampleThreads.talk), "t1")
         waitFor("I can add this wait")
-        compose.onNode(hasText("I can add this wait", substring = true)).performTouchInput { longClick(androidx.compose.ui.geometry.Offset(120f, centerY)) }
+        compose.onNode(hasText("I can add this wait", substring = true), useUnmergedTree = true).performTouchInput { longClick(androidx.compose.ui.geometry.Offset(width * 0.7f, centerY)) }
         choose("Cite")
         // A short word stands several times in the reply: the app asks which one.
         compose.waitUntil(8_000) { shown("Occurrence 1 of") || compose.onAllNodes(hasContentDescription("Open quote")).fetchSemanticsNodes().isNotEmpty() }
@@ -249,9 +249,10 @@ class ThreadTest {
 
     @Test fun aSecretNeverStaysOnThePhone() {
         val sent = CopyOnWriteArrayList<String>()
-        val client = SampleThreads.client(SampleThreads.cards)
+        val thread = SampleThreads.cards
+        val client = SampleThreads.client(thread)
         client.requestImpl = { _, path, body -> if (path.endsWith("/secret")) { sent += body.orEmpty(); JsonResponse(200u, "{}", null, emptyList()) } else JsonResponse(404u, null, null, emptyList()) }
-        open(client, "cards")
+        val h = open(client, "cards")
         waitFor("usage limit")
         list.performScrollToKey("cards-14")
         waitFor("npm token")
@@ -260,8 +261,12 @@ class ThreadTest {
         assertTrue("hidden", field.contains(androidx.compose.ui.semantics.SemanticsProperties.Password))
         assertTrue("s3cret" !in field[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text)
         compose.onNode(hasTestTag("secretRequestSave")).performClick()
-        waitFor("Saved securely")
+        compose.waitUntil(5_000) { sent.isNotEmpty() }
         assertTrue("s3cret" in sent.single())
+        waitFor("Paste the secret")
+        thread.put(FakeItem("cards-14", 14, "run2", System.currentTimeMillis() + 86_400_000, "secret_request") { put("request_id", "s1"); put("label", "npm token"); put("answered", true) })
+        h.observer.onEvent(ClientEvent.TimelineDelta("cards"))
+        waitFor("Saved securely")
     }
 
 }

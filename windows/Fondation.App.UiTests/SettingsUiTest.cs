@@ -346,5 +346,19 @@ public sealed class SettingsUiTest(ITestOutputHelper output)
         finally { other?.Kill(); Pages(); }
     }
 
+    [UiFact]
+    public void The_pages_hold_with_a_contrast_theme_and_with_large_text()
+    {
+        AppDriver.StartFresh();
+        SightUiTest.Each((app, name) =>
+        {
+            app.Text("No projects yet");
+            app.SetAdvanced(true);
+            foreach (var place in new[] { "general", "agents", "account", "data" }) { app.OpenSettings(place); Shots(app, $"{name}-{place}", 4); }
+            app.CloseSettings();
+        });
+        Pages();
+    }
+
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern nint GetForegroundWindow();
 }

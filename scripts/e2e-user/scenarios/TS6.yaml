@@ -3,15 +3,19 @@ title: Segments and open menus of the Mac, at the default Text size and at 20
 persona: P1
 lane: [nightly]
 devices: [mac]
-# Captures to look at: the segments of Diagnostics and one open menu. The rows of the menu are measured too:
+# Captures to look at: the segments of "Add account" and one open menu. The rows of the menu are measured too:
 # they are higher at Text size 20 than at the default one.
 steps:
   - daemon: { settings: { theme: "light" } }
-  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_ADVANCED: "1", FONDATION_SETTINGS_PAGE: "maintenance", FONDATION_SETTINGS_SHEET: "diagnostics" } }
-  - sleep: 3500
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "accounts" } }
+  - mac: { visible: "fd.settings.accounts.add", timeout_ms: 15000 }
+  - mac: { press: "fd.settings.accounts.add", then: { visible: "fd.settings.accounts.name" } }
+  - sleep: 1000
   - mac: { screenshot: "TS6-segments-16" }
-  - mac: { launch: true, env: { E2E_TEXT_SIZE: "20", FONDATION_SETTINGS: "1", FONDATION_SETTINGS_ADVANCED: "1", FONDATION_SETTINGS_PAGE: "maintenance", FONDATION_SETTINGS_SHEET: "diagnostics" } }
-  - sleep: 3500
+  - mac: { launch: true, env: { E2E_TEXT_SIZE: "20", FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "accounts" } }
+  - mac: { visible: "fd.settings.accounts.add", timeout_ms: 15000 }
+  - mac: { press: "fd.settings.accounts.add", then: { visible: "fd.settings.accounts.name" } }
+  - sleep: 1000
   - mac: { screenshot: "TS6-segments-20" }
   - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "accounts" } }
   - mac: { visible: "fd.settings.accounts.limitAction", timeout_ms: 15000 }

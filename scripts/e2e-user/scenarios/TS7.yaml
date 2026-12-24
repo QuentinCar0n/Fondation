@@ -1,9 +1,9 @@
 id: TS7
-title: Titles of the sheets, on one line at the normal iPhone text size
+title: Titles of the sheets, in full at the normal iPhone text size
 persona: P1
 lane: [nightly]
 devices: [ios]
-# The sheets of TS3 whose bar is the fullest: nothing changed for the people who keep the normal size.
+# The sheets of TS3 whose bar is the fullest: a title may take two lines, none ends in "…".
 steps:
   - simulator: { appearance: "light", content_size: "large" }
   - daemon: { settings: { theme: "light" } }

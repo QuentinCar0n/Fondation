@@ -145,6 +145,17 @@ struct QuestionFormTests {
         #expect(sent(many, nil) == nil)
     }
 
+    @MainActor @Test func theLabelOfAnAnsweredQuestionIsNeverCutAtLargeText() throws {
+        #expect(QuestionFormSummary.labelAbove(.accessibility1, layout: .phone) && QuestionFormSummary.labelAbove(.accessibility5, layout: .phone))
+        #expect(!QuestionFormSummary.labelAbove(.xxxLarge, layout: .phone) && !QuestionFormSummary.labelAbove(.accessibility5, layout: .mac))
+        func height(_ text: String, wraps: Bool) throws -> Int {
+            let renderer = ImageRenderer(content: QuestionHeaderChip(text: text, phone: true, wraps: wraps))
+            renderer.proposedSize = ProposedViewSize(width: 80, height: nil)
+            return try #require(renderer.cgImage).height
+        }
+        #expect(try height("Password manager", wraps: true) > height("Password", wraps: true))
+    }
+
     @Test func summaryNamesTheOutcome() throws {
         #expect(QuestionFormSummary.outcome(nil, answers: nil) == nil)
         #expect(QuestionFormSummary.outcome(questionFormDismissedAnswer, answers: [:]) == "Skipped")

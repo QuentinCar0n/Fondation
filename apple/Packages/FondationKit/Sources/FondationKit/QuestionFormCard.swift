@@ -398,6 +398,7 @@ struct QuestionHeaderChip: View {
     @Environment(\.colorScheme) private var scheme
     let text: String
     let phone: Bool
+    var wraps = false
 
     var body: some View {
         Text(text)
@@ -405,8 +406,9 @@ struct QuestionHeaderChip: View {
             .foregroundStyle(FStyle.accent(scheme))
             .padding(.horizontal, phone ? 8 : 7)
             .padding(.vertical, phone ? 3 : 2)
-            .background(Capsule().fill(FStyle.accent(scheme).opacity(0.12)))
-            .lineLimit(1)
+            .background((wraps ? AnyShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) : AnyShape(Capsule())).fill(FStyle.accent(scheme).opacity(0.12)))
+            .lineLimit(wraps ? nil : 1)
+            .fixedSize(horizontal: false, vertical: wraps)
     }
 }
 
@@ -497,6 +499,7 @@ struct QuestionGlassButton: ViewModifier {
 /// closed. Used by the Mac timeline and the iPhone / iPad card.
 public struct QuestionFormSummary: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     let item: TurnItem
     let layout: QuestionFormLayout
 
@@ -506,6 +509,11 @@ public struct QuestionFormSummary: View {
     }
 
     private var phone: Bool { layout == .phone }
+
+    /// At the accessibility sizes of the phone the label stands above the question: next to it, it was cut.
+    static func labelAbove(_ size: DynamicTypeSize, layout: QuestionFormLayout) -> Bool {
+        layout == .phone && size.isAccessibilitySize
+    }
 
     /// "Skipped", "Closed", or nil when answered.
     public static func outcome(_ answer: String?, answers: [String: UserInputAnswerDTO]?) -> String? {
@@ -519,6 +527,9 @@ public struct QuestionFormSummary: View {
         let questions = item.kind.questions ?? []
         let saved = item.kind.answers ?? [:]
         let outcome = Self.outcome(item.kind.answer, answers: saved)
+        let above = Self.labelAbove(typeSize, layout: layout)
+        let row = above ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         VStack(alignment: .leading, spacing: phone ? 10 : 6) {
             HStack(spacing: 6) {
                 Image(systemName: outcome == nil ? "checkmark.bubble" : "bubble.left")
@@ -530,9 +541,9 @@ public struct QuestionFormSummary: View {
                     .foregroundStyle(FStyle.fgMuted(scheme))
             }
             ForEach(questions) { q in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                row {
                     if !q.header.isEmpty {
-                        QuestionHeaderChip(text: q.header, phone: phone)
+                        QuestionHeaderChip(text: q.header, phone: phone, wraps: above)
                             .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
                     }
                     VStack(alignment: .leading, spacing: 2) {

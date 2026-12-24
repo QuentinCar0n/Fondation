@@ -76,8 +76,50 @@ pub(crate) fn forget(store: &dyn SecureStore, environment_id: &str) {
     }
 }
 
+/// What a machine says at its address, without any token.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct MachineHealth {
+    /// `None`: no answer.
+    pub status: Option<u16>,
+    /// Of the fondationd that runs there.
+    pub version: Option<String>,
+    /// Why there is no good answer, for the diagnosis.
+    pub error: Option<String>,
+}
+
+async fn health(address: &str) -> Result<MachineHealth, reqwest::Error> {
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(4))
+        .build()?;
+    let url = format!("{}/api/health", normalize(address));
+    let answer = http.get(url).send().await?;
+    let status = answer.status().as_u16();
+    let body: serde_json::Value = answer.json().await.unwrap_or_default();
+    Ok(MachineHealth {
+        status: Some(status),
+        version: body["version"].as_str().map(Into::into),
+        error: (status != 200).then(|| format!("HTTP {status}")),
+    })
+}
+
 #[uniffi::export]
 impl FondationClient {
+    /// `GET /api/health` of any address, 4 s at most. The address is not in the error.
+    pub async fn machine_health(&self, address: String) -> MachineHealth {
+        self.run(async move {
+            Ok(health(&address).await.unwrap_or_else(|e| MachineHealth {
+                error: Some(if e.is_timeout() {
+                    "timed out".into()
+                } else {
+                    e.without_url().to_string()
+                }),
+                ..Default::default()
+            }))
+        })
+        .await
+        .unwrap_or_default()
+    }
+
     /// The machines this device can attach to without a new pairing. Reads the secure store.
     pub fn paired_machines(&self) -> Vec<PairedMachine> {
         paired(&*self.platform.secure_store)

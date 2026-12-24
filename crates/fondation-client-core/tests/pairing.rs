@@ -584,6 +584,13 @@ async fn several_machines_stay_paired_until_they_are_forgotten() {
     assert_eq!(envs, [id(&rt_a), id(&rt_b)]);
     assert_eq!(project_names(&c), ["beta"]);
 
+    let up = c.machine_health(format!("{a}/")).await;
+    assert_eq!((up.status, up.error), (Some(200), None));
+    assert!(up.version.is_some());
+    let down = c.machine_health("http://127.0.0.1:9".into()).await;
+    assert_eq!(down.status, None);
+    assert!(!down.error.unwrap().contains("127.0.0.1"));
+
     // Back to the first one with its own token: no new pairing.
     assert!(c.use_paired_machine(format!("{a}/")));
     c.attach(a.clone(), None).await.unwrap();

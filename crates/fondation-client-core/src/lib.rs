@@ -46,7 +46,7 @@ pub use item_details::{
     AnswerView, AssetView, DecisionView, HandoffCandidateView, ItemDetails, ItemQuestion,
     ItemQuestionOption, SecretFieldView, SenderView, TodoView,
 };
-pub use machines::PairedMachine;
+pub use machines::{MachineHealth, PairedMachine};
 pub use paging::{ThreadGap, ThreadPageView};
 pub use pairing::{PairOutcome, typed_address};
 pub use platform::{ClientObserver, LogLevel, Logger, SecureStore};

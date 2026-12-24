@@ -43,6 +43,14 @@ struct DictationVoiceVisualsTests {
         #expect(t.allSatisfy { abs($0 - t[0]) < 0.0001 })
     }
 
+    /// The height says how loud the voice is, not only that there is one (#10).
+    @Test func aMiddleLevelGivesAMiddleHeight() {
+        let heights = [Float(0), 0.1, 0.25, 0.5, 0.75, 1].map { DictationWaveMath.targets(levels: [$0], bars: 1)[0] }
+        #expect(zip(heights, heights.dropFirst()).allSatisfy { $0 < $1 })
+        #expect(heights.first == 0 && heights.last == 1)
+        #expect(heights[1] > 0.1, "a soft voice shows")
+    }
+
     @Test func wideWaveUsesEverySample() {
         let levels = (0..<32).map { Float($0) / 31 }
         let t = DictationWaveMath.targets(levels: levels, bars: 29)

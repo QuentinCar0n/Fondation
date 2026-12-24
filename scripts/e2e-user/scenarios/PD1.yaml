@@ -10,6 +10,9 @@ steps:
   - sh: "xcrun simctl spawn \"$(printenv E2E_SIM || echo iPhone)\" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO"
   - daemon: { settings: { default_provider_instance_id: "replay" } }
   - simulator: { appearance: "light", content_size: "large" }
+  # The seed has a question and a command that wait too. They leave, so the plan is the only request.
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${seed.question}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${seed.approval}", reason: "bench" } }
   # The composer of a chat of its own.
   - daemon: { create_thread: { title: "PD1 chat" }, as: chat }
   - daemon: { send: "/echo hello", thread: "${chat}" }
@@ -63,5 +66,7 @@ steps:
   - ios: { screenshot: "PD1-keyboard-away" }
   - ios: { inside: "fd.plan.approve", of: "fd.mainChat.request.panel" }
 teardown:
+  - daemon: { send: "/question which file?", thread: "${seed.question}" }
+  - daemon: { send: "/approve push", thread: "${seed.approval}" }
   - sh: "xcrun simctl spawn \"$(printenv E2E_SIM || echo iPhone)\" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool YES"
   - daemon: { settings: { default_provider_instance_id: "claude-default" } }

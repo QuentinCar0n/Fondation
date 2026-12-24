@@ -135,7 +135,6 @@ steps:
   - sleep: 800
   # Higher up in the chat, then with the keyboard open: still there.
   - ios: { swipe: "down", on: "Voice note" }
-  - ios: { swipe: "down", on: "Voice note" }
   - sleep: 1000
   - ios: { value: "fd.thread.view", equals: "thr_main_chat" }
   - ios: { inside: "fd.approval.approve", of: "fd.mainChat.request.panel" }
@@ -143,6 +142,8 @@ steps:
   - ios: { tap: "fd.composer.field" }
   - sleep: 1500
   - ios: { above: "fd.mainChat.request", below: "fd.mainChat.status" }
+  # The composer stands on the keyboard: the suggestions take 51 pt above its first row.
+  - ios: { above: "fd.composer.send", below: "Q", by: 51 }
   - ios: { screenshot: "MC1-approval-keyboard-light" }
   - ios: { dump: "MC1-keyboard" }
   # With the keyboard up, a pull on the request puts the keyboard away and the request stays.
@@ -198,8 +199,8 @@ steps:
   - sleep: 1000
   - ios: { screenshot: "MC1-settings-dark" }
   - ios: { dump: "MC1-settings" }
-  # The row holds its name, then the switch.
-  - ios: { tap: { id: "fd.settings.mainChat", index: 1 } }
+  # The row holds its symbol, its name, then the switch.
+  - ios: { tap: { id: "fd.settings.mainChat", index: 2 } }
   - sleep: 1500
   - ios: { screenshot: "MC1-settings-off-dark" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }

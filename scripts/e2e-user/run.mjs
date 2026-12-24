@@ -361,7 +361,7 @@ async function uiAction(name, drv, a, vars, mark) {
     const frame = async (t) => (await drv.cmd({ op: "query", ...(t.startsWith("fd.") ? { id: t } : t.startsWith("#") ? { id: t.slice(1) } : { label: t }) }))?.value?.frame;
     const up = name === "ios" ? await frame(a.above) : null, down = name === "ios" ? await frame(a.below) : null;
     const end = up ? Math.round(up.y + up.height) : null, start = down ? Math.round(down.y) : null;
-    r = { ok: end !== null && start !== null && end <= start + 1, value: { end, start }, error: name === "ios" ? `${a.above} ends at ${end ?? "?"}, ${a.below} starts at ${start ?? "?"}` : "above: iOS only" };
+    r = { ok: end !== null && start !== null && end + (a.by ?? 0) <= start + 1, value: { end, start }, error: name === "ios" ? `${a.above} ends at ${end ?? "?"}, ${a.below} starts at ${start ?? "?"}${a.by ? `, ${a.by} pt wanted between them` : ""}` : "above: iOS only" };
   }
   else if (a.type !== undefined) r = await drv.type(a.type, String(a.text ?? ""));
   else if (a.key !== undefined) r = await drv.key(a.key);

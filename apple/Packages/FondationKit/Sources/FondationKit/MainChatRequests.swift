@@ -126,7 +126,7 @@ private struct MainChatRequestPanel: View {
                 }
                 .id(ask.id)
                 .scrollBounceBehavior(.basedOnSize)
-                .frame(minHeight: min(contentHeight, 96), maxHeight: min(max(1, contentHeight), Self.tallest))
+                .frame(minHeight: min(contentHeight, 44), maxHeight: min(max(1, contentHeight), Self.tallest))
                 // A card that comes under the finger does not take the tap meant for the last one.
                 .allowsHitTesting(ready == ask.id)
             }

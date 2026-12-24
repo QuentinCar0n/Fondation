@@ -46,6 +46,7 @@ struct ApprovalCardHeader: View {
                 } else {
                     Image(systemName: systemImage)
                         .textFont(ApprovalMetrics.symbol)
+                        .dynamicTypeSize(...DynamicTypeSize.xxLarge) // stays in its tile
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(width: ApprovalMetrics.tile, height: ApprovalMetrics.tile)
                         .background(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05),

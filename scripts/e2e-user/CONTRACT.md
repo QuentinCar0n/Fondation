@@ -344,7 +344,8 @@ the bottom of the second one: a button that a panel cuts (MC1).
 
 **Rows over each other** (iOS step). `above: <target>` with `below: <target>` fails unless the first
 element ends before the second one starts. The timeline places its rows itself, so a row with a wrong
-height draws over its neighbours while every label is still found (PL1).
+height draws over its neighbours while every label is still found (PL1). `by: <pt>` asks for that
+much room between the two (MC1).
 
 **Distance to the bottom** (iOS step). `bottom_gap: <target>` with `max: <pt>` fails when the element
 ends further than that from the bottom of the screen (HB1: the new chat's composer).

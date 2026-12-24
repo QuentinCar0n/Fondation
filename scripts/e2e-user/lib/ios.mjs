@@ -4,6 +4,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import { sleep, waitFor } from "./daemon.mjs";
 
 // E2E_SIM picks the simulator of a second lane; only the existing family devices are allowed.
@@ -84,6 +85,16 @@ export class IOSDriver {
   resetApp() {
     if (this.device) return;
     try { simctl("uninstall", SIMULATOR, IOS_BUNDLE); } catch { /* not installed */ }
+  }
+
+  /// What a first launch does not have: the chat list and the chats kept on the phone. Its settings stay. Simulator only.
+  async forgetCaches() {
+    if (this.device) return { ok: false, error: "fresh: simulator only" };
+    await this.terminate();
+    const dir = path.join(simctl("get_app_container", SIMULATOR, IOS_BUNDLE, "data").trim(), "Library/Caches");
+    const kept = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^fondation-(shell|providers|thread)-cache/.test(f)) : [];
+    for (const f of kept) fs.rmSync(path.join(dir, f), { recursive: true });
+    return { ok: true, value: kept };
   }
 
   /// Deletes one of the app's saved defaults (simulator only, app terminated first by the caller).

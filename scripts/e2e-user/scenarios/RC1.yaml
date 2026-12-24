@@ -5,7 +5,8 @@ lane: [nightly]
 devices: [ios]
 # Issue #8. The reader has scrolled up in the chat of a bot when the link of the iPhone drops for
 # 10 s. The page stays, on the same words, during the cut and after it. The bot answers meanwhile:
-# the answer is there after the cut, and does not pull the reader down.
+# the answer is there after the cut, and does not pull the reader down. The launch names one paired Mac
+# (its list is JSON, in hex: [{id, label, url, pinned}]): an iPhone with none says "No Mac connected" instead.
 steps:
   - simulator: { appearance: "light", content_size: "large" }
   - daemon: { post: "/api/bots", body: { name: "Relay", avatar: "🛰️", template: "empty", mode: "auto", engine: { kind: "provider", providerInstanceId: "replay", model: "replay" } }, as: relay }
@@ -15,7 +16,7 @@ steps:
   - let: { thread: "vars.bot.json.bot.homeThreadId" }
   - daemon: { settle: true }
   - daemon: { seed_turns: 14 }
-  - ios: { launch: ["-FONDATION_SCREEN", "bot:${relay.json.id}/conversation", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { launch: ["-FONDATION_SCREEN", "bot:${relay.json.id}/conversation", "-fondation.mobile.colorScheme", "system", "-fondation.mobile.environments", "<5b7b226964223a22726331222c226c6162656c223a224d6163222c2275726c223a22687474703a2f2f3132372e302e302e313a31222c2270696e6e6564223a66616c73657d5d>"] }
   - ios: { visible: "fd.message.assistant", timeout_ms: 20000 }
   - sleep: 2000
   - ios: { swipe: "down" }
@@ -26,6 +27,7 @@ steps:
   - daemon: { send: "/echo written during the cut" }
   - sleep: 4000
   - ios: { same_place: read }
+  - ios: { visible: "Reconnecting", timeout_ms: 2000 }
   - ios: { screenshot: "RC1-cut" }
   - sleep: 8000
   - ios: { gone: "fd.connection.banner", timeout_ms: 15000 }

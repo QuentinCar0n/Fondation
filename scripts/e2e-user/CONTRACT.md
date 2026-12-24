@@ -329,6 +329,13 @@ word `call` between two numbers pauses the take there, as a phone call does, unt
 in the text. It is set with `daemon: { restart: "SIGTERM", env: { FONDATION_SPEECH_HELPER, FONDATION_SPEECH_DIR } }`; the
 teardown gives `env: {}`. The folder needs a file named `ggml-tiny.bin` (empty), and the app the engine `mac` (iOS) or `local` (Mac).
 
+**A first launch** (SK2). Nothing is kept of the Mac: `fresh: true` in a `launch` step of the iPhone, `E2E_FRESH_CACHE: "1"` in
+the `env` of one of the Mac. Only the caches of the bench app go, its settings stay. With `freeze: true` before it, the loading
+state stays long enough for a picture.
+
+**A jump of one frame on the Mac** (ET1). With `FONDATION_PLACE_PROBE=<file>` a Debug app writes where each message is, one JSON line
+per layout pass that moves or resizes it. `checks/places.mjs <file> --from <ms> --to <ms>` fails when one of them left its place.
+
 **The service away** (daemon step). `service: stop`, then `service: start` on the same data. `freeze` keeps the connections open instead.
 
 **A command that prints for a while** (CMD1, WK3, WK4, WK5). `fixtures/command-agent.mjs` is an agent that speaks ACP: it is

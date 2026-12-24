@@ -411,6 +411,8 @@ async function uiAction(name, drv, a, vars, mark) {
   else if (a.foreground) r = await drv.foreground?.() ?? { ok: false, error: "foreground: iOS only" };
   else if (a.terminate) r = name === "ios" ? await drv.terminate() : (await drv.quit(), { ok: true });
   else if (a.launch !== undefined) {
+    // `fresh: true` (iPhone): nothing kept of the Mac, as on a first launch. The Mac app: `E2E_FRESH_CACHE: "1"` in its env.
+    if (a.fresh && name === "ios") { const f = await drv.forgetCaches(); if (!f.ok) throw new StepError(f.error, { blocked: true }); }
     if (name === "ios") r = await drv.launch(Array.isArray(a.launch) ? a.launch : [], a.env ?? {});
     else {
       // The run's film follows the relaunched window: one more file per relaunch (mac-run-<n>.mov).

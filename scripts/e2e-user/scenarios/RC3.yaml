@@ -1,0 +1,36 @@
+id: RC3
+title: A 10 s cut keeps the content of the Bots page (iPhone) and of the Projects page (Mac)
+persona: P3
+lane: [nightly]
+devices: [mac, ios]
+# Issue #8, as RC1 and RC2 on pages that are not a chat. The Mac app goes through the proxy, as in RC2.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { post: "/api/bots", body: { name: "Relay", avatar: "🛰️", template: "empty", mode: "auto", engine: { kind: "provider", providerInstanceId: "replay", model: "replay" } }, as: relay }
+  - daemon: { post: "/api/bots", body: { name: "Scout", avatar: "🔭", template: "empty", mode: "auto", engine: { kind: "provider", providerInstanceId: "replay", model: "replay" } }, as: scout }
+  - let: { proxy: "vars.port + 3" }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots", "-fondation.mobile.colorScheme", "system"] }
+  - mac: { launch: true, env: { FONDATION_DAEMON_URL: "http://127.0.0.1:${proxy}", FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "projects" } }
+  - ios: { visible: "fd.bots.card.${relay.json.id}", timeout_ms: 15000 }
+  - mac: { visible: "fd.settings.view", timeout_ms: 15000 }
+  - sleep: 2000
+  - ios: { place: "fd.bots.card.${scout.json.id}", as: bots }
+  - mac: { dump: "RC3-before" }
+  - both: { screenshot: "RC3-before" }
+  - net: { cut_ms: 10000 }
+  - sleep: 5000
+  - ios: { same_place: bots }
+  - ios: { count: "Loading bots", equals: 0 }
+  - both: { screenshot: "RC3-cut" }
+  - mac: { dump: "RC3-cut" }
+  - sleep: 7000
+  - ios: { visible: "fd.bots.card.${relay.json.id}" }
+  - ios: { same_place: bots }
+  - ios: { count: "Loading bots", equals: 0 }
+  - mac: { gone: "fd.connection.banner", timeout_ms: 15000 }
+  - both: { screenshot: "RC3-after" }
+  - mac: { dump: "RC3-after" }
+teardown:
+  - daemon: { delete_bot: ["${relay.json.id}", "${scout.json.id}"] }
+  - mac: { launch: true, env: {} }
+  - simulator: { appearance: "dark", content_size: "large" }

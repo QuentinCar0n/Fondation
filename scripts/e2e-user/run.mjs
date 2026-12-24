@@ -668,8 +668,16 @@ async function runStep(step, vars, state) {
     }
     case "net": {
       if (!ctx.proxy) throw new StepError("no proxy (Direct mode only)", { blocked: true });
-      ctx.proxy.cut(a.cut_ms);
       state.lastAction = Date.now();
+      // `refuse: <path>` (with `status`, default 500): the host answers no to every POST there. `allow: true` ends it, and
+      // fails when nothing was refused: the scenario would have proven nothing.
+      if (a.refuse) { ctx.proxy.refuse(a.refuse, { status: a.status, error: a.error }); return {}; }
+      if (a.allow) {
+        const n = ctx.proxy.allow();
+        if (!n) throw new StepError("net: no request was refused");
+        return { value: n };
+      }
+      ctx.proxy.cut(a.cut_ms);
       return {};
     }
     case "sleep": {
@@ -943,6 +951,7 @@ async function runScenario(s, attempt) {
     // read-only, paired elsewhere or unpaired: the next iPhone scenario pairs it again.
     if (s.mode === "pairing" && ctx.ios) ctx.iosPaired = s.id === "A2" && passed;
     if (s.id === "A2") ctx.a2Pending = false;
+    ctx.proxy?.allow(); // a scenario that stopped between `refuse` and `allow`
     for (const step of s.teardown ?? []) {
       try { await runStep(step, vars, state); } catch (e) { journal({ scenario: s.id, teardown: step, error: e.message }); }
     }
@@ -1017,6 +1026,11 @@ async function startAll() {
   // New devices need the Mac's approval by default; A2 tests that path, the others pair at once.
   await ctx.daemon.setSettings({ device_approval: "never" });
   say("seeded", Object.keys(ctx.seed.threads).length, "threads");
+  // Before the apps, and for a run without the iPhone too: a Mac app can go through it (`${proxy}`).
+  if (!O.device && !O.pairing) {
+    ctx.proxy = new CutProxy({ listenPort: O.port + 3, targetPort: O.port });
+    await ctx.proxy.start();
+  }
   if (!O.noMac) {
     const app = findApp(path.join(MAC_DD, "Build/Products/Debug"));
     if (!app) throw new Error(`Mac app not built in ${MAC_DD} (run without --no-build)`);
@@ -1029,10 +1043,6 @@ async function startAll() {
     if (!O.device) {
       const sim = simulatorState();
       if (sim?.state === "Booted") say(`simulator "${SIMULATOR}" already booted: checking nobody else drives it`);
-    }
-    if (!O.device && !O.pairing) {
-      ctx.proxy = new CutProxy({ listenPort: O.port + 3, targetPort: O.port });
-      await ctx.proxy.start();
     }
     ctx.ios = new IOSDriver({ project: IOS_PROJECT, scheme: IOS_SCHEME, derivedData: IOS_DD, daemon: ctx.daemon,
       daemonUrl: ctx.proxy?.base ?? null, log: path.join(RUN, "logs/ios-runner.log"),

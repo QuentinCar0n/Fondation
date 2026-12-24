@@ -342,6 +342,9 @@ when a line is missing, doubled or out of order. A hole that closes within `time
 chat is drawn over the next one by more than 2 pt (`lib/rows.mjs`). Rows that open or close have 3 s to come to rest.
 `ios: { rows: "apart" }` runs the same check in the middle of a scenario (WK3).
 
+**A host that says no** (net step). `net: { refuse: "/api/dispatch" }` answers 500 (or `status`) to every POST on that path, in
+the daemon's place, until `net: { allow: true }`, which fails when nothing was refused (DR3, DR4).
+
 **A press and its result.** `press: <target>` with `then: { value: "Expanded" }`, `{ visible: <target> }` or
 `{ gone: <target> }` presses once and waits for that result (`timeout_ms`, default 3 s). It fails when the result does not come,
 when it was there before the press, and for every AXPress error but -25200: that one also comes when the press worked and

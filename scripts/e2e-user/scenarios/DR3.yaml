@@ -1,0 +1,56 @@
+id: DR3
+title: iPhone message refused by the host (its words stay with Retry, then it arrives once), and a draft kept in the background and after a reconnect
+persona: P3
+lane: [nightly]
+devices: [ios]
+# Issue #16. The refusal comes from the bench's proxy: the host is there, and answers 500 to every message until `allow`.
+steps:
+  - daemon: { create_thread: { title: "DR3 host ${uid}" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - ios: { type: "fd.composer.field", text: "/echo refused ${uid}" }
+  - net: { refuse: "/api/dispatch" }
+  - ios: { tap: "fd.composer.send" }
+  # Three tries by itself, then the message says it.
+  - ios: { value: "fd.message.outbox", equals: "failed", timeout_ms: 15000 }
+  - ios: { visible: "refused ${uid}", timeout_ms: 2000 }
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 2000 }
+  - sleep: 6000 # nothing leaves without the person
+  - ios: { screenshot: "DR3-not-sent" }
+  - check: { daemon: "count(items where kind=='user_message') == 0", blocking: true }
+  - ios: { tap: "fd.message.outbox" }
+  - ios: { visible: "Retry", timeout_ms: 5000 }
+  - sleep: 600
+  - ios: { screenshot: "DR3-retry" }
+  - net: { allow: true }
+  - ios: { tap: "Retry" }
+  - wait: { daemon: "count(items where kind=='user_message') == 1", timeout_ms: 20000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 30000 }
+  - sleep: 6000
+  - check: { daemon: "count(items where kind=='user_message') == 1", blocking: true }
+  - ios: { count: "fd.message.user", equals: 1, timeout_ms: 8000 }
+  - ios: { gone: "fd.message.outbox", timeout_ms: 3000 }
+  - ios: { screenshot: "DR3-delivered-once" }
+  # A draft: the app goes to the background at the last letter, and comes back.
+  - ios: { type: "fd.composer.field", text: "/echo draft ${uid}" }
+  - ios: { background: true }
+  - sleep: 5000
+  - ios: { foreground: true }
+  - sleep: 1500
+  - ios: { value: "fd.composer.field", equals: "/echo draft ${uid}", timeout_ms: 5000 }
+  - ios: { screenshot: "DR3-draft-after-background" }
+  # The link is cut, then comes back: the reply of another device proves it.
+  - net: { cut_ms: 10000 }
+  - sleep: 5000
+  - ios: { value: "fd.composer.field", equals: "/echo draft ${uid}", timeout_ms: 2000 }
+  - ios: { screenshot: "DR3-draft-during-cut" }
+  - sleep: 6000
+  - daemon: { send: "/echo back ${uid}" }
+  - ios: { visible: "back ${uid}", timeout_ms: 30000 }
+  - daemon: { settle: true }
+  - ios: { value: "fd.composer.field", equals: "/echo draft ${uid}", timeout_ms: 5000 }
+  - ios: { screenshot: "DR3-draft-after-reconnect" }
+  - ios: { tap: "fd.composer.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('draft')) == 1", timeout_ms: 20000 }
+  - sleep: 4000
+  - check: { daemon: "count(items where kind=='user_message') == 3", blocking: true }

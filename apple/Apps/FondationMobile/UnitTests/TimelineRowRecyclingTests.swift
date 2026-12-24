@@ -99,6 +99,26 @@ final class TimelineRowRecyclingTests: XCTestCase {
         XCTAssertEqual(row(at: shown[2].frame.minY + 1), 2)
     }
 
+    /// A row goes through another height and comes back within one frame, as a fold and an answer do when their
+    /// turn is stopped and the next message leaves at once (#7). The first height was applied after the last one.
+    func testAHeightThatIsAlreadyPastIsNotApplied() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let scroll = MobileTimelineScrollView(frame: window.bounds)
+        let coordinator = MobileTimelineCollection.Coordinator()
+        scroll.delegate = coordinator
+        coordinator.attach(scroll)
+        window.addSubview(scroll)
+        window.isHidden = false
+        defer { coordinator.teardown(); window.isHidden = true }
+        coordinator.apply(rows([("message", 40), ("fold", 28), ("answer", 90)]))
+        settle(scroll)
+
+        coordinator.reported(id: "fold", height: 4)
+        coordinator.reported(id: "fold", height: 28)
+        settle(scroll)
+        XCTAssertEqual(heights(scroll), [40, 28, 90])
+    }
+
     /// A turn is stopped, or ends, and the next message can leave at once (#7). The text of the answer comes from the
     /// stream until the page has it: between the two, a layout pass gave the row the height of its first words, and that
     /// height stayed. Played many times, with the page that comes at once, after a layout pass or a few frames later.

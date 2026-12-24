@@ -786,12 +786,17 @@ struct MobileTimelineCollection: UIViewRepresentable {
         }
 
         /// Hauteur rapportée par la ligne elle-même (pli ouvert, image chargée, texte en flux).
-        private func reported(id: String, height raw: CGFloat) {
+        func reported(id: String, height raw: CGFloat) {
             guard let host = hosts[id], let sv = scroll, mounted.contains(id) else { return }
             let w = host.view.bounds.width
             guard w > 0, abs(w - sv.bounds.width) < 0.5 else { return }
             let h = max(1, ceil(raw))
-            if let old = heights.height(id, width: w), abs(old - h) < 0.5 { return }
+            if let old = heights.height(id, width: w), abs(old - h) < 0.5 {
+                // The last word counts: a height on its way since this frame began is already past. Applied, it stayed
+                // for good, as the row says each height once, and the next row was drawn over this one.
+                pendingHeights[id] = nil
+                return
+            }
             guard !pendingEnd else { heights.set(id, width: w, height: h); return }
             if ChatPerfFlags.streamBaseline {
                 if adjusting {

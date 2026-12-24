@@ -9,6 +9,7 @@ mod conflicts;
 mod forge;
 mod notice;
 mod panels;
+mod phone;
 mod pull_requests;
 mod review_guide;
 
@@ -20,5 +21,6 @@ pub use conflicts::*;
 pub use forge::*;
 pub use notice::*;
 pub use panels::*;
+pub use phone::*;
 pub use pull_requests::*;
 pub use review_guide::*;

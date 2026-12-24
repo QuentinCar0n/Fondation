@@ -323,6 +323,7 @@ public sealed class BrowserUiTest(ITestOutputHelper output)
             app.Find("fd.server.take");
             app.Click("fd.browser.closeAgents");
             Named(app, "Close browser while the agent is using it?");
+            Thread.Sleep(600);
             AppDriver.ShotHere("server-close", app.Window);
             Press(app, "PrimaryButton");
             app.Find("fd.browser");

@@ -2,6 +2,7 @@ id: ART7
 title: Every ready-made block in light, dark and the largest text (iPhone and Mac)
 persona: P2
 lane: [nightly]
+optional_devices: [mac]
 # Issue #32. The 13 blocks of design/artifacts/blocks.html in four pages, each opened in the viewer. The field
 # under the page is in every capture: "Ask for a change" must be whole at the largest text, on the iPhone Duo too.
 steps:
@@ -164,6 +165,15 @@ steps:
   - ios: { swipe: "up" }
   - sleep: 1200
   - ios: { screenshot: "ART7-largest-3-down3" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-3-down4" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-3-down5" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "ART7-largest-3-down6" }
   - ios: { launch: ["-FONDATION_THREAD", "${page4}", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
   - sleep: 2000

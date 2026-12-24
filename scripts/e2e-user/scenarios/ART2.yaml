@@ -24,6 +24,7 @@ steps:
   - ios: { visible: "fd.artifact.version.1", timeout_ms: 15000 }
   - ios: { visible: "fd.artifact.version.3" }
   - ios: { gone: "Versions did not load", timeout_ms: 2000 }
+  - sleep: 5000
   - ios: { screenshot: "ART2-versions-back" }
   - ios: { tap: "fd.artifact.version.1" }
   - sleep: 1500

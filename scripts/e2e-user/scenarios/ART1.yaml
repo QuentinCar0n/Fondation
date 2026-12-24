@@ -2,6 +2,7 @@ id: ART1
 title: A card whose picture did not come says so and draws it again with Retry (Mac and iPhone)
 persona: P2
 lane: [nightly]
+optional_devices: [mac]
 # Issue #30. The first picture of the card is refused by a test hook (Debug builds only): a page is in its
 # message, so taking a file away from the daemon does not make this state.
 steps:
@@ -18,6 +19,7 @@ steps:
   - ios: { tap: "fd.artifact.retry" }
   - ios: { gone: "fd.artifact.retry", timeout_ms: 20000 }
   - ios: { gone: "Preview did not load", timeout_ms: 2000 }
+  - sleep: 4000
   - ios: { screenshot: "ART1-picture-back" }
   - ios: { tap: "fd.artifact.card" }
   - ios: { visible: "fd.artifact.viewer", timeout_ms: 8000 }
@@ -28,6 +30,7 @@ steps:
   - mac: { screenshot: "ART1-no-picture" }
   - mac: { press: "fd.artifact.retry" }
   - mac: { gone: "fd.artifact.retry", timeout_ms: 20000 }
+  - sleep: 4000
   - mac: { screenshot: "ART1-picture-back" }
 teardown:
   - mac: { launch: true, env: {} }

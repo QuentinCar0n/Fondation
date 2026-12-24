@@ -2,6 +2,7 @@ id: ART5
 title: An artifact saved as a PDF and shared is a real file (iPhone and Mac)
 persona: P2
 lane: [nightly]
+optional_devices: [mac]
 # Issue #31. iPhone: Save as PDF through the Files sheet, the file is found on the simulator, then the share sheet
 # opens on a file. Mac: Save as PDF through the save panel, into the folder of the run.
 steps:
@@ -24,14 +25,23 @@ steps:
   - ios: { screenshot: "ART5-files-sheet" }
   # The button of the Files sheet is "Save" or "Move", with the language of the simulator in English.
   - ios: { tap: "Save" }
+  # A file of an earlier run is still on this simulator. A tap during the opening of the question does nothing,
+  # and three texts of the question hold the word too.
+  - sleep: 2000
+  - ios: { tap: { label: "Replace", index: 3 }, optional: true }
   - sleep: 2500
   - ios: { screenshot: "ART5-saved" }
-  - sh: "for d in $(xcrun simctl list devices booted | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}'); do find ~/Library/Developer/CoreSimulator/Devices/$d/data/Containers -name 'Focus time this week*.pdf' -newer '${out}/art5-start' 2>/dev/null; done | head -1 > '${out}/art5-path'; f=$(cat '${out}/art5-path'); test -n \"$f\" && head -c 5 \"$f\" | grep -q '%PDF-' && cp \"$f\" '${out}/ART5-ios.pdf'"
+  - sh: "for d in $(xcrun simctl list devices booted | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}'); do find ~/Library/Developer/CoreSimulator/Devices/$d/data/Containers -path '*File Provider Storage*' -name 'Focus time this week*.pdf' -newer '${out}/art5-start' 2>/dev/null; done | head -1 > '${out}/art5-path'; f=$(cat '${out}/art5-path'); test -n \"$f\" && head -c 5 \"$f\" | grep -q '%PDF-' && cp \"$f\" '${out}/ART5-ios.pdf'"
   - ios: { tap: "fd.artifact.share" }
-  - ios: { tap: "Share" }
-  - sleep: 4000
+  - sleep: 800
+  - ios: { dump: "ART5-menu" }
+  # The button of the bar and its image are called "Share" too: the item of the menu comes after them.
+  - ios: { tap: { label: "Share", index: 2 } }
+  - sleep: 5000
+  - ios: { dump: "ART5-share-sheet" }
   - ios: { screenshot: "ART5-share-sheet" }
-  - ios: { visible: "Focus time this week" }
+  - ios: { gone: "Save as PDF", timeout_ms: 1000 }
+  - ios: { visible: "Save to Files" }
   - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
   - mac: { press: "fd.artifact.card" }
   - mac: { visible: "fd.artifact.share", timeout_ms: 8000 }
@@ -47,7 +57,8 @@ steps:
   - sleep: 1200
   - mac: { key: "return" }
   - sleep: 2500
-  - sh: "find '${out}' -name 'ART5-mac*.pdf' | head -1 | xargs -I{} head -c 5 '{}' | grep -q '%PDF-'"
+  # On a lane without the Mac app its steps are skipped, and so there is no picture of the panel and no file.
+  - sh: "test ! -e '${out}/shots/mac-ART5-save-panel.png' || find '${out}' -name 'ART5-mac*.pdf' | head -1 | xargs -I{} head -c 5 '{}' | grep -q '%PDF-'"
 teardown:
   - mac: { launch: true, env: {} }
   - simulator: { appearance: "dark" }

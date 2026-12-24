@@ -151,6 +151,7 @@ public sealed class ConversationTests : IDisposable
     private sealed class Door : IComposerDoor
     {
         public List<string> Got { get; } = [];
+        public void Reply(string text) => Got.Add("reply " + text);
         public void Quote(string text, string? itemId) => Got.Add($"quote {itemId} {text}");
         public void Put(string text, string attachmentsJson) => Got.Add($"put {text} {attachmentsJson}");
         public void Append(string text) => Got.Add("append " + text);

@@ -35,7 +35,7 @@ internal sealed partial class ConversationView : UserControl
         IsTabStop = false;
         var (shell, registry, c) = (services.Shell, services.Registry, services.Conversation);
         timeline = new TimelineView(services, shell.Thread);
-        fresh = registry.IsFilled(Slot.NewChat) ? Kit.Column(24, [.. registry.Make(Slot.NewChat)]) : new NewChatPage();
+        fresh = registry.IsFilled(Slot.NewChat) ? new Grid().Fill(registry.Make(Slot.NewChat)) : new NewChatPage();
         top = new Grid { VerticalAlignment = VerticalAlignment.Top, Children = { new FindBar(services) } }.Fill(registry.Make(Slot.ThreadTop));
         over = new Grid { Children = { new ProviderBanner(services) } }.Fill(registry.Make(Slot.ThreadOverlay));
         minimap = new Minimap(services, timeline) { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(26, 0, 0, 0), Width = 380 };
@@ -57,7 +57,7 @@ internal sealed partial class ConversationView : UserControl
         SizeChanged += (_, _) => Lay();
         services.Prefs.Changed += key => { if (key == ColumnWidths.Key) services.Post(Lay); };
         c.Changed += () => { if (shown != c.DetailsShown) Lay(); };
-        timeline.AwayChanged += () => Show(toEnd, timeline.Away);
+        timeline.AwayChanged += () => { Show(toEnd, timeline.Away); c.Away = timeline.Away; };
         shell.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ShellViewModel.HasThread)) Swap(); };
         void Swap()
         {

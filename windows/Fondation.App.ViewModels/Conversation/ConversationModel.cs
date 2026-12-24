@@ -13,7 +13,10 @@ namespace Fondation.App.Conversation;
 /// </summary>
 public interface IComposerDoor
 {
-    /// <summary>"Reply to this response" and "Cite": a passage of a message as a chip. Without an item: found by its words.</summary>
+    /// <summary>"Reply to this response": the whole answer, named over the field and quoted before the message.</summary>
+    void Reply(string text);
+
+    /// <summary>"Cite": a passage of a message as a chip. Without an item: found by its words.</summary>
     void Quote(string text, string? itemId);
 
     /// <summary>"Edit from here": the message and its files come back in the field. The files are the JSON of the assets.</summary>
@@ -88,6 +91,9 @@ public sealed class ConversationModel
 
     /// <summary>The title takes a field, to rename the thread.</summary>
     public event Action? RenameAsked;
+
+    /// <summary>The reader is above the end of the thread; the view of the timeline says it.</summary>
+    public bool Away { get; set { if (field == value) return; field = value; Changed?.Invoke(); } }
 
     /// <summary>The details card stands over the right of the timeline: the column makes room. The panel area sets it.</summary>
     public bool DetailsShown { get; set { field = value; Changed?.Invoke(); } }

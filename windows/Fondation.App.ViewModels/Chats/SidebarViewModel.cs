@@ -80,7 +80,19 @@ public sealed partial class SidebarViewModel : ObservableObject
 
     // What the list needs from outside the shell; ChatsViewModel fills it and calls Refresh.
     internal IReadOnlyList<ThreadView> Settled { get; set; } = [];
-    public IReadOnlyList<string> Archived { get; set; } = [];
+    public IReadOnlyList<string> Archived
+    {
+        get;
+        set
+        {
+            if (field.SequenceEqual(value)) return;
+            field = value;
+            ArchivedChanged?.Invoke();
+        }
+    } = [];
+
+    /// <summary>A thread went in the archive or came out: the open one may be it.</summary>
+    public event Action? ArchivedChanged;
     public IReadOnlyList<string> BotHomes { get; set; } = [];
     internal IReadOnlyList<MessageHit> Hits { get; set; } = [];
 

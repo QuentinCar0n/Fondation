@@ -136,9 +136,11 @@ public sealed class AttachmentTray(ICoreClient core, Action<Action> post, string
         Changed?.Invoke();
     }
 
-    private static TurnAttachment? Read(CoreAnswer answer)
+    private static TurnAttachment? Read(CoreAnswer answer) => answer.Json is { } json ? Read(json) : null;
+
+    internal static TurnAttachment? Read(JsonElement o)
     {
-        if (answer.Json is not { ValueKind: JsonValueKind.Object } o || !o.TryGetProperty("hash_blake3", out var hash)) return null;
+        if (o.ValueKind != JsonValueKind.Object || !o.TryGetProperty("hash_blake3", out var hash)) return null;
         string Text(string name) => o.TryGetProperty(name, out var v) ? v.GetString() ?? "" : "";
         return new(hash.GetString() ?? "", Text("filename"), Text("mime"), o.TryGetProperty("size_bytes", out var size) ? size.GetUInt64() : 0);
     }

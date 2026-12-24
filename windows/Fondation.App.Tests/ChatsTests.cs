@@ -364,4 +364,30 @@ public sealed class ChatsTests : IDisposable
         Assert.Equal("p2", app.Model.Shell.DraftProject?.Id);
         Assert.Equal("~\\x", AddProjectViewModel.Abbreviate(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "x")));
     }
+
+    [Fact]
+    public async Task The_health_line_says_the_most_urgent_thing()
+    {
+        app.Core.Routes["GET /api/providers"] = _ => new(200, """[{"instance_id":"claude-default","label":"Claude Code","driver_kind":"claude","available":false,"models":[]}]""");
+        var book = new ProviderBook(app.Core, a => a());
+        var low = false;
+        string? disk = null;
+        var health = new SidebarHealth(app.Model, book, () => disk, () => low);
+        await book.LoadAsync();
+        // No daemon yet: that comes first.
+        Assert.Equal(HealthIssue.Connection, health.Issue);
+        Assert.Equal("Claude Code needs setup", health.ProvidersTitle);
+        low = true;
+        health.Look();
+        Assert.True(health.Pressure && List.LowMemory);
+        await health.CheckAsync();
+        Assert.True(health.CheckFailed);
+        disk = "9.9.9";
+        await health.CheckAsync();
+        Assert.Equal((false, "9.9.9"), (health.CheckFailed, health.DiskVersion));
+        health.StartCountdown();
+        Assert.Equal(SidebarHealth.CountdownFrom, health.Countdown);
+        Assert.True(health.Cancel());
+        Assert.False(health.Cancel());
+    }
 }

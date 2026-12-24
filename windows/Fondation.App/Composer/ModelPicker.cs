@@ -28,7 +28,7 @@ public sealed partial class ModelChip : UserControl
         VerticalAlignment = VerticalAlignment.Center;
         button = new SoftButton { MinHeight = 28, CornerRadius = new CornerRadius(14), Padding = new Thickness(7, 0, 8, 0) }.Colors(null, "Fg06").Does(Toggle).Id("fd.composer.model");
         Content = button;
-        void Pref(string key) { if (key is ModelChoice.LabelKey or ModelChoice.EffortKey or SettingsNavViewModel.ModeKey) DispatcherQueue.TryEnqueue(Draw); }
+        void Pref(string key) { if (key is ModelChoice.LabelKey or ModelChoice.EffortKey or SettingsNavViewModel.ModeKey) services.Post(Draw); }
         List<IDisposable> commands = [];
         this.While(() =>
         {

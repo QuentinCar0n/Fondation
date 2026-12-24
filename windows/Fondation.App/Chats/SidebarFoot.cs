@@ -66,7 +66,7 @@ public sealed partial class ActivityButton : UserControl
             if (Here()) prefs.Set(LastKey, shell.Page!);
             Draw();
         }
-        void Pref(string key) { if (key is PullsKey or IssuesKey) DispatcherQueue.TryEnqueue(Draw); }
+        void Pref(string key) { if (key is PullsKey or IssuesKey) services.Post(Draw); }
         shell.PropertyChanged += Page;
         prefs.Changed += Pref;
         Draw();
@@ -238,7 +238,7 @@ public sealed partial class HealthDot : UserControl
             b.Named(health.Checking ? Texts.Health_CheckingLabel : Texts.Health_CheckLabel)
                 .Tip(health.Checking ? Texts.Health_Checking : Texts.Health_Connected.Fill(("version", health.RunningVersion), ("memory", context.Services.Facts.Machine?.Memory)));
         }
-        void Pref(string key) { if (SidebarViewModel.Follows(key)) DispatcherQueue.TryEnqueue(Draw); }
+        void Pref(string key) { if (SidebarViewModel.Follows(key)) context.Services.Post(Draw); }
         this.While(() => { health.Changed += Draw; context.Services.Prefs.Changed += Pref; Draw(); }, () => { health.Changed -= Draw; context.Services.Prefs.Changed -= Pref; });
         Draw();
     }

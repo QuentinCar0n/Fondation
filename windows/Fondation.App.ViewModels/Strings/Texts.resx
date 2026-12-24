@@ -1242,6 +1242,7 @@ New thread in current project: Shift+click</value></data>
   <data name="Approve_Source" xml:space="preserve"><value>project scripts</value></data>
   <data name="Approve_When" xml:space="preserve"><value>Runs when a worktree thread starts, and when its folder is restored</value></data>
   <data name="Approve_Yes" xml:space="preserve"><value>Approve and continue</value></data>
+  <data name="Composer_Host" xml:space="preserve"><value>Host: {name}</value></data>
 
   <!-- area: thread -->
   <data name="Thread_Messages" xml:space="preserve"><value>Messages</value></data>

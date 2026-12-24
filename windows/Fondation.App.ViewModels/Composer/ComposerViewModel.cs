@@ -38,7 +38,7 @@ public sealed record WorktreeCandidate(string Path, string Branch)
 /// The message being written: its text, its files, its options, where it goes and what became of it (submitPrompt of
 /// FondationMacApp.swift, ComposerExtras). The rules are the core's (<c>logic/composer</c>). Lives on the UI thread.
 /// </summary>
-public sealed partial class ComposerViewModel : ObservableObject
+public sealed partial class ComposerViewModel : ObservableObject, Conversation.IComposerDoor
 {
     public const string SendKey = "pref.chat.sendShortcut", FollowUpKey = "pref.chat.followUpBehavior", SuggestKey = "pref.chat.suggestNextPrompt",
         WorkspaceKey = "pref.threads.defaultWorkspace", ContextKey = "pref.appearance.composerContext";
@@ -50,6 +50,9 @@ public sealed partial class ComposerViewModel : ObservableObject
     private (string Thread, PromptSuggestion Text)? suggestion;
     private (string? Thread, uint Queued, bool Working, ulong Seq) followed;
     private string? draftMode;
+
+    /// <summary>The permissions of the new chat were picked: the setting of the daemon does not take them back.</summary>
+    private bool modeChosen;
     private bool loading;
 
     public ComposerViewModel(AppModel app, ProviderBook providers, Action<Action> post, string pasteFolder)
@@ -73,9 +76,10 @@ public sealed partial class ComposerViewModel : ObservableObject
             if (e.PropertyName is nameof(ShellViewModel.DraftProject)) { Picked = null; ShowDraftRow(); _ = LoadRepositoriesAsync(); Tell(); }
         };
         app.Facts.Changed += Follow;
+        app.Shell.Sidebar.ArchivedChanged += Tell;
         // What the simple interface hides comes and goes at once.
         app.Prefs.Changed += key => { if (key is SettingsNavViewModel.ModeKey or SendKey or FollowUpKey) post(Tell); };
-        app.Daemon.Changed += () => { if (Thread is null && draftMode is null) Mode = app.Daemon.Text("default_runtime_mode", Mode); Tell(); };
+        app.Daemon.Changed += () => { if (Thread is null && !modeChosen) Mode = app.Daemon.Text("default_runtime_mode", Mode); Tell(); };
         Files.Changed += () => { ShowDraftRow(); Tell(); };
         Models.Changed += Tell;
         app.Core.Event += e =>
@@ -373,6 +377,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     public void SetMode(string mode)
     {
         Mode = Rust.ValidatedRuntimeMode(mode);
+        modeChosen |= ThreadId is null;
         if (ThreadId is { } id) _ = app.Core.DispatchAsync(new
         {
             type = "update_thread", thread_id = id, title = (string?)null, provider_instance_id = (string?)null, model_id = (string?)null, runtime_mode = Mode,
@@ -550,6 +555,48 @@ public sealed partial class ComposerViewModel : ObservableObject
         Tell();
     }
 
+    // What the rows of the conversation hand over
+
+    void Conversation.IComposerDoor.Reply(string text)
+    {
+        ReplyTo = text;
+        Expanded = true;
+        FocusAsked?.Invoke();
+    }
+
+    void Conversation.IComposerDoor.Quote(string text, string? itemId)
+    {
+        Selection = text;
+        Cite();
+        FocusAsked?.Invoke();
+    }
+
+    void Conversation.IComposerDoor.Put(string text, string attachmentsJson)
+    {
+        List<TurnAttachment> files = [];
+        try
+        {
+            using var json = JsonDocument.Parse(attachmentsJson);
+            foreach (var f in json.RootElement.EnumerateArray()) if (AttachmentTray.Read(f) is { } a) files.Add(a);
+        }
+        catch (JsonException) { app.Log("files of an edited message not read"); }
+        Files.Set(files);
+        Expanded = true;
+        Put(text);
+        FocusAsked?.Invoke();
+    }
+
+    void Conversation.IComposerDoor.Append(string text)
+    {
+        // A question for the side chat is a command: it takes the whole field.
+        if (!text.StartsWith("/side ", StringComparison.Ordinal)) { AddToChat(text); return; }
+        Expanded = true;
+        Put(text);
+        FocusAsked?.Invoke();
+    }
+
+    void Conversation.IComposerDoor.Attach(string path) => _ = DropAsync([path], null);
+
     /// <summary>The comment of a passage changed.</summary>
     public void CitationChanged() => Tell();
 
@@ -604,6 +651,22 @@ public sealed partial class ComposerViewModel : ObservableObject
         Put(m.text);
         Tell();
         FocusAsked?.Invoke();
+    }
+
+    /// <summary>The key of "Edit queued message": the last one. False: none waits.</summary>
+    public bool EditLastQueued()
+    {
+        if (Queue.Messages.Count == 0) return false;
+        EditQueued(Queue.Messages[^1]);
+        return true;
+    }
+
+    /// <summary>The key of "Send now": the first one, from an empty field. False: none waits.</summary>
+    public bool SendFirstQueued()
+    {
+        if (CanSend || Queue.Messages.Count == 0) return false;
+        _ = SendQueuedNowAsync(Queue.Messages[0]);
+        return true;
     }
 
     public void CancelQueuedEdit()

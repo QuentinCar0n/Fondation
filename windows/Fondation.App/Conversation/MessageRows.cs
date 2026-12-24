@@ -265,7 +265,7 @@ internal sealed partial class AssistantRow : GroupView, ITimelineRow
     {
         var c = Services.Conversation;
         var time = item.CreatedAtMs > 0 ? Kit.Text(Services.Clock.Time(item.CreatedAtMs), 11, "TextDim").Pad(6, 0, 0, 0).Tip(Services.Clock.Full(item.CreatedAtMs)) : null;
-        var reply = SoftButton.OfIcon(AppIcon.Reply, Texts.Message_Reply, () => c.Composer?.Quote(Reply.text, item.Id), 22, 14, "TextMuted");
+        var reply = SoftButton.OfIcon(AppIcon.Reply, Texts.Message_Reply, () => c.Composer?.Reply(Reply.text), 22, 14, "TextMuted");
         void Follow() => reply.Shown(c.Composer is not null);
         reply.While(() => { c.Changed += Follow; Follow(); }, () => c.Changed -= Follow);
         Follow();
@@ -281,7 +281,7 @@ internal sealed partial class AssistantRow : GroupView, ITimelineRow
         Rows.ShowMenu(this, e,
         [
             new("copy", Texts.Message_CopyReply) { Run = () => Services.Copy(Reply.text, "") }, new("read", Texts.Message_ReadAloud) { Run = () => ReadAloudButton.Read(Services, Reply.text, XamlRoot) },
-            new("fork", Texts.Message_Fork) { Run = () => _ = c.ForkAsync(item) }, new("reply", Texts.Message_Reply) { Run = () => c.Composer?.Quote(Reply.text, item.Id), Disabled = c.Composer is null },
+            new("fork", Texts.Message_Fork) { Run = () => _ = c.ForkAsync(item) }, new("reply", Texts.Message_Reply) { Run = () => c.Composer?.Reply(Reply.text), Disabled = c.Composer is null },
         ]);
     }
 }

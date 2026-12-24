@@ -103,6 +103,13 @@ public sealed class ChatsUiTest(ITestOutputHelper output)
     /// <summary>In a flyout: Windows may give it a window of its own.</summary>
     private static AutomationElement Pop(AppDriver app, string id) => AppDriver.Until("the element " + id, () => app.Window.FindFirstDescendant(id) ?? app.Window.Automation.GetDesktop().FindFirstDescendant(id), 20);
 
+    /// <summary>The rows stay where they are for a second: a thread that wakes moves in the list a moment later.</summary>
+    private static void Steady(AppDriver app, params string[] ids)
+    {
+        string Places() => string.Join(' ', ids.Select(id => app.Find(id).BoundingRectangle.Top));
+        AppDriver.Until("rows that stay", () => { var before = Places(); Thread.Sleep(1000); return before == Places(); });
+    }
+
     private static void Escape() => AppDriver.Keys(VirtualKeyShort.ESCAPE);
 
     private void Simple(AppDriver app)
@@ -156,7 +163,9 @@ public sealed class ChatsUiTest(ITestOutputHelper output)
 
         // Several rows with Ctrl, and their menu.
         AppDriver.ToFront(app.Window);
+        Steady(app, "thr_1", "thr_2", "thr_3");
         app.MouseClick("thr_1");
+        Steady(app, "thr_1", "thr_2", "thr_3");
         Keyboard.Press(VirtualKeyShort.CONTROL);
         app.MouseClick("thr_2");
         app.MouseClick("thr_3");
@@ -322,17 +331,17 @@ public sealed class ChatsUiTest(ITestOutputHelper output)
         // The keyboard moves an item from line to line.
         app.Find("fd.rowLayout.item.branch").Focus();
         AppDriver.Keys(VirtualKeyShort.UP);
-        AppDriver.Until("Branch on the bottom line", () => app.Find("fd.rowLayout.bottom").FindFirstDescendant("fd.rowLayout.item.branch"));
+        AppDriver.Until("Branch on the bottom line", () => app.Window.FindFirstDescendant("fd.rowLayout.bottom")?.FindFirstDescendant("fd.rowLayout.item.branch"));
         app.Find("fd.rowLayout.item.branch").AsButton().Invoke();
         Item(app, "Icon only");
         AppDriver.Shot("chats-28-row-layout-menu-dark", app.Window);
         Item(app, "Move to Top").Click();
-        AppDriver.Until("Branch on the top line", () => app.Find("fd.rowLayout.top").FindFirstDescendant("fd.rowLayout.item.branch"));
+        AppDriver.Until("Branch on the top line", () => app.Window.FindFirstDescendant("fd.rowLayout.top")?.FindFirstDescendant("fd.rowLayout.item.branch"));
         app.Click("fd.rowLayout.height.same");
-        AppDriver.Until("the height", () => app.Find("fd.rowLayout.height.same").ItemStatus == "selected");
+        AppDriver.Until("the height", () => app.Window.FindFirstDescendant("fd.rowLayout.height.same")?.ItemStatus == "selected");
         AppDriver.Shot("chats-29-row-layout-changed-dark", app.Window);
         app.Click("fd.rowLayout.reset");
-        AppDriver.Until("Branch hidden again", () => app.Find("fd.rowLayout.hidden").FindFirstDescendant("fd.rowLayout.item.branch"));
+        AppDriver.Until("Branch hidden again", () => app.Window.FindFirstDescendant("fd.rowLayout.hidden")?.FindFirstDescendant("fd.rowLayout.item.branch"));
         app.Click("fd.rowLayout.done");
         AppDriver.Until("the sheet closed", () => !app.Shows("fd.rowLayout.done"));
         Note("the layout of the rows");

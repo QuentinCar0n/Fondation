@@ -15,6 +15,7 @@ internal static class ComposerArea
         var s = app.Services;
         var composer = new ComposerViewModel(s, s.Providers, s.Post, Path.Combine(AppPaths.Root, "pasted"));
         s.Composer = composer;
+        s.Conversation.Composer = composer;
         s.ThreadFiles = (id, files) =>
         {
             s.Shell.Open(id);
@@ -31,6 +32,10 @@ internal static class ComposerArea
         c.Handle("composer.previousWorktree", composer.SayPrevious, Draft);
         c.Handle("composer.increaseEffort", () => composer.StepEffort(1));
         c.Handle("composer.decreaseEffort", () => composer.StepEffort(-1));
+        c.Handle("thread.editQueuedMessage", composer.EditLastQueued);
+        c.Handle("thread.steerQueuedMessage", composer.SendFirstQueued);
+        // One machine: the cycle comes back to it.
+        c.Handle("composer.cycleHost", () => s.Toasts.Show(ToastKind.Info, Texts.Composer_Host.Fill(("name", s.Facts.Machine?.Name is { Length: > 0 } name ? name : Texts.Chats_ThisMachine))));
         c.HandleAll(AppMenus.PermissionPrefix, mode => { composer.SetMode(mode); return true; });
         c.Handle("chat.newLocal", () => { composer.SetWorktree(false); s.Shell.StartDraft(s.Shell.ActiveProject?.Id); });
         c.Handle("draft.discard", composer.DiscardDraft);

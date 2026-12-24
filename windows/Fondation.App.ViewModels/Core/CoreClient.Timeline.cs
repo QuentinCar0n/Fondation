@@ -8,9 +8,9 @@ public sealed partial class CoreClient
 
     TimelineFeed ITimelineSource.Feed(string threadId, TimelineModel model) => client.FeedTimeline(threadId, model);
 
-    ItemDetails? ITimelineSource.Details(string threadId, string itemId) => client.TimelineItem(threadId, itemId)?.details;
+    ItemDetails? ITimelineSource.Details(string threadId, string itemId) => gone ? null : client.TimelineItem(threadId, itemId)?.details;
 
-    ThreadView? ITimelineSource.Thread(string threadId) => client.ThreadPage(threadId)?.thread;
+    ThreadView? ITimelineSource.Thread(string threadId) => gone ? null : client.ThreadPage(threadId)?.thread;
 
     Task ITimelineSource.LoadEarlierAsync(string threadId) => client.LoadEarlier(threadId);
 
@@ -43,7 +43,7 @@ public sealed partial class CoreClient
             return (got.status, got.data ?? (file is null ? [] : await File.ReadAllBytesAsync(file, stop).ConfigureAwait(false)), mime);
         }
         catch (ClientException.Unauthorized) { return (401, [], ""); }
-        catch (Exception e) when (e is ClientException or IOException or UnauthorizedAccessException) { return (0, [], ""); }
+        catch (Exception e) when (e is ClientException or ObjectDisposedException or IOException or UnauthorizedAccessException) { return (0, [], ""); }
         finally
         {
             try { if (file is not null) File.Delete(file); }

@@ -43,11 +43,10 @@ public sealed partial class ComposerView : UserControl
         IsTabStop = false;
         card = new ComposerCard(services, composer, () => IsShown);
         small = Small();
-        Content = Kit.Column(8, above, new Grid { Children = { card, small, bar } }, context)
-            .With(c => { c.MaxWidth = ConversationView.ColumnWidth; if (!home) c.Margin = new Thickness(24, 0, 24, 20); });
+        Content = Kit.Column(8, above, home ? null : new StatusStrip(services), new Grid { Children = { card, small, bar } }, context);
         this.Id(home ? "fd.composer.home" : "fd.composer");
         void Property(object? _, PropertyChangedEventArgs e) => Draw();
-        void Pref(string key) { if (key is ComposerViewModel.ContextKey or Settings.SettingsNavViewModel.ModeKey) DispatcherQueue.TryEnqueue(Draw); }
+        void Pref(string key) { if (key is ComposerViewModel.ContextKey or Settings.SettingsNavViewModel.ModeKey) services.Post(Draw); }
         void Shell(object? _, PropertyChangedEventArgs e) { if (e.PropertyName is nameof(ShellViewModel.HasThread) or nameof(ShellViewModel.Current)) { Draw(); if (e.PropertyName == nameof(ShellViewModel.HasThread)) Arrive(); } }
         SizeChanged += (_, _) => Draw();
         this.While(() => { composer.StateChanged += Draw; composer.PropertyChanged += Property; services.Prefs.Changed += Pref; services.Shell.PropertyChanged += Shell; Draw(); },
@@ -90,18 +89,13 @@ public sealed partial class ComposerView : UserControl
 
     private void DrawAbove(bool readOnly)
     {
-        var state = $"{composer.Selection}|{composer.Advanced}|{string.Join(',', composer.Notices)}|{composer.ReplyTo}|{composer.Citations.Count}|{string.Join(',', composer.Citations.Select(c => c.Comment.Length))}|{readOnly}";
+        var state = $"{string.Join(',', composer.Notices)}|{composer.ReplyTo}|{composer.Citations.Count}|{string.Join(',', composer.Citations.Select(c => c.Comment.Length))}|{readOnly}";
         if (state == drawnAbove) return;
         drawnAbove = state;
         above.Children.Clear();
-        if (!home && !readOnly && composer.Advanced && composer.Selection is not null) above.Children.Add(SelectionBar());
         foreach (var n in composer.Notices) above.Children.Add(Notice(n));
         if (composer.Citations.Count > 0) above.Children.Add(new WrapRow(6).Fill(composer.Citations.Select(c => new CitationChip(services, composer, c))).Pad(4, 0, 4, 0));
     }
-
-    private StackPanel SelectionBar() => Kit.Row(6,
-        SoftButton.Action(Texts.Cite_Title, composer.Cite, height: 26, icon: AppIcon.Quote).Id("fd.composer.cite"), SoftButton.Action(Texts.Cite_SideChat, composer.AskInSideChat, height: 26, icon: AppIcon.SideChat).Id("fd.composer.askSide"))
-        .With(r => r.HorizontalAlignment = HorizontalAlignment.Center);
 
     private Border Notice(ComposerNotice n)
     {
@@ -208,7 +202,7 @@ public sealed partial class ComposerCard : UserControl
         Content = Kit.Column(0, new ComposerDrawer(services, composer, Accept).With(d => Canvas.SetZIndex(d, 0)), glass.With(g => Canvas.SetZIndex(g, 1)));
         TakeDrops();
         void Property(object? _, PropertyChangedEventArgs e) { if (e.PropertyName == nameof(ComposerViewModel.Text)) Show(); }
-        void Pref(string _) { DispatcherQueue.TryEnqueue(() => { field.FontSize = ghost.FontSize = services.Theme.TextSize(14); Draw(); }); }
+        void Pref(string _) => services.Post(() => { field.FontSize = ghost.FontSize = services.Theme.TextSize(14); Draw(); });
         List<IDisposable> commands = [];
         this.While(() =>
         {
@@ -295,6 +289,7 @@ public sealed partial class ComposerCard : UserControl
         switch (key)
         {
             case VirtualKey.Enter when composing is not null: return false;
+            case VirtualKey.Enter when ctrl && composer.SendFirstQueued(): return true;
             case VirtualKey.Enter when ctrl: _ = SendAsync(true, alt, shift); return true;
             case VirtualKey.Enter when !shift && !alt:
                 if (composer.SendsWithCtrl) return false;
@@ -302,7 +297,7 @@ public sealed partial class ComposerCard : UserControl
                 return true;
             case VirtualKey.Tab when !shift && !ctrl && composer.UseSuggestion(): return true;
             case VirtualKey.Escape when composer.Held: composer.Dismiss(ComposerNotice.HeldSend); return true;
-            case VirtualKey.Up when alt && composer.Queue.Messages.Count > 0: composer.EditQueued(composer.Queue.Messages[^1]); return true;
+            case VirtualKey.Up when alt && composer.EditLastQueued(): return true;
             case VirtualKey.V when ctrl && shift: _ = PastePlainAsync(); return true;
             default: return false;
         }

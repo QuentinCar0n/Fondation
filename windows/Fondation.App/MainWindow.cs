@@ -109,14 +109,14 @@ public sealed partial class MainWindow : Window
         {
             SavePlace();
             // Closed, the app stays beside the clock: the agents go on, and the icon opens it again.
-            if (quitting || !tray.Shown) return;
+            if (quitting || !tray.Shown) { services.Composer?.Keep(); return; }
             e.Cancel = true;
             AppWindow.Hide();
             if (services.Settings.Current.ToldAboutTray) return;
             services.Settings.Update(s => s with { ToldAboutTray = true });
             tray.Tell(Texts.Tray_StillRunning, Texts.Tray_StillRunningDetail);
         };
-        Closed += (_, _) => { closed = true; services.Composer?.Keep(); tray.Dispose(); awake.Dispose(); };
+        Closed += (_, _) => { closed = true;  tray.Dispose(); awake.Dispose(); };
         if (services.Keys.Invalid) TellInvalidKeys();
         else services.Keys.Changed += () => { if (services.Keys.Invalid) TellInvalidKeys(); };
     }
@@ -138,6 +138,7 @@ public sealed partial class MainWindow : Window
     public void Quit()
     {
         quitting = true;
+        services.Composer?.Keep();
         Close();
     }
 

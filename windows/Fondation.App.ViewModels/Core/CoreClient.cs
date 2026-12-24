@@ -17,9 +17,12 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
 
     public event Action<CoreEvent>? Event;
 
-    public CoreConnection Connection => Map(client.ConnectionState());
+    /// <summary>A view may still ask for something while the window goes away: it gets "nothing", not an exception.</summary>
+    private volatile bool gone;
 
-    public ShellInfo? Shell => client.Shell() is { } s
+    public CoreConnection Connection => gone ? CoreConnection.Offline : Map(client.ConnectionState());
+
+    public ShellInfo? Shell => !gone && client.Shell() is { } s
         ? new ShellInfo(
             s.environmentName,
             s.projects.ConvertAll(p => new ProjectInfo(p.id, p.name, p.rootPath) { Full = p }),
@@ -42,7 +45,7 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
             return new CoreAnswer(answer.status, answer.bodyJson ?? answer.bodyText ?? "");
         }
         catch (ClientException.Unauthorized) { return new CoreAnswer(401, ""); }
-        catch (Exception e) when (e is ClientException or OperationCanceledException) { return CoreAnswer.None; }
+        catch (Exception e) when (e is ClientException or ObjectDisposedException or OperationCanceledException) { return CoreAnswer.None; }
     }
 
     /// <summary>The core takes the query apart from the path.</summary>
@@ -56,7 +59,7 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
     public async Task RefreshAsync()
     {
         try { await client.RefreshShell().ConfigureAwait(false); }
-        catch (ClientException) { }
+        catch (Exception e) when (e is ClientException or ObjectDisposedException) { }
     }
 
     public async Task ConnectLocalAsync(Uri baseUrl, string? apiToken)
@@ -73,13 +76,22 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
         }
     }
 
-    public void Disconnect() => client.Stop();
+    public void Disconnect()
+    {
+        if (!gone) client.Stop();
+    }
 
-    public Task OpenThreadAsync(string threadId) => client.OpenThread(threadId);
+    public Task OpenThreadAsync(string threadId) => gone ? Task.CompletedTask : client.OpenThread(threadId);
 
-    public void MarkVisited(string threadId) => client.MarkThreadVisited(threadId);
+    public void MarkVisited(string threadId)
+    {
+        if (!gone) client.MarkThreadVisited(threadId);
+    }
 
-    public void MarkUnread(string threadId) => client.MarkThreadUnread(threadId);
+    public void MarkUnread(string threadId)
+    {
+        if (!gone) client.MarkThreadUnread(threadId);
+    }
 
     public async Task<CoreAnswer> UploadAsync(string path, string file, string mime, Action<double> progress, CancellationToken stop = default)
     {
@@ -92,7 +104,7 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
             var answer = await client.RequestBytes(RequestMethod.Post, cut < 0 ? path : path[..cut], query, new RequestBody.File(mime, file), new BytesOptions(anyStatus: true), transfer).ConfigureAwait(false);
             return new CoreAnswer(answer.status, answer.data is { } data ? System.Text.Encoding.UTF8.GetString(data) : "");
         }
-        catch (ClientException) { return CoreAnswer.None; }
+        catch (Exception e) when (e is ClientException or ObjectDisposedException) { return CoreAnswer.None; }
     }
 
     public async Task<BytesAnswer> BytesAsync(string path, string known, TimeSpan limit)
@@ -103,7 +115,7 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
             var answer = await client.RequestBytes(RequestMethod.Get, path, [], null, new BytesOptions(idleTimeoutMs: (ulong)limit.TotalMilliseconds, headers: headers, anyStatus: true), null).ConfigureAwait(false);
             return new(answer.status, answer.data, answer.headers.Find(h => h.name.Equals("etag", StringComparison.OrdinalIgnoreCase))?.value ?? "");
         }
-        catch (ClientException) { return new(0, null, ""); }
+        catch (Exception e) when (e is ClientException or ObjectDisposedException) { return new(0, null, ""); }
     }
 
     public async Task<string?> DownloadAsync(string path, string file, CancellationToken stop = default)
@@ -120,7 +132,7 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
             File.Move(made, file, true);
             return file;
         }
-        catch (Exception e) when (e is ClientException or IOException or UnauthorizedAccessException) { return null; }
+        catch (Exception e) when (e is ClientException or ObjectDisposedException or IOException or UnauthorizedAccessException) { return null; }
     }
 
     Task<TurnSendResult> ICoreClient.SendTurnAsync(OutgoingTurn turn, TargetThread? target) => client.SendTurn(turn, target);
@@ -136,11 +148,13 @@ public sealed partial class CoreClient : ICoreClient, ITimelineSource
     }
 
     public IReadOnlyList<TimelineEntry> Timeline(string threadId) =>
-        client.Timeline(threadId).ConvertAll(i => Map(i));
+        gone ? [] : client.Timeline(threadId).ConvertAll(i => Map(i));
 
     public void Dispose()
     {
+        if (gone) return;
         client.Stop();
+        gone = true;
         client.Dispose();
     }
 

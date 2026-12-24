@@ -43,6 +43,29 @@ public sealed class ProviderBook
         return brands.Resolve([p?.brand, p?.driverKind is { } d && d != "acp" ? d : null, instanceId, p?.label]);
     }
 
+    private List<ProviderAccount> accounts = [];
+
+    internal ProviderAccount? Account(string instanceId) => accounts.Find(a => a.instanceId == instanceId);
+
+    /// <summary>The account to name in the header of a thread; null: there is nothing to tell apart.</summary>
+    internal ThreadAccount? ThreadAccount(string? instanceId)
+    {
+        if (!Loaded || instanceId is not { Length: > 0 }) return null;
+        var found = Rust.ThreadAccount(instanceId, accounts, [.. List.Select(p => new ProviderInstanceName(p.instanceId, p.label))], DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        return found.showsBadge ? found : null;
+    }
+
+    private async Task LoadAccountsAsync()
+    {
+        var plan = Rust.ProviderAccountPlan(new ProviderAccountCall.ReadAll(false));
+        var answer = await core.GetAsync(plan.path);
+        if (!answer.Ok) return;
+        try { accounts = Rust.ProviderAccounts(answer.Body); }
+        // A daemon older than the accounts.
+        catch (LogicException) { return; }
+        Changed?.Invoke();
+    }
+
     public async Task LoadAsync()
     {
         var answer = await core.GetAsync("/api/providers");
@@ -52,6 +75,7 @@ public sealed class ProviderBook
         brands.Register(list);
         Loaded = true;
         Changed?.Invoke();
+        await LoadAccountsAsync();
     }
 
     private static Dictionary<string, AccountLook> Looks(CoreAnswer answer)

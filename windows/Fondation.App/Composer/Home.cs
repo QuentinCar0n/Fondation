@@ -32,20 +32,23 @@ public sealed partial class HomePage : UserControl
         IsTabStop = false;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         this.Id("fd.newChat");
-        var column = Kit.Column(0, greeting, new ComposerView(services, composer, true), foot).With(c => { c.MaxWidth = ConversationView.ColumnWidth; c.VerticalAlignment = VerticalAlignment.Center; c.Margin = new Thickness(0, 0, 0, 100); });
-        work = new Grid { Padding = new Thickness(24, 0, 24, 0), Children = { column } };
+        var column = Kit.Column(0, greeting, new ComposerView(services, composer, true), foot).With(c => { c.VerticalAlignment = VerticalAlignment.Center; c.Margin = new Thickness(0, 0, 0, 100); });
+        work = new Grid { Children = { column } };
         empty = new NoProjects(services).Wrapped();
         Content = new Grid { Children = { work, empty } };
         void Shell(object? _, System.ComponentModel.PropertyChangedEventArgs e) { if (e.PropertyName is nameof(ShellViewModel.DraftProject) or nameof(ShellViewModel.Projects) or nameof(ShellViewModel.HasThread)) Draw(); }
         void Property(object? _, System.ComponentModel.PropertyChangedEventArgs e) { if (e.PropertyName is nameof(ComposerViewModel.Triage) or nameof(ComposerViewModel.UseWorktree) or nameof(ComposerViewModel.Picked)) Draw(); }
+        IDisposable? key = null;
         this.While(() =>
         {
+            key = services.Commands.Handle("composer.branch", () => branchButton is { } b && !services.Shell.HasThread && ShowBranches(b));
             composer.StateChanged += Draw;
             composer.PropertyChanged += Property;
             services.Shell.PropertyChanged += Shell;
             Draw();
         }, () =>
         {
+            key?.Dispose();
             composer.StateChanged -= Draw;
             composer.PropertyChanged -= Property;
             services.Shell.PropertyChanged -= Shell;
@@ -61,10 +64,12 @@ public sealed partial class HomePage : UserControl
         empty.Shown(none);
         var state = $"{project?.Id}|{project?.Name}|{composer.Triage}|{composer.UseWorktree}|{composer.Picked}|{composer.PreviousWorktree}|{composer.RepositoryChoice.label}|{composer.Repositories.Count}|{composer.Advanced}|{branch}";
         if (state == drawn) return;
-        if (!drawn.StartsWith(project?.Id + "|", StringComparison.Ordinal)) _ = LoadBranches();
+        var other = !drawn.StartsWith(project?.Id + "|", StringComparison.Ordinal);
         drawn = state;
         greeting.Content = composer.Triage ? new TriageHero(services) : Greeting(project);
         foot.Content = Foot(project);
+        // Last: without a connection it answers at once, and draws again.
+        if (other) _ = LoadBranches();
     }
 
     private StackPanel Greeting(ProjectInfo? project)
@@ -115,6 +120,7 @@ public sealed partial class HomePage : UserControl
 
     private Grid? Foot(ProjectInfo? project)
     {
+        branchButton = null;
         if (project is null || project.Id == ProjectInfo.NoProjectId || composer.Triage) return null;
         SoftButton? workspace = null, repositories = null;
         if (composer.Advanced)
@@ -130,13 +136,19 @@ public sealed partial class HomePage : UserControl
             }
         }
         var git = FooterLabel.Button(AppIcon.Branch, branch, Texts.Branch_Label.Fill(("branch", branch)), "fd.home.branch");
-        git.Click += (_, _) =>
-        {
-            var flyout = new Flyout { Placement = FlyoutPlacementMode.TopEdgeAlignedRight, FlyoutPresenterStyle = Popups.Bare() };
-            flyout.Content = new BranchList(branches, branch, b => { flyout.Hide(); _ = Switch("switch", b, Texts.Branch_SwitchFailed); }, b => { flyout.Hide(); _ = Switch("branch", b, Texts.Branch_CreateFailed); });
-            flyout.ShowAt(git);
-        };
+        branchButton = git;
+        git.Click += (_, _) => ShowBranches(git);
         return Kit.Line(4, ("Auto", workspace), ("Auto", repositories), ("*", new Border()), ("Auto", git)).With(g => { g.MinHeight = 32; g.Padding = new Thickness(8, 8, 8, 0); });
+    }
+
+    private SoftButton? branchButton;
+
+    private bool ShowBranches(SoftButton git)
+    {
+        var flyout = new Flyout { Placement = FlyoutPlacementMode.TopEdgeAlignedRight, FlyoutPresenterStyle = Popups.Bare() };
+        flyout.Content = new BranchList(branches, branch, b => { flyout.Hide(); _ = Switch("switch", b, Texts.Branch_SwitchFailed); }, b => { flyout.Hide(); _ = Switch("branch", b, Texts.Branch_CreateFailed); });
+        flyout.ShowAt(git);
+        return true;
     }
 
     private void Workspace(FrameworkElement at)

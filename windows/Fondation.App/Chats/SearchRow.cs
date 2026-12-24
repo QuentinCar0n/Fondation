@@ -86,7 +86,7 @@ public sealed partial class SearchRow : UserControl
 
     private void Follow(string key)
     {
-        if (SidebarViewModel.Follows(key)) DispatcherQueue.TryEnqueue(Scope);
+        if (SidebarViewModel.Follows(key)) services.Post(Scope);
     }
 
     private void Scope()

@@ -37,6 +37,8 @@ internal sealed partial class ThreadTitle : UserControl, ITitleBarContent
         shell = services.Shell;
         IsTabStop = false;
         project.MaxWidth = 220;
+        // A title made from the first words of a message may have several lines.
+        title.MaxLines = 1;
         parent.MaxWidth = 220;
         projectButton = Plain(Kit.Row(6, badge, project)).Tip(Texts.Thread_ProjectSettings).Does(() => services.OpenSettings("projects")).Id("fd.thread.projectSettings");
         add = SoftButton.OfIcon(AppIcon.Add, "", () => shell.StartDraft(shell.CurrentProject?.Id), 20, 13).Id("fd.thread.newInProject");
@@ -54,7 +56,7 @@ internal sealed partial class ThreadTitle : UserControl, ITitleBarContent
         box.KeyDown += Key;
         box.LostFocus += (_, _) => { if (renaming) Save(); };
         merge = new SoftButton { Width = 24, Height = 24, Content = mergeMark }.Does(() => _ = MergeAsync()).Id("fd.thread.merge");
-        row = Kit.Row(8, projectButton, add, slash, parentButton, parentSlash, titleButton, box.Shown(false), merge);
+        row = Kit.Row(8, projectButton, add, slash, parentButton, parentSlash, titleButton, box.Shown(false), new ChatViews.OriginBadge(services), merge);
         Content = row;
         this.While(() =>
         {

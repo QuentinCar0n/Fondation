@@ -406,4 +406,75 @@ public sealed class ComposerTests : IDisposable
     [InlineData(33_000, "33 KB")]
     [InlineData(1_240_000, "1.2 MB")]
     public void Sizes(long bytes, string expected) => Assert.Equal(expected, FileSize.Of(bytes));
+
+    [Fact]
+    public async Task The_previous_worktree_is_taken_again()
+    {
+        composer.SayPrevious();
+        Assert.Equal("No previous worktree", app.Model.Toasts.Toasts[^1].Title);
+        app.Give(T("a", with: t => t with { worktreePath = @"C:\trees\fix-cart", branch = "fix/cart" }), T("b"));
+        app.Model.Shell.StartDraft("p1");
+        composer.SetWorktree(true);
+        composer.SayPrevious();
+        Assert.Equal(("fix-cart", false), (composer.Picked!.Label, composer.UseWorktree));
+        Assert.Equal("Previous worktree: fix-cart", app.Model.Toasts.Toasts[^1].Title);
+        composer.Text = "Go on";
+        await composer.SubmitAsync();
+        Assert.Contains("worktree_bound", Sent("POST /api/dispatch"));
+        Assert.Null(composer.Picked);
+    }
+
+    [Fact]
+    public async Task Triage_goes_before_the_message_and_ends_with_it()
+    {
+        composer.StartTriage();
+        Assert.True(composer.Triage);
+        composer.Text = "The app froze";
+        await composer.SubmitAsync();
+        Assert.StartsWith("Triage a Fondation problem.", app.Core.Turns[^1].text);
+        Assert.EndsWith("The app froze", app.Core.Turns[^1].text);
+        Assert.False(composer.Triage);
+    }
+
+    [Fact]
+    public async Task An_archived_thread_takes_no_message_until_it_is_back()
+    {
+        Open("a");
+        var told = 0;
+        composer.StateChanged += () => told++;
+        app.Give(T("b"));
+        app.Model.Shell.Sidebar.Archived = ["a"];
+        Assert.True(composer.Archived);
+        Assert.True(told > 0);
+        app.Core.Routes["POST /api/threads/archive"] = _ => new(500, "");
+        await composer.UnarchiveAsync();
+        Assert.NotEqual("", composer.ArchiveError);
+    }
+
+    [Fact]
+    public async Task What_is_dropped_is_named_linked_or_sent()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(temp.Path, "src")).FullName;
+        await composer.DropAsync([folder], null);
+        Assert.Equal("@" + folder, composer.Text.Trim());
+        composer.Text = "";
+        await composer.DropAsync([], "b");
+        Assert.Equal("[Thread b](fondation://thread/b)", composer.Text.Trim());
+        var file = Path.Combine(temp.Path, "log.txt");
+        await File.WriteAllTextAsync(file, "log");
+        await composer.DropAsync([file], null);
+        Assert.Contains(app.Core.Sent, s => s.File == file);
+    }
+
+    [Fact]
+    public void The_mode_picked_for_a_new_chat_is_not_taken_back_by_a_setting()
+    {
+        composer.SetMode("full_access");
+        app.Core.Go(CoreConnection.Online);
+        Assert.Equal("full_access", composer.Mode);
+        Open("a");
+        Assert.Equal("auto", composer.Mode);
+        app.Model.Shell.StartDraft();
+        Assert.Equal("full_access", composer.Mode);
+    }
 }

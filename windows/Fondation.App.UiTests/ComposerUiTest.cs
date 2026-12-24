@@ -36,6 +36,10 @@ public sealed class ComposerUiTest(ITestOutputHelper output)
             Queue(app);
             await Drafts(app);
             await Bars(app);
+            await Actions(app);
+            Reply(app);
+            Triage(app);
+            Repositories(app);
         }
         catch
         {
@@ -45,11 +49,113 @@ public sealed class ComposerUiTest(ITestOutputHelper output)
         app.Quit();
     }
 
+    /// <summary>Quit while something is written, then with a panel open: the text is there at the next start.</summary>
+    [UiFact]
+    public async Task What_is_written_is_there_after_quit()
+    {
+        AppDriver.StartFresh();
+        FakeClaude.Install();
+        using (var app = new AppDriver())
+        {
+            await Start(app);
+            app.Quit();
+            Note("quit at once");
+        }
+        using (var app = new AppDriver())
+        {
+            Wide(app);
+            Write(app, "Half a thought");
+            app.Quit();
+            Note("quit with a draft");
+        }
+        using (var app = new AppDriver())
+        {
+            Wide(app);
+            AppDriver.Until("the draft of before", () => Field(app) == "Half a thought");
+            app.Click("fd.composer.model");
+            Pop(app, "fd.model.picker");
+            Escape();
+            app.Quit();
+            Note("quit after a panel");
+        }
+        using (var app = new AppDriver())
+        {
+            Wide(app);
+            Pick(app, "prj_2");
+            await AppDriver.CreateThread("thr_quit", "prj_1", "A thread", "claude-default");
+            app.Click("thr_quit");
+            AppDriver.Until("the thread", () => app.Find("thr_quit").ItemStatus == "selected");
+            app.Quit();
+            Note("quit in a thread");
+        }
+    }
+
+    /// <summary>A contrast theme and text at 150 percent: the page of a new chat, the sidebar, a thread.</summary>
+    [UiFact]
+    public async Task The_composer_holds_with_large_text_and_a_contrast_theme()
+    {
+        AppDriver.StartFresh();
+        FakeClaude.Install();
+        var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Accessibility");
+        try
+        {
+            key.SetValue("TextScaleFactor", 150, Microsoft.Win32.RegistryValueKind.DWord);
+            using (var app = new AppDriver())
+            {
+                await Start(app);
+                Sight(app, "large-text");
+                app.Quit();
+            }
+            key.DeleteValue("TextScaleFactor");
+            SightUiTest.Contrast(true);
+            using (var app = new AppDriver())
+            {
+                Sight(app, "contrast");
+                app.Quit();
+            }
+        }
+        finally
+        {
+            key.DeleteValue("TextScaleFactor", false);
+            SightUiTest.Contrast(false);
+        }
+    }
+
+    private static void Sight(AppDriver app, string name)
+    {
+        Wide(app);
+        AppDriver.Shot("composer-" + name + "-home", app.Window);
+        Write(app, "/");
+        Thread.Sleep(800);
+        AppDriver.Shot("composer-" + name + "-menu", app.Window);
+        Escape();
+        Empty(app);
+        app.Click("fd.composer.model");
+        Pop(app, "fd.model.picker");
+        AppDriver.Shot("composer-" + name + "-models", app.Window);
+        Escape();
+        Write(app, "Say hello " + name);
+        Keyboard.Type(Enter);
+        AppDriver.Until("the answer", () => app.Window.FindAllDescendants().Any(e => e.Properties.Name.ValueOrDefault?.Contains("You asked: Say hello " + name) == true));
+        AppDriver.Shot("composer-" + name + "-thread", app.Window);
+        AppDriver.Keys(Ctrl, VirtualKeyShort.KEY_N);
+        app.Find("fd.home.title");
+    }
+
     private static void Run(string program, string arguments, string folder)
     {
         using var p = Process.Start(new ProcessStartInfo(program, arguments) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = folder })!;
         p.WaitForExit();
         Assert.True(p.ExitCode == 0, $"{program} {arguments}: {p.ExitCode}");
+    }
+
+    /// <summary>The tests of a run share the folder of the account.</summary>
+    private static void Repository(string folder, string files)
+    {
+        if (Directory.Exists(Path.Combine(folder, ".git"))) return;
+        Run("git", "init -q -b main", folder);
+        Run("git", "add " + files, folder);
+        Run("git", "-c user.name=Test -c user.email=test@example.invalid commit -q -m First", folder);
     }
 
     private async Task Start(AppDriver app)
@@ -61,11 +167,16 @@ public sealed class ComposerUiTest(ITestOutputHelper output)
         var shop = Path.Combine(Code, "web-shop");
         Directory.CreateDirectory(Path.Combine(shop, "src"));
         foreach (var f in new[] { "README.md", @"src\checkout.ts", @"src\cart.ts", @"src\address.ts" }) File.WriteAllText(Path.Combine(shop, f), "// " + f);
-        Run("git", "init -q -b main", shop);
-        Run("git", "add README.md src", shop);
-        Run("git", "-c user.name=Test -c user.email=test@example.invalid commit -q -m First", shop);
-        Run("git", "branch fix/address", shop);
+        Repository(shop, "README.md src");
+        if (!File.Exists(Path.Combine(shop, ".git", "refs", "heads", "fix", "address"))) Run("git", "branch fix/address", shop);
         Directory.CreateDirectory(Path.Combine(Code, "api-server"));
+        foreach (var name in new[] { "gateway", "accounts" })
+        {
+            var inner = Path.Combine(Code, "api-server", name);
+            Directory.CreateDirectory(inner);
+            File.WriteAllText(Path.Combine(inner, "README.md"), name);
+            Repository(inner, "README.md");
+        }
         await AppDriver.Dispatch(new { type = "create_project", project_id = "prj_1", name = "web-shop", root_path = shop });
         await AppDriver.Dispatch(new { type = "create_project", project_id = "prj_2", name = "api-server", root_path = Path.Combine(Code, "api-server") });
         // Beside the open panel the column is narrow: one line until it is asked for.
@@ -81,6 +192,14 @@ public sealed class ComposerUiTest(ITestOutputHelper output)
     private static void Escape() => AppDriver.Keys(VirtualKeyShort.ESCAPE);
 
     private static string Field(AppDriver app) => app.Find("fd.composer.field").AsTextBox().Text.Replace('\r', '\n').TrimEnd('\n');
+
+    /// <summary>A new start has the panel open: beside it the composer is one line.</summary>
+    private static void Wide(AppDriver app)
+    {
+        AppDriver.Until("the composer", () => app.Shows("fd.composer.field") || app.Shows("fd.composer.expand"));
+        if (app.Shows("fd.panel.hide")) app.MouseClick("fd.panel.hide");
+        app.Find("fd.composer.field");
+    }
 
     private static void Write(AppDriver app, string text)
     {
@@ -314,5 +433,95 @@ public sealed class ComposerUiTest(ITestOutputHelper output)
         app.Click("fd.composer.unarchive");
         app.Find("fd.composer.field");
         Note("the bars over and in place of the composer");
+    }
+
+    private async Task Actions(AppDriver app)
+    {
+        app.SetMode("Dark");
+        AppDriver.ToFront(app.Window);
+        AppDriver.Keys(Ctrl, VirtualKeyShort.KEY_N);
+        app.Find("fd.home.title");
+        AppDriver.Keys(Ctrl, Shift, VirtualKeyShort.F8);
+        app.Find("fd.script.name").AsTextBox().Text = "Install";
+        Assert.False(app.Find("fd.script.save").IsEnabled);
+        app.Find("fd.script.command").AsTextBox().Text = "npm ci";
+        app.MouseClick("fd.script.keys");
+        AppDriver.Shot("composer-28-action-recording-dark", app.Window);
+        AppDriver.Keys(Ctrl, Shift, VirtualKeyShort.KEY_U);
+        AppDriver.Until("the shortcut", () => app.Find("fd.script.keys").Name.EndsWith("Ctrl+Shift+U", StringComparison.Ordinal));
+        app.Find("fd.script.onWorktree").AsCheckBox().Toggle();
+        AppDriver.Shot("composer-29-action-dark", app.Window);
+        app.Click("fd.script.save");
+        AppDriver.Until("the dialog closed", () => !app.Shows("fd.script.save"));
+
+        app.Click("fd.home.workspace");
+        Pop(app, "fd.workspace.new").AsButton().Invoke();
+        AppDriver.Until("New worktree", () => app.Find("fd.home.workspace").Name.EndsWith("New worktree", StringComparison.Ordinal));
+        Write(app, "Work in a tree of its own");
+        Keyboard.Type(Enter);
+        app.Find("fd.approve.yes");
+        AppDriver.Shot("composer-30-approve-dark", app.Window);
+        app.Click("fd.approve.cancel");
+        AppDriver.Until("the message back", () => Field(app) == "Work in a tree of its own");
+        AppDriver.ToFront(app.Window);
+        app.Click("fd.composer.send");
+        app.Click("fd.approve.yes");
+        AppDriver.Until("the thread", () => !app.Shows("fd.home.title"));
+        var folder = "";
+        for (var i = 0; i < 80 && folder.Length == 0; i++)
+        {
+            await Task.Delay(500);
+            foreach (var t in (await AppDriver.Api(HttpMethod.Get, "/api/shell")).GetProperty("active_threads").EnumerateArray())
+            {
+                if (t.TryGetProperty("worktree_path", out var w) && w.GetString() is { Length: > 0 } path) folder = path;
+            }
+        }
+        Assert.True(Directory.Exists(folder), "no worktree: " + folder);
+        AppDriver.Shot("composer-31-worktree-dark", app.Window);
+        Note("an action, its approval, and a worktree");
+    }
+
+    private void Reply(AppDriver app)
+    {
+        // The buttons of an answer appear under the pointer, and are there for a screen reader.
+        var button = AppDriver.Until("Reply", () => app.Window.FindAllDescendants(c => c.ByName("Reply to this response")).FirstOrDefault());
+        button.AsButton().Invoke();
+        app.Find("fd.composer.notice.Reply");
+        AppDriver.Shot("composer-32-reply-dark", app.Window);
+        AppDriver.Until("Cancel reply", () => app.Window.FindFirstDescendant(c => c.ByName("Cancel reply"))).AsButton().Invoke();
+        AppDriver.Until("no reply", () => !app.Shows("fd.composer.notice.Reply"));
+        Note("reply to an answer");
+    }
+
+    private void Triage(AppDriver app)
+    {
+        AppDriver.ToFront(app.Window);
+        AppDriver.Keys(Ctrl, VirtualKeyShort.KEY_K);
+        app.Find("fd.palette.search");
+        Keyboard.Type("Triage an issue");
+        Thread.Sleep(600);
+        Keyboard.Type(Enter);
+        app.Text("What went wrong?");
+        AppDriver.Shot("composer-33-triage-dark", app.Window);
+        AppDriver.Keys(Ctrl, VirtualKeyShort.KEY_N);
+        Note("triage");
+    }
+
+    private void Repositories(AppDriver app)
+    {
+        // Triage goes on until a thread opens.
+        app.Click("thr_other");
+        AppDriver.Until("a thread", () => app.Find("thr_other").ItemStatus == "selected");
+        AppDriver.Keys(Ctrl, VirtualKeyShort.KEY_N);
+        app.Find("fd.home.title");
+        Pick(app, "prj_2");
+        app.Find("fd.home.repositories");
+        app.Click("fd.home.repositories");
+        Pop(app, "fd.repositories.base");
+        AppDriver.Shot("composer-34-repositories-dark", app.Window);
+        Pop(app, "fd.repositories.item").AsCheckBox().Toggle();
+        AppDriver.Until("one repository", () => app.Window.FindFirstDescendant("fd.home.repositories")?.Name.EndsWith("1 repository", StringComparison.Ordinal) == true);
+        Escape();
+        Note("the repositories of a worktree");
     }
 }

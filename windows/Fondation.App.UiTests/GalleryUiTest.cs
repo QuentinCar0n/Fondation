@@ -123,7 +123,7 @@ public sealed class SightUiTest
         AppDriver.Shot(name + "-blocks", app.Window);
     }
 
-    private static void Contrast(bool on)
+    internal static void Contrast(bool on)
     {
         var h = new HighContrast { Size = System.Runtime.InteropServices.Marshal.SizeOf<HighContrast>(), Flags = on ? 1u : 0u, Scheme = "High Contrast Black" };
         SystemParametersInfoW(0x43, (uint)h.Size, ref h, 2);

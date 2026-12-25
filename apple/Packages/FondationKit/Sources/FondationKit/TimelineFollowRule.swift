@@ -1,4 +1,4 @@
-import CoreGraphics
+import SwiftUI
 
 /// When a chat timeline follows its end: it sticks to the end while a reply streams when the
 /// reader is at the end (or just sent a message), lets go as soon as the reader scrolls up, and shows
@@ -17,13 +17,13 @@ public enum TimelineFollowRule {
         /// Points between the bottom of the viewport and the end of the content.
         public var distance: CGFloat
 
-        public init(offset: CGFloat, height: CGFloat, insets: CGFloat = 0, container: CGFloat) {
+        public init(offset: CGFloat, height: CGFloat, container: CGFloat) {
             self.offset = offset.rounded()
             self.height = height.rounded()
             self.container = container.rounded()
             // A chat shorter than its window stands at the bottom of it, with a negative offset: it is always
             // at its end, also in the frame where it has grown and the offset has not moved yet.
-            distance = height + insets <= container ? 0 : max(0, height - offset - container).rounded()
+            distance = height <= container ? 0 : max(0, height - offset - container).rounded()
         }
     }
 
@@ -51,8 +51,13 @@ public enum TimelineFollowRule {
 
     /// Whether the view is at the end of the chat, which hides "Scroll to end". A chat shorter than its
     /// window has nothing to scroll, so it is always at its end, also in the frame where the content has
-    /// grown and the offset has not moved yet.
-    public static func isAtEnd(offset: CGFloat, height: CGFloat, insets: CGFloat = 0, container: CGFloat) -> Bool {
-        height + insets <= container || offset + container >= height - threshold
+    /// grown and the offset has not moved yet. The insets that SwiftUI reports do not count: the empty space above a
+    /// short chat is one of them, and it is still the old one in that frame.
+    public static func isAtEnd(offset: CGFloat, height: CGFloat, container: CGFloat) -> Bool {
+        height <= container || offset + container >= height - threshold
+    }
+
+    public static func isAtEnd(_ g: ScrollGeometry) -> Bool {
+        isAtEnd(offset: g.contentOffset.y, height: g.contentSize.height, container: g.containerSize.height)
     }
 }

@@ -1047,9 +1047,7 @@ struct TimelineExtras: ViewModifier {
                 Task { await PlanWorkspaceSave.save(store: store, projectId: pid, path: path, content: content) }
             })
             .onScrollGeometryChange(for: Bool.self) { g in
-                TimelineFollowRule.isAtEnd(offset: g.contentOffset.y, height: g.contentSize.height,
-                                           insets: g.contentInsets.top + g.contentInsets.bottom,
-                                           container: g.containerSize.height)
+                TimelineFollowRule.isAtEnd(g)
             } action: { _, v in
                 atBottom = v
             }

@@ -1,4 +1,4 @@
-import CoreGraphics
+import SwiftUI
 import Testing
 @testable import FondationKit
 
@@ -73,9 +73,41 @@ import Testing
         #expect(!TimelineFollowRule.isAtEnd(offset: 8939, height: 10000, container: 1000))
     }
 
-    @Test func aChatThatFitsOnlyWithoutItsInsetsCanScroll() {
-        // 950 pt of content and 100 pt of insets in a window of 1000 pt: 50 pt to scroll.
-        #expect(TimelineFollowRule.isAtEnd(offset: 0, height: 950, insets: 100, container: 1000))
-        #expect(!TimelineFollowRule.isAtEnd(offset: -200, height: 950, insets: 100, container: 1000))
+    #if os(macOS)
+    private struct Chat: View {
+        final class Rows: ObservableObject { @Published var count = 1 }
+        @ObservedObject var rows: Rows
+        let seen: (Bool, TimelineFollowRule.Geometry) -> Void
+
+        var body: some View {
+            ScrollView {
+                LazyVStack { ForEach(0..<rows.count, id: \.self) { _ in Color.clear.frame(height: 100) } }
+            }
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .alignment)
+            .defaultScrollAnchor(.top, for: .sizeChanges)
+            .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, g in
+                seen(TimelineFollowRule.isAtEnd(g), .init(offset: g.contentOffset.y, height: g.contentSize.height, container: g.containerSize.height))
+            }
+        }
     }
+
+    /// With the figures of a real scroll view, which counts the empty space above a short chat as an inset.
+    @MainActor @Test func aRealShortChatNeverLeavesItsEndWhileItGrows() async throws {
+        let rows = Chat.Rows()
+        var seen: [(atEnd: Bool, geometry: TimelineFollowRule.Geometry)] = []
+        let window = NSWindow(contentRect: NSRect(x: -5000, y: -5000, width: 400, height: 600), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Chat(rows: rows) { seen.append(($0, $1)) })
+        window.orderBack(nil)
+        defer { window.close() }
+        for count in 1...5 {
+            rows.count = count
+            for _ in 0..<100 where (seen.last?.geometry.height ?? 0) < CGFloat(count) * 100 { try await Task.sleep(for: .milliseconds(16)) }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(seen.contains { $0.geometry.offset < 0 } && (seen.last?.geometry.height ?? 0) >= 500, "the chat never grew: \(seen)")
+        #expect(seen.allSatisfy { $0.atEnd && $0.geometry.distance == 0 }, "\(seen)")
+    }
+    #endif
 }

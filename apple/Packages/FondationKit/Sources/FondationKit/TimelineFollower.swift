@@ -109,8 +109,7 @@ private struct TimelineFollowsEnd: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollGeometryChange(for: TimelineFollowRule.Geometry.self) {
-                .init(offset: $0.contentOffset.y, height: $0.contentSize.height,
-                      insets: $0.contentInsets.top + $0.contentInsets.bottom, container: $0.containerSize.height)
+                .init(offset: $0.contentOffset.y, height: $0.contentSize.height, container: $0.containerSize.height)
             } action: { old, new in
                 let followed = follower.following
                 let step = follower.changed(from: old, to: new)

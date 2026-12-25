@@ -482,7 +482,7 @@ public final class DeviceConnectorService {
     public var lastError: String?
 
     public let deviceID: String
-    public let providers = DeviceConnectorProviders()
+    public let providers: DeviceConnectorProviders
 
     public private(set) var baseURL: URL?
     private var loop: Task<Void, Never>?
@@ -491,11 +491,16 @@ public final class DeviceConnectorService {
     private var lastVaultRefresh = Date.distantPast
     private var approvalWaiters: [String: CheckedContinuation<ApprovalDecision, Never>] = [:]
     private let pollSession: URLSession
+    private let defaults: UserDefaults
+    /// Nil: the session of `DaemonClient`.
+    private let session: URLSession?
     private static let settingsKey = "fondation.deviceConnectors.settings.v1"
     private static let deviceKey = "fondation.deviceConnectors.deviceID"
 
-    init() {
-        let d = UserDefaults.standard
+    init(providers: DeviceConnectorProviders = DeviceConnectorProviders(), defaults d: UserDefaults = .standard, session: URLSession? = nil) {
+        self.providers = providers
+        defaults = d
+        self.session = session
         if let id = d.string(forKey: Self.deviceKey) {
             deviceID = id
         } else {
@@ -533,7 +538,7 @@ public final class DeviceConnectorService {
 
     private func persist() {
         let raw = Dictionary(uniqueKeysWithValues: settings.map { ($0.key.rawValue, $0.value) })
-        if let data = try? JSONEncoder().encode(raw) { UserDefaults.standard.set(data, forKey: Self.settingsKey) }
+        if let data = try? JSONEncoder().encode(raw) { defaults.set(data, forKey: Self.settingsKey) }
     }
 
     public func authorizationChanged() {
@@ -666,17 +671,21 @@ public final class DeviceConnectorService {
         }
     }
 
-    private func register() async -> Bool {
-        let connectors: [[String: Any]] = DeviceConnectorKind.allCases.filter { $0 != .passwords }.map { k in
-            let st = status(for: k)
+    /// What the daemon is told of each connector. One that is off is told as "off", and the system is
+    /// not asked about it: its permission is read when the person opens its page or turns it on.
+    func registration() -> [[String: Any]] {
+        DeviceConnectorKind.allCases.filter { $0 != .passwords }.map { k in
             let s = settings(for: k)
             // Apple Mail is served by the daemon's own `fondation-mail` server, never routed to a device.
-            let mail = k == .email
-            var c: [String: Any] = ["kind": k.rawValue, "enabled": mail ? false : s.enabled, "status": mail ? "off" : st.wire, "precise": k == .location && s.precise]
+            let on = s.enabled && k != .email
+            var c: [String: Any] = ["kind": k.rawValue, "enabled": on, "status": on ? status(for: k).wire : "off", "precise": k == .location && s.precise]
             if let scope = providers.scopeSummary(k, settings: s) { c["scope"] = scope }
             return c
         }
-        let body: [String: Any] = ["name": Self.deviceName, "platform": Self.platform, "connectors": connectors]
+    }
+
+    private func register() async -> Bool {
+        let body: [String: Any] = ["name": Self.deviceName, "platform": Self.platform, "connectors": registration()]
         let (code, data) = await send("PUT", "api/device-connectors/devices/\(deviceID)", body: body)
         guard code == 200 else { linked = false; return false }
         linked = true
@@ -898,7 +907,7 @@ public final class DeviceConnectorService {
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         }
         do {
-            let (data, resp) = try await DaemonClient.shared.data(for: req)
+            let (data, resp) = try await DaemonClient.shared.data(for: req, via: session)
             return ((resp as? HTTPURLResponse)?.statusCode ?? 0, data)
         } catch {
             return (0, DaemonClient.errorBody(error))

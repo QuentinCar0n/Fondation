@@ -188,11 +188,12 @@ public struct ThreadStatusLine: Equatable, Sendable {
             && item.kind.answer == nil && item.kind.answers == nil && item.kind.answered != true
     }
 
-    /// What the approval is for: the command when there is one, else the request's title.
+    /// What the approval is for: the title of the request when it has one of its own, and the command.
     public static func approvalTarget(_ item: TurnItem) -> String? {
         if let secret = item.secretApprovalShortTitle { return short(secret) }
-        let raw = (item.kind.command?.isEmpty == false ? item.kind.command : item.kind.title) ?? ""
-        return short(raw)
+        // A bot's sentence says it all.
+        if item.kind.requestId?.hasPrefix("botreq_") == true, let sentence = item.kind.command, !sentence.isEmpty { return short(sentence) }
+        return ApprovalSummary.text(title: item.kind.title, command: item.kind.command, path: item.kind.path).map { ApprovalSummary.cut($0, max: 60) }
     }
 
     /// The step the agent is on: the latest work item of the run, in plain words.

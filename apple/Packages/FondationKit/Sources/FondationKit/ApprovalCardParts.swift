@@ -28,14 +28,13 @@ enum ApprovalMetrics {
     #endif
 }
 
-/// The header: a quiet symbol tile (or the bot's face), one line of plain words, the source on
-/// the right, and the provider's own title under it when it says more.
+/// The header: a quiet symbol tile (or the bot's face), what is asked in one sentence, the source on
+/// the right. The headline is never cut.
 struct ApprovalCardHeader: View {
     @Environment(\.colorScheme) private var scheme
     let bot: Bot?
     let systemImage: String
     let headline: String
-    let subtitle: String?
     let source: String?
 
     var body: some View {
@@ -65,14 +64,6 @@ struct ApprovalCardHeader: View {
                         Text(source).textFont(ApprovalMetrics.small).foregroundStyle(FStyle.fgMuted(scheme))
                             .lineLimit(1).truncationMode(.tail)
                     }
-                }
-                if let subtitle {
-                    Text(subtitle)
-                        .textFont(ApprovalMetrics.subtitle)
-                        .foregroundStyle(FStyle.fgMuted(scheme))
-                        .lineLimit(6)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(minHeight: ApprovalMetrics.tile)

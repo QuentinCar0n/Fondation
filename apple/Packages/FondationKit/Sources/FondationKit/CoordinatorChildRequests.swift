@@ -228,7 +228,7 @@ private struct ChildApprovalRow: View {
             ApprovalCard(
                 subject: .command,
                 requestId: entry.item.kind.requestId,
-                message: entry.item.kind.title ?? "Approval",
+                message: entry.item.kind.title ?? "",
                 command: entry.item.kind.command,
                 disabled: responding || entry.item.kind.requestId == nil,
                 allowsNote: false

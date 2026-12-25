@@ -60,7 +60,8 @@ struct SecretRequestSurfacesTests {
             """.utf8))
         }
         #expect(MainChatWords.ask(try #require(update("approval", "secapr_page").decision)) == #""GitHub" for github.com"#)
-        #expect(MainChatWords.ask(try #require(update("approval", "apr_1").decision)) == "Values: username, password")
+        #expect(MainChatWords.ask(try #require(update("approval", "apr_1").decision))
+            == #"OnePass: Fondation would like to use "GitHub" for github.com: Values: username, password"#)
     }
 
     @Test func aYesToALockedManagerAllowsNothing() {

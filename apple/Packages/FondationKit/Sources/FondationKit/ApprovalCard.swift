@@ -2,9 +2,9 @@ import SwiftUI
 import FondationWidgetCore
 
 // [CORE-1] The one approval card, Mac and iOS, thread and bot.
-// Header: a quiet symbol tile (or the bot's face) and one line of plain words ("Run a command",
-// "Edit 3 files", from ApprovalSummary), the source on the right. Body: the target in a monospace
-// inset that expands, and an amber risk line only when the request is destructive or reaches
+// Header: a quiet symbol tile (or the bot's face) and what is asked, in the words of the request
+// (ApprovalSummary), the source on the right. Body: the target in a monospace inset that expands, a
+// long title in another one, and an amber risk line only when the request is destructive or reaches
 // outside the project. Actions (ApprovalActions.swift): one primary "Allow", "Not now", and the
 // rarer verbs in the "..." menu. The surface is solid with one hairline (ApprovalCardParts.swift).
 // Once answered, surfaces draw ApprovalTraceLine instead. Today rows use ApprovalActions compact.
@@ -92,8 +92,8 @@ public struct ApprovalCard: View {
     /// - bot: the bot asking, drawn as its face in place of the symbol tile.
     /// - requestId: the request answered. One of a saved password (`secapr_`, #2) draws `command` as
     ///   plain lines and offers the answers of that request (SecretApprovalCard.swift).
-    /// - message: the request title (thread) or the bot's sentence. A thread card turns it into
-    ///   plain words with ApprovalSummary and keeps it under the headline only when it says more.
+    /// - message: the request title (thread) or the bot's sentence. ApprovalSummary says where a
+    ///   thread card shows it: the headline, or a box when it is long.
     /// - command: the target in monospace (a command, a path), or nil.
     /// - details: small gray lines under it (reason, hook).
     /// - newAppLine: "TextEdit is new for Ops", or nil.
@@ -128,7 +128,7 @@ public struct ApprovalCard: View {
     var summary: ApprovalSummary {
         let s = ApprovalSummary.of(title: message, command: command)
         guard subject == .bot else { return s }
-        return ApprovalSummary(kind: s.kind, headline: message, systemImage: s.systemImage, subtitle: nil, risk: s.risk)
+        return ApprovalSummary(kind: s.kind, headline: message, systemImage: s.systemImage, risk: s.risk)
     }
 
     @ViewBuilder public var body: some View {
@@ -145,9 +145,13 @@ public struct ApprovalCard: View {
         // On a panel at the largest text sizes the command comes first: there may be room for one line.
         let commandLeads = place != nil && typeSize.isAccessibilitySize
         return RequestCardStack {
-            if commandLeads, let command { ApprovalCommandBox(text: command) }
-            ApprovalCardHeader(bot: bot, systemImage: s.systemImage, headline: s.headline, subtitle: s.subtitle, source: source)
-            if !commandLeads, let command { ApprovalCommandBox(text: command) }
+            if commandLeads { boxes(s) }
+            ApprovalCardHeader(bot: bot, systemImage: s.systemImage, headline: s.headline, source: source)
+            if !commandLeads { boxes(s) }
+            if s.givesNoDetail {
+                Text(ApprovalSummary.noDetail).textFont(ApprovalMetrics.subtitle).foregroundStyle(FStyle.fgMuted(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let risk = s.risk {
                 ApprovalRiskLine(risk: risk)
             }
@@ -180,6 +184,12 @@ public struct ApprovalCard: View {
         .modifier(ApprovalCardSurface())
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(ApprovalWords.header): \(s.headline)")
+    }
+
+    /// What runs or changes, then a title too long for the header.
+    @ViewBuilder private func boxes(_ s: ApprovalSummary) -> some View {
+        if let command { ApprovalCommandBox(text: command) }
+        if let request = s.request { ApprovalCommandBox(text: request) }
     }
 
     /// Under the buttons, or with what scrolls on a panel.

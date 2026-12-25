@@ -27,7 +27,7 @@ struct SecretApprovalContent: View {
             let lines = SecretApprovalDetail(detail)
             // The item and where it goes: on a panel, on screen as soon as the card opens.
             VStack(alignment: .leading, spacing: 12) {
-                ApprovalCardHeader(bot: bot, systemImage: SecretApprovalID.isUnlock(requestId) ? "lock" : "key", headline: title, subtitle: nil, source: nil)
+                ApprovalCardHeader(bot: bot, systemImage: SecretApprovalID.isUnlock(requestId) ? "lock" : "key", headline: title, source: nil)
                 if place != nil, !lines.site.isEmpty { SecretApprovalLines(lines: lines.site, reason: nil) }
             }
             // On a panel the title stops growing there, so that the item and the site fit on a small screen.

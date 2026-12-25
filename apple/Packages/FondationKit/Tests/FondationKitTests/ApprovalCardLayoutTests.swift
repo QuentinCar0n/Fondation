@@ -12,8 +12,8 @@ import Testing
 
     @Test func threadCardSpeaksPlainWords() {
         let s = card(.command, message: "Exécuter la commande shell", command: "git push origin main").summary
-        #expect(s.headline == "Run a command")
-        #expect(s.subtitle == nil)
+        #expect(s.headline == "Exécuter la commande shell")
+        #expect(card(.command, message: "Run command", command: "git push origin main").summary.headline == "Run a command")
         #expect(s.risk == nil)
         #expect(card(.command, message: "Run tests", command: "rm -rf build").summary.risk == .destructive)
     }
@@ -21,7 +21,7 @@ import Testing
     @Test func botCardKeepsItsSentence() {
         let s = card(.bot, message: "Ops wants to open TextEdit", command: nil).summary
         #expect(s.headline == "Ops wants to open TextEdit")
-        #expect(s.subtitle == nil)
+        #expect(s.request == nil && !s.givesNoDetail)
     }
 
     @Test func buttonsStackOnlyAtAccessibilitySizes() {

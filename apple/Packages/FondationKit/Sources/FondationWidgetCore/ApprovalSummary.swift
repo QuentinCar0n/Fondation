@@ -1,9 +1,10 @@
 import Foundation
 
-// [CORE-1] What an approval asks, in plain words, for the card header and the notification:
-// "Run a command", "Edit 3 files", "Read a file". Pure, shared by the Mac, iOS and the extensions.
-// The risk line is the only amber on an open card, and only when the request is destructive or
-// reaches outside the project (system folders, credentials).
+// [CORE-1] What an approval asks, for the card, the notification, the Live Activity and Shortcuts.
+// The title of the request is shown in its own words. Only the few titles Fondation writes itself read as
+// plain words ("Edit files" is "Edit 3 files"); no word inside another title is read. Pure, shared by the
+// Mac, iOS and the extensions. The risk line is the only amber on an open card, and only when the request
+// is destructive or reaches outside the project (system folders, credentials).
 
 public struct ApprovalSummary: Equatable, Sendable {
     public enum Kind: String, Equatable, Sendable {
@@ -28,97 +29,106 @@ public struct ApprovalSummary: Equatable, Sendable {
     }
 
     public let kind: Kind
-    /// One line of plain words: "Run a command", "Edit 3 files", or the request's own title.
+    /// The title of the request, in its words, or the plain words of a title Fondation writes.
     public let headline: String
     /// SF Symbol drawn before the headline.
     public let systemImage: String
-    /// The provider's title, when it says more than the headline. Nil otherwise.
-    public let subtitle: String?
+    /// A title too long for the headline, whole: the card shows it in a box.
+    public let request: String?
+    /// The request names nothing to run or change: the card says so.
+    public let givesNoDetail: Bool
     public let risk: Risk?
 
-    public init(kind: Kind, headline: String, systemImage: String, subtitle: String?, risk: Risk?) {
+    public init(kind: Kind, headline: String, systemImage: String, request: String? = nil, givesNoDetail: Bool = false, risk: Risk?) {
         self.kind = kind
         self.headline = headline
         self.systemImage = systemImage
-        self.subtitle = subtitle
+        self.request = request
+        self.givesNoDetail = givesNoDetail
         self.risk = risk
     }
 
+    /// Said on a card with nothing else to show.
+    public static let noDetail = "The request gives no detail."
+    /// The headline when the title is not one.
+    static let action = "Allow an action"
+    /// A longer title goes in a box, with "Show all".
+    static let headlineMax = 120
+
+    /// Titles Fondation writes for the tools it knows, whole and exact.
+    private static let ownTitles: [String: Kind] = [
+        "run command": .command, "run a command": .command,
+        "edit file": .fileEdit, "edit files": .fileEdit, "write file": .fileEdit,
+        "read file": .fileRead, "read files": .fileRead,
+    ]
+    /// Titles that stand for a missing one.
+    private static let emptyTitles: Set<String> = ["allow tool call", "approval"]
+
     /// Summary of a thread approval from its title, its command and its path.
     public static func of(title: String?, command: String?, path: String? = nil) -> ApprovalSummary {
-        let title = clean(title)
-        let command = clean(command)
-        let path = clean(path)
-        let kind = kind(title: title, command: command, path: path)
-        let count = kind == .fileEdit || kind == .fileRead ? fileCount(path ?? command) : 0
-        let headline: String
-        let symbol: String
-        switch kind {
-        case .command:
-            headline = "Run a command"
-            symbol = "terminal"
-        case .fileEdit:
-            headline = count > 1 ? "Edit \(count) files" : "Edit a file"
-            symbol = "square.and.pencil"
-        case .fileRead:
-            headline = count > 1 ? "Read \(count) files" : "Read a file"
-            symbol = "doc.text.magnifyingglass"
-        case .other:
-            headline = title ?? "Allow an action"
-            symbol = "wrench.and.screwdriver"
+        let (title, target) = parts(title: title, command: command, path: path)
+        let risk = Self.risk(command: target ?? title, path: nil)
+        let own = title.flatMap { ownTitles[$0.lowercased()] }
+        if let own, let title, let target {
+            return ApprovalSummary(kind: own, headline: plainWords(own, title: title, target: target), systemImage: symbol(own), risk: risk)
         }
-        let subtitle: String? = {
-            guard let title, kind != .other, title != command, title != path else { return nil }
-            return isGeneric(title, kind: kind) ? nil : title
-        }()
-        return ApprovalSummary(kind: kind, headline: headline, systemImage: symbol, subtitle: subtitle,
-                               risk: risk(command: command, path: path))
+        let fits = title.map { $0.count <= headlineMax && !$0.contains(where: \.isNewline) } ?? false
+        // One word is the name of a tool: it does not say what the tool does.
+        let named = own == nil && title?.contains(where: \.isWhitespace) == true
+        return ApprovalSummary(kind: .other, headline: fits ? title ?? action : action, systemImage: symbol(.other),
+                               request: fits ? nil : title, givesNoDetail: target == nil && !named, risk: risk)
+    }
+
+    /// The whole request in one text, for a place with no headline: what was asked, then what it is about.
+    public static func text(title: String?, command: String?, path: String? = nil) -> String? {
+        let (title, target) = parts(title: title, command: command, path: path)
+        guard let target else { return title }
+        guard let title, ownTitles[title.lowercased()] == nil else { return target }
+        return "\(title): \(target)"
+    }
+
+    /// The start of a text, with "…" when there is more. `lines` false keeps the first line only.
+    public static func cut(_ text: String, max: Int, lines: Bool = false) -> String {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shown = lines ? text : String(text.prefix { !$0.isNewline }).trimmingCharacters(in: .whitespaces)
+        if shown.count > max { return String(shown.prefix(max - 1)) + "…" }
+        return shown.count < text.count ? String(shown.prefix(max - 1)) + "…" : shown
     }
 
     // MARK: - Rules
 
-    static func kind(title: String?, command: String?, path: String?) -> Kind {
-        let t = (title ?? "").lowercased()
-        let reads = ["read", "lire", "lecture", "view file", "open file"].contains { t.contains($0) }
-        let edits = ["file", "fichier", "edit", "write", "patch", "modif", "apply", "create"].contains { t.contains($0) }
-        if path != nil { return reads && !t.contains("write") ? .fileRead : .fileEdit }
-        if command != nil {
-            if reads && t.contains("file") { return .fileRead }
-            if edits && !t.contains("command") && !t.contains("commande") && !t.contains("shell") && looksLikePaths(command!) {
-                return .fileEdit
-            }
-            return .command
-        }
-        if reads { return .fileRead }
-        if edits { return .fileEdit }
-        return .other
+    /// The title when it says something of its own, and what the request is about.
+    private static func parts(title: String?, command: String?, path: String?) -> (title: String?, target: String?) {
+        let target = clean(command) ?? clean(path)
+        let title = clean(title).flatMap { emptyTitles.contains($0.lowercased()) || $0 == target ? nil : $0 }
+        return (title, target)
     }
 
-    /// A short title that only restates the kind ("Exécuter la commande shell", "Edit file").
-    static func isGeneric(_ title: String, kind: Kind) -> Bool {
-        guard title.count <= 32 else { return false }
-        let t = title.lowercased()
-        let words: [String]
+    private static func symbol(_ kind: Kind) -> String {
         switch kind {
-        case .command: words = ["command", "commande", "shell", "bash", "exec", "run", "terminal"]
-        case .fileEdit: words = ["file", "fichier", "edit", "write", "patch", "modif", "apply", "change"]
-        case .fileRead: words = ["read", "lire", "lecture", "file", "fichier"]
-        case .other: return false
+        case .command: "terminal"
+        case .fileEdit: "square.and.pencil"
+        case .fileRead: "doc.text.magnifyingglass"
+        case .other: "wrench.and.screwdriver"
         }
-        return words.contains { t.contains($0) }
     }
 
-    /// Paths listed one per line (or a single path): their number.
-    static func fileCount(_ text: String?) -> Int {
-        guard let text else { return 0 }
-        return text.split(whereSeparator: \.isNewline).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+    private static func plainWords(_ kind: Kind, title: String, target: String) -> String {
+        let count = fileCount(target)
+        switch kind {
+        case .command: return "Run a command"
+        case .fileEdit where title.lowercased().hasPrefix("write"): return "Write a file"
+        case .fileEdit: return count == 0 ? "Edit files" : count == 1 ? "Edit a file" : "Edit \(count) files"
+        case .fileRead: return count == 0 ? "Read files" : count == 1 ? "Read a file" : "Read \(count) files"
+        case .other: return title
+        }
     }
 
-    static func looksLikePaths(_ text: String) -> Bool {
-        text.split(whereSeparator: \.isNewline).allSatisfy { line in
-            let s = line.trimmingCharacters(in: .whitespaces)
-            return !s.contains(" ") && (s.contains("/") || s.contains("."))
-        }
+    /// Paths listed one per line: their number. The reason after an empty line is not one, nor is a folder to open.
+    static func fileCount(_ text: String) -> Int {
+        text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            .prefix { !$0.allSatisfy(\.isWhitespace) }
+            .filter { !$0.hasPrefix("Write access under ") }.count
     }
 
     static let destructivePatterns: [String] = [

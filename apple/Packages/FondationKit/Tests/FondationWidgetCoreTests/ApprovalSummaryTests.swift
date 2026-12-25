@@ -3,40 +3,52 @@ import Testing
 
 /// [CORE-1] The card header in plain words, and the only amber of an open card.
 @Suite struct ApprovalSummaryTests {
-    @Test func commandReadsAsRunACommand() {
-        let s = ApprovalSummary.of(title: "Exécuter la commande shell", command: "git push origin main")
-        #expect(s.kind == .command)
-        #expect(s.headline == "Run a command")
-        #expect(s.systemImage == "terminal")
-        // A short title that only restates the kind is not repeated under the headline.
-        #expect(s.subtitle == nil)
-        #expect(s.risk == nil)
+    @Test func aTitleFondationWritesReadsAsPlainWords() {
+        let s = ApprovalSummary.of(title: "Run command", command: "git push origin main")
+        #expect(s.kind == .command && s.headline == "Run a command" && s.systemImage == "terminal")
+        #expect(s.request == nil && !s.givesNoDetail && s.risk == nil)
+        #expect(ApprovalSummary.of(title: "Edit file", command: "src/main.rs").headline == "Edit a file")
+        #expect(ApprovalSummary.of(title: "Write file", command: "/a b/notes.md").headline == "Write a file")
+        #expect(ApprovalSummary.of(title: "Read file", command: nil, path: "README.md").headline == "Read a file")
     }
 
-    @Test func informativeTitleStaysAsSubtitle() {
-        let s = ApprovalSummary.of(title: "Run the unit tests to check the parser fix", command: "python3 -m unittest")
-        #expect(s.headline == "Run a command")
-        #expect(s.subtitle == "Run the unit tests to check the parser fix")
-        #expect(ApprovalSummary.of(title: "ls", command: "ls").subtitle == nil)
-    }
-
+    /// Paths first, then the reason after an empty line.
     @Test func filesAreCounted() {
-        let one = ApprovalSummary.of(title: "Apply patch", command: nil, path: "src/main.rs")
-        #expect(one.kind == .fileEdit && one.headline == "Edit a file")
-        let three = ApprovalSummary.of(title: "Edit files", command: nil, path: "a.swift\nb.swift\n\nc.swift")
-        #expect(three.headline == "Edit 3 files")
-        #expect(three.subtitle == nil)
-        let read = ApprovalSummary.of(title: "Read file", command: nil, path: "README.md")
-        #expect(read.kind == .fileRead && read.headline == "Read a file")
-        // A file change whose target arrives in `command` (paths only) is still an edit.
-        let edit = ApprovalSummary.of(title: "File change", command: "a.txt\nb.txt")
-        #expect(edit.kind == .fileEdit && edit.headline == "Edit 2 files")
+        #expect(ApprovalSummary.of(title: "Edit files", command: "a.swift\nb.swift\nc.swift").headline == "Edit 3 files")
+        #expect(ApprovalSummary.of(title: "Edit files", command: "a b.swift\nc.swift\n\nThe tests need them").headline == "Edit 2 files")
+        #expect(ApprovalSummary.of(title: "Edit file", command: "Write access under /w").headline == "Edit files")
     }
 
-    @Test func otherKeepsTheTitle() {
-        let s = ApprovalSummary.of(title: "Use the browser", command: nil)
-        #expect(s.kind == .other && s.headline == "Use the browser" && s.subtitle == nil)
-        #expect(ApprovalSummary.of(title: "  ", command: nil).headline == "Allow an action")
+    @Test func aLongTitleGoesWholeInItsBox() {
+        let long = "Write the notes of the week in " + String(repeating: "a/long/folder/", count: 40)
+        let s = ApprovalSummary.of(title: long, command: nil)
+        #expect(s.headline == "Allow an action" && s.request == long.trimmingCharacters(in: .whitespaces) && !s.givesNoDetail)
+        #expect(ApprovalSummary.of(title: "One line\nand another", command: "ls").request == "One line\nand another")
+        #expect(ApprovalSummary.of(title: String(repeating: "word ", count: 24), command: nil).request == nil)
+    }
+
+    @Test(arguments: [nil, "  ", "Allow tool call", "Approval", "Edit files", "Run command", "bash"] as [String?])
+    func aRequestWithNoDetailSaysSo(title: String?) {
+        let s = ApprovalSummary.of(title: title, command: nil)
+        #expect(s.givesNoDetail)
+        #expect(!ApprovalSummary.of(title: title, command: "ls").givesNoDetail)
+        #expect(["Allow an action", title].contains(s.headline))
+    }
+
+    @Test func oneTextHoldsTheTitleAndTheCommand() {
+        #expect(ApprovalSummary.text(title: "Run command", command: "ls") == "ls")
+        #expect(ApprovalSummary.text(title: "ls", command: "ls") == "ls")
+        #expect(ApprovalSummary.text(title: "Use mcp__notes__add", command: #"{"a":1}"#) == #"Use mcp__notes__add: {"a":1}"#)
+        #expect(ApprovalSummary.text(title: "Use mcp__notes__list", command: nil) == "Use mcp__notes__list")
+        #expect(ApprovalSummary.text(title: " ", command: nil) == nil)
+    }
+
+    @Test func aCutTextEndsWithItsSign() {
+        #expect(ApprovalSummary.cut("make test", max: 20) == "make test")
+        #expect(ApprovalSummary.cut("make test\nmake all", max: 20) == "make test…")
+        #expect(ApprovalSummary.cut("make test\nmake all", max: 20, lines: true) == "make test\nmake all")
+        #expect(ApprovalSummary.cut(String(repeating: "x", count: 21), max: 20) == String(repeating: "x", count: 19) + "…")
+        #expect(ApprovalSummary.cut(String(repeating: "x", count: 20) + "\ny", max: 20).count == 20)
     }
 
     @Test func destructiveCommands() {

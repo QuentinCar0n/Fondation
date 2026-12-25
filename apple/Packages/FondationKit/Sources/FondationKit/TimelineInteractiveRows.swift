@@ -82,14 +82,10 @@ public struct TimelineApprovalRow: View {
     }
 
     /// Libellés (`Of`) selon le genre de demande.
-    var kindLabel: (label: String, detailLabel: String, icon: String) {
-        if SecretApprovalID.isUnlock(item.kind.requestId) { return ("Password manager locked", "Details", "lock") }
-        if item.isSecretApproval { return ("Saved password approval", "Details", "key") }
-        if item.kind.command != nil { return ("Command approval", "Command", "terminal") }
-        let t = (item.kind.title ?? "").lowercased()
-        if t.contains("read") || t.contains("lire") { return ("File read approval", "File to read", "eye") }
-        if t.contains("file") || t.contains("fichier") || item.kind.path != nil { return ("File change approval", "File change", "square.and.pencil") }
-        return ("App permission approval", "Permission request", "wrench")
+    /// What VoiceOver calls the card.
+    var cardLabel: String {
+        if SecretApprovalID.isUnlock(item.kind.requestId) { return "Password manager locked" }
+        return item.isSecretApproval ? "Saved password approval" : ApprovalWords.header
     }
 
     var pending: Bool { item.kind.decision == nil && item.kind.requestId != nil }
@@ -114,15 +110,14 @@ public struct TimelineApprovalRow: View {
 
     /// [CORE-1] The shared card, at most 480 pt wide in the thread.
     private func openCard(bot: Bool) -> some View {
-        let k = kindLabel
         let command = item.kind.command ?? item.kind.path
-        let message = bot ? botAction : (item.kind.title.flatMap { $0.isEmpty ? nil : $0 } ?? k.label)
+        let message = bot ? botAction : (item.kind.title ?? "")
         return ApprovalCard(
             subject: bot ? .bot : .command,
             source: item.kind.subagentName,
             requestId: item.kind.requestId,
             message: message,
-            command: item.isSecretApproval ? command : bot || command == message ? nil : command,
+            command: bot && !item.isSecretApproval ? nil : command,
             details: [item.kind.reason, item.kind.hookDigest.map { "hook \($0.prefix(8))" }].compactMap { $0 },
             previewPath: item.kind.previewPath,
             previewTarget: item.kind.previewTarget,
@@ -136,7 +131,7 @@ public struct TimelineApprovalRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, fills ? 0 : 26)
         .padding(.vertical, fills ? 0 : 4)
-        .accessibilityLabel(bot ? ApprovalWords.header : k.label)
+        .accessibilityLabel(bot ? ApprovalWords.header : cardLabel)
         .e2eMarker("fd.approval.card", value: item.kind.requestId ?? "")
         // An answer that did not land gives the buttons back after a while.
         .task(id: responding) {
@@ -153,7 +148,9 @@ public struct TimelineApprovalRow: View {
             .padding(.leading, 26)
     }
 
-    private var detail: String { item.kind.command ?? item.kind.title ?? kindLabel.label }
+    private var detail: String {
+        (isBot ? item.kind.command ?? item.kind.title : ApprovalSummary.text(title: item.kind.title, command: item.kind.command, path: item.kind.path)) ?? cardLabel
+    }
 
     private var pendingRow: some View { openCard(bot: false) }
 

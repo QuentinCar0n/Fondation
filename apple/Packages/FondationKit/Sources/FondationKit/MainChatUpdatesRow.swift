@@ -93,6 +93,7 @@ extension MainChatWords {
     /// The question, and what it is about when that is a command.
     static func ask(_ decision: ChatDecisionDTO) -> String? {
         let text = SecretApprovalID.matches(decision.requestId) ? SecretApprovalWords.short(decision.question)
+            : decision.kind == "approval" ? ApprovalSummary.text(title: decision.question, command: decision.command) ?? decision.question
             : decision.command ?? decision.question
         return text.isEmpty ? nil : text
     }

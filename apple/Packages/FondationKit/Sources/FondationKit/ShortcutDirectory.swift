@@ -223,8 +223,10 @@ public struct ShortcutRequest: Equatable, Sendable, Identifiable {
                                        target: ThreadStatusLine.approvalTarget(item), risk: nil)
             }
             let s = ApprovalSummary.of(title: item.kind.title, command: item.kind.command, path: item.kind.path)
+            let about = [item.kind.command ?? item.kind.path, s.request, s.givesNoDetail ? ApprovalSummary.noDetail : nil]
+                .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
             return ShortcutRequest(threadId: threadId, requestId: rid, chatTitle: chatTitle, headline: s.headline,
-                                   target: ThreadStatusLine.approvalTarget(item) ?? s.subtitle, risk: s.risk?.label)
+                                   target: about.isEmpty ? nil : ApprovalSummary.cut(about, max: 600, lines: true), risk: s.risk?.label)
         }
     }
 

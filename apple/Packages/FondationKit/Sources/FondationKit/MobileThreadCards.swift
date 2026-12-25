@@ -138,7 +138,7 @@ struct MobileApprovalCard: View {
     private var detail: String? { item.kind.command ?? item.kind.body }
 
     private var trace: some View {
-        ApprovalTraceWithRetry(item: item, action: item.secretApprovalShortTitle ?? detail.map { MobileApprovalCard.firstLine($0) } ?? title,
+        ApprovalTraceWithRetry(item: item, action: item.secretApprovalShortTitle ?? MobileApprovalCard.firstLine(ApprovalSummary.text(title: item.kind.title, command: detail) ?? title),
                                detail: [title, detail ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"), fontSize: 13)
     }
 

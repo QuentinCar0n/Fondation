@@ -1,0 +1,85 @@
+id: WG1
+title: A widget of an agent shows its commands once on a card (Mac and iPhone)
+persona: P3
+lane: [nightly]
+devices: [mac, ios]
+# Issue #2. The agent (fixtures/widget-agent.mjs) saves a widget in Supervised: "Not now" saves nothing and tells it why,
+# "Allow" saves it, a refresh and a button ask nothing more, another command asks again. A widget saved before
+# goes on as it was. Each command adds a line to widget-runs.txt.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - sh: "install -m 755 scripts/e2e-user/fixtures/widget-agent.mjs '${root}/widget-agent.mjs' && mkdir -p '${root}/widget-${uid}' && touch '${root}/widget-${uid}/widget-runs.txt'"
+  - daemon: { post: "/api/providers", body: { instance_id: "bench-widgets", label: "Bench widgets", driver_kind: "acp", binary_path: "${root}/widget-agent.mjs", args: [], default_model: null, enabled: true } }
+  - daemon: { create_thread: { title: "WG1 widget", provider: "bench-widgets", mode: "supervised" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  # Not now: nothing ran, nothing is saved, the agent reads why.
+  - daemon: { send: "/widget ${root}/widget-${uid}" }
+  - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - sleep: 1000
+  - mac: { screenshot: "WG1-card-light" }
+  - ios: { screenshot: "WG1-card-light" }
+  # The whole text: the long command to its last word, each folder, the button.
+  - mac: { press: "Show all" }
+  - ios: { tap: "Show all" }
+  - sleep: 800
+  - mac: { screenshot: "WG1-card-whole-light" }
+  - ios: { screenshot: "WG1-card-whole-light" }
+  - mac: { dump: "WG1-card-whole" }
+  - ios: { dump: "WG1-card-whole" }
+  - both: { visible: "fd.approval.approve" }
+  - script: ["test", "!", "-s", "${root}/widget-${uid}/widget-runs.txt"]
+  - ios: { tap: "fd.approval.decline" }
+  - daemon: { settle: true }
+  - check: { daemon: "count(items where kind=='assistant_message' && text.includes('Not now')) == 1", blocking: true }
+  - script: ["test", "!", "-s", "${root}/widget-${uid}/widget-runs.txt"]
+  - ios: { screenshot: "WG1-not-now-light" }
+  # The same again, at the largest text, with Allow.
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", E2E_TEXT_SIZE: "20" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - daemon: { send: "/widget ${root}/widget-${uid} again" }
+  - both: { visible: "fd.approval.card", timeout_ms: 20000 }
+  - sleep: 1000
+  - mac: { screenshot: "WG1-card-light-largest" }
+  - ios: { screenshot: "WG1-card-light-largest" }
+  - mac: { press: "fd.approval.approve" }
+  - daemon: { settle: true }
+  - check: { daemon: "count(items where kind=='assistant_message' && text.includes('Saved wgt_')) == 1", blocking: true }
+  - script: ["bash", "-c", "[ \"$(cat \"$0\")\" = source ]", "${root}/widget-${uid}/widget-runs.txt"]
+  - simulator: { content_size: "large" }
+  # A refresh, a press of the button and another name: no card.
+  - sh: "node -e 'const w=JSON.parse(require(\"fs\").readFileSync(process.argv[1])).widgets.filter((x)=>x.name===\"Unread\");process.stdout.write(w.at(-1).id)' '${root}/data/widgets.json'"
+  - let: { widget: "vars.sh" }
+  - daemon: { post: "/api/widgets/${widget}/refresh" }
+  - daemon: { post: "/api/widgets/${widget}/actions/clear" }
+  - script: ["bash", "-c", "[ \"$(tr '\\n' ' ' < \"$0\")\" = 'source source button ' ]", "${root}/widget-${uid}/widget-runs.txt"]
+  - daemon: { send: "/widget ${root}/widget-${uid} ${widget}" }
+  - daemon: { settle: true }
+  - check: { daemon: "count(items where kind=='approval_request') == 2 && count(items where kind=='assistant_message' && text.includes('Saved wgt_')) == 2", blocking: true }
+  # Another command asks again, for that command only.
+  - daemon: { send: "/widget ${root}/widget-${uid} ${widget} changed" }
+  - both: { visible: "fd.approval.card", timeout_ms: 20000 }
+  - check: { daemon: "count(items where kind=='approval_request' && decision == null && command.includes('echo changed') && !command.includes('last words')) == 1", blocking: true }
+  - sleep: 1000
+  - mac: { screenshot: "WG1-changed-light" }
+  - ios: { screenshot: "WG1-changed-light" }
+  - ios: { tap: "fd.approval.approve" }
+  - daemon: { settle: true }
+  # A widget saved before goes on as it was.
+  - daemon: { service: "stop" }
+  - sh: "'${root}/widget-agent.mjs' old '${root}/data/widgets.json' '${root}/widget-${uid}' && : > '${root}/widget-${uid}/widget-runs.txt'"
+  - daemon: { service: "start" }
+  - daemon: { post: "/api/widgets/wgt_old/refresh" }
+  - daemon: { post: "/api/widgets/wgt_old/actions/clear" }
+  - script: ["bash", "-c", "[ \"$(tail -1 \"$0\")\" = button ] && grep -q source \"$0\"", "${root}/widget-${uid}/widget-runs.txt"]
+  - check: { daemon: "count(items where kind=='approval_request') == 3", blocking: true }
+teardown:
+  - daemon: { service: "start" }
+  - daemon: { delete: "/api/providers/bench-widgets", optional: true }
+  - daemon: { settings: { theme: "dark" } }
+  - simulator: { appearance: "dark", content_size: "large" }

@@ -47,7 +47,8 @@ for line in sys.stdin:
         continue
     meth, i = m["method"], m["id"]
     if meth == "thread/start":
-        send({"jsonrpc": "2.0", "id": i, "result": {"thread": {"id": "c9"}}})
+        send({"jsonrpc": "2.0", "id": i, "result": {"thread": {"id": "c9"},
+            "sandbox": {"type": os.environ.get("FAKE_SANDBOX", "readOnly")}}})
     elif meth == "turn/start":
         send({"jsonrpc": "2.0", "id": i, "result": {}})
         send({"jsonrpc": "2.0", "method": "turn/completed", "params": {}})
@@ -264,4 +265,36 @@ async fn codex_thread_start_carries_the_browser_mcp_only_when_on() {
         .expect("thread/start");
     assert!(!start.contains("fondation-browser"), "{start}");
     assert!(start.contains("Agent browser access is off"), "{start}");
+}
+
+/// The first line sent for `method`.
+fn sent(lines: &[String], method: &str) -> serde_json::Value {
+    let l = lines.iter().find(|l| l.contains(&format!("\"{method}\"")));
+    serde_json::from_str(l.expect(method).trim_start_matches("IN ")).unwrap()
+}
+
+/// In a folder Codex does not know, it starts read-only: a command the person allowed ran and
+/// could write nothing (#11). Any other sandbox is the person's own choice and stays.
+#[tokio::test]
+async fn an_allowed_codex_command_may_write_in_the_project() {
+    let dir = TempDir::new();
+    let codex = CodexAppServerAdapter::new("codex-test", Some(fake_agent(&dir.0)));
+    for (sandbox, sent_policy) in [
+        ("readOnly", Some("workspaceWrite")),
+        ("workspaceWrite", None),
+        ("dangerFullAccess", None),
+    ] {
+        let mut req = request(&dir.0, browser_off());
+        req.runtime_mode = RuntimeMode::Supervised;
+        req.env = vec![("FAKE_SANDBOX".into(), sandbox.into())];
+        run(&codex, req).await;
+        let turn = sent(&take_log(&dir.0), "turn/start");
+        assert_eq!(
+            turn["params"]
+                .get("sandboxPolicy")
+                .map(|p| p["type"].as_str().unwrap()),
+            sent_policy,
+            "{turn}"
+        );
+    }
 }

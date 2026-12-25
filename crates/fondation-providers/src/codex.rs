@@ -312,6 +312,9 @@ impl CodexAppServerAdapter {
                 if let Some(tier) = codex_service_tier(req.model_options.as_ref()) {
                     turn["params"]["serviceTier"] = json!(tier);
                 }
+                if let Some(sandbox) = codex_turn_sandbox(req.runtime_mode, &v) {
+                    turn["params"]["sandboxPolicy"] = sandbox;
+                }
                 // A dead agent fails the turn: the read below ends and `finished` stays false.
                 claude_permissions::write_line(&stdin, &format!("{turn}\n")).await;
                 sent_turn = true;

@@ -439,6 +439,20 @@ pub fn codex_thread_open(req: &TurnRequest, model: &str, resume: bool) -> Value 
     json!({ "jsonrpc": "2.0", "id": 2, "method": method, "params": params })
 }
 
+/// `turn/start.sandboxPolicy` of a Codex turn, from the answer to [`codex_thread_open`].
+///
+/// In a folder Codex does not know it starts read-only, and a command runs in that sandbox also
+/// when the person allowed it: it ended with exit code 0 and had written nothing. In Supervised
+/// every command and edit asks first, so an allowed one may write in the project (not outside it,
+/// and with no network). Any other sandbox comes from the person's Codex settings and stays.
+pub fn codex_turn_sandbox(mode: RuntimeMode, opened: &Value) -> Option<Value> {
+    let read_only = opened
+        .pointer("/result/sandbox/type")
+        .and_then(Value::as_str)
+        == Some("readOnly");
+    (mode == RuntimeMode::Supervised && read_only).then(|| json!({ "type": "workspaceWrite" }))
+}
+
 /// Why a Codex turn failed, read from one app-server message (see [`codex_turn_failure`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodexFailure {

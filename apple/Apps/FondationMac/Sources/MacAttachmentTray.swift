@@ -101,9 +101,9 @@ struct MacAttachmentChipRow: View {
     }
 
     static var transition: AnyTransition {
-        FMotion.reduced ? .opacity : .asymmetric(
+        ComposerFilesMotion.file(FMotion.reduced, .asymmetric(
             insertion: .scale(scale: 0.3, anchor: .bottom).combined(with: .opacity).combined(with: .offset(y: 16)),
-            removal: .scale(scale: 0.5).combined(with: .opacity))
+            removal: .scale(scale: 0.5).combined(with: .opacity)))
     }
 
     var body: some View {
@@ -119,7 +119,7 @@ struct MacAttachmentChipRow: View {
                 }
                 .scrollClipDisabled()
                 .defaultScrollAnchor(.trailing, for: .sizeChanges)
-                .transition(.opacity)
+                .transition(ComposerFilesMotion.file(FMotion.reduced, .opacity))
             }
             if let notice = uploads.notice, notice.draft == draft {
                 HStack(alignment: .top, spacing: 6) {
@@ -136,7 +136,7 @@ struct MacAttachmentChipRow: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(FMotion.pick(FMotion.reduced, .spring(response: 0.4, dampingFraction: 0.74)), value: chips.map(\.id))
+        .animation(ComposerFilesMotion.places(FMotion.reduced, .spring(response: 0.4, dampingFraction: 0.74)), value: chips.map(\.id))
         .animation(FMotion.pick(FMotion.reduced, .spring(response: 0.35, dampingFraction: 0.8)), value: uploads.notice)
         .onChange(of: attachments.count, initial: true) { _, n in uploads.draftCount = n }
     }
@@ -184,7 +184,7 @@ struct MacAttachmentChipRow: View {
     }
 
     private func remove(_ chip: Chip) {
-        withAnimation(FMotion.spring) {
+        withAnimation(ComposerFilesMotion.places(FMotion.reduced, FMotion.spring)) {
             if let e = chip.upload {
                 uploads.queue.remove(e.id)
             } else if let a = chip.asset {
@@ -222,7 +222,7 @@ struct ComposerField {
     /// Replaces what it holds. When files come or go its height moves, it does not jump.
     func fill(_ newText: String, _ files: [AssetRef] = []) {
         cx.cancelHeld()
-        withAnimation(attachments.isEmpty && files.isEmpty ? nil : FMotion.spring) {
+        withAnimation(attachments.isEmpty && files.isEmpty ? nil : ComposerFilesMotion.places(FMotion.reduced, FMotion.spring)) {
             text = newText
             attachments = [AssetRef]().addingFiles(files)
         }
@@ -356,7 +356,7 @@ struct MacAttachmentChip: View {
                 Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
                     .foregroundStyle(.white, Color.green).font(.system(size: size * 0.85))
             }
-            .transition(.scale(scale: 0.6).combined(with: .opacity))
+            .transition(FMotion.reduced ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
         case .ready:
             EmptyView()
         }

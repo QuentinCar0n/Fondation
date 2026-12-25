@@ -2916,7 +2916,7 @@ struct FondationMacRootView: View {
                                 .clipShape(Circle())
                                 .overlay(Circle().strokeBorder(canSend ? Color.white.opacity(0.18) : Color.clear, lineWidth: 1))
                                 .shadow(color: canSend ? FStyle.sendFill(scheme).opacity(0.35) : .clear, radius: 6, y: 2)
-                                .animation(.easeOut(duration: 0.15), value: canSend)
+                                .animation(ComposerFilesMotion.places(reduceMotion, .easeOut(duration: 0.15)), value: canSend) // its place too
                         }
                         .buttonStyle(.plain)
                         .keyboardShortcut(.return, modifiers: .command)

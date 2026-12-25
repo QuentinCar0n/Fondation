@@ -78,6 +78,34 @@ impl AcpPermissionRegistry {
     }
 }
 
+/// Most characters of a tool's arguments on the card.
+const INPUT_MAX: usize = 4000;
+
+fn cut(s: &str) -> String {
+    match s.char_indices().nth(INPUT_MAX) {
+        Some((end, _)) => format!("{}…", &s[..end]),
+        None => s.to_string(),
+    }
+}
+
+/// The files a call names in its `locations` and its diffs, one per line.
+fn files(call: &Value) -> Option<String> {
+    let mut paths: Vec<&str> = Vec::new();
+    for key in ["locations", "content"] {
+        let list = call.get(key).and_then(Value::as_array);
+        for path in list
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.get("path").and_then(Value::as_str))
+        {
+            if !path.trim().is_empty() && !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    (!paths.is_empty()).then(|| paths.join("\n"))
+}
+
 /// The approval card of a permission request.
 pub fn card_kind(card_request_id: &str, params: &Value) -> TurnItemKind {
     let call = params.get("toolCall").cloned().unwrap_or(json!({}));
@@ -88,8 +116,10 @@ pub fn card_kind(card_request_id: &str, params: &Value) -> TurnItemKind {
         .filter(|t| !t.is_empty())
         .unwrap_or("Allow tool call")
         .to_string();
-    let raw = call.get("rawInput");
-    let command = raw
+    let raw = call
+        .get("rawInput")
+        .filter(|r| !r.is_null() && **r != json!({}));
+    let run = raw
         .and_then(|r| r.get("command"))
         .and_then(|c| match c {
             Value::String(s) => Some(s.clone()),
@@ -101,10 +131,15 @@ pub fn card_kind(card_request_id: &str, params: &Value) -> TurnItemKind {
             ),
             _ => None,
         })
-        .or_else(|| {
-            raw.filter(|r| !r.is_null() && **r != json!({}))
-                .map(|r| r.to_string().chars().take(4000).collect())
-        });
+        .filter(|c| !c.trim().is_empty());
+    // A title that repeats the command says one thing: this is a command.
+    let title = match &run {
+        Some(c) if c.trim() == title => "Run command".to_string(),
+        _ => title,
+    };
+    let command = run
+        .or_else(|| raw.map(|r| cut(&r.to_string())))
+        .or_else(|| files(&call));
     TurnItemKind::ApprovalRequest {
         request_id: card_request_id.to_string(),
         title,
@@ -214,6 +249,55 @@ mod tests {
         };
         assert_eq!(title, "Run ls");
         assert_eq!(command.as_deref(), Some("ls -la"));
+    }
+
+    fn shown(call: Value) -> (String, Option<String>) {
+        match card_kind("apr_1", &json!({ "toolCall": call })) {
+            TurnItemKind::ApprovalRequest { title, command, .. } => (title, command),
+            _ => panic!("not an approval card"),
+        }
+    }
+
+    #[test]
+    fn a_title_that_is_the_command_reads_as_a_command() {
+        let (title, command) =
+            shown(json!({ "title": "ls -la", "rawInput": { "command": "ls -la" } }));
+        assert_eq!(title, "Run command");
+        assert_eq!(command.as_deref(), Some("ls -la"));
+    }
+
+    #[test]
+    fn a_call_without_input_shows_its_files_once_each() {
+        for raw in [json!(null), json!({})] {
+            let (title, command) = shown(json!({
+                "title": "Write notes", "rawInput": raw,
+                "locations": [{ "path": "/w/a.md", "line": 3 }, { "path": "/w/b.md" }],
+                "content": [
+                    { "type": "diff", "path": "/w/a.md", "oldText": "", "newText": "x" },
+                    { "type": "diff", "path": "/w/c.md", "oldText": null, "newText": "x" },
+                    { "type": "content", "content": { "type": "text", "text": "x" } }
+                ]
+            }));
+            assert_eq!(title, "Write notes");
+            assert_eq!(command.as_deref(), Some("/w/a.md\n/w/b.md\n/w/c.md"));
+        }
+        assert_eq!(shown(json!({ "title": "bash" })).1, None);
+    }
+
+    #[test]
+    fn an_empty_command_leaves_the_other_arguments() {
+        let (_, command) =
+            shown(json!({ "title": "Run", "rawInput": { "command": "", "script": "a" } }));
+        assert_eq!(command.as_deref(), Some(r#"{"command":"","script":"a"}"#));
+    }
+
+    #[test]
+    fn long_arguments_end_with_a_sign() {
+        let (_, command) =
+            shown(json!({ "title": "Add", "rawInput": { "text": "é".repeat(5000) } }));
+        let command = command.unwrap();
+        assert_eq!(command.chars().count(), INPUT_MAX + 1);
+        assert!(command.ends_with('…'));
     }
 
     #[test]

@@ -38,15 +38,23 @@ import Testing
         }
     }
 
-    /// The place of the message, looked at every 2 ms for `seconds` after each step.
-    private func looks(first: String = "local_1", reduced: Bool = false, _ steps: [(seconds: Double, change: (Stage) -> Void)]) async throws -> [[CGFloat]] {
+    /// The place of the message, looked at every 2 ms for `seconds` after each step. `smooth`: no look finds it further than the
+    /// movement can go in the time since the look before. On a loaded Mac that time can be long.
+    private func looks(first: String = "local_1", reduced: Bool = false, smooth: Bool = false, _ steps: [(seconds: Double, change: (Stage) -> Void)]) async throws -> [[CGFloat]] {
         try await show(first: first, reduced: reduced) { stage, _, top in
             var all: [[CGFloat]] = []
             for step in steps {
+                var last = ContinuousClock.now
                 step.change(stage)
                 var seen = [top()]
                 let end = ContinuousClock.now + .seconds(step.seconds)
-                while .now < end { try await Task.sleep(for: .milliseconds(2)); if top() != seen.last { seen.append(top()) } }
+                while .now < end {
+                    try await Task.sleep(for: .milliseconds(2))
+                    let now = ContinuousClock.now, gap = (now - last) / .milliseconds(1), place = top()
+                    last = now
+                    if smooth { #expect(seen.last! - place < 25 + gap, "from \(seen.last!) to \(place) in \(Int(gap)) ms") }
+                    if place != seen.last { seen.append(place) }
+                }
                 all.append(seen)
             }
             return all
@@ -88,9 +96,8 @@ import Testing
     }
 
     @Test func anAnswerThatGrowsDuringTheRiseMakesNoStep() async throws {
-        let seen = try await looks([(0.1, answers(110)), (0.8, { $0.answer = 170 })])
+        let seen = try await looks(smooth: true, [(0.1, answers(110)), (0.8, { $0.answer = 170 })])
         #expect(isOneRise(seen[0] + seen[1].dropFirst(), from: 570, to: 400), "\(seen)")
-        #expect(zip(seen[1], seen[1].dropFirst()).allSatisfy { $0 - $1 < 40 }, "\(seen[1])")
     }
 
     @Test func theSpaceForTheComposerIsNoMovement() async throws {

@@ -1,7 +1,8 @@
 // Where something is on screen, to compare later: the page did not move (ET1, RC1, RC2).
 
 /// The frames of `target`, in the order the driver finds them. Mac: "x y w h"; iPhone: a query.
-async function frames(name, drv, target) {
+/// `enough`: the search ends at the first frame it accepts. On a busy Mac each look costs up to half a second.
+async function frames(name, drv, target, enough = () => false) {
   if (name === "ios") {
     const t = target.startsWith("fd.") ? { id: target } : { label: target };
     const v = (await drv.cmd({ op: "query", ...t }))?.value;
@@ -13,6 +14,7 @@ async function frames(name, drv, target) {
     if (!r?.ok) break;
     const [x, y, w, h] = String(r.value).split(/\s+/).map(Number);
     out.push({ x, y, w, h });
+    if (enough(out.at(-1))) break;
   }
   return out;
 }
@@ -21,9 +23,10 @@ const inside = (f, box) => f.w > 0 && f.h > 0 && f.x >= box.x - 1 && f.y >= box.
 
 /// The first of `targets` that is on screen in the open chat, with its place.
 export async function place(name, drv, targets) {
-  const box = name === "mac" ? (await frames(name, drv, "fd.thread.view"))[0] : null;
+  const box = name === "mac" ? (await frames(name, drv, "fd.thread.view", () => true))[0] : null;
+  const seen = (x) => (box ? inside(x, box) : x.seen);
   for (const target of [targets].flat()) {
-    const f = (await frames(name, drv, target)).find((x) => (box ? inside(x, box) : x.seen));
+    const f = (await frames(name, drv, target, seen)).find(seen);
     if (f) return { ok: true, value: { target, x: f.x, y: f.y } };
   }
   return { ok: false, error: `none of ${JSON.stringify(targets)} is on screen` };

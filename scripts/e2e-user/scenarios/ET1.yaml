@@ -3,29 +3,36 @@ title: The end of a turn moves nothing (Mac and iPhone, then iPhone with Reduce 
 persona: P2
 lane: [nightly]
 devices: [mac, ios]
-# Issue #23. A turn writes for 6 s, then ends: the live line folds away and the words already on
+# Issue #23. A turn writes for 7 s, then ends: the live line folds away and the words already on
 # screen, the question and the first line of the answer, stay where they are. The live line leaves with
-# the first word of the answer, so no step waits for it. The place is taken after "Step 9", when no
-# new line of text comes any more on the Mac. The film of the run shows the end on the iPhone. The film of
+# the first word of the answer, so no step waits for it. The Mac takes its places after
+# "Step 9", when no new line of text comes any more; the iPhone before, its chat starts at the top.
+# The film of the run shows the end on the iPhone. The film of
 # a Mac window has too few frames: there the app writes where each message is at every layout pass
-# (FONDATION_PLACE_PROBE), and checks/places.mjs fails on a jump of one frame. The Mac has no Reduce
-# Motion part: that setting is the one of the whole Mac.
+# (FONDATION_PLACE_PROBE), and checks/places.mjs fails on a move. A chat that follows its end is laid out twice
+# at each piece of text, and only the last place is drawn. So a place that lasted less than 100 ms counts when it is on a
+# film of its own, about 40 frames per second (checks/film.mjs): what is judged is what was on screen. The Mac has no
+# Reduce Motion part: that setting is the one of the whole Mac.
+# The turn must still run once the places are taken: a place taken after the end proves nothing. No picture is taken
+# before the end, for the same reason: a picture waits for a still screen, and came after it.
 steps:
   - simulator: { appearance: "light", content_size: "large" }
   - daemon: { create_thread: { title: "ET1 end of a turn" } }
   - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_PLACE_PROBE: "${out}/ET1-places-${attempt}.jsonl" } }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
   - both: { visible: "fd.thread.view", timeout_ms: 15000 }
-  - daemon: { send: "/longturn 6" }
+  - sh: "node scripts/e2e-user/checks/film.mjs '${out}/mac-film' '${out}/ET1-film-${attempt}.jsonl' 60"
+  - sleep: 2000
+  - daemon: { send: "/longturn 7" }
   - mac: { visible: "Step 1 done", timeout_ms: 5000 }
   - sleep: 300
   - let: { writes: "Date.now()" }
-  - wait: { daemon: "count(items where kind=='assistant_message' && text.includes('Step 9 done')) == 1", timeout_ms: 8000 }
-  - mac: { place: "/longturn 6", as: mac_before }
-  - ios: { place: "/longturn 6", as: ios_before }
-  - mac: { place: "Step 1 done", as: mac_answer }
+  - ios: { place: "/longturn 7", as: ios_before }
   - ios: { place: "Step 1 done", as: ios_answer }
-  - both: { screenshot: "ET1-running" }
+  - wait: { daemon: "count(items where kind=='assistant_message' && text.includes('Step 9 done')) == 1", timeout_ms: 8000 }
+  - mac: { place: "/longturn 7", as: mac_before }
+  - mac: { place: "Step 1 done", as: mac_answer }
+  - check: { daemon: "run.state == 'running'" }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
   - mac: { gone: "thinking-row", timeout_ms: 3000 }
   - ios: { gone: "#b2-thinking-row", timeout_ms: 3000 }
@@ -35,15 +42,15 @@ steps:
   - mac: { same_place: mac_answer }
   - ios: { same_place: ios_answer }
   - let: { ended: "Date.now()" }
-  - sh: "node scripts/e2e-user/checks/places.mjs '${out}/ET1-places-${attempt}.jsonl' --from ${writes} --to ${ended} --follow 1"
+  - sh: "node scripts/e2e-user/checks/places.mjs '${out}/ET1-places-${attempt}.jsonl' --from ${writes} --to ${ended} --follow 1 --film '${out}/ET1-film-${attempt}.jsonl'"
   - both: { screenshot: "ET1-ended" }
   # The same with a step before the answer: its closed fold is there from the first word.
-  - daemon: { send: "/longturn 6 steps" }
+  - daemon: { send: "/longturn 7 steps" }
   - wait: { daemon: "count(items where kind=='assistant_message' && text.includes('Step 9 done')) == 2", timeout_ms: 9000 }
   - let: { writes: "Date.now()" }
-  - mac: { place: "/longturn 6 steps", as: mac_steps }
-  - ios: { place: "/longturn 6 steps", as: ios_steps }
-  - both: { screenshot: "ET1-steps-running" }
+  - ios: { place: "/longturn 7 steps", as: ios_steps }
+  - mac: { place: "/longturn 7 steps", as: mac_steps }
+  - check: { daemon: "run.state == 'running'" }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
   - mac: { gone: "thinking-row", timeout_ms: 3000 }
   - ios: { gone: "#b2-thinking-row", timeout_ms: 3000 }
@@ -51,17 +58,19 @@ steps:
   - mac: { same_place: mac_steps }
   - ios: { same_place: ios_steps }
   - let: { ended: "Date.now()" }
-  - sh: "node scripts/e2e-user/checks/places.mjs '${out}/ET1-places-${attempt}.jsonl' --from ${writes} --to ${ended}"
+  - sh: "node scripts/e2e-user/checks/places.mjs '${out}/ET1-places-${attempt}.jsonl' --from ${writes} --to ${ended} --film '${out}/ET1-film-${attempt}.jsonl'"
+  # The first answer gave its bar of actions to the second one when the message was sent, not at some later change.
+  - ios: { count: "Fork from this response", equals: 1 }
   - both: { screenshot: "ET1-steps-ended" }
   # iPhone with Reduce Motion (a setting of the simulator, put back after).
   - script: ["scripts/e2e-user/c2-a11y.sh", "on"]
   - daemon: { create_thread: { title: "ET1 Reduce Motion" } }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
-  - daemon: { send: "/longturn 6" }
+  - daemon: { send: "/longturn 7" }
   - wait: { daemon: "count(items where kind=='assistant_message' && text.includes('Step 9 done')) == 1", timeout_ms: 8000 }
   - ios: { place: "Step 1 done", as: calm_before }
-  - ios: { screenshot: "ET1-reduce-motion-running" }
+  - check: { daemon: "run.state == 'running'" }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
   - ios: { gone: "#b2-thinking-row", timeout_ms: 3000 }
   - sleep: 600

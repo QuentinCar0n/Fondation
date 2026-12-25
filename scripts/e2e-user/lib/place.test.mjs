@@ -30,3 +30,10 @@ test("the iPhone counts only what a finger can reach", async () => {
   assert.equal(r.value.target, "b");
   assert.equal((await samePlace("ios", ios({ b: { frame, hittable: true } }), r.value)).ok, true);
 });
+
+test("place on the Mac stops looking once it has found the row", async () => {
+  const drv = mac({ a: ["-200 50 100 20", "10 300 100 20", "10 400 100 20"] }), asked = [];
+  const r = await place("mac", { cmd: (...x) => { asked.push(`${x[1]} ${x[2]}`); return drv.cmd(...x); } }, "a");
+  assert.deepEqual(r.value, { target: "a", x: 10, y: 300 });
+  assert.deepEqual(asked, ["fd.thread.view 0", "a 0", "a 1"]);
+});

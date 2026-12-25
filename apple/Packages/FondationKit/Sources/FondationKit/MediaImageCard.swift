@@ -38,7 +38,7 @@ struct MediaImageCard: View {
         }
         #if os(iOS)
         .fullScreenCover(item: $opened) { first in
-            MediaViewer(files: files, page: first.id, zoom: zoom, place: place) { withoutImageSlide { opened = nil } }
+            MediaViewer(files: files, page: first.id, zoom: zoom, place: place) { opened = nil }
         }
         #endif
     }
@@ -54,7 +54,7 @@ struct MediaImageCard: View {
 
     private func open(_ i: Int) {
         #if os(iOS)
-        withoutImageSlide { opened = MediaOpened(id: i) }
+        withImageZoom { opened = MediaOpened(id: i) }
         #else
         QuickLookZoom.shared.show(files.enumerated().map { n, file in
             QuickLookPicture(title: file.title, source: place(n), here: file.here.flatMap { try? MediaExport.copy($0) }) {
@@ -79,9 +79,10 @@ private struct MediaViewer: View {
     let onClose: () -> Void
 
     var body: some View {
-        MarkdownImageViewer(entries: files.map { (alt: $0.title, source: $0.source) }, index: page, host: nil, files: files,
-                            onPage: { page = $0 }, onClose: onClose)
-            .imageZoomDestination(place(page), in: zoom)
+        ImageZoomCover(place(page), in: zoom, onClosed: onClose) { close in
+            MarkdownImageViewer(entries: files.map { (alt: $0.title, source: $0.source) }, index: page, host: nil, files: files,
+                                onPage: { page = $0 }) { close(true) }
+        }
     }
 }
 #endif
@@ -140,10 +141,20 @@ private struct MediaTileStyle: ButtonStyle {
 private struct MediaZoomSource: ViewModifier {
     let id: String
     let space: Namespace.ID
+    #if os(iOS)
+    /// The corners of the card that this picture fills.
+    @State private var corners: UInt = 0
+    #endif
 
     func body(content: Content) -> some View {
         #if os(iOS)
-        content.matchedTransitionSource(id: id, in: space)
+        content
+            .onGeometryChange(for: UInt.self) { place in
+                guard let card = place.bounds(of: .named(MediaCardMetrics.space)), abs(card.minY) < 1 else { return 0 }
+                return (abs(card.minX) < 1 ? CACornerMask.layerMinXMinYCorner.rawValue : 0)
+                    | (abs(card.maxX - place.size.width) < 1 ? CACornerMask.layerMaxXMinYCorner.rawValue : 0)
+            } action: { corners = $0 }
+            .imageZoomSource(id, in: space, cornerRadius: corners == 0 ? 0 : DataMetrics.cardRadius, corners: CACornerMask(rawValue: corners))
         #else
         content.quickLookZoomSource(id)
         #endif

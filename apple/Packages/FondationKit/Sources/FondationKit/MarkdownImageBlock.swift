@@ -23,8 +23,8 @@ public struct MarkdownImageBlock: View {
     @State private var uiImage: UIImage?
     #endif
     #if os(iOS)
-    /// Zoom de l'image vers le plein écran, et retour (#25).
-    @Namespace private var zoom
+    /// L'image à l'écran : elle retourne à sa place (#25).
+    @State private var page: String?
     #endif
 
     static let maxWidth: CGFloat = 420
@@ -116,9 +116,10 @@ public struct MarkdownImageBlock: View {
         // Plein écran : glisser entre les images du message, pincer pour zoomer, Save et Share.
         .fullScreenCover(isPresented: $zoomed) {
             let all = pictures
-            MarkdownImageViewer(entries: all.map { (alt: $0.alt, source: $0.source) }, index: all.firstIndex { $0.url == url } ?? 0,
-                                host: mediaHost) { withoutImageSlide { zoomed = false } }
-                .imageZoomDestination(url, in: zoom)
+            ImageZoomCover(page ?? url, in: message, onClosed: { zoomed = false }) { close in
+                MarkdownImageViewer(entries: all.map { (alt: $0.alt, source: $0.source) }, index: all.firstIndex { $0.url == url } ?? 0,
+                                    host: mediaHost, onPage: { page = all[$0].url }) { close(true) }
+            }
         }
         #else
         .sheet(isPresented: $zoomed) {
@@ -128,9 +129,12 @@ public struct MarkdownImageBlock: View {
         #endif
     }
 
+    /// The images of one message find each other's place.
+    private var message: String { gallery.message.map { "\($0)" } ?? card }
+
     #if os(macOS)
     /// The place of an image of this message, for the panel that grows out of it and closes into it (#25).
-    private func place(_ url: String) -> String { "\(gallery.message.map { "\($0)" } ?? card)|\(url)" }
+    private func place(_ url: String) -> String { "\(message)|\(url)" }
 
     private func open() {
         let all = pictures, host = mediaHost
@@ -154,9 +158,12 @@ public struct MarkdownImageBlock: View {
     @ViewBuilder private var imageContent: some View {
         if let source {
             #if os(iOS)
-            MarkdownImageTile(source: source, host: mediaHost, label: zoomLabel, onLoaded: remember) { withoutImageSlide { zoomed = true } }
+            MarkdownImageTile(source: source, host: mediaHost, label: zoomLabel, onLoaded: remember) {
+                page = nil
+                withImageZoom { zoomed = true }
+            }
                 .id(source)
-                .matchedTransitionSource(id: url, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous)) }
+                .imageZoomSource(url, in: message, cornerRadius: DataMetrics.cardRadius)
                 .accessibilityHint("Touch and hold for media actions")
                 .contextMenu { if let u = actionURL { mediaActions(u) } }
             #else

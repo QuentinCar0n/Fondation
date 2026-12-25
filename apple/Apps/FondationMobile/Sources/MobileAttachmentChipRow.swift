@@ -68,8 +68,14 @@ struct MobileAttachmentChipRow: View {
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : MobileMotion.bounce, value: identity)
         .haptic(trigger: identity.count) { old, new in new > old ? .tap : nil }
         .fullScreenCover(item: $previewing) { t in
-            MobileAttachmentPreviewScreen(store: store, asset: t.asset, onRemove: { queue.remove(t.asset) })
-                .imageZoomDestination(Self.chipID(t.asset), in: zoom)
+            if isImage(t.asset) {
+                ImageZoomCover(Self.chipID(t.asset), in: zoom, onClosed: { previewing = nil }) { close in
+                    MobileAttachmentPreviewScreen(store: store, asset: t.asset, onRemove: { queue.remove(t.asset) }, onClose: close)
+                }
+            } else {
+                MobileAttachmentPreviewScreen(store: store, asset: t.asset, onRemove: { queue.remove(t.asset) }, onClose: { _ in withoutImageSlide { previewing = nil } })
+                    .imageZoomDestination(Self.chipID(t.asset), in: zoom)
+            }
         }
     }
 
@@ -79,6 +85,7 @@ struct MobileAttachmentChipRow: View {
                                     sizeBytes: a?.sizeBytes ?? UInt64(item?.data.count ?? 0),
                                     thumb: media.thumb(a?.hashBlake3 ?? chip.id), state: phase(chip), floating: floating,
                                     onTap: { tapped(chip) }, onRemove: { remove(chip) })
+            .imageZoomSource(chip.id, in: zoom, cornerRadius: 14)
             .matchedTransitionSource(id: chip.id, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)) }
             .task(id: a?.hashBlake3 ?? (item?.reading == true ? "" : chip.id)) {
                 if let a {
@@ -103,7 +110,12 @@ struct MobileAttachmentChipRow: View {
         return item.failed.map { .failed($0) } ?? .uploading(item.progress)
     }
 
-    private func preview(_ a: AssetRef) { withoutImageSlide { previewing = MobileAttachmentPreviewTarget(asset: a) } }
+    private func isImage(_ a: AssetRef) -> Bool { AttachmentKind.of(a) == .image }
+
+    private func preview(_ a: AssetRef) {
+        let show = { previewing = MobileAttachmentPreviewTarget(asset: a) }
+        if isImage(a) { withImageZoom(show) } else { withoutImageSlide(show) }
+    }
 
     private func tapped(_ chip: Chip) {
         if let a = chip.asset { preview(a) } else if let item = chip.upload, item.failed != nil { queue.retry(store: store, id: item.id) }

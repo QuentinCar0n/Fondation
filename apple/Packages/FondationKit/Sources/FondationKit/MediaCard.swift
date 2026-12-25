@@ -10,6 +10,8 @@ enum MediaCardMetrics {
     static let spacing: CGFloat = 8
     static let padding: CGFloat = 14
     static let lineHeight: CGFloat = 44
+    /// The place of the pictures of a card.
+    static let space = "fd.media.pictures"
     /// The play button of a video.
     static let playSize: CGFloat = 56
 }
@@ -82,6 +84,7 @@ struct MediaCardShell<Content: View, Detail: View>: View {
             content
                 .frame(maxWidth: .infinity)
                 .clipped()
+                .coordinateSpace(.named(MediaCardMetrics.space))
                 .contextMenu { MediaMenuItems(files: files, anchor: anchor, onTranscript: onTranscript, onFullScreen: onFullScreen) }
             Rectangle().fill(DataSurface.hairline(scheme)).hairlineHeight()
             HStack(spacing: 0) {

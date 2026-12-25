@@ -308,7 +308,7 @@ struct MarkdownImageViewer: View {
 struct MarkdownZoomablePage: View {
     let source: MarkdownMediaSource
     let host: MarkdownMediaHost?
-    var label = ""
+    let label: String
     let onLoaded: (MarkdownDecodedImage) -> Void
 
     @State private var image: MarkdownDecodedImage?
@@ -317,6 +317,12 @@ struct MarkdownZoomablePage: View {
     @State private var tries = 0
     @State private var scale: CGFloat = 1
     @State private var base: CGFloat = 1
+
+    init(source: MarkdownMediaSource, host: MarkdownMediaHost?, label: String = "", onLoaded: @escaping (MarkdownDecodedImage) -> Void) {
+        (self.source, self.host, self.label, self.onLoaded) = (source, host, label, onLoaded)
+        // The picture of the thumbnail is there in the first frame: it is the one that flies (#25).
+        _preview = State(initialValue: MarkdownImageLoader.shared.largestCached(source, host: host))
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -327,6 +333,7 @@ struct MarkdownZoomablePage: View {
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(width: geo.size.width * scale, height: geo.size.height * scale)
+                            .imageZoomPicture(UIImage(cgImage: shown.cgImage))
                             .accessibilityElement()
                             .accessibilityAddTraits(.isImage)
                             .accessibilityLabel(label)

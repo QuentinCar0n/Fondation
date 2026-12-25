@@ -609,7 +609,8 @@ struct MobileAttachmentPreviewScreen: View {
     let store: FondationStoreViewModel
     let asset: AssetRef
     let onRemove: () -> Void
-    @Environment(\.dismiss) private var dismiss
+    /// True: back into its thumbnail. False: the thumbnail goes too.
+    let onClose: (Bool) -> Void
     @State private var url: URL?
     @State private var image: UIImage?
     @State private var failed = false
@@ -621,7 +622,7 @@ struct MobileAttachmentPreviewScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if isImage, let image {
-                MobileZoomableImage(image: image).ignoresSafeArea()
+                MobileZoomableImage(image: image).hiddenInImageZoom().ignoresSafeArea()
             } else if !isImage, let url {
                 MobileQuickLookView(url: url).ignoresSafeArea(edges: .bottom).padding(.top, 52)
             } else if failed {
@@ -631,22 +632,28 @@ struct MobileAttachmentPreviewScreen: View {
                     Button("Try again") { failed = false; Task { await load() } }.buttonStyle(.bordered).tint(.white)
                 }
             } else if let thumb = MobileAttachmentMedia.shared.thumb(asset.hashBlake3) {
-                Image(uiImage: thumb).resizable().scaledToFit().ignoresSafeArea()
+                thumbnail(thumb).ignoresSafeArea()
             } else {
                 ProgressView().tint(.white)
             }
         }
         .overlay(alignment: .top) { topBar }
         .statusBarHidden(isImage)
+        .accessibilityAction(.escape) { onClose(true) }
         .task { await load() }
         .sheet(isPresented: $sharing) {
             if let url { MobileFilesShareSheet(items: [url]).presentationDetents([.medium, .large]) }
         }
     }
 
+    /// Until the file is read. It is the picture that flies out of the chip (#25).
+    private func thumbnail(_ thumb: UIImage) -> some View {
+        Image(uiImage: thumb).resizable().scaledToFit().imageZoomPicture(thumb)
+    }
+
     private var topBar: some View {
         HStack(spacing: 10) {
-            glassButton("xmark", label: "Done") { withoutImageSlide { dismiss() } }
+            glassButton("xmark", label: "Done") { onClose(true) }
             Spacer()
             VStack(spacing: 1) {
                 Text(asset.filename).textFont(14, weight: .semibold).lineLimit(1).truncationMode(.middle)
@@ -655,7 +662,7 @@ struct MobileAttachmentPreviewScreen: View {
             .foregroundStyle(.white)
             Spacer()
             if isImage { glassButton("square.and.arrow.up", label: "Share") { sharing = true }.disabled(url == nil) } // QuickLook a son propre partage
-            glassButton("trash", label: "Remove from draft") { withoutImageSlide { dismiss() }; onRemove() }
+            glassButton("trash", label: "Remove from draft") { onClose(false); onRemove() }
         }
         .padding(.horizontal, 14)
         .padding(.top, 6)
@@ -694,7 +701,8 @@ struct MobileZoomableImage: UIViewRepresentable {
     let image: UIImage
 
     func makeUIView(context: Context) -> UIScrollView {
-        let sv = UIScrollView()
+        let sv = Scroll()
+        sv.sized = { [coordinator = context.coordinator] in coordinator.layout($0) }
         sv.delegate = context.coordinator
         sv.minimumZoomScale = 1
         sv.maximumZoomScale = 5
@@ -707,6 +715,11 @@ struct MobileZoomableImage: UIViewRepresentable {
         iv.isUserInteractionEnabled = true
         iv.accessibilityLabel = "Image"
         sv.addSubview(iv)
+        let mark = ImageZoomPicture(image) // it flies back into its thumbnail (#25)
+        mark.frame = iv.bounds
+        mark.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        iv.addSubview(mark)
+        context.coordinator.mark = mark
         context.coordinator.imageView = iv
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
         tap.numberOfTapsRequired = 2
@@ -716,20 +729,32 @@ struct MobileZoomableImage: UIViewRepresentable {
 
     func updateUIView(_ sv: UIScrollView, context: Context) {
         context.coordinator.imageView?.image = image
-        DispatchQueue.main.async { context.coordinator.layout(sv) }
+        context.coordinator.mark?.image = image
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    /// The picture takes the size of the page in the same frame as the page, also after a rotation.
+    private final class Scroll: UIScrollView {
+        var sized: (UIScrollView) -> Void = { _ in }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            sized(self)
+        }
+    }
+
     @MainActor final class Coordinator: NSObject, UIScrollViewDelegate {
         weak var imageView: UIImageView?
+        weak var mark: ImageZoomPicture?
         private var lastSize: CGSize = .zero
 
         func layout(_ sv: UIScrollView) {
-            guard sv.bounds.size != lastSize, sv.zoomScale == 1 else { return }
+            guard sv.bounds.size != lastSize, sv.bounds.width > 0, sv.bounds.height > 0 else { return }
             lastSize = sv.bounds.size
-            imageView?.frame = sv.bounds
-            sv.contentSize = sv.bounds.size
+            sv.zoomScale = 1
+            imageView?.frame = CGRect(origin: .zero, size: lastSize)
+            sv.contentSize = lastSize
         }
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }

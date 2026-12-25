@@ -86,7 +86,7 @@ struct TimelineMessageAttachments: View {
                         }
                         .buttonStyle(.plain)
                         #if os(iOS)
-                        .matchedTransitionSource(id: piece.id, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
+                        .imageZoomSource(piece.id, in: zoom, cornerRadius: 12)
                         #else
                         .quickLookZoomSource(zoomID + piece.id)
                         #endif
@@ -139,8 +139,10 @@ struct TimelineMessageAttachments: View {
         #if os(iOS)
         .quickLookPreview($previewURL)
         .fullScreenCover(item: $viewer) { v in
-            MarkdownImageViewer(entries: v.pages.map { (alt: $0.name, source: $0.source) }, index: v.index, host: nil) { withoutImageSlide { viewer = nil } }
-                .imageZoomDestination(v.id, in: zoom)
+            ImageZoomCover(v.thumbnail, in: zoom, onClosed: { viewer = nil }) { close in
+                MarkdownImageViewer(entries: v.pages.map { (alt: $0.name, source: $0.source) }, index: v.index, host: nil,
+                                    onPage: { viewer?.shown = $0 }) { close(true) }
+            }
         }
         #endif
         .alert("Could not open attachment", isPresented: $openFailed) {
@@ -160,7 +162,7 @@ struct TimelineMessageAttachments: View {
         guard viewer == nil else { return }
         let pages = SentPage.all(images, file: { AttachmentFiles.ready($0) }, address: { store?.assetURL(hash: $0.hashBlake3) })
         guard let index = pages.firstIndex(where: { $0.id == piece.id }) else { openFailed = true; return }
-        withoutImageSlide { viewer = TimelineImageViewerTarget(id: piece.id, pages: pages, index: index) }
+        withImageZoom { viewer = TimelineImageViewerTarget(pages: pages, index: index, shown: index) }
         #else
         Task { await preview(piece.asset, from: zoomID + piece.id) }
         #endif
@@ -205,10 +207,12 @@ struct TimelineMessageAttachments: View {
 
 #if os(iOS)
 private struct TimelineImageViewerTarget: Identifiable {
-    /// The thumbnail it comes out of.
-    let id: String
+    let id = UUID()
     var pages: [SentPage]
     let index: Int
+    /// The page on screen: it closes into its own thumbnail.
+    var shown: Int
+    var thumbnail: String { pages.indices.contains(shown) ? pages[shown].id : "" }
 }
 #endif
 

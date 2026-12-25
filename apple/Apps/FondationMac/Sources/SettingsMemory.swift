@@ -17,8 +17,10 @@ struct MemorySettingsPage: View {
             CentralMemorySection(model: central, baseURL: store.baseURL, projects: store.shell?.projects ?? []) {
                 NotificationCenter.default.post(name: ScheduledSettingsPage.openThreadNotification, object: $0)
             }
-            Text("Conversation backup").textFont(15, weight: .semibold).padding(.top, 10)
-            ConversationMemorySettingsView(model: model, baseURL: store.baseURL, projects: store.shell?.projects ?? [])
+            VStack(alignment: .leading, spacing: 0) {
+                SPartTitle("Conversation backup")
+                ConversationMemorySettingsView(model: model, baseURL: store.baseURL, projects: store.shell?.projects ?? [])
+            }
         }
     }
 }

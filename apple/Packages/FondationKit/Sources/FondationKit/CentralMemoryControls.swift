@@ -102,29 +102,74 @@ struct CentralMemoryActions<Items: View>: View {
     var id = "central-memory-actions"
     @ViewBuilder let items: Items
     @State private var asking = false
+    #if os(macOS)
+    @State private var place = CentralMemoryQuestionPlace()
+    #endif
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         CentralMemoryMenu {
             items
             Divider()
-            Button(role: .destructive) { asking = true } label: { Label("Delete", systemImage: "trash") }
+            Button(role: .destructive, action: ask) { Label("Delete", systemImage: "trash") }
         }
         .frame(width: size, height: size)
         .accessibilityLabel("Memory actions")
         .accessibilityIdentifier(id)
-        .popover(isPresented: $asking) {
-            CentralMemoryDeleteQuestion(text: memory.text, line: model.deletionLine(memory)) { yes in
-                asking = false
-                if yes { Task { await model.delete(memory) } }
-            }
-            // At the accessibility sizes the question is taller than the room around a row, and than half
-            // the screen, where "Delete" was cut.
-            .presentationCompactAdaptation(typeSize.isAccessibilitySize ? .sheet : .popover)
-            .presentationDetents([.large])
+        #if os(macOS)
+        .background(CentralMemoryQuestionAnchor(place: place))
+        // The menu is at the right edge of the panel: a question above it went past the panel.
+        .popover(isPresented: $asking, arrowEdge: .leading) { question }
+        #else
+        .popover(isPresented: $asking) { question }
+        #endif
+    }
+
+    private func ask() {
+        #if os(macOS)
+        place.makeRoom()
+        #endif
+        asking = true
+    }
+
+    private var question: some View {
+        CentralMemoryDeleteQuestion(text: memory.text, line: model.deletionLine(memory)) { yes in
+            asking = false
+            if yes { Task { await model.delete(memory) } }
         }
+        // At the accessibility sizes the question is taller than the room around a row, and than half
+        // the screen, where "Delete" was cut.
+        .presentationCompactAdaptation(typeSize.isAccessibilitySize ? .sheet : .popover)
+        .presentationDetents([.large])
     }
 }
+
+#if os(macOS)
+/// The place of a row's menu in its list. The question is centred on the menu, so beside the first or
+/// the last row on screen it would go past the panel: the list first scrolls until the question has room.
+@MainActor final class CentralMemoryQuestionPlace {
+    /// Half the height of the question at the largest text size, with a margin.
+    static let room: CGFloat = 170
+    weak var view: NSView?
+
+    func makeRoom() {
+        guard let view else { return }
+        view.scrollToVisible(CGRect(x: view.bounds.minX, y: view.bounds.midY - Self.room, width: view.bounds.width, height: 2 * Self.room))
+    }
+}
+
+private struct CentralMemoryQuestionAnchor: NSViewRepresentable {
+    let place: CentralMemoryQuestionPlace
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        place.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) { place.view = view }
+}
+#endif
 
 /// Asks before a memory is deleted: which one, and what goes with it.
 struct CentralMemoryDeleteQuestion: View {

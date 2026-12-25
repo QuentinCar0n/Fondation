@@ -789,7 +789,7 @@ struct SettingsRootView: View {
                 .accessibilityAddTraits(.isHeader)
         }
         ForEach(Array(members.enumerated()), id: \.element) { i, p in
-            if i > 0 { sectionHeader(p) } else { Color.clear.frame(height: 0).id(p.anchor) }
+            if i > 0 { SPartTitle(p.navTitle).id(p.anchor) } else { Color.clear.frame(height: 0).id(p.anchor) }
             pageView(p).environment(\.sScopeBarHidden, uiMode == .simple || dest.hidesScopeBar(p))
         }
         if uiMode == .simple && dest != .about { advancedHint }
@@ -813,20 +813,6 @@ struct SettingsRootView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 4)
-    }
-
-    /// Titre d'un groupe regroupé dans une page : filet, puis nom du groupe un cran au-dessus des sections.
-    private func sectionHeader(_ p: SettingsPage) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Rectangle().fill(SettingsColors.hairline(scheme)).frame(height: 1)
-            Text(p.navTitle).settingsFont(19, .semibold).foregroundStyle(SettingsColors.strong(scheme))
-                .padding(.top, 28)
-                .padding(.bottom, 14)
-                .accessibilityAddTraits(.isHeader)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .id(p.anchor)
     }
 
     @ViewBuilder

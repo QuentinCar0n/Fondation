@@ -763,8 +763,8 @@ struct SStackRow<Accessory: View, Content: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, FMetrics.hPadding)
-        .padding(.vertical, FMetrics.rowVPadding + 2)
-        .frame(minHeight: FMetrics.rowMinHeight)
+        .padding(.vertical, 2)
+        .fRowHeight()
         .background(alignment: .top) { Color.clear.frame(height: 1).id(SettingsAnchor.id(title)) }
     }
 }

@@ -341,19 +341,16 @@ public struct ConversationMemorySettingsView: View {
 
     private func statusCard(_ s: MemoryBackupStatus) -> some View {
         card(nil) {
-            row {
-                Image(systemName: "externaldrive.badge.icloud").glyphFont(17, weight: .medium).foregroundStyle(FStyle.fg(scheme))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Conversation backup").textFont(15, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme))
-                    // Says where the conversations go. Once a repository is connected, the rows below name it.
-                    if !s.config.enabled || !infoHosted {
-                        Text(Self.about)
-                            .textFont(12).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
-                    }
+            // The page's title names this card. The card says where the conversations go; once a
+            // repository is connected, the rows below name it.
+            if !s.config.enabled || !infoHosted {
+                row {
+                    Image(systemName: "externaldrive.badge.icloud").glyphFont(17, weight: .medium).foregroundStyle(FStyle.fg(scheme))
+                    Text(Self.about).textFont(13).foregroundStyle(FStyle.text(scheme)).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 8)
+                divider
             }
-            divider
             row {
                 Circle().fill(toneColor(model.statusTone)).frame(width: 7, height: 7)
                 Text(model.statusLine).textFont(13, weight: .medium).foregroundStyle(FStyle.text(scheme))

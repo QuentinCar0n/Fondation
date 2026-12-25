@@ -1,6 +1,6 @@
-//! The arguments of a tool call as an approval card shows them: whole, with "hidden" in the place
-//! of a value whose name says that it is a secret. The name stays, so the person sees that a
-//! secret is passed. Only the card reads this text: the tool gets its arguments unchanged.
+//! The arguments of a tool call as its approval card and its row in the chat show them: whole, with
+//! "hidden" in the place of a value whose name says that it is a secret. The name stays, so the person sees that a
+//! secret is passed. Only the card and the row read this text: the tool gets its arguments unchanged.
 
 use serde_json::{Map, Value, json};
 
@@ -8,9 +8,8 @@ use serde_json::{Map, Value, json};
 pub const HIDDEN: &str = "hidden";
 
 /// Words that name a secret, alone or in a longer name (`api_token`, `clientSecret`).
-const SECRET: [&str; 22] = [
+const SECRET: [&str; 21] = [
     "token",
-    "key",
     "secret",
     "secrets",
     "password",
@@ -60,19 +59,52 @@ fn words(name: &str) -> Vec<String> {
     out
 }
 
-/// True when a value with this name is a secret. "keyboard" and "max_tokens" are not.
+/// Words that make a "key" a secret (`api_key`), and "keys" and "tokens" too (`access_tokens`).
+const KEY_OF: [&str; 10] = [
+    "api",
+    "access",
+    "refresh",
+    "auth",
+    "secret",
+    "private",
+    "session",
+    "signing",
+    "encryption",
+    "master",
+];
+/// A value under a plain "key" that is this long, without a space, is a secret.
+const LONG: usize = 16;
+
+/// True when the name alone says that its value is a secret. "keyboard" and "max_tokens" do not.
 fn is_secret(name: &str) -> bool {
     let words = words(name);
     let about = words.last().is_some_and(|w| ABOUT.contains(&w.as_str()));
-    // `api_keys` and `access_tokens` hold secrets, `keys` and `max_tokens` do not.
-    let several = words.windows(2).any(|w| {
-        ["keys", "tokens"].contains(&w[1].as_str())
-            && [
-                "api", "access", "refresh", "auth", "secret", "private", "session",
-            ]
-            .contains(&w[0].as_str())
+    let paired = words.windows(2).any(|w| {
+        KEY_OF.contains(&w[0].as_str()) && ["key", "keys", "tokens"].contains(&w[1].as_str())
     });
-    !about && (several || words.iter().any(|w| SECRET.contains(&w.as_str())))
+    !about && (paired || words.iter().any(|w| SECRET.contains(&w.as_str())))
+}
+
+/// A plain "key" is a key to press as often as a secret ("Enter", "cmd+q"): its value tells.
+fn is_key(name: &str) -> bool {
+    words(name).last().is_some_and(|w| w == "key")
+}
+
+fn looks_secret(value: &Value) -> bool {
+    match value {
+        Value::String(s) => {
+            s.contains("PRIVATE KEY")
+                || (s.chars().count() >= LONG && !s.contains(char::is_whitespace))
+        }
+        Value::Array(list) => list.iter().any(looks_secret),
+        Value::Object(object) => object.values().any(looks_secret),
+        _ => false,
+    }
+}
+
+/// True when the card and the row show "hidden" for this value.
+fn hides(name: &str, value: &Value) -> bool {
+    !is_unset(value) && (is_secret(name) || (is_key(name) && looks_secret(value)))
 }
 
 fn is_unset(value: &Value) -> bool {
@@ -101,26 +133,29 @@ pub fn masked(value: &Value) -> Value {
             let entry = |(name, value): (&String, &Value)| {
                 let secret = match label {
                     Some((field, _)) if field == name => false,
-                    Some((_, text)) if name == "value" => is_secret(text),
-                    _ => is_secret(name),
+                    Some((_, text)) if name == "value" => hides(text, value),
+                    _ => hides(name, value),
                 };
-                let shown = if secret && !is_unset(value) {
-                    json!(HIDDEN)
-                } else {
-                    masked(value)
-                };
+                let shown = if secret { json!(HIDDEN) } else { masked(value) };
                 (name.clone(), shown)
             };
             Value::Object(object.iter().map(entry).collect())
         }
         Value::Array(list) => Value::Array(list.iter().map(masked).collect()),
+        // Arguments written as text.
+        Value::String(text) if text.trim_start().starts_with(['{', '[']) => {
+            match serde_json::from_str::<Value>(text) {
+                Ok(inner) if masked(&inner) != inner => json!(masked(&inner).to_string()),
+                _ => value.clone(),
+            }
+        }
         // `["API_TOKEN=..."]`, as variables are often listed.
         Value::String(text) => match text.split_once('=') {
             Some((name, rest))
                 if !rest.is_empty()
                     && !name.contains(char::is_whitespace)
                     && !name.contains(['/', '?', '&', ':'])
-                    && is_secret(name) =>
+                    && hides(name, &json!(rest)) =>
             {
                 json!(format!("{name}={HIDDEN}"))
             }
@@ -135,6 +170,15 @@ pub fn text(arguments: &Value) -> Option<String> {
     (!arguments.is_null() && *arguments != json!({})).then(|| masked(arguments).to_string())
 }
 
+/// The arguments as the row of the tool shows them in the chat. Empty when there are none.
+pub fn row_text(arguments: &Value) -> String {
+    match masked(arguments) {
+        Value::Null => String::new(),
+        Value::String(text) => text,
+        shown => shown.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,7 +187,6 @@ mod tests {
     fn a_secret_shows_its_name_and_not_its_value() {
         for name in [
             "token",
-            "key",
             "secret",
             "password",
             "authorization",
@@ -184,6 +227,8 @@ mod tests {
             "keyboard",
             "keywords",
             "keys",
+            "key",
+            "sort_key",
             "monkey",
             "max_tokens",
             "maxTokens",
@@ -200,6 +245,41 @@ mod tests {
             let args = json!({ name: "example" });
             assert_eq!(masked(&args), args, "{name}");
         }
+    }
+
+    #[test]
+    fn a_plain_key_is_a_secret_when_its_value_is_long_and_without_a_space() {
+        let shown = |v: &str| {
+            masked(&json!({ "key": v }))["key"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        for v in [
+            "Enter",
+            "cmd+q",
+            "123456789012345",
+            "the first page of the album",
+        ] {
+            assert_eq!(shown(v), v);
+        }
+        assert_eq!(shown("1234567890123456"), "hidden");
+        assert_eq!(shown("-----BEGIN PRIVATE KEY----- example"), "hidden");
+        let two = json!({ "key": ["cmd", "q"], "openai_key": "1234567890123456" });
+        assert_eq!(
+            masked(&two),
+            json!({ "key": ["cmd", "q"], "openai_key": "hidden" })
+        );
+    }
+
+    #[test]
+    fn arguments_written_as_text_are_read() {
+        let text = json!(r#"{"token":"example","page":"Album"}"#);
+        assert_eq!(row_text(&text), r#"{"page":"Album","token":"hidden"}"#);
+        let plain = json!(r#"{ "page": "Album" }"#);
+        assert_eq!(row_text(&plain), r#"{ "page": "Album" }"#);
+        assert_eq!(row_text(&json!({})), "{}");
+        assert_eq!(row_text(&json!(null)), "");
     }
 
     #[test]

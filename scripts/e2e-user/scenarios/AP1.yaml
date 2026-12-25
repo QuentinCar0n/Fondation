@@ -50,6 +50,8 @@ steps:
   - mac: { screenshot: "AP1-arguments" }
   - ios: { screenshot: "AP1-arguments" }
   - check: { daemon: "count(items where kind=='approval_request' && decision == null && command.includes('api_token') && !command.includes('value-not-for-the-card')) == 1", blocking: true }
+  # Its row in the chat says the same.
+  - check: { daemon: "count(items where kind=='dynamic_tool' && summary.includes('api_token') && summary.includes('hidden') && !summary.includes('value-not-for-the-card')) == 1", blocking: true }
   - mac: { dump: "AP1-arguments" }
   - ios: { dump: "AP1-arguments" }
   - daemon: { respond_approval: { deny: { feedback: "bench" } } }

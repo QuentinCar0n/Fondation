@@ -134,6 +134,14 @@ pub(crate) fn replace_counts(old: &str, new: &str) -> (u32, u32) {
     )
 }
 
+/// The arguments on the row of a tool that has no row of its own kind.
+pub fn row_summary(input: &Value) -> String {
+    crate::secret_arguments::row_text(input)
+        .chars()
+        .take(120)
+        .collect()
+}
+
 /// Lines added and removed by an `Edit`, `MultiEdit` or `Write` call, from its input. A `Write`
 /// counts its whole content as added (the previous file is not known here).
 pub fn edit_line_counts(tool: &str, input: &Value) -> (u32, u32) {
@@ -306,6 +314,16 @@ mod tests {
             search.kind,
             TurnItemKind::FileSearch { matches: 2, ref status, .. } if status == "completed"
         ));
+    }
+
+    #[test]
+    fn the_row_of_a_tool_hides_a_secret_argument() {
+        let input = json!({ "page": "Album", "api_token": "example" });
+        assert_eq!(
+            row_summary(&input),
+            r#"{"api_token":"hidden","page":"Album"}"#
+        );
+        assert_eq!(row_summary(&json!({})), "{}");
     }
 
     #[test]

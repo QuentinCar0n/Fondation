@@ -17,10 +17,10 @@ async function turn(text, allow) {
       asked.push(m.params.toolCall);
       say({ id: m.id, result: { outcome: { outcome: "selected", optionId: allow ? "yes" : "no" } } });
     }
-    if (m.method === "session/update") said.push(m.params.update.content.text);
+    if (m.method === "session/update") said.push(m.params.update.content?.text);
     if (m.id === 3) agent.stdin.end();
   }
-  return { asked, said };
+  return { asked, said: said.filter(Boolean) };
 }
 
 test("each request is asked once, and the answer is said", async () => {

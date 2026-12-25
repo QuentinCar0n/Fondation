@@ -22,6 +22,9 @@ export const requests = {
   long: (word) => ({ title: "Run command", kind: "execute", rawInput: { command: `echo ${word} ${"then the next page ".repeat(12)}and the last words` } }),
 };
 
+/// The request that also has the row of its tool in the chat.
+const rows = { arguments: "add_page" };
+
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const waiting = new Map();
 let count = 0;
@@ -33,11 +36,16 @@ async function prompt(id, text) {
   if (requests[name]) {
     await new Promise((ok) => setTimeout(ok, Number(after ?? 0) * 1000));
     const ask = `ask-${++count}`;
+    const row = rows[name] && { toolCallId: `call-${count}`, name: rows[name], title: rows[name], kind: "other", rawInput: requests[name]().rawInput };
+    const update = (u) => send({ method: "session/update", params: { sessionId: "bench", update: u } });
+    if (row) update({ sessionUpdate: "tool_call", status: "in_progress", ...row });
     const answer = new Promise((ok) => waiting.set(ask, ok));
     send({ id: ask, method: "session/request_permission", params: { sessionId: "bench",
       toolCall: { toolCallId: `call-${count}`, ...requests[name](word ?? "example") },
       options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }, { optionId: "no", name: "Reject", kind: "reject_once" }] } });
-    words = `${(await answer)?.outcome?.optionId === "yes" ? "Allowed" : "Not allowed"}: ${name}`;
+    const said = (await answer)?.outcome?.optionId === "yes" ? "Allowed" : "Not allowed";
+    if (row) update({ sessionUpdate: "tool_call_update", toolCallId: row.toolCallId, status: said === "Allowed" ? "completed" : "failed" });
+    words = `${said}: ${name}`;
   }
   send({ method: "session/update", params: { sessionId: "bench", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: words } } } });
   send({ id, result: { stopReason: "end_turn" } });

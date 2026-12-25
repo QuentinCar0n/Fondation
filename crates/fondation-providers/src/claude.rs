@@ -575,11 +575,7 @@ impl ClaudeCliAdapter {
                                             },
                                             _ => TurnItemKind::DynamicTool {
                                                 name: tool_name.to_string(),
-                                                summary: input
-                                                    .to_string()
-                                                    .chars()
-                                                    .take(120)
-                                                    .collect(),
+                                                summary: claude_tools::row_summary(&input),
                                                 status: "running".into(),
                                                 server: None,
                                                 app_html: None,

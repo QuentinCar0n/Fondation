@@ -353,10 +353,8 @@ impl Tool {
             self.title.clone()
         } else {
             match &self.input {
-                Value::Null => String::new(),
-                Value::String(s) => s.clone(),
                 Value::Object(o) if o.is_empty() => String::new(),
-                v => v.to_string(),
+                input => crate::secret_arguments::row_text(input),
             }
         };
         vec![TurnItemKind::DynamicTool {
@@ -802,6 +800,19 @@ mod tests {
             matches!(&row.kind, TurnItemKind::DynamicTool { name, server, summary, .. }
             if name == "memory_recall" && server.as_deref() == Some("fondation-memory")
                 && summary == r#"{"query":"tests"}"#)
+        );
+    }
+
+    #[test]
+    fn the_row_of_a_tool_hides_a_secret_argument() {
+        let mut t = timeline();
+        let call = json!({ "sessionUpdate": "tool_call", "toolCallId": "1", "name": "add_page",
+            "title": "add_page", "kind": "other",
+            "rawInput": { "page": "Album", "api_token": "example" } });
+        let row = &items(t.observe(&call, 1))[0];
+        assert!(
+            matches!(&row.kind, TurnItemKind::DynamicTool { summary, .. }
+            if summary == r#"{"api_token":"hidden","page":"Album"}"#)
         );
     }
 

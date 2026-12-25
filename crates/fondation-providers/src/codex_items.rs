@@ -166,11 +166,9 @@ fn elapsed(item: &Value) -> Option<u64> {
 }
 
 fn args_summary(args: Option<&Value>) -> String {
-    match args {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => cut(s, SUMMARY_MAX),
-        Some(v) => cut(&v.to_string(), SUMMARY_MAX),
-    }
+    args.map_or(String::new(), |a| {
+        cut(&crate::secret_arguments::row_text(a), SUMMARY_MAX)
+    })
 }
 
 impl CodexTimeline {
@@ -848,6 +846,19 @@ impl CodexCompactScan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_row_of_a_tool_hides_a_secret_argument() {
+        let args = serde_json::json!({ "page": "Album", "api_token": "example" });
+        let shown = r#"{"api_token":"hidden","page":"Album"}"#;
+        assert_eq!(args_summary(Some(&args)), shown);
+        assert_eq!(
+            args_summary(Some(&serde_json::json!(args.to_string()))),
+            shown
+        );
+        assert_eq!(args_summary(None), "");
+    }
+
     use serde_json::json;
 
     /// A finished note is not "being written" while Codex prepares the next step (#7).

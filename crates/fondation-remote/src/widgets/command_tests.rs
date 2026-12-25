@@ -17,7 +17,7 @@ use tower::ServiceExt;
 
 use super::mcp::call;
 use super::spec::Widget;
-use super::{Saver, refresh, run_action, save_and_resolve, store_of};
+use super::{Saver, commands, refresh, run_action, save_and_resolve, store_of};
 use crate::FondationRuntime;
 
 const CHAT: &str = "thr_widget";
@@ -199,6 +199,34 @@ const YES: ApprovalDecision = ApprovalDecision::ApproveOnce;
 
 fn no() -> ApprovalDecision {
     ApprovalDecision::Deny { feedback: None }
+}
+
+/// The apps fold the text of a card to its first four lines.
+#[test]
+fn the_folded_card_shows_a_command_and_how_many_there_are() {
+    let widget = |button: &str| -> Widget {
+        let mut w = json!({
+            "id": "wgt_a", "name": "Unread", "refreshMinutes": 60,
+            "sources": { "mail": { "kind": "command", "command": "echo 5", "cwd": "/tmp/a" } },
+            "layouts": { "small": { "type": "text", "text": "5" } },
+        });
+        if !button.is_empty() {
+            w["actions"] =
+                json!({ "clear": { "kind": "command", "command": button, "cwd": "/tmp/b" } });
+        }
+        serde_json::from_value(w).unwrap()
+    };
+    let one = widget("");
+    assert_eq!(
+        commands::card(&one, &commands::uses(&one)).detail,
+        "Widget: Unread\nEach refresh:\necho 5\nFolder: /tmp/a"
+    );
+    let two = widget("echo 6");
+    assert_eq!(
+        commands::card(&two, &commands::uses(&two)).detail,
+        "Widget: Unread · 2 commands\nEach refresh:\necho 5\nFolder: /tmp/a\n\n\
+         Button \"clear\":\necho 6\nFolder: /tmp/b"
+    );
 }
 
 #[tokio::test]

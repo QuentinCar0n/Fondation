@@ -164,18 +164,23 @@ pub fn card(w: &Widget, list: &[Use]) -> Card {
         .chars()
         .take(60)
         .collect();
-    let mut blocks = vec![format!("Widget: {name}")];
-    for u in list {
-        let when = match &u.button {
-            Some(action) => format!("Button \"{action}\""),
-            None => "Each refresh".into(),
-        };
-        let place = match &u.key.1 {
-            Some(cwd) => format!("in {cwd}"),
-            None => "in your home folder".into(),
-        };
-        blocks.push(format!("{when}, {place}:\n{}", u.key.0));
-    }
+    // The apps fold a long card to its first lines: how many commands there are comes first,
+    // and a command comes before its folder.
+    let head = match list.len() {
+        0 | 1 => format!("Widget: {name}"),
+        n => format!("Widget: {name} · {n} commands"),
+    };
+    let blocks: Vec<String> = list
+        .iter()
+        .map(|u| {
+            let when = match &u.button {
+                Some(action) => format!("Button \"{action}\""),
+                None => "Each refresh".into(),
+            };
+            let folder = u.key.1.as_deref().unwrap_or("your home folder");
+            format!("{when}:\n{}\nFolder: {folder}", u.key.0)
+        })
+        .collect();
     let title = if list.len() == 1 {
         "Let a widget run this command from now on"
     } else {
@@ -184,7 +189,7 @@ pub fn card(w: &Widget, list: &[Use]) -> Card {
     Card {
         prefix: fondation_protocol::WIDGET_APPROVAL_PREFIX,
         title: title.into(),
-        detail: blocks.join("\n\n"),
+        detail: format!("{head}\n{}", blocks.join("\n\n")),
         source: "Widgets",
     }
 }

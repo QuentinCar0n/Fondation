@@ -98,6 +98,14 @@ steps:
   - ios: { tap: "fd.media.viewer.close" }
   - sleep: 1500
   - ios: { screenshot: "IM1-sent-image-closed" }
+  # Two fast taps: it opens and stays. Two fingers that close take it back.
+  - ios: { double_tap: { label: "Open ${sent}", index: 0 } }
+  - sleep: 1500
+  - ios: { visible: "fd.media.viewer", timeout_ms: 1000 }
+  - ios: { on: "fd.media.viewer", swipe: "pinch" }
+  - sleep: 1500
+  - ios: { gone: "fd.media.viewer", timeout_ms: 3000 }
+  - ios: { screenshot: "IM1-sent-image-closed-with-two-fingers" }
   # Sent during the upload: it waits, then leaves once, with its image.
   - ios: { tap: "Add attachment" }
   - ios: { tap: "Photos" }

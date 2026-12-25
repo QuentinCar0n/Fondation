@@ -346,6 +346,8 @@ final class CommandServer: XCTestCase {
             case "pull":
                 let from = el.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
                 from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 240)))
+            // Two fingers that close, about half a second: a full screen picture goes back to its place (IM1).
+            case "pinch": el.pinch(withScale: 0.4, velocity: -1.2)
             case let d: throw CommandError.failed("unknown direction: \(d ?? "nil")")
             }
             return NSNull()

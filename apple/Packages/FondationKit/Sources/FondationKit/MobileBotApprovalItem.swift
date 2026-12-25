@@ -32,7 +32,7 @@ struct MobileBotApprovalItem: View {
                 bot: bot,
                 requestId: reqId,
                 message: message,
-                command: item.isSecretApproval ? item.kind.command : nil,
+                command: BotApprovalCardText.action(item, message: message),
                 newAppLine: bot.flatMap { BotApprovalCardText.newAppLine(item, bot: $0) },
                 appName: newApp.map(BotAppName.displayName),
                 previewPath: item.kind.previewPath,

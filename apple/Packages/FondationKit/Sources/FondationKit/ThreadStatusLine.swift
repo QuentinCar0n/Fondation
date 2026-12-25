@@ -189,11 +189,16 @@ public struct ThreadStatusLine: Equatable, Sendable {
     }
 
     /// What the approval is for: the title of the request when it has one of its own, and the command.
-    public static func approvalTarget(_ item: TurnItem) -> String? {
-        if let secret = item.secretApprovalShortTitle { return short(secret) }
-        // A bot's sentence says it all.
-        if item.kind.requestId?.hasPrefix("botreq_") == true, let sentence = item.kind.command, !sentence.isEmpty { return short(sentence) }
-        return ApprovalSummary.text(title: item.kind.title, command: item.kind.command, path: item.kind.path).map { ApprovalSummary.cut($0, max: 60) }
+    public static func approvalTarget(_ item: TurnItem) -> String? { approvalExcerpt(item)?.text }
+
+    /// The same, and whether it is the whole request.
+    public static func approvalExcerpt(_ item: TurnItem, room: ApprovalExcerpt.Room = .activity) -> ApprovalExcerpt? {
+        if let secret = item.secretApprovalShortTitle { return ApprovalExcerpt(secret, room: room) }
+        // The action of a bot says it all.
+        if item.isBotRequest, let action = item.kind.command, !action.isEmpty {
+            return ApprovalExcerpt(BotApprovalText.humanize(action), room: room)
+        }
+        return ApprovalExcerpt(title: item.kind.title, command: item.kind.command, path: item.kind.path, room: room)
     }
 
     /// The step the agent is on: the latest work item of the run, in plain words.

@@ -41,15 +41,18 @@ public struct FondationTurnAttributes: ActivityAttributes {
         public var requestId: String?
         /// What the approval is for ("git push origin main").
         public var target: String?
+        /// `target` is the whole request: the activity offers Allow. Else it offers Open.
+        public var isWhole: Bool?
 
         public init(phase: String, startedAt: Date, updatedAt: Date = .now, step: String? = nil,
-                    requestId: String? = nil, target: String? = nil) {
+                    requestId: String? = nil, target: String? = nil, isWhole: Bool? = nil) {
             self.phase = phase
             self.startedAt = startedAt
             self.updatedAt = updatedAt
             self.step = step
             self.requestId = requestId
             self.target = target
+            self.isWhole = isWhole
         }
     }
 

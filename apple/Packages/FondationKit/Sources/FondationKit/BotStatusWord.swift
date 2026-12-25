@@ -89,6 +89,13 @@ public enum BotApprovalCardText {
             ?? BotApprovalText.humanize(card.kind.command ?? card.kind.title ?? card.kind.name ?? "Approve an action")
     }
 
+    /// The action itself, for the box under the words of the bot. Nil when the message is the action.
+    public static func action(_ card: TurnItem, message: String) -> String? {
+        if card.isSecretApproval { return card.kind.command }
+        let action = fallback(card)
+        return action == message ? nil : action
+    }
+
     /// The app the card acts in (a bundle id), from its title ("click in com.apple.TextEdit") or detail.
     public static func targetApp(_ card: TurnItem) -> String? {
         guard !card.isSecretApproval else { return nil }

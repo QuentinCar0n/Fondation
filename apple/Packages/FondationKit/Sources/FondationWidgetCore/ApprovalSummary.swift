@@ -87,12 +87,16 @@ public struct ApprovalSummary: Equatable, Sendable {
         return "\(title): \(target)"
     }
 
-    /// The start of a text, with "…" when there is more. `lines` false keeps the first line only.
-    public static func cut(_ text: String, max: Int, lines: Bool = false) -> String {
+    /// The start of a text, with "…" when there is more: its first lines, `max` characters at most.
+    public static func cut(_ text: String, max: Int, lines: Int = 1) -> String {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let shown = lines ? text : String(text.prefix { !$0.isNewline }).trimmingCharacters(in: .whitespaces)
-        if shown.count > max { return String(shown.prefix(max - 1)) + "…" }
-        return shown.count < text.count ? String(shown.prefix(max - 1)) + "…" : shown
+        var left = lines
+        let start = text.prefix { character in
+            if character.isNewline { left -= 1 }
+            return left > 0
+        }
+        let shown = start.trimmingCharacters(in: .whitespacesAndNewlines)
+        return shown.count > max || shown.count < text.count ? String(shown.prefix(max - 1)) + "…" : shown
     }
 
     // MARK: - Rules
@@ -171,5 +175,34 @@ public struct ApprovalSummary: Equatable, Sendable {
     private static func clean(_ s: String?) -> String? {
         guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
         return t
+    }
+}
+
+/// A request as a small place shows it. "Allow" is offered there only when the request is whole in it.
+public struct ApprovalExcerpt: Equatable, Sendable {
+    public let text: String
+    public let isWhole: Bool
+
+    /// How much a place holds: characters, then lines.
+    public struct Room: Sendable {
+        let characters: Int
+        let lines: Int
+        /// The turn Live Activity and the status line.
+        public static let activity = Room(characters: 60, lines: 1)
+        /// The body of a notification.
+        public static let notification = Room(characters: 150, lines: 4)
+        /// What Shortcuts and Siri ask to confirm.
+        public static let shortcut = Room(characters: 600, lines: 12)
+    }
+
+    /// - detailed: false when the request does not say what runs or changes.
+    public init(_ request: String, room: Room, detailed: Bool = true) {
+        text = ApprovalSummary.cut(request, max: room.characters, lines: room.lines)
+        isWhole = detailed && !text.isEmpty && text == request.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public init?(title: String?, command: String?, path: String? = nil, room: Room) {
+        guard let request = ApprovalSummary.text(title: title, command: command, path: path) else { return nil }
+        self.init(request, room: room, detailed: !ApprovalSummary.of(title: title, command: command, path: path).givesNoDetail)
     }
 }

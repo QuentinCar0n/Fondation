@@ -81,10 +81,12 @@ private struct TurnTitleLines: View {
         let status = FStatus(turnPhase: state.phase)
         VStack(alignment: .leading, spacing: 2) {
             Text(attributes.threadTitle).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-            Text(detail(status))
-                .font(.system(size: 13, weight: status.isNeedsYou ? .semibold : .regular))
-                .foregroundStyle(status.isNeedsYou ? AnyShapeStyle(FStatus.needsYouColor) : AnyShapeStyle(.secondary))
-                .lineLimit(1)
+            if !state.asksWhole {
+                Text(detail(status))
+                    .font(.system(size: 13, weight: status.isNeedsYou ? .semibold : .regular))
+                    .foregroundStyle(status.isNeedsYou ? AnyShapeStyle(FStatus.needsYouColor) : AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+            }
         }
     }
 
@@ -98,8 +100,14 @@ private struct TurnTitleLines: View {
     }
 }
 
-/// Stop while the turn works; Allow and Not now for the approval this activity showed. A
-/// question, or an approval the app could not bind, opens the thread (widgetURL) instead.
+private extension FondationTurnAttributes.ContentState {
+    /// The whole request shows above Allow, on its own lines.
+    var asksWhole: Bool { isWhole == true && requestId != nil && FStatus(turnPhase: phase).isNeedsYou }
+}
+
+/// Stop while the turn works; Allow and Not now for the approval this activity showed, Open and Not
+/// now when the request is longer than what it shows. A question, or an approval the app could not
+/// bind, opens the thread (widgetURL) instead.
 private struct TurnActions: View {
     let threadId: String
     let state: FondationTurnAttributes.ContentState
@@ -107,15 +115,34 @@ private struct TurnActions: View {
     var body: some View {
         let status = FStatus(turnPhase: state.phase)
         if status.isNeedsYou, let rid = state.requestId {
+            if state.asksWhole, let target = state.target {
+                Text(target)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(FStatus.needsYouColor)
+                    // The whole request always fits these three lines.
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+                    .lineLimit(3).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("Needs your OK: \(target)")
+            }
             HStack(spacing: 8) {
-                let primary = ApprovalVerb.primary(requestId: rid)
-                Button(intent: TurnApprovalIntent(threadId: threadId, requestId: rid, allow: true)) {
-                    Text(primary.title()).frame(maxWidth: .infinity)
+                if state.asksWhole {
+                    let primary = ApprovalVerb.primary(requestId: rid)
+                    Button(intent: TurnApprovalIntent(threadId: threadId, requestId: rid, allow: true)) {
+                        Text(primary.title()).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(FStatus.needsYouColor)
+                    .foregroundStyle(FStatus.onNeedsYouColor)
+                    .accessibilityHint(primary.hint(for: .command))
+                } else if let url = URL(string: "fondation://thread/\(threadId)") {
+                    Link(destination: url) {
+                        Text("Open").frame(maxWidth: .infinity).padding(.vertical, 7)
+                            .background(FStatus.needsYouColor, in: Capsule())
+                    }
+                    .foregroundStyle(FStatus.onNeedsYouColor)
+                    .accessibilityHint("Opens the chat with the whole request")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(FStatus.needsYouColor)
-                .foregroundStyle(FStatus.onNeedsYouColor)
-                .accessibilityHint(primary.hint(for: .command))
                 Button(intent: TurnApprovalIntent(threadId: threadId, requestId: rid, allow: false)) {
                     Text(ApprovalVerb.notNow.title()).frame(maxWidth: .infinity)
                 }
@@ -140,7 +167,7 @@ private struct TurnLockScreenView: View {
 
     var body: some View {
         let status = FStatus(turnPhase: state.phase)
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 TurnStatusIcon(phase: state.phase)
                     .font(.system(size: 22, weight: .semibold))

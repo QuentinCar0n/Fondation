@@ -22,7 +22,7 @@ final class MSTurnActivity {
     var lastSent: FondationTurnAttributes.ContentState?
     var lastStepUpdate = Date.distantPast
     /// [IOS-4] Open approval of a thread that is not the open one, read from its page.
-    var fetchedApproval: (threadId: String, requestId: String, target: String?)?
+    var fetchedApproval: (threadId: String, requestId: String, target: ApprovalExcerpt?)?
     var approvalFetch: Task<Void, Never>?
     weak var store: FondationStoreViewModel?
     private var task: Task<Void, Never>?

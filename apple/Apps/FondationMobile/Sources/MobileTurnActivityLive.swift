@@ -32,11 +32,11 @@ extension MSTurnActivity {
         let items = store.currentPage?.thread.id == t.id ? store.currentPage?.items ?? [] : []
         let line = ThreadStatusLine.of(thread: t, items: items)
         var requestId: String?
-        var target: String?
+        var target: ApprovalExcerpt?
         if line?.kind == .needsApproval {
             if let card = ThreadStatusLine.openApproval(items) {
                 requestId = card.kind.requestId
-                target = ThreadStatusLine.approvalTarget(card)
+                target = ThreadStatusLine.approvalExcerpt(card)
             } else if let f = fetchedApproval, f.threadId == t.id {
                 requestId = f.requestId
                 target = f.target
@@ -48,13 +48,13 @@ extension MSTurnActivity {
         }
         let step = line?.kind == .working ? line?.detail : nil
         return FondationTurnAttributes.ContentState(phase: t.runState.kind, startedAt: startedAt, step: step,
-                                                    requestId: requestId, target: target)
+                                                    requestId: requestId, target: target?.text, isWhole: target?.isWhole)
     }
 
     /// Nil when nothing worth an update changed. A change of step alone waits a few seconds.
     func shouldUpdate(to state: FondationTurnAttributes.ContentState, title: String) -> UpdateDecision? {
         guard let last = lastSent else { return UpdateDecision() }
-        let phaseChanged = last.phase != state.phase || last.requestId != state.requestId || last.target != state.target
+        let phaseChanged = last.phase != state.phase || last.requestId != state.requestId || last.target != state.target || last.isWhole != state.isWhole
         if !phaseChanged {
             guard last.step != state.step, Date().timeIntervalSince(lastStepUpdate) >= Self.stepUpdateInterval else { return nil }
             lastStepUpdate = .now
@@ -74,7 +74,7 @@ extension MSTurnActivity {
             let card = await Self.page(base: base, threadId: threadId).flatMap { ThreadStatusLine.openApproval($0.items) }
             guard let self else { return }
             if let card, let rid = card.kind.requestId {
-                self.fetchedApproval = (threadId, rid, ThreadStatusLine.approvalTarget(card))
+                self.fetchedApproval = (threadId, rid, ThreadStatusLine.approvalExcerpt(card))
             }
             // Leave a pause before another read when the page had no open card yet.
             if card == nil { try? await Task.sleep(for: .seconds(5)) }

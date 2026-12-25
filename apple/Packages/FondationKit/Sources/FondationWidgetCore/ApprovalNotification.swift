@@ -21,6 +21,8 @@ public enum ApprovalNotificationPayload {
     public static let previewFileKey = "approvalPreviewFile"
     /// Target ring of the capture, "x,y,w,h" in fractions of the image.
     public static let previewTargetKey = "approvalPreviewTarget"
+    /// Set when the body is the whole request: the notification offers Allow. Else it offers Open.
+    public static let wholeKey = "approvalWhole"
     /// Marks a result notification (confirmation, queued, refused): passive, no actions.
     public static let resultKey = "approvalResult"
 

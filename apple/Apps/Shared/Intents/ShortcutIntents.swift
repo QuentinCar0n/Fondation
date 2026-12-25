@@ -184,6 +184,18 @@ struct AllowRequestIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         // Read again: the words confirmed are the ones the Mac holds now for this request.
         let open = try await ShortcutAnswer.current(request)
+        guard open.isWhole else {
+            // Too long for here, or without detail: it is answered in its chat.
+            let words = IntentDialog("\(open.spokenSummary)\nOpen the chat to answer.")
+            #if os(iOS)
+            try await requestToContinueInForeground(words) { @MainActor in ShortcutAnswer.show(open) }
+            #else
+            try await requestConfirmation(actionName: .custom(acceptLabel: "Open", acceptAlternatives: [], denyLabel: "Not Now", denyAlternatives: [],
+                                                              destructive: false), dialog: words)
+            ShortcutAnswer.show(open)
+            #endif
+            return .result(dialog: IntentDialog(full: "Opening \(open.chatTitle).", supporting: "Opening"))
+        }
         try await requestConfirmation(actionName: .custom(acceptLabel: "Allow", acceptAlternatives: [], denyLabel: "Not Now", denyAlternatives: [],
                                                           destructive: open.risk != nil),
                                       dialog: IntentDialog("\(open.spokenSummary)"))
@@ -191,6 +203,10 @@ struct AllowRequestIntent: AppIntent {
         return .result(dialog: IntentDialog(full: "Allowed in \(open.chatTitle).", supporting: "Allowed"))
     }
 }
+
+#if os(iOS)
+extension AllowRequestIntent: ForegroundContinuableIntent {}
+#endif
 
 struct DeclineRequestIntent: AppIntent {
     static let title: LocalizedStringResource = "Decline Request"
@@ -219,6 +235,10 @@ enum ShortcutAnswer {
         guard let open = try await ShortcutService.requests(inChat: id.threadId, title: request.chat).first(where: { $0.requestId == id.requestId })
         else { throw ShortcutFailure.requestClosed }
         return open
+    }
+
+    static func show(_ request: ShortcutRequest) {
+        AppShortcutHost.shared.open(.chat(id: request.threadId, text: nil, dictate: false))
     }
 
     static func send(_ request: ShortcutRequest, allow: Bool) async throws {

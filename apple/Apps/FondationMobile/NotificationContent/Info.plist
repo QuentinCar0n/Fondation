@@ -28,6 +28,7 @@
 			<array>
 				<string>fondation.approval</string>
 				<string>fondation.approval.bot</string>
+				<string>fondation.approval.open</string>
 				<string>fondation.approval.secret</string>
 			</array>
 			<key>UNNotificationExtensionDefaultContentHidden</key>

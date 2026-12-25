@@ -330,6 +330,13 @@ enum MobileApprovalRichInfo {
         }
         guard let card else { return out }
         var info: [String: String] = [:]
+        // The request is the body, unless the person turned previews off for this app: it is then read in
+        // the app. On a locked phone the system hides the body, as its settings say.
+        let previews = await UNUserNotificationCenter.current().notificationSettings().showPreviewsSetting != .never
+        if previews, !card.isSecretApproval, let shown = ThreadStatusLine.approvalExcerpt(card, room: .notification) {
+            out.body = shown.text
+            if shown.isWhole { info[ApprovalNotificationPayload.wholeKey] = "1" }
+        }
         let thread = store.shell?.activeThreads.first { $0.id == tid }
         let bot = store.bots.first { $0.homeThreadId == tid }
         if let bot {
@@ -342,7 +349,7 @@ enum MobileApprovalRichInfo {
         if let title = card.secretApprovalTitle {
             info[ApprovalNotificationPayload.secretKey] = title
         } else if let cmd = isBot ? card.kind.command : ApprovalSummary.text(title: card.kind.title, command: card.kind.command) {
-            info[ApprovalNotificationPayload.commandKey] = ApprovalSummary.cut(cmd, max: 600, lines: true)
+            info[ApprovalNotificationPayload.commandKey] = ApprovalSummary.cut(cmd, max: 600, lines: 100)
         }
         if let path = card.kind.previewPath, isBotPreviewPath(path), let rid = card.kind.requestId,
            let file = await savePreview(base: store.baseURL, path: path, requestId: rid) {

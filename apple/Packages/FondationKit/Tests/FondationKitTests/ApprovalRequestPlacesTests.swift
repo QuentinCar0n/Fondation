@@ -27,6 +27,27 @@ import Testing
         #expect(try open(item("Run command", String(repeating: "x", count: 700))).target?.hasSuffix("…") == true)
     }
 
+    /// Exactly what a place holds can be allowed there; one character more opens the chat.
+    @Test func aPlaceAllowsOnlyAWholeRequest() throws {
+        let command = { (n: Int) in self.item("Run command", String(repeating: "x", count: n)) }
+        #expect(ThreadStatusLine.approvalExcerpt(command(60))?.isWhole == true)
+        #expect(ThreadStatusLine.approvalExcerpt(command(61))?.isWhole == false)
+        #expect(ThreadStatusLine.approvalExcerpt(command(150), room: .notification)?.isWhole == true)
+        #expect(ThreadStatusLine.approvalExcerpt(command(151), room: .notification)?.isWhole == false)
+        let open = { (i: TurnItem) in try #require(ShortcutRequest.open(in: [i], threadId: "t", chatTitle: "").first) }
+        #expect(try open(command(600)).isWhole && open(command(600)).target?.count == 600)
+        #expect(try !open(command(601)).isWhole)
+        #expect(try open(item("Use mcp__mail__mark_all_read")).isWhole)
+        #expect(try !open(item("Edit files")).isWhole)
+        #expect(ThreadStatusLine.approvalExcerpt(item("Click", String(repeating: "x", count: 61), id: "botreq_1"))?.isWhole == false)
+    }
+
+    @Test func aBotCardShowsItsActionUnderItsWords() {
+        let card = item("click", "Click Save in com.apple.TextEdit", id: "botreq_1")
+        #expect(BotApprovalCardText.action(card, message: "I will save the note") == "Click Save in TextEdit")
+        #expect(BotApprovalCardText.action(card, message: BotApprovalCardText.fallback(card)) == nil)
+    }
+
     @Test func theMainChatNamesTheTool() throws {
         let ask = { (json: String) in MainChatWords.ask(try JSONDecoder().decode(ChatDecisionDTO.self, from: Data(json.utf8))) }
         #expect(try ask(#"{"kind":"approval","request_id":"a","question":"Use mcp__notes__add","command":"x y"}"#) == "Use mcp__notes__add: x y")

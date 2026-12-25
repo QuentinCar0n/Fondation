@@ -152,6 +152,7 @@ targets:
             UNNotificationExtensionCategory:
               - fondation.approval
               - fondation.approval.bot
+              - fondation.approval.open
               - fondation.approval.secret
             UNNotificationExtensionInitialContentSizeRatio: 0.5
             UNNotificationExtensionDefaultContentHidden: false

@@ -46,9 +46,26 @@ import Testing
     @Test func aCutTextEndsWithItsSign() {
         #expect(ApprovalSummary.cut("make test", max: 20) == "make test")
         #expect(ApprovalSummary.cut("make test\nmake all", max: 20) == "make test…")
-        #expect(ApprovalSummary.cut("make test\nmake all", max: 20, lines: true) == "make test\nmake all")
+        #expect(ApprovalSummary.cut("make test\nmake all", max: 20, lines: 2) == "make test\nmake all")
         #expect(ApprovalSummary.cut(String(repeating: "x", count: 21), max: 20) == String(repeating: "x", count: 19) + "…")
         #expect(ApprovalSummary.cut(String(repeating: "x", count: 20) + "\ny", max: 20).count == 20)
+    }
+
+    /// A place offers Allow for a request of exactly its size, and not for one character or one line more.
+    @Test func aPlaceKnowsWhenTheRequestIsWhole() {
+        for (room, characters, lines) in [(ApprovalExcerpt.Room.activity, 60, 1), (.notification, 150, 4), (.shortcut, 600, 12)] {
+            let full = String(repeating: "x", count: characters)
+            #expect(ApprovalExcerpt(full, room: room) == ApprovalExcerpt(full + " \n", room: room))
+            #expect(ApprovalExcerpt(full, room: room).isWhole)
+            let more = ApprovalExcerpt(full + "x", room: room)
+            #expect(!more.isWhole && more.text.count == characters && more.text.hasSuffix("…"))
+            let rows = Array(repeating: "x", count: lines).joined(separator: "\n")
+            #expect(ApprovalExcerpt(rows, room: room).isWhole)
+            #expect(!ApprovalExcerpt(rows + "\nx", room: room).isWhole)
+        }
+        #expect(ApprovalExcerpt(title: "Run command", command: "ls", room: .activity) == ApprovalExcerpt("ls", room: .activity))
+        #expect(ApprovalExcerpt(title: "bash", command: nil, room: .activity)?.isWhole == false, "no detail to read")
+        #expect(ApprovalExcerpt(title: nil, command: nil, room: .activity) == nil)
     }
 
     @Test func destructiveCommands() {

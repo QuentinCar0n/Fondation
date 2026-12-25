@@ -204,6 +204,8 @@ public struct ShortcutRequest: Equatable, Sendable, Identifiable {
     public let target: String?
     /// "Can't be undone", "Outside the project folder".
     public let risk: String?
+    /// The whole request is in `headline` and `target`: it can be allowed after reading them.
+    public var isWhole = true
 
     private static let separator: Character = "|"
     public var id: String { "\(threadId)\(Self.separator)\(requestId)" }
@@ -219,14 +221,17 @@ public struct ShortcutRequest: Equatable, Sendable, Identifiable {
         items.filter { $0.kind.type == "approval_request" && $0.kind.decision == nil }.compactMap { item in
             guard let rid = item.kind.requestId, !rid.isEmpty else { return nil }
             if item.isSecretApproval {
+                let shown = ThreadStatusLine.approvalExcerpt(item, room: .shortcut)
                 return ShortcutRequest(threadId: threadId, requestId: rid, chatTitle: chatTitle, headline: SecretApprovalWords.headline(rid),
-                                       target: ThreadStatusLine.approvalTarget(item), risk: nil)
+                                       target: shown?.text, risk: nil, isWhole: shown?.isWhole == true)
             }
             let s = ApprovalSummary.of(title: item.kind.title, command: item.kind.command, path: item.kind.path)
             let about = [item.kind.command ?? item.kind.path, s.request, s.givesNoDetail ? ApprovalSummary.noDetail : nil]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+            let shown = ApprovalExcerpt(about, room: .shortcut)
             return ShortcutRequest(threadId: threadId, requestId: rid, chatTitle: chatTitle, headline: s.headline,
-                                   target: about.isEmpty ? nil : ApprovalSummary.cut(about, max: 600, lines: true), risk: s.risk?.label)
+                                   target: about.isEmpty ? nil : shown.text, risk: s.risk?.label,
+                                   isWhole: !s.givesNoDetail && (about.isEmpty || shown.isWhole))
         }
     }
 

@@ -36,6 +36,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         static let approval = "fondation.approval"
         /// [bots] A bot's card: "Allow" (the rest of the task) and "Not now" ([CORE-1]).
         static let botApproval = "fondation.approval.bot"
+        /// A request longer than its notification: Open and Not now.
+        static let openApproval = "fondation.approval.open"
         static let question = "fondation.question"
         /// Which saved item to use (#2): its card takes no text, so no Reply.
         static let secretQuestion = "fondation.question.secret"
@@ -52,6 +54,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
     private enum Action {
         static let approve = "fondation.approve"
         static let deny = "fondation.deny"
+        /// Opens the chat with the request.
+        static let open = "fondation.open"
         /// [IOS-3] Third button of a thread approval: approve_session.
         static let approveSession = "fondation.approveSession"
         /// [NOT-2] Failed turn: the daemon runs it again.
@@ -101,6 +105,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                 let request = MSNotificationActions.requestId(occurrence: r.occurrence)
                 if SecretApprovalID.isUnlock(request) { return Category.unlockApproval }
                 if SecretApprovalID.matches(request) { return Category.secretApproval }
+                if MobileApprovalRichInfo.userInfo(r)[ApprovalNotificationPayload.wholeKey] == nil { return Category.openApproval }
                 return r.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) == true ? Category.botApproval : Category.approval
             case .question: return MSNotificationActions.isSecretQuestion(occurrence: r.occurrence) ? Category.secretQuestion : Category.question
             case .turnFinished, .expired: return Category.finished
@@ -138,6 +143,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             UNNotificationAction(identifier: id, title: v.title(), options: [.authenticationRequired],
                                  icon: UNNotificationActionIcon(systemImageName: v.systemImage))
         }
+        let open = UNNotificationAction(identifier: Action.open, title: "Open", options: [.foreground],
+                                        icon: UNNotificationActionIcon(systemImageName: "arrow.up.forward.app"))
         let reply = UNTextInputNotificationAction(identifier: Action.reply, title: "Reply", options: [.authenticationRequired],
                                                   icon: UNNotificationActionIcon(systemImageName: "arrowshape.turn.up.left"),
                                                   textInputButtonTitle: "Send", textInputPlaceholder: "Message")
@@ -151,6 +158,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                                    actions: [verb(Action.approve, .allow), verb(Action.approveSession, .allowSession), verb(Action.deny, .notNow)],
                                    intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.botApproval, actions: [verb(Action.approve, .allow), verb(Action.deny, .notNow)], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Category.openApproval, actions: [open, verb(Action.deny, .notNow)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.secretApproval, actions: [verb(Action.approve, .allowOnce), verb(Action.deny, .notNow)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.unlockApproval, actions: [verb(Action.deny, .notNow)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.question, actions: [reply], intentIdentifiers: []),
@@ -409,7 +417,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             return
         }
         switch action {
-        case UNNotificationDefaultActionIdentifier:
+        case UNNotificationDefaultActionIdentifier, Action.open:
             // #12: a coordinator's sub-agent opens the coordinator chat, where its card and question are.
             let target = CoordinatorMode.openTarget(threadId, threads: store.shell?.activeThreads ?? [])
             NotificationCenter.default.post(name: .mobileB2PushThread, object: target)

@@ -85,6 +85,23 @@ extension View {
     }
 }
 
+/// Steps out of the way of the message being written: fades and blurs, a plain fade under Reduce Motion.
+private struct MobileSoftFade: ViewModifier {
+    let hidden: Bool
+    let reduceMotion: Bool
+    func body(content: Content) -> some View {
+        content.opacity(hidden ? 0 : 1).blur(radius: hidden && !reduceMotion ? 8 : 0)
+    }
+}
+
+extension AnyTransition {
+    /// The greeting and the recent chats of the home, around the message being written.
+    @MainActor static var mobileSoftFade: AnyTransition {
+        let still = MobileMotion.reduced
+        return .modifier(active: MobileSoftFade(hidden: true, reduceMotion: still), identity: MobileSoftFade(hidden: false, reduceMotion: still))
+    }
+}
+
 extension MobileRoute {
     /// Zoom des écrans poussés dans la pile Chats : fil depuis sa ligne, nouveau fil depuis le bouton du dock.
     var zoomID: MobileZoomID? {

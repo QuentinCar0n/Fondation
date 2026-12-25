@@ -594,7 +594,7 @@ struct MobileOptionLogo: View {
 /// Puce modèle du composer (style apps Claude / Codex) : logo du fournisseur avec le badge du compte et
 /// nom court (« Opus 5.5 ») sur une seule ligne. L'effort reste dans le menu « Thread settings » et dans le
 /// libellé d'accessibilité ; `showsDetail` l'ajoute en petit libellé secondaire quand la place le permet.
-/// Texte seul, sans capsule ni logo (sauf mode « icon »), 36 pt visibles, zone de toucher 44 pt.
+/// Texte sans logo (sauf mode « icon »), sur une capsule discrète de 36 pt, zone de toucher 44 pt.
 struct MobileComposerModelChip: View {
     let option: MobileModelOption?
     var fallback: String = "claude"
@@ -642,9 +642,7 @@ struct MobileComposerModelChip: View {
         .lineLimit(1)
         .fixedSize()
         .dynamicTypeSize(...DynamicTypeSize.accessibility2) // one row with +, the microphone and Send
-        .padding(.horizontal, 8)
-        .frame(minHeight: 44)
-        .contentShape(Capsule())
+        .mobileComposerCapsule()
     }
 }
 

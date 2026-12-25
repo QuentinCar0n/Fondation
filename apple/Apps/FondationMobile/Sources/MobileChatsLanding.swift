@@ -265,7 +265,8 @@ struct MobileHomeRecentRow: View {
                 // Two lines at most: a long title wraps once instead of reading as clipped text
                 // (accessibility audit, E2E G3). Six at the accessibility text sizes (issue #21).
                 Text(title)
-                    .textFont(ReadingMetrics.mobileListTitle)
+                    // A chat that waits for you stands out by its weight too, not only by the dot's color.
+                    .textFont(ReadingMetrics.mobileListTitle, weight: needsYou ? .medium : .regular)
                     .foregroundStyle(MStyle.fg)
                     .multilineTextAlignment(.leading)
                     .textLines(2, large: 6)

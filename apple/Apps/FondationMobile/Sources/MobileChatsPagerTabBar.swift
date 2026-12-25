@@ -7,13 +7,28 @@ import UIKit
 // takes it off the new chat page: out of the screen, without touches, hidden from VoiceOver. Off the
 // Chats tab, or once the pager is gone, the bar is given back untouched.
 
+extension EnvironmentValues {
+    /// Bottom inset of the window under the new chat of the pager; nil outside it, or not known yet.
+    @Entry var mobileHomeWindowBottom: CGFloat?
+}
+
+/// The composer of the new chat on the bottom edge of the screen.
+enum MobileHomeInset {
+    /// The part of `inset` (the page's bottom safe area) that belongs to the tab bar, which the new chat
+    /// does not show. Nothing to take back over a keyboard, or before the window's own inset is known.
+    static func tabBar(inset: CGFloat, window: CGFloat?, keyboard: CGFloat) -> CGFloat {
+        guard let window else { return 0 }
+        return max(0, inset - max(window, keyboard))
+    }
+}
+
 @Observable @MainActor final class MobilePagerTabBar {
     @ObservationIgnored private weak var bar: UITabBar?
     /// Bottom inset of the window, without the tab bar: what the new chat page lays out against.
     /// Known once the bar is found (its window). Never read from UIKit here: the pager's `@State`
     /// builds this object again at every update of its parent, and asking UIApplication for its key
     /// window there made the Chats stack drop the route a launch opens (a chat, E4).
-    private(set) var windowBottom: CGFloat = 0
+    private(set) var windowBottom: CGFloat?
     @ObservationIgnored private var last: (progress: CGFloat, width: CGFloat, fade: Bool)?
     @ObservationIgnored private var active = false
     /// Width of the pager, for the slides started outside its layout (taps, swipe ends).

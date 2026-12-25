@@ -58,6 +58,8 @@ struct MobileShellView: View {
     @State private var showSettled = true
     @State private var permission = "auto" // replaced by the thread mode or Settings > Default permissions
     @FocusState private var composerFocused: Bool
+    @Environment(\.mobileHomeWindowBottom) private var homeWindowBottom
+    @State private var recentsHeight: CGFloat = 0
     @State private var showImporter = false
     @State private var showPhotoPicker = false
     @State private var showAttachTray = false // plateau "Add to message" (MobileAttachmentTray.swift)
@@ -149,6 +151,8 @@ struct MobileShellView: View {
             let w = geo.size.width
             let keyboardOverlap = landing && !isPad
                 ? MobileKeyboard.overlap(geo.frame(in: .global), keyboard: MobileKeyboard.shared.frame) : 0
+            let tabBarInset = landing && !isPad
+                ? MobileHomeInset.tabBar(inset: geo.safeAreaInsets.bottom, window: homeWindowBottom, keyboard: MobileKeyboard.shared.frame.height) : 0
             ZStack(alignment: .topLeading) {
                 HStack(spacing: 0) {
                     if isPad && showSidebarPinned && !embedded {
@@ -160,7 +164,7 @@ struct MobileShellView: View {
                     }
                     let docked = dockedInspector && showRightPanel
                     mainColumn(width: (isPad && showSidebarPinned && !embedded ? w - 256 : w) - (docked ? inspectorWidth : 0))
-                        .padding(.bottom, keyboardOverlap)
+                        .padding(.bottom, keyboardOverlap - tabBarInset)
                         .animation(MobileMotion.spring, value: showsAttachmentStrip) // the composer and the page above it move together (#25)
                     if docked { // [ios-screens] workspace-inspector-pane.tsx
                         // "Resize detail pane" pour l'inspecteur de fichiers (workspace-inspector-pane.tsx),
@@ -806,7 +810,11 @@ struct MobileShellView: View {
             Spacer(minLength: 16)
             // Long press on the greeting: Relaunch Mac app / Restart service, as on the connection
             // line it replaced (a calm connection draws nothing on the home since 2026-12-19).
-            MobileNewChatHero().mobileHostActionsHook(store: store)
+            // It leaves the page to the message with the first letter.
+            ZStack {
+                if promptText.isEmpty { MobileNewChatHero().mobileHostActionsHook(store: store).transition(.mobileSoftFade) }
+            }
+            .animation(MobileMotion.fade, value: promptText.isEmpty)
             // Mac status before typing: the app's one connection capsule, only when the Mac is not
             // connected (or just came back). Its only place on this screen.
             MobileConnectionPresenceView(store: store, context: .home)
@@ -826,16 +834,22 @@ struct MobileShellView: View {
             Spacer(minLength: 16)
             errorBanner.frame(width: colWidth).padding(.bottom, 8)
             if landing {
-                // Chats root: the recent chats above the composer, out of the way while typing.
-                VStack(spacing: 0) {
-                    if !composerFocused && !focusOnArrival.wrappedValue {
+                // Chats root: the recent chats above the composer, out of the way while typing. They fade
+                // first and give their room back with the keyboard, so the greeting moves once.
+                let recentsAway = composerFocused || focusOnArrival.wrappedValue
+                ZStack(alignment: .bottom) {
+                    if !recentsAway {
                         MobileHomeRecents(store: store) { onOpenRecent?($0) }
                             .frame(width: width)
                             .padding(.bottom, 10)
-                            .transition(.opacity)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { recentsHeight = $0 }
+                            .transition(.mobileSoftFade)
+                    } else if MobileKeyboard.shared.frame.height == 0 {
+                        Color.clear.frame(height: recentsHeight) // a hardware keyboard: nothing moves
                     }
                 }
-                .animation(MobileMotion.fade, value: composerFocused)
+                // On the way back the rows wait for the composer to have passed over their place.
+                .animation(recentsAway ? MobileMotion.fade : MobileMotion.fade.delay(0.15), value: recentsAway)
             } else {
                 // A thread that needs you or works: "Continue" above the composer (MobileHomeContinueCard.swift).
                 MobileHomeContinueCard(store: store).frame(width: colWidth).padding(.bottom, 2)
@@ -1144,6 +1158,7 @@ struct MobileShellView: View {
             Image(systemName: "arrow.up")
                 .glyphFont(16, weight: .semibold)
                 .foregroundStyle(canSend ? (isPad ? FStyle.canvas(scheme) : MStyle.onPrimary) : MStyle.muted.opacity(0.55))
+                .scaleEffect(canSend ? 1 : 0.85) // the arrow grows into its disc with the first letter
                 .frame(width: size, height: size)
                 .background(canSend ? (isPad ? FStyle.fg(scheme) : MStyle.primary) : MStyle.fg.opacity(0.08), in: Circle())
                 .frame(width: max(size, 44), height: max(size, 44))
@@ -1286,7 +1301,7 @@ struct MobileShellView: View {
                                             extras: AnyView(composerPlusExtras))
                     .e2eMarker("fd.composer.mode", value: MobileE2E.modeValue(permission)) // E2E contract
                 // iPhone : modèle à portée du pouce, juste après le +.
-                if !isPad && botChrome == nil { compactModelChip } // [bots] the bot's engine is set in its Settings
+                if !isPad && botChrome == nil { compactModelChip.padding(.leading, 4) } // [bots] the bot's engine is set in its Settings
                 // iPhone: a risky mode (Full access) stays visible as one small glyph, not a row.
                 if !isPad { MobilePermissionNote(permission: $permission, compact: true) }
                 Spacer(minLength: 4)
@@ -2268,7 +2283,7 @@ struct MobileShellView: View {
             }
             // [bots] The team room, read again on each daemon change and each thread opened.
             .task(id: "\(store.baseURL.absoluteString)|\(threadId)") { await BotRoomState.shared.refresh(store) }
-            Color.clear.frame(height: 12)
+            Color.clear.frame(height: isPad ? 12 : 8) // iPhone: the home composer's own gap, one place on both screens
                 .task(id: store.baseURL) { await MobileThreadB2Scopes.shared.load(store.baseURL) } // [threads-B1] view only or not
         }
     }

@@ -15,6 +15,10 @@ import UIKit
     private(set) var visible = false
     private(set) var frame: CGRect = .zero
 
+    /// The keyboard's own curve, measured on a recording: a spring without bounce. An ease-out over the
+    /// duration UIKit announces left the composer behind the keyboard for a quarter of a second.
+    nonisolated static let motion = Animation.spring(duration: 0.25, bounce: 0)
+
     /// A pop from the tabbed chat list can leave the old safe area in place.
     /// Measure the remaining overlap, never add the keyboard's full height twice.
     static func overlap(_ home: CGRect, keyboard: CGRect) -> CGFloat {
@@ -33,16 +37,17 @@ import UIKit
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
             MainActor.assumeIsolated {
-                withAnimation(duration > 0 ? .easeOut(duration: duration) : nil) { MobileKeyboard.shared.frame = frame }
+                withAnimation(duration > 0 ? Self.motion : nil) { MobileKeyboard.shared.frame = frame }
             }
         }
         c.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { MobileKeyboard.shared.visible = true }
         }
-        c.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { _ in
+        c.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { note in
+            let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
             MainActor.assumeIsolated {
                 MobileKeyboard.shared.visible = false
-                MobileKeyboard.shared.frame = .zero
+                withAnimation(duration > 0 ? Self.motion : nil) { MobileKeyboard.shared.frame = .zero }
             }
         }
     }

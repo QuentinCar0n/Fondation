@@ -114,9 +114,10 @@ struct MobileChatsPager<Home: View, List: View>: View {
 
     private var homePage: some View {
         home(homePath)
-            // The tab bar's part of the safe area is the list's, never the new chat's.
-            .safeAreaPadding(.bottom, tabBar.windowBottom)
-            .ignoresSafeArea(.container, edges: .bottom)
+            // The tab bar's part of the safe area is the list's, never the new chat's. The new chat sits in
+            // its own navigation stack, whose inset comes from UIKit: nothing set here reaches it, so its
+            // screen takes the bar's part back itself (MobileShellView, MobileHomeInset).
+            .environment(\.mobileHomeWindowBottom, tabBar.windowBottom)
             .environment(\.mobilePagerLayer, motion.home)
             .environment(\.mobilePageOnScreen, !listOpen)
             .overlay { MobilePagerShadeView(shade: motion.shade).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }

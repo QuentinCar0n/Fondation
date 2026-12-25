@@ -143,10 +143,29 @@ struct MobileComposerAttachControl: View {
             if isPad {
                 FIcon(name: .attach, size: 16, color: FStyle.fgMuted(scheme)).frame(width: 32, height: 32).contentShape(Rectangle())
             } else {
-                Image(systemName: "plus").glyphFont(19, weight: .medium).foregroundStyle(MStyle.fg)
-                    .frame(width: 44, height: 44).contentShape(Circle())
+                Image(systemName: "plus").glyphFont(17, weight: .medium).foregroundStyle(MStyle.fg)
+                    .mobileComposerDisc()
             }
         }
+    }
+}
+
+extension View {
+    /// The resting controls of the iPhone composer (+, microphone) sit on the send button's own 36 pt disc,
+    /// in a quieter fill, inside a 44 pt target: the row reads as one set.
+    func mobileComposerDisc() -> some View {
+        frame(width: 36, height: 36)
+            .background(MStyle.fg.opacity(0.06), in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+    }
+
+    /// The model's name, on a capsule of the same height and fill as the discs around it.
+    func mobileComposerCapsule() -> some View {
+        padding(.horizontal, 12).frame(minHeight: 36)
+            .background(MStyle.fg.opacity(0.06), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Capsule())
     }
 }
 
@@ -285,7 +304,7 @@ struct MobileComposerMicGlyph: View {
                                 bars: isPad ? 5 : 7, barWidth: isPad ? 2.5 : 3, spacing: 2.5, maxHeight: isPad ? 16 : 18)
         }
         else if isPad { Image(systemName: "mic").glyphFont(14, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme)) }
-        else { Image(systemName: "mic").glyphFont(18).foregroundStyle(MStyle.muted) }
+        else { Image(systemName: "mic").glyphFont(16).foregroundStyle(MStyle.fg.opacity(0.75)).mobileComposerDisc() }
     }
 }
 

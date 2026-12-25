@@ -109,15 +109,17 @@ struct HealthPromptCard: View {
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
 
+    /// A stethoscope fills more of its circle than the other symbols, so it stops earlier.
+    static func symbol(_ prompt: HealthPrompt) -> some View {
+        DataSymbolTile(prompt.symbol, hue: prompt.hue, style: .body, side: 36)
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Image(systemName: prompt.symbol)
-                        .textFont(.style(.body, weight: .semibold))
-                        .foregroundStyle(prompt.hue.ink(scheme))
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(prompt.hue.wash(scheme)))
+                    Self.symbol(prompt)
                     Spacer()
                     if asking {
                         ProgressView().controlSize(.small)

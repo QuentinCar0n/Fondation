@@ -71,11 +71,7 @@ struct HealthRecordsTab: View {
             ForEach(HealthMetric.allCases) { m in
                 let days = model.snapshot.days(m)
                 HStack(spacing: 12) {
-                    Image(systemName: m.symbol)
-                        .textFont(.style(.footnote, weight: .semibold))
-                        .foregroundStyle(m.hue.ink(scheme))
-                        .frame(width: 30, height: 30)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(m.hue.wash(scheme)))
+                    DataSymbolTile(m.symbol, hue: m.hue, style: .footnote, side: 30, cornerRadius: 8)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(m.title).textFont(.style(.subheadline)).foregroundStyle(DataSurface.primary(scheme))

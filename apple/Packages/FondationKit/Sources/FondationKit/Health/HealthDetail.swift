@@ -93,11 +93,7 @@ struct HealthMetricDetail: View {
             .foregroundStyle(DataHue.accent.ink(scheme))
             .keyboardShortcut(.cancelAction)
             HStack(spacing: 12) {
-                Image(systemName: metric.symbol)
-                    .textFont(.style(.title3, weight: .semibold))
-                    .foregroundStyle(metric.hue.ink(scheme))
-                    .frame(width: 40, height: 40)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(metric.hue.wash(scheme)))
+                DataSymbolTile(metric.symbol, hue: metric.hue, style: .title3, side: 40, cornerRadius: 10)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(metric.section.title).textFont(DataType.captionStrong).foregroundStyle(metric.hue.ink(scheme))

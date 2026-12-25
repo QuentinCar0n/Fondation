@@ -62,7 +62,7 @@ struct HealthOptInView: View {
 
     // MARK: Promises
 
-    private static let promiseList: [(symbol: String, hue: DataHue, title: String, text: String)] = [
+    static let promiseList: [(symbol: String, hue: DataHue, title: String, text: String)] = [
         ("iphone.and.arrow.forward", .blue, "Stays on your devices",
          "Daily totals and averages go to your own Mac, never to a cloud. They travel over Fondation Connect, and raw samples stay on the phone."),
         ("lock.shield.fill", .accent, "You choose what agents read",
@@ -77,11 +77,7 @@ struct HealthOptInView: View {
             ForEach(Array(Self.promiseList.enumerated()), id: \.offset) { i, p in
                 if i > 0 { Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight().padding(.leading, 64) }
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: p.symbol)
-                        .textFont(.style(.subheadline, weight: .semibold))
-                        .foregroundStyle(p.hue.ink(scheme))
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(p.hue.wash(scheme)))
+                    DataSymbolTile(p.symbol, hue: p.hue, style: .subheadline, side: 36)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(p.title)
@@ -269,11 +265,7 @@ private struct HealthCategoryTile: View {
         let on = configuration.isOn
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 12) {
-                Image(systemName: metric.symbol)
-                    .textFont(.style(.subheadline, weight: .semibold))
-                    .foregroundStyle(metric.hue.ink(scheme))
-                    .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(metric.hue.wash(scheme)))
+                DataSymbolTile(metric.symbol, hue: metric.hue, style: .subheadline, side: 30, cornerRadius: 8)
                 Text(metric.title)
                     .textFont(.style(.subheadline))
                     .foregroundStyle(on ? DataSurface.primary(scheme) : DataSurface.secondary(scheme))

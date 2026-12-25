@@ -402,19 +402,20 @@ struct MobileScreensTerminalScreen: View {
                 }
             }
             .scrollIndicators(.never)
+            .padding(.vertical, 4)
             Button { copyScreen(tid) } label: {
-                Image(systemName: copiedScreen ? "checkmark" : "doc.on.doc").frame(width: 40, height: 36)
+                MobileButtonSymbol(name: copiedScreen ? "checkmark" : "doc.on.doc")
             }
                 .accessibilityLabel(copiedScreen ? "Copied" : "Copy screen")
             Button {
                 if let s = UIPasteboard.general.string, !s.isEmpty { send(s, to: tid) }
-            } label: { Image(systemName: "doc.on.clipboard").frame(width: 40, height: 36) }
+            } label: { MobileButtonSymbol(name: "doc.on.clipboard") }
                 .accessibilityLabel("Paste")
-            Button { keyboard = false } label: { Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 36) }
+            Button { keyboard = false } label: { MobileButtonSymbol(name: "keyboard.chevron.compact.down") }
                 .accessibilityLabel("Dismiss keyboard")
         }
         .foregroundStyle(MStyle.fg)
-        .padding(.horizontal, 8).padding(.vertical, 4)
+        .padding(.horizontal, 8)
         .background(Color.black)
         .overlay(alignment: .top) { Rectangle().fill(MStyle.border).frame(height: 1) }
     }

@@ -153,7 +153,7 @@ struct MobileSettingsVoiceAdvanced: View {
                                 if i > 0 { Button("Move up") { move(named.map(\.0), i, by: -1) } }
                                 if i < named.count - 1 { Button("Move down") { move(named.map(\.0), i, by: 1) } }
                             } label: {
-                                Image(systemName: "line.3.horizontal").foregroundStyle(MStyle.muted).frame(width: 48, height: 44)
+                                MobileButtonSymbol(name: "line.3.horizontal", width: 48).foregroundStyle(MStyle.muted)
                             }
                             .disabled(named.count < 2)
                             .accessibilityLabel("Reorder \(r.0)")

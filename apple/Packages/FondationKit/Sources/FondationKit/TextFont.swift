@@ -32,9 +32,9 @@ public struct TextFont: Equatable, Sendable {
         self.growth = growth
     }
 
-    private init(kind: Kind) {
+    private init(kind: Kind, growth: Growth = .text) {
         self.kind = kind
-        growth = .text
+        self.growth = growth
     }
 
     /// Same as `init`, for a choice between two fonts: `.textFont(large ? .scaled(15) : .scaled(13))`.
@@ -47,6 +47,11 @@ public struct TextFont: Equatable, Sendable {
     /// at one size.
     public static func style(_ style: Font.TextStyle, weight: Font.Weight? = nil, design: Font.Design? = nil) -> TextFont {
         TextFont(kind: .style(style, weight, design))
+    }
+
+    /// The size of a system text style for a symbol in a filled shape: stops before it leaves the shape.
+    static func glyph(_ style: Font.TextStyle, weight: Font.Weight? = nil) -> TextFont {
+        TextFont(kind: .style(style, weight, nil), growth: .glyph)
     }
 
     /// Digits of one width, so a changing value never jitters.
@@ -72,6 +77,9 @@ public struct TextFont: Equatable, Sendable {
             #if os(macOS)
             return .system(size: points(TextGrowth.macSize(style), growth), weight: weight ?? (style == .headline ? .bold : .regular), design: design)
             #else
+            if growth == .glyph {
+                return .system(size: points(TextGrowth.iosSize(style), growth), weight: weight ?? (style == .headline ? .semibold : .regular), design: design)
+            }
             return .system(style, design: design, weight: weight)
             #endif
         case .size(let size, let weight, let design):
@@ -119,6 +127,22 @@ public enum TextGrowth {
         case .subheadline: 11
         case .footnote, .caption, .caption2: 10
         default: 13 // headline, body
+        }
+    }
+
+    /// Points of a system text style on the iPhone and iPad at the default text size.
+    static func iosSize(_ style: Font.TextStyle) -> CGFloat {
+        switch style {
+        case .largeTitle: 34
+        case .title: 28
+        case .title2: 22
+        case .title3: 20
+        case .callout: 16
+        case .subheadline: 15
+        case .footnote: 13
+        case .caption: 12
+        case .caption2: 11
+        default: 17 // headline, body
         }
     }
 
@@ -193,6 +217,11 @@ extension View {
     /// leaves the box.
     public func glyphFont(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design? = nil) -> some View {
         modifier(TextFontModifier(font: TextFont(size, weight: weight, design: design, growth: .glyph)))
+    }
+
+    /// Same, at the size of a system text style.
+    public func glyphFont(_ style: Font.TextStyle, weight: Font.Weight? = nil) -> some View {
+        modifier(TextFontModifier(font: .glyph(style, weight: weight)))
     }
 
     /// The column of a symbol that grows with the text without a limit: `width` points at the default

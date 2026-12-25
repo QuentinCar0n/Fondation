@@ -111,11 +111,7 @@ struct MobileBotsStrip: View {
     private var newBot: some View {
         Button { showNewBot = true } label: {
             VStack(spacing: 8) {
-                Image(systemName: "plus")
-                    .font(.system(.title3, weight: .medium))
-                    .foregroundStyle(DataHue.accent.ink(scheme))
-                    .frame(width: 40, height: 40)
-                    .background(DataHue.accent.wash(scheme), in: Circle())
+                DataSymbolTile("plus", hue: .accent, style: .title3, weight: .medium, side: 40)
                 Text("New bot").font(.system(.footnote, weight: .semibold)).foregroundStyle(DataSurface.secondary(scheme))
                     .lineLimit(1)
                     .fixedSize(horizontal: false, vertical: true)

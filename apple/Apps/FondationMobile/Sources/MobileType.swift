@@ -48,3 +48,17 @@ enum MobileDateText {
         exact(Date(timeIntervalSince1970: Double(ms) / 1000), now: now)
     }
 }
+
+/// The symbol of a button without a background: follows the text size and stops before it passes the
+/// width of the button (#21). The whole box answers to a touch, 44 pt high.
+struct MobileButtonSymbol: View {
+    let name: String
+    var width: CGFloat = 44
+
+    var body: some View {
+        Image(systemName: name)
+            .glyphFont(.body)
+            .frame(width: width, height: 44)
+            .contentShape(Rectangle())
+    }
+}

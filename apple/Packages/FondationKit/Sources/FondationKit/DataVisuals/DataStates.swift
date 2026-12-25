@@ -25,11 +25,7 @@ public struct DataEmptyState: View {
 
     public var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: symbol)
-                .textFont(.style(.title2, weight: .semibold))
-                .foregroundStyle(hue.ink(scheme))
-                .frame(width: 56, height: 56)
-                .background(Circle().fill(hue.wash(scheme)))
+            DataSymbolTile(symbol, hue: hue, style: .title2, side: 56)
                 .accessibilityHidden(true)
             VStack(spacing: 4) {
                 Text(title).textFont(.style(.headline)).foregroundStyle(DataSurface.primary(scheme))

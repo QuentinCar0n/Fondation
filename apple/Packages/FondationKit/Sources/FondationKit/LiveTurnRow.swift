@@ -2,10 +2,13 @@ import SwiftUI
 
 // The live line at the end of a chat (issue #23): when it shows, and how it comes and goes. One
 // place for the Mac, the iPhone, the iPad and the side chat. The line fades while its height grows
-// or shrinks, so the answer above it never jumps. With Reduce Motion it changes at once. A text that comes
-// where the line was takes its height in one frame: with both heights the rows go too high, then back.
-// A text being written says itself that the turn is live, so the line is gone. Under a text that came
-// whole the line stays in view for a moment, without a height: most often a step follows at once.
+// or shrinks, so the answer above it never jumps. With Reduce Motion it changes at once.
+//
+// Under an answer the line has no height of its own: it stands in the place of the answer's action bar, which
+// is laid out from the first text and seen only when the turn ends. So nothing moves while texts and steps
+// follow each other, nor when the bar takes the place of the line at the end. A text being written says itself
+// that the turn is live, so the line is gone. Under a text that came whole the line stays in view for a
+// moment: most often a step follows at once.
 
 extension AgentThinkingIndicator {
     /// Whether the live line shows under a chat.
@@ -36,6 +39,13 @@ extension AgentThinkingIndicator {
         // A finished answer, the turn only saves its checkpoint: nothing left to say.
         if last.kind.streaming != true, run.kind == "awaiting_checkpoint" { return .hidden }
         return last.kind.streaming == true ? .writing : .afterPause
+    }
+
+    /// Whether the line stands in the place of the action bar: the last row of the chat is an answer of this turn.
+    /// `last` is the last row that is drawn: a step after the answer has none while the steps are hidden.
+    public static func standsInBar(last: TurnItem?, _ page: TimelinePage) -> Bool {
+        guard let last, last.kind.type == "assistant_message" else { return false }
+        return !page.thread.runState.isWorking || last.runId == page.thread.runState.runId
     }
 }
 
@@ -70,29 +80,41 @@ public extension EnvironmentValues {
 /// Keeps `row` under a chat while its turn needs a live sign, and brings it in and out.
 public struct LiveTurnRow<Row: View>: View {
     let page: TimelinePage
+    let last: TurnItem?
+    let bar: CGFloat
+    let insets: EdgeInsets
     let row: (TimelinePage) -> Row
 
-    public init(page: TimelinePage, @ViewBuilder row: @escaping (TimelinePage) -> Row) {
+    /// `last`: the last row drawn above the line. `bar`: from the middle of its action bar to the top of this row.
+    /// `insets`: the space around the line, only while it has a height of its own.
+    public init(page: TimelinePage, last: TurnItem?, bar: CGFloat, insets: EdgeInsets = EdgeInsets(),
+                @ViewBuilder row: @escaping (TimelinePage) -> Row) {
         self.page = page
+        self.last = last
+        self.bar = bar
+        self.insets = insets
         self.row = row
     }
 
     public var body: some View {
         // A chat that opens shows its line at once: another chat is another view.
-        LiveTurnRowBody(page: page, row: row).id(page.thread.id)
+        LiveTurnRowBody(page: page, inBar: AgentThinkingIndicator.standsInBar(last: last, page), bar: bar, insets: insets, row: row)
+            .id(page.thread.id)
+            .transition(.identity)
     }
 }
 
 private struct LiveTurnRowBody<Row: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let page: TimelinePage
+    let inBar: Bool
+    let bar: CGFloat
+    let insets: EdgeInsets
     let row: (TimelinePage) -> Row
     @State private var open: Bool
     @State private var mounted: Bool
     @State private var look = LiveLineLook.words
     @State private var last = LastPage()
-    /// The last row of the chat when the line came in or was last due.
-    @State private var under: String?
 
     /// The page of the last frame where the line was due: its words and its timer stay as they were
     /// while it fades out.
@@ -104,23 +126,27 @@ private struct LiveTurnRowBody<Row: View>: View {
         let length: Int
     }
 
-    init(page: TimelinePage, row: @escaping (TimelinePage) -> Row) {
+    init(page: TimelinePage, inBar: Bool, bar: CGFloat, insets: EdgeInsets, row: @escaping (TimelinePage) -> Row) {
         self.page = page
+        self.inBar = inBar
+        self.bar = bar
+        self.insets = insets
         self.row = row
         let shown = AgentThinkingIndicator.presence(page) == .shown
         _open = State(initialValue: shown)
         _mounted = State(initialValue: shown)
-        _under = State(initialValue: page.items.last?.id)
     }
 
     var body: some View {
         let presence = AgentThinkingIndicator.presence(page)
-        let replaced = self.replaced
-        CollapsingHeight(open: open && !replaced ? 1 : 0) {
-            if mounted, !replaced || presence == .afterPause { row(drawn(presence)).environment(\.liveLineLook, look) }
+        let taken = self.taken
+        CollapsingHeight(open: open && !inBar ? 1 : 0, middle: inBar ? -bar : nil, insets: insets) {
+            // It fades only by the opacity below. A turn that ends while the composer moves must not add a fade of its own:
+            // the line would be seen over the bar.
+            if mounted, !taken { row(drawn(presence)).environment(\.liveLineLook, look).transition(.identity) }
         }
-        // The height leaves at once, and comes back smoothly when a step follows the text.
-        .animation(replaced || reduceMotion ? nil : .easeOut(duration: 0.25), value: replaced)
+        // The height leaves at once, and comes back smoothly when a row follows the answer.
+        .animation(inBar || reduceMotion ? nil : .easeOut(duration: 0.25), value: inBar)
         .opacity(open ? 1 : 0)
         .allowsHitTesting(open)
         .task(id: Step(presence: presence, item: page.items.last?.id, length: page.items.last?.kind.text?.utf8.count ?? 0)) {
@@ -128,10 +154,11 @@ private struct LiveTurnRowBody<Row: View>: View {
         }
     }
 
-    /// A text came where the line was. Read from the page and not kept in a state: it counts in the same frame.
-    private var replaced: Bool {
-        guard AgentThinkingIndicator.presence(page) != .shown, let text = page.items.last else { return false }
-        return text.kind.type == "assistant_message" && text.id != under
+    /// The bar, or a text being written, takes the place of the line in the same frame. Read from the page and not kept in a
+    /// state, so it counts in that frame.
+    private var taken: Bool {
+        let presence = AgentThinkingIndicator.presence(page)
+        return inBar && (presence == .hidden || presence == .writing && look != .textStopped)
     }
 
     private func drawn(_ presence: AgentThinkingIndicator.Presence) -> TimelinePage {
@@ -147,7 +174,7 @@ private struct LiveTurnRowBody<Row: View>: View {
         case .hidden: set(nil)
         case .writing: await watch()
         case .afterPause:
-            if open, look == .textStopped, !replaced { set(.words); return }
+            if open, look == .textStopped { set(.words); return }
             if open {
                 // Most texts are followed at once by a step: no blink between the two.
                 guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
@@ -174,11 +201,10 @@ private struct LiveTurnRowBody<Row: View>: View {
 
     /// Nil: the line leaves, with the look it has.
     private func set(_ next: LiveLineLook?) {
-        let gone = replaced && AgentThinkingIndicator.presence(page) != .afterPause
-        let fades = !reduceMotion && !(next == nil && gone)
-        if next != nil { under = page.items.last?.id }
         guard open != (next != nil) || next != nil && look != next else { return }
         if next != nil { mounted = true }
+        // A line whose place is taken is gone already. A fade would only carry the new rows along: they went too high, then back.
+        let fades = !reduceMotion && !(next == nil && taken)
         withAnimation(fades ? .easeOut(duration: 0.25) : nil) {
             open = next != nil
             if let next { look = next }
@@ -189,9 +215,11 @@ private struct LiveTurnRowBody<Row: View>: View {
 }
 
 /// Gives its content a part of its height (0 to 1), from the top. `open` animates frame by frame, so
-/// a list that measures its rows follows it.
+/// a list that measures its rows follows it. With `middle`, the middle of the content stands there instead, from the top.
 struct CollapsingHeight: Layout {
     var open: CGFloat
+    var middle: CGFloat?
+    var insets = EdgeInsets()
     var animatableData: CGFloat {
         get { open }
         set { open = newValue }
@@ -199,11 +227,12 @@ struct CollapsingHeight: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let size = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
-        return CGSize(width: size.width, height: size.height * min(1, max(0, open)))
+        return CGSize(width: size.width, height: (size.height + insets.top + insets.bottom) * min(1, max(0, open)))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: proposal.width, height: nil))
+        subviews.first?.place(at: CGPoint(x: bounds.minX, y: bounds.minY + (middle ?? insets.top)), anchor: middle == nil ? .topLeading : .leading,
+                              proposal: ProposedViewSize(width: proposal.width, height: nil))
     }
 }
 
@@ -212,24 +241,31 @@ public struct ThreadLiveRow: View {
     @Environment(\.colorScheme) private var scheme
     let store: FondationStoreViewModel
     let page: TimelinePage
+    let last: TurnItem?
+    let gap: CGFloat
     let insets: EdgeInsets
+    /// The line is touched over 28 pt and takes the height of an action bar: one takes the place of the other.
+    private static let touch: CGFloat = 28
 
-    /// `insets`: the space around the line in its list. It comes and goes with the line.
-    public init(store: FondationStoreViewModel, page: TimelinePage, insets: EdgeInsets = EdgeInsets()) {
+    /// `last`: the last row drawn above the line, `gap`: the space under it. `insets`: the space around the line in
+    /// its list. It comes and goes with the line.
+    public init(store: FondationStoreViewModel, page: TimelinePage, last: TurnItem?, gap: CGFloat, insets: EdgeInsets = EdgeInsets()) {
         self.store = store
         self.page = page
+        self.last = last
+        self.gap = gap
         self.insets = insets
     }
 
     public var body: some View {
         // The list may hold a copy of an older page: the store has the one of now.
         let now = store.currentPage.flatMap { $0.thread.id == page.thread.id ? $0 : nil } ?? page
-        LiveTurnRow(page: now) { shown in
+        LiveTurnRow(page: now, last: last, bar: gap + ReadingMetrics.answerBar.mac / 2, insets: insets) { shown in
             ThreadWorkingIndicator(store: store, page: shown,
                                    palette: .init(fg: FStyle.fg(scheme), muted: FStyle.fgMuted(scheme), tertiary: FStyle.textDim(scheme)))
-                .frame(minHeight: 28, alignment: .leading)
+                .frame(minHeight: Self.touch, alignment: .leading)
                 .accessibilityIdentifier("thinking-row")
-                .padding(insets)
+                .padding(.vertical, (ReadingMetrics.answerBar.mac - Self.touch) / 2)
         }
     }
 }
@@ -242,7 +278,7 @@ struct SideChatLiveRow: ViewModifier {
         VStack(alignment: .leading, spacing: 0) {
             content
             if let page = store.sideChatPage {
-                ThreadLiveRow(store: store, page: page, insets: EdgeInsets(top: 14, leading: 0, bottom: 0, trailing: 0))
+                ThreadLiveRow(store: store, page: page, last: page.items.last, gap: 0, insets: EdgeInsets(top: 14, leading: 0, bottom: 0, trailing: 0))
             }
         }
     }

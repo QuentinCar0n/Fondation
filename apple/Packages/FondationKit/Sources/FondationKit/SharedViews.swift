@@ -1071,11 +1071,14 @@ struct TimelineAssistantMessageRow: View {
     }
     @Environment(\.timelineMobileActions) private var mobile
     @Environment(\.timelineLatestAssistantId) private var latestId
+    @Environment(\.timelineWorkingRunId) private var workingRunId
     /// Reply text size (ReadingMetrics): Dynamic Type and Text size on iPhone, Text size on the Mac.
     private let messageSize = TimelineMessageSize()
 
     /// [chat-ui] Barre d'actions visible : partout sur Mac, seulement sous la dernière réponse sur iPhone.
     private var showsActions: Bool { !mobile || latestId == nil || latestId == item.id }
+    /// Until its turn ends, an answer keeps the place of its bar for the live line (LiveTurnRow.swift), and shows no bar.
+    private var waits: Bool { streaming || item.runId == workingRunId }
 
     private var fontSize: CGFloat { messageSize.points }
 
@@ -1083,19 +1086,19 @@ struct TimelineAssistantMessageRow: View {
         VStack(alignment: .leading, spacing: mobile ? ReadingMetrics.replyActionsGap.mobile : ReadingMetrics.replyActionsGap.mac) {
             MarkdownView(shownText, fontSize: fontSize, onOpenFile: callbacks.onOpenFile)
             if !text.isEmpty && showsActions {
-                // While the answer is written the bar keeps its place, unseen: the end of the turn moves nothing (#23).
+                // While the turn runs the bar keeps its place, unseen: the end of the turn moves nothing (#23).
                 AssistantMessageActions(item: item, text: streaming ? "" : text, callbacks: callbacks,
                                         pinned: !mobile && latestId == item.id)
-                    .opacity(streaming ? 0 : 1)
-                    .allowsHitTesting(!streaming)
-                    .accessibilityHidden(streaming)
+                    .opacity(waits ? 0 : 1)
+                    .allowsHitTesting(!waits)
+                    .accessibilityHidden(waits)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(TimelineHoverActions())
         #if os(iOS)
         // [chat-ui] Réponses plus anciennes : mêmes actions à l'appui long, sans barre sous chaque message.
-        .contextMenu(mobile && !streaming && !showsActions && !text.isEmpty ? ContextMenu {
+        .contextMenu(mobile && !streaming && (waits || !showsActions) && !text.isEmpty ? ContextMenu {
             Button { fondationCopyToPasteboard(text) } label: { Label("Copy message", systemImage: "doc.on.doc") }
             ShareLink(item: text) { Label("Share response", systemImage: "square.and.arrow.up") }
             Button { callbacks.onFork(item.id) } label: { Label("Fork from this response", systemImage: "arrow.triangle.branch") }
@@ -1157,6 +1160,7 @@ private struct AssistantMessageActions: View {
                 }
             }
             .padding(.leading, -14) // the first icon keeps its place under the text (44 pt targets)
+            .frame(minHeight: ReadingMetrics.answerBar.mobile)
         } else {
             desktop
         }
@@ -1183,6 +1187,7 @@ private struct AssistantMessageActions: View {
         // Boutons toujours présents : invisibles hors survol mais lisibles par l'accessibilité.
         .opacity(visible || pinned ? 1 : 0.001)
         .allowsHitTesting(visible || pinned)
+        .frame(minHeight: ReadingMetrics.answerBar.mac)
     }
 }
 

@@ -1764,8 +1764,8 @@ struct MobileShellView: View {
         case .item(let item):
             // [chat-ui] `latest` : la dernière réponse change de barre d'actions quand une nouvelle arrive.
             return MobileTimelineToken(items: [item], outputs: [item.kind.commandId.flatMap { store.commandOutputs[$0] }],
-                                       // A plan stops turning when its turn ends, without any change to the item.
-                                       running: item.kind.type == "todo_list" && item.runId == TimelineDebug.workingRunId(store.currentPage),
+                                       // A plan stops turning and an answer shows its bar when their turn ends, without any change to the item.
+                                       running: ["todo_list", "assistant_message"].contains(item.kind.type) && item.runId == TimelineDebug.workingRunId(store.currentPage),
                                        latest: item.id == latestAssistantId)
         case .work(_, let items, let dur, let running):
             return MobileTimelineToken(items: items, outputs: items.map { $0.kind.commandId.flatMap { store.commandOutputs[$0] } },
@@ -1789,7 +1789,10 @@ struct MobileShellView: View {
                 Color.clear.frame(height: 1).accessibilityHidden(true)))])
         }
         let machines = mobileTimelineMachines(store)
-        let latestAssistant = embedded ? MobileTimelineLatest.assistantId(page) : nil // [chat-ui]
+        let workingRun = page.thread.runState.isWorking ? page.thread.runState.runId : nil
+        let blocks = TimelineBlock.cached(page.items, workingRunId: workingRun)
+        let lastRow = MobileThreadB2ThinkingRow.last(blocks)
+        let latestAssistant = embedded ? MobileTimelineLatest.assistantId(page, last: lastRow) : nil // [chat-ui]
         let working = TimelineDebug.workingRunId(store.currentPage)
         let retry = store.retryWorkspaceAction
         let context = TimelineContext(page: page)
@@ -1806,9 +1809,7 @@ struct MobileShellView: View {
         }
         var rows: [MobileTimelineRowSpec] = []
         rows.append(.init(id: "header", content: wrap(MobileTimelineHeader(store: store, page: page) { showTerminal = true })))
-        let workingRun = page.thread.runState.isWorking ? page.thread.runState.runId : nil
         let gaps = store.timelineGapItemIds
-        let blocks = TimelineBlock.cached(page.items, workingRunId: workingRun)
         if page.hasEarlier {
             // ThreadFeedLoadEarlierControl ; la collection garde la ligne du haut à sa place après l'ajout.
             let loading = $loadingEarlier
@@ -1843,7 +1844,8 @@ struct MobileShellView: View {
                 rows.append(.init(id: "thread-moved", content: wrap(MobileThreadBMovedDivider(store: store, arrival: arrival))))
             }
         }
-        rows.append(.init(id: "b2-thinking", content: wrap(MobileThreadB2ThinkingRow(page: page, connected: store.isConnected)))) // [threads-B2] IOS-1312
+        rows.append(.init(id: "b2-thinking", lead: MobileThreadB2ThinkingRow.lead(last: lastRow, page),
+                          content: wrap(MobileThreadB2ThinkingRow(page: page, last: lastRow, connected: store.isConnected)))) // [threads-B2] IOS-1312
         rows.append(.init(id: "compacting", content: wrap(TimelineCompactingFooter(page: page, shownItems: MobileThreadB2ThinkingRow.shown(page)))))
         rows.append(.init(id: "guest-share", content: wrap(MobileGuestShareBar(store: store, threadId: threadId)))) // [guest]
         if let settled = page.thread.settledAtMs {
@@ -2030,7 +2032,7 @@ struct MobileShellView: View {
                                     timelineBlock(block, threadId: threadId)
                                 }
                             }
-                            MobileThreadB2ThinkingRow(page: page, connected: store.isConnected) // [threads-B2] IOS-1312
+                            MobileThreadB2ThinkingRow(page: page, last: MobileThreadB2ThinkingRow.last(blocks), connected: store.isConnected) // [threads-B2] IOS-1312
                             TimelineCompactingFooter(page: page, shownItems: MobileThreadB2ThinkingRow.shown(page))
                             MobileGuestShareBar(store: store, threadId: threadId) // [guest]
                             if let settled = page.thread.settledAtMs {

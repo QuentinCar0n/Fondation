@@ -149,11 +149,13 @@ enum MobileTimelineLatest {
     /// No answer has its bar. Not nil: without an id every row shows one.
     static let none = ""
 
-    /// The only answer with its bar: the last one, also while it is written (the bar then keeps its place unseen).
+    /// The only answer with its bar: the last one, also while its turn runs (the bar then keeps its place unseen, for the
+    /// live line). `last`: the last row that is drawn, an answer keeps its place over steps that are hidden.
     /// The bar leaves when a row comes under the answer, never later: a row is drawn again only when this id gives it or
     /// takes it away, so a bar that stayed until some other change moved the chat long after the end of a turn (#23).
-    static func assistantId(_ page: TimelinePage) -> String {
+    static func assistantId(_ page: TimelinePage, last: TurnItem? = nil) -> String {
         let working = page.thread.runState.isWorking ? page.thread.runState.runId : nil
+        if let last, working != nil, AgentThinkingIndicator.standsInBar(last: last, page) { return last.id }
         var covered = false
         for item in page.items.reversed() {
             switch item.kind.type {

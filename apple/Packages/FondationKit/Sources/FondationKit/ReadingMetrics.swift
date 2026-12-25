@@ -18,6 +18,8 @@ public enum ReadingMetrics {
     public static let lineSpacing: CGFloat = 0.5
     /// Space between a reply and its action bar.
     public static let replyActionsGap: (mobile: CGFloat, mac: CGFloat) = (12, 8)
+    /// Height of the action bar of a reply, and of the live line that stands in its place while the turn runs (#23).
+    public static let answerBar: (mobile: CGFloat, mac: CGFloat) = (32, 20)
 }
 
 /// Point size of message text in a timeline row: the Mac Text size setting on the Mac, Dynamic

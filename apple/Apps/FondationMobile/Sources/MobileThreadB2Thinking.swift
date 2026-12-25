@@ -5,15 +5,29 @@ import FondationKit
 /// tant que la réponse ne s'écrit pas. Vue partagée avec le Mac : FondationKit AgentThinkingIndicator.
 struct MobileThreadB2ThinkingRow: View {
     let page: TimelinePage
+    /// The item of the last row above the line. Nil: that row holds several.
+    let last: TurnItem?
     /// The Mac answers. Offline, nothing proves the turn still runs: the row reads "Last seen
     /// working", still and without a timer (same words as the Mac inline row, InlineLastSeenWorking).
     var connected = true
 
     var body: some View {
         // The line comes and goes smoothly, and the row of the list follows its height (issue #23).
-        LiveTurnRow(page: page) {
+        LiveTurnRow(page: page, last: last, bar: ReadingMetrics.timelineGap + ReadingMetrics.answerBar.mobile / 2) {
             MobileThreadB2ThinkingLine(page: $0, connected: connected)
         }
+    }
+
+    /// The item of the last of these rows. Nil: that row holds several.
+    static func last(_ blocks: [TimelineBlock]) -> TurnItem? {
+        guard case .item(let item)? = blocks.last else { return nil }
+        return item
+    }
+
+    /// How far the row reaches up: over the place of the action bar while the line stands in it, so the line is touched there.
+    static func lead(last: TurnItem?, _ page: TimelinePage) -> CGFloat {
+        guard page.thread.runState.isWorking, AgentThinkingIndicator.standsInBar(last: last, page) else { return 0 }
+        return ReadingMetrics.timelineGap + ReadingMetrics.answerBar.mobile
     }
 
     /// The items the chat shows, after "Tool calls in chat".

@@ -210,19 +210,8 @@ final class TimelineRowRecyclingTests: XCTestCase {
         window.isHidden = false
         defer { coordinator.teardown(); window.isHidden = true }
 
-        func page(_ kinds: [[String: Any]]) throws -> TimelinePage {
-            let thread = try JSONDecoder().decode(ThreadSummary.self, from: JSONSerialization.data(withJSONObject: [
-                "id": "line", "project_id": "p", "title": "Line", "provider_instance_id": "claude", "runtime_mode": "auto",
-                "interaction_mode": "default", "run_state": ["kind": "running", "run_id": "r1", "started_at_ms": 1], "is_side_chat": false,
-                "last_seq": 1, "pending_approvals": 0, "diff_added": 0, "diff_removed": 0, "updated_at_ms": 1] as [String: Any]))
-            let items = try kinds.enumerated().map { i, kind in
-                try JSONDecoder().decode(TurnItem.self, from: JSONSerialization.data(withJSONObject: [
-                    "id": "i\(i)", "thread_id": "line", "run_id": "r1", "ordinal": i + 1, "created_at_ms": 1, "updated_at_ms": 1, "kind": kind]))
-            }
-            return TimelinePage(thread: thread, items: items, hasEarlier: false, gapBeforeOrdinal: nil, totalItems: UInt64(items.count))
-        }
         func list(_ page: TimelinePage) -> MobileTimelineRows {
-            let line = LiveTurnRow(page: page) { _ in Color.gray.frame(height: 32) }
+            let line = LiveTurnRow(page: page, last: page.items.last, bar: 40) { _ in Color.gray.frame(height: 32) }
             return MobileTimelineRows(rows: page.items.enumerated().map { .block($1.id, index: $0) } + [.init(id: "b2-thinking", content: AnyView(line))],
                                       content: { i in AnyView(Color.gray.frame(height: i == 0 ? 40 : 60)) })
         }
@@ -239,6 +228,84 @@ final class TimelineRowRecyclingTests: XCTestCase {
             XCTAssertEqual(heights(scroll), [40, 60, 1], "streaming: \(streaming)")
             coordinator.apply(MobileTimelineRows(rows: []))
         }
+    }
+
+    /// A whole answer comes, a step after a moment, another answer, then the end of the turn (#23). The live line and the bar of
+    /// the answer have one place: from the first text on, no row moves on screen, the bar shows only when the turn ends, and
+    /// each of the two takes the touches there while it stands there.
+    func testNoRowMovesBetweenTheFirstTextAndTheEndOfTheTurn() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let scroll = MobileTimelineScrollView(frame: window.bounds)
+        let coordinator = MobileTimelineCollection.Coordinator()
+        scroll.delegate = coordinator
+        coordinator.attach(scroll)
+        window.addSubview(scroll)
+        window.isHidden = false
+        defer { coordinator.teardown(); window.isHidden = true }
+
+        // As in the app: a long chat, the fold of what came before the answer, the last answer, the line. No row for the steps.
+        func list(_ page: TimelinePage) -> MobileTimelineRows {
+            let answer = page.items.last { $0.kind.type == "assistant_message" }, last = answer ?? page.items.last
+            let working = page.thread.runState.isWorking ? page.thread.runState.runId : nil
+            let bar = MobileTimelineLatest.assistantId(page, last: last)
+            let line = LiveTurnRow(page: page, last: last, bar: ReadingMetrics.timelineGap + ReadingMetrics.answerBar.mobile / 2) { _ in Color.gray.frame(height: 32) }
+            var rows: [MobileTimelineRowSpec] = [.block("earlier", index: 0), .block("ask", index: 1)]
+            if let answer { rows += [.block("fold", index: 2), .block(answer.id, index: 3)] }
+            rows.append(.init(id: "b2-thinking", lead: MobileThreadB2ThinkingRow.lead(last: last, page), content: AnyView(line)))
+            return MobileTimelineRows(rows: rows, content: { i in
+                guard i == 3, let answer else { return AnyView(Color.gray.frame(height: [1200, 40, 28][i])) }
+                return AnyView(TurnItemRow(item: answer, callbacks: TurnItemCallbacks()).frame(width: 376, alignment: .leading).frame(maxWidth: .infinity)
+                    .environment(\.timelineMobileActions, true).environment(\.timelineLatestAssistantId, bar).environment(\.timelineWorkingRunId, working))
+            }, token: { i in i == 3 ? MobileTimelineToken(items: [answer].compactMap { $0 }, running: working != nil, latest: bar == answer?.id) : MobileTimelineToken() })
+        }
+        /// Where the message and the upper edge of the answer are on screen, at each frame.
+        func watch(_ seconds: Double, _ page: TimelinePage) -> [[CGFloat]] {
+            coordinator.apply(list(page))
+            var seen: [[CGFloat]] = []
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.004))
+                scroll.layoutIfNeeded() // as before each frame: this window has no screen that asks for it
+                let place = views(scroll).filter { $0.frame.height < 1000 }.prefix(3).map { ($0.frame.maxY - scroll.contentOffset.y).rounded() }
+                if place != seen.last { seen.append(place) }
+            }
+            return seen
+        }
+        let ask: [String: Any] = ["type": "user_message", "text": "Hi"], step: [String: Any] = ["type": "command_execution", "command": "ls"]
+        func text(_ words: String) -> [String: Any] { ["type": "assistant_message", "text": words, "streaming": false] }
+        let first = text("First I look at the files."), second = text("Now I check the tests.")
+
+        for (gap, pause) in [(0.12, "short"), (0.8, "long")] {
+            coordinator.apply(MobileTimelineRows(rows: []))
+            coordinator.apply(list(try page([ask])))
+            settle(scroll)
+            let came = watch(gap, try page([ask, first])), rest = came.last
+            guard rest?.count == 3 else { return XCTFail("not the message, the fold and the answer: \(came)") }
+            var after = [watch(0.6, try page([ask, first, step]))]
+            let working = views(scroll), slot = CGPoint(x: 60, y: working.dropLast().last!.frame.maxY - 16)
+            let touched = scroll.hitTest(slot, with: nil)
+            XCTAssertTrue(touched?.isDescendant(of: working.last!) == true,
+                          "the line is not touched in its place: row \(working.firstIndex { touched?.isDescendant(of: $0) == true } ?? -1) of \(working.map(\.frame))")
+            after.append(watch(gap, try page([ask, first, step, second])))
+            after.append(watch(0.6, try page([ask, first, step, second, step])))
+            after.append(watch(0.6, try page([ask, first, step, second, step], run: "idle")))
+            XCTAssertTrue(after.joined().allSatisfy { $0 == rest }, "\(pause) pause, a row moves: \(came) then \(after)")
+            let ended = views(scroll), button = CGPoint(x: 20, y: ended.dropLast().last!.frame.maxY - 16)
+            XCTAssertTrue(scroll.hitTest(button, with: nil)?.isDescendant(of: ended.dropLast().last!) == true, "the bar is not touched")
+        }
+    }
+
+    private func page(_ kinds: [[String: Any]], run: String = "running") throws -> TimelinePage {
+        let state: [String: Any] = run == "idle" ? ["kind": run] : ["kind": run, "run_id": "r1", "started_at_ms": 1]
+        let thread = try JSONDecoder().decode(ThreadSummary.self, from: JSONSerialization.data(withJSONObject: [
+            "id": "line", "project_id": "p", "title": "Line", "provider_instance_id": "claude", "runtime_mode": "auto",
+            "interaction_mode": "default", "run_state": state, "is_side_chat": false,
+            "last_seq": 1, "pending_approvals": 0, "diff_added": 0, "diff_removed": 0, "updated_at_ms": 1] as [String: Any]))
+        let items = try kinds.enumerated().map { i, kind in
+            try JSONDecoder().decode(TurnItem.self, from: JSONSerialization.data(withJSONObject: [
+                "id": "i\(i)", "thread_id": "line", "run_id": "r1", "ordinal": i + 1, "created_at_ms": 1, "updated_at_ms": 1, "kind": kind]))
+        }
+        return TimelinePage(thread: thread, items: items, hasEarlier: false, gapBeforeOrdinal: nil, totalItems: UInt64(items.count))
     }
 
     private func rows(_ list: [(id: String, height: CGFloat)]) -> MobileTimelineRows {

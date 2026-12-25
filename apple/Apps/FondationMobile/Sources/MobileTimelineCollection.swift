@@ -58,13 +58,14 @@ struct MobileTimelineRowSpec {
     let block: Int
     let fixed: (() -> AnyView)?
     /// How far the view of the row reaches up into the empty space above it. A touch there goes to the row; the row
-    /// takes no more room. At most the space between two rows (`ReadingMetrics.timelineGap`).
+    /// takes no more room. At most the space between two rows (`ReadingMetrics.timelineGap`), and for the live line the
+    /// place of the action bar above it too, while that bar is not shown.
     let lead: CGFloat
-    init(id: String, content: @escaping @autoclosure () -> AnyView) {
+    init(id: String, lead: CGFloat = 0, content: @escaping @autoclosure () -> AnyView) {
         self.id = id
         self.block = -1
         self.fixed = content
-        self.lead = 0
+        self.lead = lead
     }
     private init(blockId: String, index: Int, lead: CGFloat) {
         self.id = blockId
@@ -395,8 +396,9 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 map[r.id] = r
                 newIds.append(r.id)
             }
+            // The live line leaves the place of the action bar: its view must not take the touches of the buttons.
+            var changed = specs[Self.liveRowId].map { $0.lead != map[Self.liveRowId]?.lead } ?? false
             specs = map
-            var changed = false
             // Seules les lignes dont la donnée a changé reçoivent une nouvelle vue.
             for (id, host) in hosts {
                 guard let spec = map[id] else { continue }
@@ -480,6 +482,16 @@ struct MobileTimelineCollection: UIViewRepresentable {
             hosts[id] = h
             if hosts.count > maxHosts { evictHosts() }
             return h
+        }
+
+        /// The live line stands over the empty place of the action bar: an answer that joins after it goes under it, or the
+        /// answer would take its touches.
+        private func add(_ view: UIView, to sv: UIScrollView) {
+            if let live = hosts[Self.liveRowId]?.view, live !== view, live.superview === sv {
+                sv.insertSubview(view, belowSubview: live)
+            } else {
+                sv.addSubview(view)
+            }
         }
 
         private func dropHost(_ id: String) {
@@ -602,7 +614,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 let id = ids[i]
                 let host = host(for: id)
                 host.view.frame = frame(i, width: w)
-                sv.addSubview(host.view)
+                add(host.view, to: sv)
                 mounted.insert(id)
             }
             updateAccessibility()
@@ -963,7 +975,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 let host = host(for: id)
                 host.view.frame = frame(i, width: b.width)
                 host.view.isHidden = true
-                sv.addSubview(host.view)
+                add(host.view, to: sv)
                 mounted.insert(id)
             }
             updateAccessibility()

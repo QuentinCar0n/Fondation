@@ -2254,6 +2254,13 @@ struct FondationMacRootView: View {
         }
     }
 
+    /// The item of the last row above the live line. Nil: that row holds several.
+    private func lastRow(_ page: TimelinePage) -> TurnItem? {
+        let blocks = TimelineBlockCache.blocks(page.items, workingRunId: page.thread.runState.isWorking ? page.thread.runState.runId : nil)
+        guard case .item(let item)? = blocks.last else { return nil }
+        return item
+    }
+
     /// SwiftUI timeline (default, and `FONDATION_PERF_LEGACY=1`): lazy stack in a scroll view.
     private func swiftUITimeline(left: CGFloat, width: CGFloat, proxy: ScrollViewProxy) -> some View {
         ScrollView {
@@ -2308,7 +2315,9 @@ struct FondationMacRootView: View {
                     ComposerInsetMotion(floatingComposerInset) { floatingComposerInset in
                     VStack(alignment: .leading, spacing: 0) {
                         // The live line of the turn (#23), with its own space: it comes and goes without a jump.
-                        if let page = shownPage { ThreadLiveRow(store: store, page: page, insets: .init(top: 0, leading: 0, bottom: 18, trailing: 0)) }
+                        if let page = shownPage {
+                            ThreadLiveRow(store: store, page: page, last: lastRow(page), gap: 18, insets: .init(top: 0, leading: 0, bottom: 18, trailing: 0))
+                        }
                         Color.clear.frame(height: max(1, floatingComposerInset + 12))
                     }.id("bottom")
                     }.id("bottom")
@@ -2466,7 +2475,7 @@ struct FondationMacRootView: View {
         })
         // Always a row: the live line comes and goes in it (#23).
         model.tail.append(MacTimelineFixedRow(id: "thinking", key: AnyHashable(page.thread.id)) {
-            AnyView(timelineRowEnvironment(ThreadLiveRow(store: store, page: page), page: page))
+            AnyView(timelineRowEnvironment(ThreadLiveRow(store: store, page: page, last: lastRow(page), gap: ReadingMetrics.timelineGap), page: page))
         })
         return model
     }

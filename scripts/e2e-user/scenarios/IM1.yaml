@@ -1,14 +1,15 @@
 id: IM1
-title: iPhone images in the composer (one then six, one removed, a message sent and a chat left during the uploads, an image opened and closed, Reduce Motion)
+title: iPhone images in the composer (one then five, one removed, a message sent and a chat left during the uploads, an image opened and closed, Reduce Motion)
 persona: P2
 lane: [nightly]
 devices: [ios]
-# Issue #25. The pictures are the six of a new simulator, chosen in the system picker. Each upload lasts 4.5 s
+# Issue #25. The pictures are photos of the simulator, chosen in the system picker. Each upload lasts 4.5 s
 # (-FONDATION_UPLOAD_SLOW). The run video (video/ios-run.mp4) is the evidence, at the end of a long chat: the first image makes
 # room without a jump, each picture has its place at once, the message grows out of the composer. The first picture is chosen
-# twice: one chip.
+# twice: one chip. photos.sh adds five new photos first: a used library may hold copies of one picture, and videos.
 steps:
   - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "make", "${root}/media"]
+  - script: ["bash", "scripts/e2e-user/fixtures/photos.sh", "${root}/photos"]
   - daemon: { create_thread: { title: "IM1 other ${uid}" }, as: other }
   - daemon: { send: "/echo Other.", thread: "${other}" }
   - daemon: { create_thread: { title: "IM1 images ${uid}" } }
@@ -48,39 +49,47 @@ steps:
   - ios: { tap: "Photos" }
   - ios: { visible: { id: "PXGGridLayout-Info" }, timeout_ms: 15000 }
   - sleep: 1500
-  - ios: { tap: { id: "PXGGridLayout-Info", index: 0 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", label: "Photo, ", index: 0 } }
   - ios: { tap: { id: "Add", label: "Done" } } # the check mark of the picker
   - ios: { visible: "Remove ", timeout_ms: 5000 }
   - ios: { count: "Remove ", equals: 1 }
   - ios: { screenshot: "IM1-one-image" }
   - sleep: 6000
-  # Six more, the first of them again.
+  # Five, the first of them again.
   - ios: { tap: "Add attachment" }
   - ios: { tap: "Photos" }
   - ios: { visible: { id: "PXGGridLayout-Info" }, timeout_ms: 15000 }
   - sleep: 1500
-  - ios: { tap: { id: "PXGGridLayout-Info", index: 0 } }
-  - ios: { tap: { id: "PXGGridLayout-Info", index: 1 } }
-  - ios: { tap: { id: "PXGGridLayout-Info", index: 2 } }
-  - ios: { tap: { id: "PXGGridLayout-Info", index: 3 } }
-  - ios: { tap: { id: "PXGGridLayout-Info", index: 4 } }
-  - ios: { tap: { id: "PXGGridLayout-Info", index: 5 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", label: "Photo, ", index: 0 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", label: "Photo, ", index: 1 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", label: "Photo, ", index: 2 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", label: "Photo, ", index: 3 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", label: "Photo, ", index: 4 } }
   - ios: { tap: { id: "Add", label: "Done" } }
   - sleep: 1200
-  - ios: { screenshot: "IM1-six-images-on-their-way" }
+  - ios: { screenshot: "IM1-five-images-on-their-way" }
   - ios: { gone: "Uploading", timeout_ms: 30000 }
-  - ios: { count: "Remove ", equals: 6, timeout_ms: 5000 }
-  - ios: { screenshot: "IM1-six-images" }
+  - ios: { count: "Remove ", equals: 5, timeout_ms: 5000 }
+  - ios: { screenshot: "IM1-five-images" }
+  # An image of the composer: opened, closed.
+  - ios: { tap: { label: "Open Photo1", index: 0 }, timeout_ms: 5000 }
+  - ios: { visible: "Remove from draft", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { screenshot: "IM1-composer-image-open" }
+  - ios: { tap: { label: "Done", exact: true } }
+  - ios: { gone: "Remove from draft", timeout_ms: 3000 }
+  - sleep: 1500
+  - ios: { screenshot: "IM1-composer-image-closed" }
   # One removed: the others close the gap.
   - ios: { tap: { label: "Remove ", index: 2 } }
   - sleep: 1500
-  - ios: { count: "Remove ", equals: 5, timeout_ms: 5000 }
+  - ios: { count: "Remove ", equals: 4, timeout_ms: 5000 }
   - ios: { screenshot: "IM1-one-removed" }
-  - ios: { type: "fd.composer.field", text: "IM1 five ${uid}" }
+  - ios: { type: "fd.composer.field", text: "IM1 four ${uid}" }
   - ios: { tap: "fd.composer.send" }
-  - wait: { daemon: "count(items where kind=='user_message' && text.includes('IM1 five') && attachments.length == 5) == 1", timeout_ms: 20000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('IM1 four') && attachments.length == 4) == 1", timeout_ms: 20000 }
   - sleep: 2500
-  - ios: { screenshot: "IM1-five-sent" }
+  - ios: { screenshot: "IM1-four-sent" }
   # An image of the sent message: opened, closed.
   - let: { sent: "items.filter((i) => i.kind.type === 'user_message').pop().kind.attachments[0].filename" }
   - ios: { tap: { label: "Open ${sent}", index: 0 }, timeout_ms: 5000 }
@@ -94,7 +103,7 @@ steps:
   - ios: { tap: "Photos" }
   - ios: { visible: { id: "PXGGridLayout-Info" }, timeout_ms: 15000 }
   - sleep: 1500
-  - ios: { tap: { id: "PXGGridLayout-Info", index: 3 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", label: "Photo, ", index: 3 } }
   - ios: { tap: { id: "Add", label: "Done" } }
   - ios: { type: "fd.composer.field", text: "IM1 waits ${uid}" }
   - ios: { tap: "fd.composer.send" }
@@ -108,7 +117,7 @@ steps:
   - ios: { tap: "Photos" }
   - ios: { visible: { id: "PXGGridLayout-Info" }, timeout_ms: 15000 }
   - sleep: 1500
-  - ios: { tap: { id: "PXGGridLayout-Info", index: 4 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", label: "Photo, ", index: 4 } }
   - ios: { tap: { id: "Add", label: "Done" } }
   - sleep: 800
   - ios: { tap: "#BackButton" }
@@ -135,8 +144,8 @@ steps:
   - ios: { tap: "Photos" }
   - ios: { visible: { id: "PXGGridLayout-Info" }, timeout_ms: 15000 }
   - sleep: 1500
-  - ios: { tap: { id: "PXGGridLayout-Info", index: 1 } }
-  - ios: { tap: { id: "PXGGridLayout-Info", index: 2 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", label: "Photo, ", index: 1 } }
+  - ios: { tap: { id: "PXGGridLayout-Info", label: "Photo, ", index: 2 } }
   - ios: { tap: { id: "Add", label: "Done" } }
   - ios: { gone: "Uploading", timeout_ms: 30000 }
   - sleep: 1000

@@ -116,6 +116,23 @@ struct MediaClock {
     var most: Double { (ContinuousClock.now - start) / .seconds(1) + 0.5 }
 }
 
+/// How long a test waits for what the player or the server does. The system says it on the main thread,
+/// and the views of the other tests can hold that thread for half a minute: the limit is only for what
+/// never comes.
+struct MediaPatience {
+    private let end = ContinuousClock.now + .seconds(120)
+    private var rounds = 0
+
+    /// A short pause, then true while it is worth another look. A thread that was held all this time
+    /// still gets its looks.
+    mutating func more() async throws -> Bool {
+        guard rounds < 400 || .now < end else { return false }
+        rounds += 1
+        try await Task.sleep(for: .milliseconds(25))
+        return true
+    }
+}
+
 struct MediaFileCacheTests {
     private let chunk = MediaFileCache.chunk
 
@@ -379,10 +396,10 @@ struct MediaFileCacheTests {
     }
 
     private func until(_ what: Comment, _ done: () async -> Bool) async throws {
-        for _ in 0..<400 {
+        var patience = MediaPatience()
+        repeat {
             if await done() { return }
-            try await Task.sleep(for: .milliseconds(25))
-        }
+        } while try await patience.more()
         Issue.record(what)
     }
 

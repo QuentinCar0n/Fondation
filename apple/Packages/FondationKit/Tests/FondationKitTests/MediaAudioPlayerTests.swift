@@ -13,13 +13,15 @@ struct MediaAudioPlayerTests {
 
     init() { player = MediaAudioPlayer(cache: bench.cache, quiet: true, arbiter: arbiter) }
 
-    private func sound(_ hash: String, seconds: Int = 30, said: Double? = nil) -> MediaFile {
+    /// Long: the sound plays on while the main thread is held, and must not end before the test looks.
+    private func sound(_ hash: String, seconds: Int = 1_200, said: Double? = nil) -> MediaFile {
         let ref = bench.file(hash, MediaSamples.wave(seconds: seconds), name: "\(hash).wav", mime: "audio/wav")
         return MediaFile(kind: .audio, place: .daemon(ref), filename: "\(hash).wav", seconds: said ?? Double(seconds))
     }
 
     private func wait(_ what: Comment, _ done: () -> Bool) async throws {
-        for _ in 0..<400 where !done() { try await Task.sleep(for: .milliseconds(25)) }
+        var patience = MediaPatience()
+        while !done(), try await patience.more() {}
         #expect(done(), what)
     }
 
@@ -37,7 +39,7 @@ struct MediaAudioPlayerTests {
 
     @Test func itPlaysPausesAndGoesOnWhereItStopped() async throws {
         let f = sound("a1")
-        #expect(player.phase(of: f) == .paused && player.duration(of: f) == 30)
+        #expect(player.phase(of: f) == .paused && player.duration(of: f) == 1_200)
         player.toggle(f)
         #expect(player.phase(of: f) == .loading)
         try await wait("plays") { player.phase(of: f) == .playing && player.position > 0.3 }
@@ -51,12 +53,12 @@ struct MediaAudioPlayerTests {
     }
 
     /// A recording of one minute said 1:00, then 0:59 once it played: the decoder finds some hundredths less.
-    @Test(arguments: [(said: 29.97, shown: 29.97), (said: 45, shown: 30)])
+    @Test(arguments: [(said: 1_199.97, shown: 1_199.97), (said: 1_215, shown: 1_200)])
     func theLengthOnTheCardStaysWhenTheSoundOpens(_ c: (said: Double, shown: Double)) async throws {
         let f = sound("a\(Int(c.said))", said: c.said)
         #expect(player.duration(of: f) == c.said)
         player.play(f)
-        try await wait("plays") { player.phase(of: f) == .playing && player.duration == 30 }
+        try await wait("plays") { player.phase(of: f) == .playing && player.duration == 1_200 }
         #expect(player.duration(of: f) == c.shown)
         player.stop()
         #expect(player.duration(of: f) == c.shown)
@@ -86,8 +88,8 @@ struct MediaAudioPlayerTests {
         let f = sound("c1")
         player.seek(f, to: -4)
         #expect(player.position(of: f) == 0)
-        player.seek(f, to: 90)
-        #expect(player.position(of: f) == 30)
+        player.seek(f, to: 9_000)
+        #expect(player.position(of: f) == 1_200)
         player.seek(f, to: 5)
         player.play(f)
         try await wait("plays") { player.phase(of: f) == .playing }
@@ -112,9 +114,9 @@ struct MediaAudioPlayerTests {
         let known = sound("d2"), f = MediaFile(kind: .audio, place: known.place, filename: "d2.wav")
         #expect(player.duration(of: f) == 0)
         player.play(f)
-        try await wait("the length") { player.duration(of: f) > 29 }
+        try await wait("the length") { player.duration(of: f) > 1_199 }
         player.stop()
-        #expect(player.file == nil && player.duration(of: f) > 29)
+        #expect(player.file == nil && player.duration(of: f) > 1_199)
     }
 
     @Test func aSoundThatIsGoneSaysSo() async throws {

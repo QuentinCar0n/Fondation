@@ -8,7 +8,8 @@ import Testing
 struct MediaEngineTests {
     private let bench = MediaBench()
 
-    private func engine(_ hash: String, seconds: Int = 30, at start: Double = 0) -> MediaEngine {
+    /// Long: the sound plays on while the main thread is held, and must not end before the test looks.
+    private func engine(_ hash: String, seconds: Int = 1_200, at start: Double = 0) -> MediaEngine {
         let ref = bench.file(hash, MediaSamples.wave(seconds: seconds), name: "\(hash).wav", mime: "audio/wav")
         let made = MediaEngine(MediaFile(kind: .audio, place: .daemon(ref), filename: "\(hash).wav", seconds: Double(seconds)), at: start, cache: bench.cache)
         made.player.volume = 0
@@ -16,7 +17,8 @@ struct MediaEngineTests {
     }
 
     private func wait(_ what: Comment, _ done: () -> Bool) async throws {
-        for _ in 0..<400 where !done() { try await Task.sleep(for: .milliseconds(25)) }
+        var patience = MediaPatience()
+        while !done(), try await patience.more() {}
         #expect(done(), what)
     }
 

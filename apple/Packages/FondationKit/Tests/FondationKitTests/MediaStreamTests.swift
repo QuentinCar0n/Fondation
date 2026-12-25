@@ -56,7 +56,8 @@ struct MediaStreamTests {
     }
 
     private func wait(_ done: () -> Bool) async throws {
-        for _ in 0..<400 where !done() { try await Task.sleep(for: .milliseconds(25)) }
+        var patience = MediaPatience()
+        while !done(), try await patience.more() {}
         #expect(done())
     }
 }
@@ -94,7 +95,8 @@ enum MediaSamples {
             CVPixelBufferLockBaseAddress(buffer, [])
             memset(CVPixelBufferGetBaseAddress(buffer), Int32(i * 9 % 256), CVPixelBufferGetDataSize(buffer))
             CVPixelBufferUnlockBaseAddress(buffer, [])
-            for _ in 0..<2_000 where !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+            var patience = MediaPatience()
+            while !input.isReadyForMoreMediaData, writer.status == .writing, try await patience.more() {}
             guard input.isReadyForMoreMediaData else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
             adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(i), timescale: 10))
         }

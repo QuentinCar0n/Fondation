@@ -1,0 +1,65 @@
+id: TS8
+title: Symbols of Health and of a checklist at the largest iPhone text size
+persona: P1
+lane: [nightly]
+devices: [ios]
+simulators: [iPhone]
+# Issue #21. Health is off, so its page shows what it promises, the categories and the way of the data:
+# each symbol stays inside its shape, or in its column beside the words. Then a checklist in a chat.
+steps:
+  - simulator: { appearance: "light", content_size: "accessibility-extra-extra-extra-large" }
+  - daemon: { settings: { theme: "light" } }
+  - ios: { launch: ["-FONDATION_SCREEN", "health", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Stays on your devices", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS8-health-1" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "TS8-health-2" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "TS8-health-3" }
+  # The way of the data is folded at the end of the page: opened at the usual text, seen at the largest.
+  - simulator: { content_size: "large" }
+  - sleep: 1500
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { tap: "How sync works" }
+  - sleep: 1000
+  - ios: { screenshot: "TS8-sync-large" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - sleep: 1500
+  # The new size moves the page: down to its end, then back by half a screen at a time.
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "TS8-sync-end" }
+  - ios: { swipe: "down" }
+  - sleep: 1200
+  - ios: { screenshot: "TS8-sync-2" }
+  - ios: { swipe: "down" }
+  - sleep: 1200
+  - ios: { screenshot: "TS8-sync-1" }
+  - daemon: { create_thread: { title: "TS8 checklist" } }
+  - daemon: { send: "/echo Before the release:\n\n- [x] Build the app\n- [ ] Sign it" }
+  - daemon: { settle: true }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.message.assistant", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS8-checklist" }
+teardown:
+  - simulator: { appearance: "dark", content_size: "large" }
+  - daemon: { settings: { theme: "dark" } }

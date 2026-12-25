@@ -130,6 +130,16 @@ steps:
   - ios: { gone: "CO2 cards, Needs you", timeout_ms: 5000 }
   - mac: { count: "Needs you" }
   - mac: { screenshot: "CO2-list-after-light" }
+  # The largest text of iOS, now that no question covers the cards: each state symbol keeps its distance from the title.
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - sleep: 1500
+  - ios: { screenshot: "CO2-cards-largest-1" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "CO2-cards-largest-2" }
+  - ios: { swipe: "up" }
+  - sleep: 1200
+  - ios: { screenshot: "CO2-cards-largest-3" }
   # An approval, then a form, at the largest text: each answer can be read and tapped, and the messages stay above the card.
   - daemon: { create_thread: { title: "CO2 requests", mode: "supervised" } }
   - daemon: { dispatch: { type: set_thread_mode, thread_id: "${thread}", mode: coordinator } }

@@ -1,4 +1,5 @@
 import AppKit
+import FondationKit
 import SwiftUI
 
 // MARK: - Frame probe (Debug builds only)
@@ -7,7 +8,8 @@ import SwiftUI
 /// only, and only when the environment sets `FONDATION_FRAME_PROBE=<json file>`: each transition
 /// (`mark`) opens a window of `FONDATION_FRAME_PROBE_WINDOW_MS` (default 700 ms) during which a display
 /// link times every frame; a frame longer than 1.5 times the display's period counts as a hitch. The file
-/// holds one row per transition, rewritten as each window closes. In Release, `mark` is an empty
+/// holds one row per transition, rewritten as each window closes, with the end and the length of each late frame, and of each
+/// write of unsent words (`DeviceStore`) on the main thread, in ms after the action. In Release, `mark` is an empty
 /// function and nothing else exists. The scroll wheel is a transition of its own, `scroll`: from its first event to one
 /// window after the last (scenario ART6).
 enum MacFrameProbe {
@@ -33,7 +35,8 @@ final class MacFrameProbeRecorder: NSObject {
     private var name: String?
     private var started: CFTimeInterval = 0
     private var last: CFTimeInterval = 0
-    private var frames: [Double] = []
+    private var frames: [(end: Double, ms: Double)] = []
+    private var writes: [[String: Any]] = []
     private var period: Double = 1000.0 / 60.0
     private var token = 0
     /// First message from the home (issue #26): when the chat took the window, after the Return.
@@ -46,6 +49,10 @@ final class MacFrameProbeRecorder: NSObject {
         NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             MainActor.assumeIsolated { self?.wheel() }
             return event
+        }
+        DeviceStore.onWrite = { [weak self] file, ms in
+            guard let self, self.name != nil else { return }
+            self.writes.append(["file": file, "end": Self.tenth((CACurrentMediaTime() - self.started) * 1000), "ms": (ms * 100).rounded() / 100])
         }
     }
 
@@ -68,6 +75,7 @@ final class MacFrameProbeRecorder: NSObject {
         // The first interval runs from the action itself: the body work it starts is part of it.
         last = started
         frames = []
+        writes = []
         if link == nil, let screen = NSScreen.main {
             let l = screen.displayLink(target: self, selector: #selector(tick(_:)))
             l.add(to: .main, forMode: .common)
@@ -91,28 +99,32 @@ final class MacFrameProbeRecorder: NSObject {
         if expected > 1 { period = expected }
         // A frame's timestamp is its vsync, which may precede the mark: only time after it counts.
         let now = max(l.timestamp, last)
-        if last > 0, now > last { frames.append((now - last) * 1000) }
+        if last > 0, now > last { frames.append(((now - started) * 1000, (now - last) * 1000)) }
         last = now
     }
+
+    private static func tenth(_ ms: Double) -> Double { (ms * 10).rounded() / 10 }
 
     private func finish() {
         guard let name else { return }
         link?.isPaused = true
         let budget = period * 1.5
-        let hitches = frames.filter { $0 > budget }
-        let sorted = frames.sorted()
+        let hitches = frames.filter { $0.ms > budget }
+        let sorted = frames.map(\.ms).sorted()
         let p95 = sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))]
         rows.append([
             "transition": name,
             "frames": frames.count,
             "period_ms": (period * 100).rounded() / 100,
             "hitches": hitches.count,
-            "hitch_ms": (hitches.reduce(0) { $0 + ($1 - period) } * 10).rounded() / 10,
-            "max_frame_ms": ((sorted.last ?? 0) * 10).rounded() / 10,
-            "p95_frame_ms": (p95 * 10).rounded() / 10,
+            "hitch_ms": Self.tenth(hitches.reduce(0) { $0 + ($1.ms - period) }),
+            "late": hitches.map { ["end": Self.tenth($0.end), "ms": Self.tenth($0.ms)] },
+            "writes": writes,
+            "max_frame_ms": Self.tenth(sorted.last ?? 0),
+            "p95_frame_ms": Self.tenth(p95),
             "window_ms": windowMs,
-            "total_ms": (frames.reduce(0, +) * 10).rounded() / 10,
-            "chat_ms": chatMs.map { (($0 * 10).rounded() / 10) as Any } ?? NSNull(),
+            "total_ms": Self.tenth(sorted.reduce(0, +)),
+            "chat_ms": chatMs.map { Self.tenth($0) as Any } ?? NSNull(),
             "at": (started * 1000).rounded() / 1000,
         ])
         self.name = nil

@@ -9,6 +9,11 @@ public struct DeviceStore: @unchecked Sendable {
     let folder: URL
     private let earlier: UserDefaults?
 
+    #if DEBUG
+    /// Frame probe of the Mac (MacFrameProbe): the name of a file written on the main thread, and how long that took, in ms.
+    @MainActor public static var onWrite: ((_ name: String, _ ms: Double) -> Void)?
+    #endif
+
     public init(folder: URL = Self.appFolder(), earlier: UserDefaults? = .standard) {
         self.folder = folder
         self.earlier = earlier
@@ -41,6 +46,12 @@ public struct DeviceStore: @unchecked Sendable {
     /// The old file stays whole until the new one is complete.
     @discardableResult
     public func write<T: Encodable>(_ name: String, _ value: T) -> Bool {
+        #if DEBUG
+        let began = ProcessInfo.processInfo.systemUptime
+        defer {
+            if Thread.isMainThread { MainActor.assumeIsolated { Self.onWrite?(name, (ProcessInfo.processInfo.systemUptime - began) * 1000) } }
+        }
+        #endif
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try JSONEncoder().encode(value).write(to: file(name), options: .atomic)

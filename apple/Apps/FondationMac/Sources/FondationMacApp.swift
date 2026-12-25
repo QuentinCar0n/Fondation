@@ -2315,7 +2315,7 @@ struct FondationMacRootView: View {
                 }
                 .scrollTargetLayout().frame(width: max(0, width - 8), alignment: .leading)
                 .padding(.leading, left + 4)
-                .padding(.vertical, 16)
+                .padding(.vertical, 16).risesWithFirstAnswer(firstRow: shownPage?.items.first?.id)
                 .environment(\.timelineMachines, store.peers.map { TimelineMachine(id: $0.environmentId, label: $0.name, linked: true) })
                 .environment(\.timelineWorkingRunId, TimelineDebug.workingRunId(shownPage))
                 .environment(\.timelineRetryWorkspace, store.retryWorkspaceAction)

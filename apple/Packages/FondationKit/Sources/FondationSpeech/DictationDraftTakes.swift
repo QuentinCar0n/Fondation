@@ -13,13 +13,16 @@ public final class DictationDraftTakes {
 
     public private(set) var held: [String: [UUID]]
     @ObservationIgnored public let journal: DictationJournal
-    @ObservationIgnored private let defaults: UserDefaults
     private static let storageKey = "fondation.dictation.takesInDrafts"
+    /// Next to the audio, in a file: it is on the disk when the write returns, as the drafts and the outbox are. In
+    /// UserDefaults, where the version before kept it, a write can be late or lost when the app is killed.
+    private var file: URL { journal.root.appendingPathComponent("held.json") }
 
     public init(journal: DictationJournal, defaults: UserDefaults = .standard) {
         self.journal = journal
-        self.defaults = defaults
-        held = defaults.data(forKey: Self.storageKey).flatMap { try? JSONDecoder().decode([String: [UUID]].self, from: $0) } ?? [:]
+        held = [:]
+        let saved = (try? Data(contentsOf: file)) ?? defaults.data(forKey: Self.storageKey)
+        held = saved.flatMap { try? JSONDecoder().decode([String: [UUID]].self, from: $0) } ?? [:]
     }
 
     public nonisolated static func message(_ runId: String) -> String { "message:" + runId }
@@ -45,6 +48,17 @@ public final class DictationDraftTakes {
         persist()
     }
 
+    /// At launch: a message on the disk says that it holds these takes. Whatever this list still says, they are there.
+    public func belong(_ ids: [UUID], to key: String) {
+        guard !ids.isEmpty, held[key] != ids else { return }
+        for other in held.keys where other != key {
+            held[other]?.removeAll(where: ids.contains)
+            if held[other]?.isEmpty == true { held[other] = nil }
+        }
+        held[key] = ids
+        persist()
+    }
+
     /// An answer goes straight to the host, not through the outbox (approval, side question, question card,
     /// queued message). Called before the field is emptied: its takes wait under the key it returns, until
     /// `settle` says what became of the answer.
@@ -62,9 +76,10 @@ public final class DictationDraftTakes {
     /// The message was delivered, or the draft was thrown away: the words are safe or no longer wanted. The
     /// audio goes, except the stretches no engine has transcribed yet (`DictationJournal.confirmSent`).
     public func confirm(_ key: String) {
-        guard let ids = held.removeValue(forKey: key) else { return }
+        guard let ids = held[key] else { return }
+        for id in ids { journal.confirmSent(id) } // first: killed before the list is written, nothing is left to offer
+        held[key] = nil
         persist()
-        for id in ids { journal.confirmSent(id) }
     }
 
     /// At launch: a draft that came back empty no longer holds its takes. They are offered again.
@@ -84,7 +99,8 @@ public final class DictationDraftTakes {
     }
 
     private func persist() {
-        defaults.set(try? JSONEncoder().encode(held), forKey: Self.storageKey)
+        try? FileManager.default.createDirectory(at: journal.root, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(held).write(to: file, options: .atomic)
     }
 }
 

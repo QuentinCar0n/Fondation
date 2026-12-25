@@ -40,6 +40,27 @@ import Testing
         #expect(journal.pending().count == 2)
     }
 
+    /// The version before kept the list in UserDefaults.
+    @Test func theListOfTheVersionBeforeIsRead() throws {
+        let id = take("Hello"), old = UserDefaults(suiteName: suite)!
+        old.set(try JSONEncoder().encode(["t1": [id]]), forKey: "fondation.dictation.takesInDrafts")
+        #expect(takes().held == ["t1": [id]])
+        takes().confirm("t1")
+        #expect(takes().held.isEmpty, "the old list does not come back")
+    }
+
+    /// A message on the disk says which takes it holds: they leave the draft it came from, and only that one keeps the others.
+    @Test func theTakesOfAMessageBelongToIt() {
+        let a = take("One"), b = take("Two"), key = DictationDraftTakes.message("run_1")
+        let t = takes()
+        t.hold(a, in: "t1"); t.hold(b, in: "t2")
+        t.belong([a], to: key)
+        #expect(t.held == [key: [a], "t2": [b]])
+        #expect(takes().held == t.held)
+        t.belong([], to: "t2")
+        #expect(t.held["t2"] == [b])
+    }
+
     /// A reply to an approval, a side question: the field empties before the host answers.
     @Test func theAudioOfADirectAnswerWaitsForTheHost() {
         let t = takes(), a = take("Yes"), b = take("No")

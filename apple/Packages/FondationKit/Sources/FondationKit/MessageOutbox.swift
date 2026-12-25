@@ -48,6 +48,9 @@ public struct OutboxMessage: Codable, Identifiable, Equatable, Sendable {
     public var environment: String?
     /// The drafts whose words and files it took. One still on the disk at the next launch is dropped.
     public var draftIds: [String]?
+    /// The dictations whose words it holds: on the disk in the same write as the words. The list of `DictationDraftTakes` is
+    /// written after, and a kill can come between the two.
+    var takes: [UUID]?
 
     /// The chat a first message creates.
     public struct Create: Codable, Equatable, Sendable {
@@ -114,6 +117,8 @@ public struct RejectedMessage: Codable, Equatable, Sendable {
     public var attachments: [AssetRef] = []
     /// Dictations held by the message (`DictationDraftTakes`), given back to the draft with the text.
     var takesKeys: [String] = []
+    /// The same dictations, by key: on the disk in the same write as the text.
+    var takes: [String: [UUID]]?
     public init(text: String, reason: String, attachments: [AssetRef] = []) {
         self.text = text; self.reason = reason; self.attachments = attachments
     }
@@ -176,6 +181,9 @@ public final class MessageOutbox {
             }
         }
         rejected = disk.read(storeKey + ".rejected") ?? [:]
+        // Killed just after Send: a dictation of these words is with them, not with the draft that ended.
+        for m in messages { takes?.belong(m.takes ?? [], to: m.takesKey) }
+        for (key, ids) in rejected.values.flatMap({ $0.takes ?? [:] }) { takes?.belong(ids, to: key) }
         for (key, id) in drafts?.left ?? [:] { // killed between the message and the end of its draft
             if let m = messages.first(where: { $0.draftIds?.contains(id) == true }) { takes?.move(from: key, to: m.takesKey) }
         }
@@ -215,6 +223,7 @@ public final class MessageOutbox {
             m.text = links.message(m.text, for: draftKey)
         }
         if let draftKey, let id = drafts?.draft(draftKey)?.id { m.draftIds = (m.draftIds ?? []) + [id] }
+        if let draftKey { m.takes = takes?.held[draftKey] }
         messages.append(m)
         persist()
         if let draftKey {
@@ -263,6 +272,7 @@ public final class MessageOutbox {
             m.text = [old.text, m.text].filter { !$0.isEmpty }.joined(separator: "\n\n")
             m.attachments = old.attachments + m.attachments.filter { !old.attachments.contains($0) }
             m.takesKeys = old.takesKeys + m.takesKeys
+            m.takes = (old.takes ?? [:]).merging(m.takes ?? [:]) { $1 }
         }
         rejected[threadId] = m
         persistRejected()
@@ -381,13 +391,16 @@ public final class MessageOutbox {
         }
         switch OutboxSendOutcome.of(status: reply.status) {
         case .sent:
-            remove(id)
+            // The audio first: killed between the two, the message leaves again with its key and runs once. In the other
+            // order its words would be offered again.
             takes?.confirm(m.takesKey)
+            remove(id)
             return .sent
         case .refused:
             // Its words are with the composer before they leave the outbox: a kill between the two loses nothing.
             var r = RejectedMessage(text: m.text, reason: reply.failure ?? "An error occurred.", attachments: m.attachments ?? [])
             r.takesKeys = [m.takesKey]
+            r.takes = m.takes.map { [m.takesKey: $0] }
             reject(m.threadId, r)
             remove(id)
             return .gone

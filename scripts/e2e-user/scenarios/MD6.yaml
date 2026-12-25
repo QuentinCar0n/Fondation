@@ -71,6 +71,8 @@ steps:
   # come eight seconds after the press on a busy Mac.
   - mac: { press: "fd.media.video.play" }
   - mac: { gone: "fd.media.video.play", timeout_ms: 8000 }
+  # The system draws its controls once the pointer is over the film.
+  - mac: { hover: "fd.message.media" }
   - mac: { hover: "play/pause" }
   - mac: { tap: "toggle full screen" }
   - mac: { full_screen: "MD6-film-full-screen", timeout_ms: 6000 }

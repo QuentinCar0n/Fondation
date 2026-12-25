@@ -39,6 +39,12 @@ export function cacheFiles(bundleId, base, home = os.homedir()) {
   return ["shell-cache-v3", "providers-cache-v1"].map((k) => path.join(home, "Library/Caches", `fondation-${k}-${key}.json`));
 }
 
+/// The place of the pointer on the screen, from the top left.
+function pointerPlace() {
+  const js = 'ObjC.import("CoreGraphics"); const p = $.CGEventGetLocation($.CGEventCreate(null)); `${Math.round(p.x)},${Math.round(p.y)}`';
+  try { return execFileSync("/usr/bin/osascript", ["-l", "JavaScript", "-e", js], { encoding: "utf8", timeout: 5000 }).trim(); } catch { return "an unknown place"; }
+}
+
 export class MacDriver {
   constructor({ appPath, axBin, daemon, log, env = {} }) {
     this.appPath = appPath;
@@ -121,14 +127,18 @@ export class MacDriver {
     if (typeof target !== "string") return { ok: true };
     return this.cmd("wait", target, ms);
   }
-  /// Moves the pointer over the middle of an element and leaves it there.
+  /// Moves the pointer over the middle of an element and leaves it there. A control that only shows under the pointer
+  /// (MD6) can be missing because the pointer is elsewhere: the error says where it was sent and where it is.
   async hover(target) {
     const w = await this.ready(target);
-    if (!w.ok) return { ok: false, error: `not found after 5 s: ${target}` };
+    if (!w.ok) return { ok: false, error: `not found after 5 s: ${target} (pointer at ${pointerPlace()}, ${this.hovered ?? "no hover before"})` };
     const f = await this.cmd("frame", target);
     if (!f.ok) return f;
     const [x, y, wd, h] = String(f.value).split(/\s+/).map(Number);
-    return this.cmd("hover", Math.round(x + wd / 2), Math.round(y + h / 2));
+    const [cx, cy] = [Math.round(x + wd / 2), Math.round(y + h / 2)];
+    const r = await this.cmd("hover", cx, cy);
+    this.hovered = `last sent to ${cx},${cy} over ${target}`;
+    return r.ok ? { ...r, value: `${cx},${cy}` } : r;
   }
   async press(target, nth = 0) {
     const w = await this.ready(target);

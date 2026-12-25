@@ -36,7 +36,7 @@ const MESSAGE_MAX: usize = 4000;
 const MAX_TURNS: usize = 8;
 const TURNS_CHARS: usize = 8000;
 const RETRY_AFTER: Duration = Duration::from_secs(30 * 60);
-const NO_MODEL: &str = "Title generation is off, or no account is connected.";
+const NO_MODEL: &str = "Title generation is off, or no Claude or Codex account.";
 const SYSTEM: &str = "You extract durable memories from the last turns of a conversation. Reply with a JSON array only.";
 
 /// What the passes of this store did, for the next ones and for the page.

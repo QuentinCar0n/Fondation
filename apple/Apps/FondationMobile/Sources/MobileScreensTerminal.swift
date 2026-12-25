@@ -34,9 +34,10 @@ struct MobileScreensTerminalScreen: View {
     @State private var keyboard = false
     /// [chat-ui] Pincement : taille de départ du geste en cours.
     @State private var pinchBase: Double?
-    /// [chat-ui] Grille demandée au démon (colonnes, lignes), d'après la taille de la surface et de la police.
-    @State private var grid: (cols: UInt16, rows: UInt16)?
-    @State private var surfaceSize: CGSize = .zero
+    /// [chat-ui] Grille demandée au démon (colonnes, lignes).
+    @State private var grid: TerminalGrid?
+    /// What fits on the screen now, counted by `MobileTerminalRoom`.
+    @State private var room: TerminalGrid?
     @State private var copiedScreen = false
     @Environment(\.scenePhase) private var scenePhase
     /// Droits terminal de la connexion (terminal:read, terminal:operate).
@@ -65,6 +66,7 @@ struct MobileScreensTerminalScreen: View {
 
     var body: some View {
         content
+            .mobileConnectionStatus(store, visible: screenLoaded)
             .background(Color.black.ignoresSafeArea())
             // The terminal is a dark surface in every color scheme: its tokens resolve as dark.
             .environment(\.colorScheme, .dark)
@@ -75,9 +77,9 @@ struct MobileScreensTerminalScreen: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text("Terminal").font(.scaled(16, weight: .bold)).foregroundStyle(MStyle.fg)
+                        Text("Terminal").textFont(16, weight: .bold).foregroundStyle(MStyle.fg)
                         if !subtitle.isEmpty {
-                            Text(subtitle).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                            Text(subtitle).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -107,12 +109,7 @@ struct MobileScreensTerminalScreen: View {
                 }
             }
             .task(id: "\(workspaceRoot ?? "")|\(MobileConnectionPhase.of(store) == .connected)") {
-                guard MobileConnectionPhase.of(store) == .connected else { return }
-                access = await MobileTerminalAccess.load(store.baseURL)
-                guard access.canRead else { return }
-                await bootstrap()
-                // [chat-ui] Reconnexion (tunnel revenu) : l'écran est relu, rien ne reste figé.
-                await resync()
+                await connect()
             }
             .task(id: access.canRead) {
                 // [ios-parity2] Statuts des terminaux (Ready, Task running, Exited...) relus en continu.
@@ -127,48 +124,59 @@ struct MobileScreensTerminalScreen: View {
             }
     }
 
+    private func connect() async {
+        guard MobileConnectionPhase.of(store) == .connected else { return }
+        let now = await MobileTerminalAccess.load(store.baseURL)
+        access = MobileReconnectRules.access(now, was: access, loaded: screenLoaded)
+        guard now.canRead else { return }
+        await bootstrap()
+        // [chat-ui] Reconnexion (tunnel revenu) : l'écran est relu, rien ne reste figé.
+        await resync()
+    }
+
+    private var retryAction: (String, () -> Void) { ("Try again", { Task { await connect() } }) }
+
     private var subtitle: String { [thread?.title, folderName.isEmpty ? nil : folderName].compactMap { $0 }.joined(separator: " · ") }
+
+    /// A terminal is on screen: a cut leaves it there.
+    private var screenLoaded: Bool { terminalId.map { store.terminalSnapshots[$0] != nil } ?? false }
 
     private var closeTitle: String { "Close terminal \"\(label(for: terminalId ?? ""))\"?" }
 
+    /// Access check, session list, then the shell: one wait for the person, so one view and one title.
+    private var isOpening: Bool {
+        if case .checking = access { return true }
+        guard access.canRead, sessionsError == nil || terminalId != nil else { return false }
+        return terminalId == nil ? sessionsPending || access.canOperate : loading
+    }
+
     @ViewBuilder
     private var content: some View {
-        if MobileConnectionPhase.of(store) != .connected {
+        if MobileReconnectRules.replacesPage(connected: MobileConnectionPhase.of(store) == .connected, loaded: screenLoaded) {
             // EnvironmentConnectionNotice si l'environnement n'est pas prêt.
             MobileScreensConnectionNotice(store: store, resource: .terminal) { store.retryConnectionNow() }
         } else if workspaceRoot == nil && thread == nil {
-            MobileScreensEmptyState(title: "Thread unavailable", detail: "This terminal route needs an active thread and workspace.")
+            FEmptyState("Chat unavailable", systemImage: "apple.terminal", message: "A terminal opens from an active chat.")
         } else if workspaceRoot == nil {
-            MobileScreensEmptyState(title: "Terminal unavailable",
-                                    detail: "This thread does not have a workspace root yet, so there is nowhere to open a shell.")
-        } else if case .checking = access {
-            MobileScreensEmptyState(title: "Checking terminal access", detail: "Waiting for this connection's permissions.")
+            FEmptyState("Terminal unavailable", systemImage: "apple.terminal", message: "This chat has no project folder.")
+        } else if isOpening {
+            FEmptyState("Opening terminal", systemImage: "apple.terminal", working: true)
         } else if !access.canRead {
             if case .failed(let error) = access {
-                MobileScreensEmptyState(title: "Could not check terminal access", detail: error)
+                FEmptyState("Couldn't check terminal access", systemImage: "exclamationmark.triangle", message: error, action: retryAction)
             } else {
-                MobileScreensEmptyState(title: "Terminal access unavailable",
-                                        detail: "This connection does not have permission to view terminals.")
+                FEmptyState("No terminal access", systemImage: "lock", message: "This connection can't view terminals.")
             }
         } else if let error = sessionsError, terminalId == nil {
-            MobileScreensEmptyState(title: "Could not load terminals", detail: error)
-        } else if sessionsPending && terminalId == nil {
-            MobileScreensEmptyState(title: "Loading terminals", detail: "Reading existing terminal sessions.")
-        } else if !access.canOperate && terminalId == nil {
-            MobileScreensEmptyState(title: "No terminal sessions",
-                                    detail: "Existing terminals will appear here when another client opens one.")
-        } else if loading || terminalId == nil {
-            VStack(spacing: 12) {
-                ProgressView().tint(MStyle.muted)
-                Text("Opening terminal…").font(.scaled(14)).foregroundStyle(MStyle.muted)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            FEmptyState("Couldn't load terminals", systemImage: "exclamationmark.triangle", message: error, action: retryAction)
+        } else if terminalId == nil {
+            FEmptyState("No open terminals", systemImage: "apple.terminal", message: "This connection can view terminals, not open them.")
         } else if let tid = terminalId {
             VStack(spacing: 0) {
                 if sessions.count > 1 { sessionTabs }
                 if let line = surfaceStatusLine(tid) {
                     Text(line)
-                        .font(.scaled(11)).foregroundStyle(MStyle.muted)
+                        .textFont(11).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10).padding(.top, 6)
                 }
@@ -180,7 +188,7 @@ struct MobileScreensTerminalScreen: View {
                 if statuses[tid].map({ !$0.isRunning }) == true && access.canOperate {
                     Button { Task { await restart(tid) } } label: {
                         Label("Open terminal", systemImage: "arrow.clockwise")
-                            .font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
+                            .textFont(15, weight: .medium).foregroundStyle(MStyle.fg)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .mobileScreensGlass(Capsule(), interactive: true)
                     }
@@ -198,13 +206,13 @@ struct MobileScreensTerminalScreen: View {
                                 MobileThreadPRLinks.alert("No terminal output", "There is no visible output to attach.")
                             } else { captured = text }
                         } label: {
-                            Text("Attach visible output").font(.scaled(15)).foregroundStyle(MStyle.fg)
+                            Text("Attach visible output").textFont(15).foregroundStyle(MStyle.fg)
                         }
                         .frame(minHeight: 44)
                         .padding(.horizontal, 16)
                         Spacer()
                         Button { keyboard = true } label: {
-                            Image(systemName: "keyboard").font(.scaled(18)).foregroundStyle(MStyle.fg)
+                            Image(systemName: "keyboard").glyphFont(18).foregroundStyle(MStyle.fg)
                                 .frame(width: 56, height: 56)
                                 .mobileScreensGlass(Circle(), interactive: true)
                         }
@@ -224,22 +232,19 @@ struct MobileScreensTerminalScreen: View {
         let lines = snap?.lines ?? []
         let cursorRow = Int(snap?.cursorRow ?? 0)
         let cursorCol = Int(snap?.cursorCol ?? 0)
-        return GeometryReader { geo in
+        return MobileTerminalRoom(fontSize: fontSize, onFit: { room = $0; fit(tid) }) {
             ScrollViewReader { proxy in
                 ScrollView([.vertical]) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(lines.enumerated()), id: \.offset) { row, line in
-                            Text(row == cursorRow && keyboard ? Self.withCursor(line, col: cursorCol) : AttributedString(line.isEmpty ? " " : line))
-                                .font(.scaled(fontSize, design: .monospaced))
-                                .foregroundStyle(Color(white: 0.92))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
+                            MobileTerminalLine(text: row == cursorRow && keyboard ? Self.withCursor(line, col: cursorCol)
+                                : AttributedString(line.isEmpty ? " " : line), fontSize: fontSize)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .id(row)
                         }
-                        Color.clear.frame(height: 1).id("end")
+                        Color.clear.frame(height: MobileTerminalMetrics.mark).id("end")
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .padding(.horizontal, MobileTerminalMetrics.sides).padding(.vertical, MobileTerminalMetrics.ends)
                     .textSelection(.enabled)
                 }
                 .defaultScrollAnchor(.bottom)
@@ -268,9 +273,6 @@ struct MobileScreensTerminalScreen: View {
                     .opacity(0.01)
                     .accessibilityLabel("Terminal input")
             }
-            .onAppear { surfaceSize = geo.size; fit(tid) }
-            .onChange(of: geo.size) { _, s in surfaceSize = s; fit(tid) }
-            .onChange(of: fontSize) { fit(tid) }
             .onChange(of: tid) { grid = nil; fit(tid) }
         }
     }
@@ -289,27 +291,20 @@ struct MobileScreensTerminalScreen: View {
         return before
     }
 
-    /// Colonnes et lignes qui tiennent dans la surface à la taille de police courante.
-    private static func gridFor(size: CGSize, fontSize: Double) -> (cols: UInt16, rows: UInt16)? {
-        guard size.width > 40, size.height > 40 else { return nil }
-        let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-        let cw = ("M" as NSString).size(withAttributes: [.font: font]).width
-        let lh = font.lineHeight
-        let cols = Int((size.width - 16) / max(cw, 1))
-        let rows = Int((size.height - 12) / max(lh, 1))
-        return (UInt16(min(max(cols, 20), 300)), UInt16(min(max(rows, 8), 200)))
-    }
-
     /// [chat-ui] Envoie la taille de grille au PTY quand elle change (rotation, clavier, zoom).
     private func fit(_ tid: String) {
-        guard let g = Self.gridFor(size: surfaceSize, fontSize: fontSize) else { return }
-        if let cur = grid, cur.cols == g.cols, cur.rows == g.rows { return }
+        guard let g = room, g != grid else { return }
         grid = g
         Task {
             // Petit délai : un pincement ou une rotation envoient une seule taille finale.
             try? await Task.sleep(for: .milliseconds(180))
-            guard let now = grid, now.cols == g.cols, now.rows == g.rows else { return }
+            guard grid == g else { return }
             await store.resizeTerminal(terminalId: tid, cols: g.cols, rows: g.rows)
+            // The new size comes with the next words of the program. One that stays quiet keeps the old rows
+            // on the screen, so they are read again.
+            try? await Task.sleep(for: .milliseconds(200))
+            guard grid == g, let shown = store.terminalSnapshots[tid], shown.cols != g.cols || shown.rows != g.rows else { return }
+            await store.refreshTerminalSnapshot(terminalId: tid)
         }
     }
 
@@ -320,9 +315,9 @@ struct MobileScreensTerminalScreen: View {
                 ForEach(sessions, id: \.self) { s in
                     Button { terminalId = s } label: {
                         Text(label(for: s))
-                            .font(.scaled(13, weight: s == terminalId ? .semibold : .regular))
+                            .textFont(13, weight: s == terminalId ? .semibold : .regular)
                             .foregroundStyle(s == terminalId ? MStyle.fg : MStyle.muted)
-                            .padding(.horizontal, 12).frame(height: 30)
+                            .padding(.horizontal, 12).frame(minHeight: 30)
                             .background(s == terminalId ? MStyle.groupedCard : .clear, in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -330,7 +325,7 @@ struct MobileScreensTerminalScreen: View {
                 }
                 if access.canOperate {
                     Button { Task { await openNew() } } label: {
-                        Image(systemName: "plus").font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.muted)
+                        Image(systemName: "plus").glyphFont(13, weight: .medium).foregroundStyle(MStyle.muted)
                             .frame(width: 30, height: 30)
                     }
                     .buttonStyle(.plain)
@@ -384,7 +379,7 @@ struct MobileScreensTerminalScreen: View {
                     ForEach(Self.keys) { k in
                         Button { press(k, tid: tid) } label: {
                             Text(k.id == "ctrl" || k.id == "clear" ? k.label.uppercased() : k.label)
-                                .font(.scaled(13, weight: .medium))
+                                .textFont(13, weight: .medium)
                                 .foregroundStyle(k.id == "ctrl" && pendingCtrl ? .white : MStyle.fg)
                                 .frame(minWidth: k.label.count > 1 ? 56 : 44, minHeight: 36)
                                 .background(k.id == "ctrl" && pendingCtrl ? MStyle.primary : MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 10))
@@ -395,19 +390,20 @@ struct MobileScreensTerminalScreen: View {
                 }
             }
             .scrollIndicators(.never)
+            .padding(.vertical, 4)
             Button { copyScreen(tid) } label: {
-                Image(systemName: copiedScreen ? "checkmark" : "doc.on.doc").frame(width: 40, height: 36)
+                MobileButtonSymbol(name: copiedScreen ? "checkmark" : "doc.on.doc")
             }
                 .accessibilityLabel(copiedScreen ? "Copied" : "Copy screen")
             Button {
                 if let s = UIPasteboard.general.string, !s.isEmpty { send(s, to: tid) }
-            } label: { Image(systemName: "doc.on.clipboard").frame(width: 40, height: 36) }
+            } label: { MobileButtonSymbol(name: "doc.on.clipboard") }
                 .accessibilityLabel("Paste")
-            Button { keyboard = false } label: { Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 36) }
+            Button { keyboard = false } label: { MobileButtonSymbol(name: "keyboard.chevron.compact.down") }
                 .accessibilityLabel("Dismiss keyboard")
         }
         .foregroundStyle(MStyle.fg)
-        .padding(.horizontal, 8).padding(.vertical, 4)
+        .padding(.horizontal, 8)
         .background(Color.black)
         .overlay(alignment: .top) { Rectangle().fill(MStyle.border).frame(height: 1) }
     }
@@ -470,12 +466,12 @@ struct MobileScreensTerminalScreen: View {
     private func fallbackSurface(_ tid: String) -> some View {
         VStack(spacing: 0) {
             ScrollView {
-                Text("$ ").font(.scaled(fontSize, design: .monospaced)).foregroundStyle(Color(white: 0.92))
+                Text("$ ").textFont(fontSize, design: .monospaced).foregroundStyle(Color(white: 0.92))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(10)
             }
             HStack(spacing: 8) {
                 TextField("type and press return", text: $fallbackLine)
-                    .font(.scaled(14, design: .monospaced)).foregroundStyle(Color(white: 0.92))
+                    .textFont(14, design: .monospaced).foregroundStyle(Color(white: 0.92))
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .submitLabel(.send)
                     .onSubmit { send(fallbackLine + "\r", to: tid); fallbackLine = "" }
@@ -501,7 +497,7 @@ struct MobileScreensTerminalScreen: View {
     private func restart(_ tid: String) async {
         guard let root = workspaceRoot else { return }
         await store.closeTerminal(terminalId: tid)
-        let g = Self.gridFor(size: surfaceSize, fontSize: fontSize) ?? (48, 40)
+        let g = room ?? TerminalGrid(cols: 48, rows: 40)
         await store.openTerminal(terminalId: tid, cwd: root, cols: g.cols, rows: g.rows)
         await refreshStatuses()
     }
@@ -566,7 +562,7 @@ struct MobileScreensTerminalScreen: View {
         var n = sessions.count + 1
         var id = "\(prefix)_\(n)"
         while sessions.contains(id) { n += 1; id = "\(prefix)_\(n)" }
-        let g = Self.gridFor(size: surfaceSize, fontSize: fontSize) ?? (48, 40)
+        let g = room ?? TerminalGrid(cols: 48, rows: 40)
         await store.openTerminal(terminalId: id, cwd: root, cols: g.cols, rows: g.rows)
         sessions.append(id)
         terminalId = id
@@ -637,7 +633,7 @@ struct MobileTerminalContextSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Tap the first and last line to select a range.")
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted).padding(.bottom, 16)
+                            .textFont(14).foregroundStyle(MStyle.muted).padding(.bottom, 16)
                         VStack(spacing: 0) {
                             ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
                                 let on = i >= start && i <= end
@@ -645,9 +641,9 @@ struct MobileTerminalContextSheet: View {
                                     if let a = anchor { start = min(a, i); end = max(a, i); anchor = nil } else { anchor = i; start = i; end = i }
                                 } label: {
                                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                        Text("\(i + 1)").font(.scaled(14, design: .monospaced)).foregroundStyle(MStyle.muted)
+                                        Text("\(i + 1)").textFont(14, design: .monospaced).foregroundStyle(MStyle.muted)
                                             .frame(width: 32, alignment: .trailing)
-                                        Text(line.isEmpty ? " " : line).font(.scaled(14, design: .monospaced)).foregroundStyle(MStyle.fg)
+                                        Text(line.isEmpty ? " " : line).textFont(14, design: .monospaced).foregroundStyle(MStyle.fg)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                     }
                                     .padding(.horizontal, 12).padding(.vertical, 8)
@@ -665,13 +661,13 @@ struct MobileTerminalContextSheet: View {
                 }
                 VStack(spacing: 12) {
                     if tooLarge {
-                        Text("Select fewer lines to fit the context limit.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        Text("Select fewer lines to fit the context limit.").textFont(14).foregroundStyle(MStyle.muted)
                     }
                     Button {
                         let label = "\(terminalLabel) · visible lines \(start + 1)–\(end + 1)"
                         onAttach("```\(label)\n\(selected)\n```", start + 1, end + 1, selected)
                     } label: {
-                        Text("Attach selected output").font(.scaled(16, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 48)
+                        Text("Attach selected output").textFont(16, weight: .semibold).frame(maxWidth: .infinity).frame(minHeight: 48)
                     }
                     .fAccentProminentButton(glass: false)
                     .disabled(selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || tooLarge)
@@ -683,28 +679,13 @@ struct MobileTerminalContextSheet: View {
             .navigationTitle("Terminal output")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }
             .onAppear { start = 0; end = max(0, lines.count - 1) }
         }
         .presentationDetents([.large])
-    }
-}
-
-/// EmptyState (titre + détail centrés).
-struct MobileScreensEmptyState: View {
-    let title: String
-    let detail: String
-    var body: some View {
-        VStack(spacing: 8) {
-            Text(title).font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
-            Text(detail).font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
-        }
-        .padding(.horizontal, 40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(MStyle.screen.ignoresSafeArea())
     }
 }
 
@@ -834,7 +815,7 @@ enum MobileTerminalAccess: Equatable {
             switch forced {
             case "read": return .granted(read: true, operate: false)
             case "none": return .granted(read: false, operate: false)
-            case "fail": return .failed("The environment did not answer.")
+            case "fail": return .failed("The computer did not answer.")
             default: break
             }
         }

@@ -14,7 +14,9 @@ struct MobileHomeContinueCard: View {
 
     static func pick(_ threads: [ThreadSummary]) -> Pick? {
         let open = threads.filter { $0.isSideChat != true && $0.archivedAtMs == nil }
-        let needs = open.filter { $0.pendingApprovals > 0 || $0.runState.isAwaitingInput }
+        // A sub-agent that waits is answered in its chat (#12): that chat is the one to open.
+        let asked = WaitingChats.above(threads)
+        let needs = open.filter { ($0.waitsOnAnswer || asked.contains($0.id)) && !$0.isListedInItsChat(among: threads) }
             .max { $0.updatedAtMs < $1.updatedAtMs }
         if let needs { return Pick(thread: needs, needsYou: true) }
         let working = open.filter { $0.runState.isWorking }.max { $0.updatedAtMs < $1.updatedAtMs }
@@ -43,7 +45,7 @@ struct MobileHomeContinueCard: View {
                     .layoutPriority(1)
                     status(p)
                     Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold, relativeTo: .caption1)).foregroundStyle(MStyle.tertiary)
+                    Image(systemName: "chevron.right").glyphFont(12, weight: .semibold).foregroundStyle(MStyle.tertiary)
                 }
                 // Mark at 20 pt from the screen edge (12 column inset + 8), the leading edge of the
                 // project chip's icon on the line under it.
@@ -65,7 +67,7 @@ struct MobileHomeContinueCard: View {
 
     private func title(_ p: Pick) -> some View {
         Text(p.thread.title.isEmpty ? "Untitled chat" : p.thread.title)
-            .font(.scaled(15, weight: .medium, relativeTo: .subheadline)).foregroundStyle(MStyle.fg)
+            .textFont(15, weight: .medium).foregroundStyle(MStyle.fg)
     }
 
     private func mark(_ p: Pick) -> some View {
@@ -85,11 +87,11 @@ struct MobileHomeContinueCard: View {
     @ViewBuilder
     private func status(_ p: Pick) -> some View {
         if p.needsYou {
-            Text("Needs you").font(.scaled(13, relativeTo: .footnote)).foregroundStyle(MStyle.warning).fixedSize()
+            Text("Needs you").textFont(13).foregroundStyle(MStyle.warning).fixedSize()
         } else if let start = p.thread.runState.startedAtMs {
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
                 Text(ElapsedFormat.short(fromMs: start, to: ctx.date))
-                    .font(.scaled(13, relativeTo: .footnote)).monospacedDigit().foregroundStyle(MStyle.muted).fixedSize()
+                    .textFont(13).monospacedDigit().foregroundStyle(MStyle.muted).fixedSize()
             }
         }
     }

@@ -1,3 +1,4 @@
+import FondationKit
 import FondationWidgetCore
 import SwiftUI
 import UIKit
@@ -33,7 +34,7 @@ enum MobileWidgetRenders {
             let sheet = VStack(alignment: .leading, spacing: 24) {
                 ForEach(templates) { t in
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(t.name).font(.scaled(15, weight: .semibold)).foregroundStyle(scheme == .dark ? .white : .black)
+                        Text(t.name).textFont(15, weight: .semibold).foregroundStyle(scheme == .dark ? .white : .black)
                         HStack(alignment: .top, spacing: 20) {
                             ForEach(["small", "medium", "large"], id: \.self) { f in
                                 CustomWidgetCard(widget: t.widget, family: f, date: date, interactive: false, accented: accented)

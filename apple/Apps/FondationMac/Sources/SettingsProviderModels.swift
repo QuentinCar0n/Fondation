@@ -91,7 +91,7 @@ struct ModelPickerVisibilityButton: View {
         Button(action: onToggle) {
             HStack(spacing: 4) {
                 LucideIcon(name: hidden ? "eye-off" : "eye", size: 13)
-                Text(hidden ? "Hidden from picker" : "Shown in picker").font(SFont.ui(12))
+                Text(hidden ? "Hidden from picker" : "Shown in picker").settingsFont(12)
             }
             .foregroundStyle(hidden ? SettingsColors.muted(scheme) : SettingsColors.strong(scheme))
             .padding(.horizontal, 8).frame(height: 24).sField()
@@ -114,14 +114,14 @@ struct CustomModelOptionsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Edit name and options").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-            Text(slug).font(.system(size: 12, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Edit name and options").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
+            Text(slug).textFont(12, design: .monospaced).foregroundStyle(SettingsColors.muted(scheme))
             VStack(alignment: .leading, spacing: 4) {
-                Text("Display name").font(SFont.ui(12, .medium))
+                Text("Display name").settingsFont(12, .medium)
                 STextField(placeholder: slug, text: $name, width: nil)
             }
             HStack {
-                Text("Options shown in the composer").font(SFont.ui(12, .medium))
+                Text("Options shown in the composer").settingsFont(12, .medium)
                 Spacer()
                 Menu {
                     let withOptions = builtIn.filter { !ProviderModelMetaStore.options(from: $0).isEmpty }
@@ -145,7 +145,7 @@ struct CustomModelOptionsSheet: View {
             SButton("Custom option", systemImage: "plus") {
                 meta.options.append(CustomModelOptionW4(choices: [.init()]))
             }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
+            if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.removed) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onClose() }

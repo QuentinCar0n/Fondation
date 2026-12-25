@@ -55,7 +55,7 @@ struct FondationSupportTests {
 
     @Test func helpTopicsCoverTheDocsPages() {
         let pages = Set(HelpTopics.all.map(\.page))
-        #expect(pages == ["getting-started", "pairing", "bots", "troubleshooting-connection", "privacy"])
+        #expect(pages == ["getting-started", "pairing", "bots", "shortcuts", "troubleshooting-connection", "privacy"])
         #expect(Set(HelpTopics.all.map(\.id)).count == HelpTopics.all.count)
         for t in HelpTopics.all { #expect(!t.paragraphs.isEmpty) }
     }

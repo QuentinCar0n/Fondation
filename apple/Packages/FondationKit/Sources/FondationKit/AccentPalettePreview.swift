@@ -97,7 +97,7 @@ struct AccentMiniWindow: View {
             Spacer(minLength: 0)
             Circle().fill(FStyle.hex(accent)).frame(width: 9, height: 9)
                 .overlay(
-                    Image(systemName: "arrow.up").font(.system(size: 5.5, weight: .bold))
+                    Image(systemName: "arrow.up").glyphFont(5.5, weight: .bold)
                         .foregroundStyle(FStyle.hex(AccentMath.bestOn(accent)))
                 )
         }

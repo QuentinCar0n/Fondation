@@ -15,7 +15,7 @@ struct VoiceBadge: View {
     var help: String? = nil
     init(_ text: String, accent: Bool = false, help: String? = nil) { self.text = text; self.accent = accent; self.help = help }
     var body: some View {
-        Text(text).font(SFont.ui(11))
+        Text(text).settingsFont(11)
             .foregroundStyle(accent ? FStyle.hex(0x00D492) : SettingsColors.muted(scheme))
             .padding(.horizontal, 4).frame(height: 16)
             .background(RoundedRectangle(cornerRadius: 4).fill(accent ? FStyle.hex(0x00BC7D, 0.12) : SettingsColors.muted(scheme).opacity(0.12)))
@@ -149,7 +149,7 @@ struct VoiceMicTestRow: View {
     @State private var test = VoiceMicTest()
 
     var body: some View {
-        SRow("Test microphone", detail) {
+        SRow("Test microphone", detail, info: "Record ten seconds and play it back. The audio stays on this device.") {
             HStack(spacing: 8) {
                 switch test.phase {
                 case .idle:
@@ -159,7 +159,7 @@ struct VoiceMicTestRow: View {
                     SIconButton(icon: "x", label: "Cancel microphone test") { test.discard() }
                 case .recording:
                     Text("\(VoiceMicTest.clock(test.elapsed)) / \(VoiceMicTest.clock(VoiceMicTest.limit))")
-                        .font(SFont.ui(12).monospacedDigit()).foregroundStyle(SettingsColors.muted(scheme))
+                        .settingsFont(12).monospacedDigit().foregroundStyle(SettingsColors.muted(scheme))
                         .accessibilityLabel("Recording time")
                     SButton("Stop", systemImage: "stop.fill") { test.finish() }
                     SIconButton(icon: "x", label: "Cancel microphone test") { test.discard() }
@@ -179,7 +179,7 @@ struct VoiceMicTestRow: View {
     private var detail: String {
         if let e = test.error { return e }
         if !MicTester.hasUsageDescription { return "Microphone access is not declared in this build (NSMicrophoneUsageDescription)." }
-        return "Record ten seconds and play it back. The audio stays on this device."
+        return ""
     }
 }
 
@@ -218,7 +218,7 @@ struct VoiceMicrophoneList: View {
     private var inUse: String? { mics.first { !$0.saved }?.id }
 
     var body: some View {
-        SStackRow(title: "Microphone", detail: "Voice input uses the first connected microphone in this list.", accessory: {
+        SStackRow(title: "Microphone", info: "Voice input uses the first connected microphone in this list.", accessory: {
             SButton("", systemImage: "arrow.clockwise") { refresh() }
                 .accessibilityLabel("Refresh microphones")
         }) {
@@ -240,9 +240,9 @@ struct VoiceMicrophoneList: View {
 
     private func row(_ i: Int, _ m: Mic) -> some View {
         HStack(spacing: 8) {
-            Text("\(i + 1)").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 16, height: 16)
+            Text("\(i + 1)").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 16, height: 16)
             HStack(spacing: 7) {
-                Text(m.name).font(SFont.ui(14)).foregroundStyle(m.saved ? SettingsColors.muted(scheme) : SettingsColors.strong(scheme)).lineLimit(1)
+                Text(m.name).settingsFont(14).foregroundStyle(m.saved ? SettingsColors.muted(scheme) : SettingsColors.strong(scheme)).lineLimit(1)
                 if m.id == inUse { VoiceBadge("In use", accent: true) }
                 if m.saved { VoiceBadge("Not connected") }
             }
@@ -304,10 +304,10 @@ struct VoiceModelMemoryRows: View {
     @State private var failed = false
 
     var body: some View {
-        SRow("Model memory", detail) {
+        SRow("Model memory", detail, info: "The model reloads the next time you transcribe.") {
             SButton("Unload now") { Task { await unload() } }.disabled(state != "loaded")
         }
-        SRow("Unload model", "Release the model’s memory on the environment after it sits idle.") {
+        SRow("Unload model", info: "Release the model’s memory on the environment after it sits idle.") {
             SIntPicker(value: $timeout, options: [(0, "Immediately"), (120, "After 2 min"), (300, "After 5 min"), (600, "After 10 min"), (900, "After 15 min"), (3600, "After 1 hour")], width: 160, label: "Unload model")
         }
         .onChange(of: timeout) { _, v in
@@ -330,7 +330,7 @@ struct VoiceModelMemoryRows: View {
         if failed { return "Could not unload the model" }
         switch state {
         case "busy": return "The speech engine is busy."
-        case "loaded": return "The model reloads the next time you transcribe."
+        case "loaded": return ""
         case "unloaded": return "No speech model is loaded."
         default: return "Model memory status is unavailable."
         }
@@ -380,7 +380,7 @@ struct VoiceModelSetupCard: View {
     }
 
     private var subtitle: String {
-        if catalog.models.contains(where: { $0.state == "installed" }) { return "Pick a microphone, then start talking." }
+        if catalog.models.contains(where: { $0.state == "installed" }) { return "" }
         let destination = Host.current().localizedName ?? "this Mac"
         return "Download a speech model once. Your audio is transcribed on \(destination)."
     }
@@ -437,7 +437,7 @@ struct VoiceUseExistingRow: View {
     @State private var error: String?
 
     var body: some View {
-        SRow("Use existing", error ?? "A whisper.cpp model already on this Mac. The file stays where it is.") {
+        SRow("Use existing", error ?? "", info: "A whisper.cpp model already on this Mac. The file stays where it is.") {
             HStack(spacing: 7) {
                 STextField(placeholder: "~/models/ggml-large-v3.bin", text: $path, width: 200, mono: true) { Task { await link() } }
                     .accessibilityLabel("Path to a model file or folder already on this environment")
@@ -488,7 +488,8 @@ struct VoiceOpenRouterRows: View {
             }
         }
         .task { await loadList() }
-        SRow("Privacy", "After you stop, \(environment) sends the recording to OpenRouter. OpenRouter chooses who runs your model. \(brand) requests zero data retention; your OpenRouter account may allow safety retention.") { EmptyView() }
+        SRow("Privacy", "After you stop, \(environment) sends the recording to OpenRouter.",
+             info: "OpenRouter chooses who runs your model. \(brand) requests zero data retention; your OpenRouter account may allow safety retention.") { EmptyView() }
     }
 
     private var brand: String { "Fondation" }
@@ -507,7 +508,7 @@ struct VoiceOpenRouterRows: View {
         if let listed, !listed.contains(effective) {
             return "OpenRouter no longer lists \(effective). Dictation stays off until you choose another model."
         }
-        return "The OpenRouter model that transcribes your dictation."
+        return ""
     }
 
     /// Liste publique des modèles (GET sans clé ni contenu) : vérifie que le modèle existe toujours.

@@ -800,6 +800,16 @@ pub fn command_denial(
         }
         PolicyState::Active(p) => p,
     };
+    command_denial_under(p, state, command, driver_of)
+}
+
+fn command_denial_under(
+    p: &Policy,
+    state: &fondation_orchestrator::OrchestratorState,
+    command: &fondation_protocol::OrchestrationCommand,
+    driver_of: impl Fn(&str) -> Option<(String, String)>,
+) -> Option<String> {
+    use fondation_protocol::OrchestrationCommand as C;
     let (mode, instance): (Option<RuntimeMode>, Option<&str>) = match command {
         C::CreateThread {
             runtime_mode,
@@ -825,6 +835,11 @@ pub fn command_denial(
                     .or_else(|| thread.map(|t| t.provider_instance_id.as_str())),
             )
         }
+        // What the message was sent with; its own turn is checked again when it starts.
+        C::QueueTurn { choices, .. } | C::SteerRun { choices, .. } => (
+            choices.runtime_mode,
+            choices.provider_instance_id.as_deref(),
+        ),
         C::UpdateProject {
             default_runtime_mode,
             default_provider_instance_id,
@@ -1310,6 +1325,40 @@ mod tests {
             msg.contains("futureLimit") && msg.contains("Changes are refused"),
             "{msg}"
         );
+    }
+
+    /// #11: a message sent during a turn carries its mode, under the same limit as a turn.
+    #[test]
+    fn a_queued_message_or_a_steer_above_the_ceiling_is_refused() {
+        use fondation_protocol::{OrchestrationCommand as C, TurnChoices};
+        let p = acme(json!({ "maxRuntimeMode": "auto" }));
+        let denial = |runtime_mode| {
+            let choices = TurnChoices {
+                runtime_mode,
+                ..Default::default()
+            };
+            let queued = C::QueueTurn {
+                choices: choices.clone(),
+                thread_id: "t1".into(),
+                run_id: "m1".into(),
+                text: "hi".into(),
+                attachments: vec![],
+                sender: None,
+            };
+            let steer = C::SteerRun {
+                choices,
+                thread_id: "t1".into(),
+                steer_id: "s1".into(),
+                text: "hi".into(),
+                decline_pending_request: false,
+            };
+            [queued, steer].map(|c| command_denial_under(&p, &Default::default(), &c, |_| None))
+        };
+        let refused = Some("Acme limits threads to Auto.".to_string());
+        let above = denial(Some(RuntimeMode::FullAccess));
+        assert_eq!(above, [refused.clone(), refused]);
+        assert_eq!(denial(Some(RuntimeMode::Auto)), [None, None]);
+        assert_eq!(denial(None), [None, None]);
     }
 
     #[test]

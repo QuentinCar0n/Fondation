@@ -44,8 +44,8 @@ struct MobileThreadAPiStatusButton: View {
         HStack(spacing: 0) {
             Rectangle().fill(MStyle.mutedDecor.opacity(0.3)).frame(width: 1, height: 16)
             Button { MobileThreadAPiStatusStore.shared.showAlert(threadId) } label: {
-                Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
-                    .padding(.horizontal, 12).frame(height: 44).contentShape(Rectangle())
+                Text(label).textFont(12, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1)
+                    .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(label)
@@ -62,11 +62,11 @@ struct MobileThreadAPiStatusPill: View {
     var body: some View {
         Button { MobileThreadAPiStatusStore.shared.showAlert(threadId) } label: {
             HStack(spacing: 6) {
-                Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
-                Image(systemName: "chevron.down").font(.scaled(10)).foregroundStyle(MStyle.fg)
+                Text(label).textFont(12, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1)
+                Image(systemName: "chevron.down").glyphFont(10).foregroundStyle(MStyle.fg)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 14).frame(height: 44)
+            .padding(.horizontal, 14).frame(minHeight: 44)
             .background(.regularMaterial, in: Capsule())
         }
         .buttonStyle(.plain)
@@ -98,7 +98,7 @@ struct MobileThreadAChatGptSharing: View {
             Button { showInfo = true } label: {
                 HStack(spacing: 8) {
                     MobileProviderLogo(provider: "codex", size: 14)
-                    Text("Using ChatGPT plan").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                    Text("Using ChatGPT plan").textFont(12).foregroundStyle(MStyle.muted)
                 }
                 .frame(minHeight: 44)
             }
@@ -106,7 +106,7 @@ struct MobileThreadAChatGptSharing: View {
             .accessibilityLabel(Text("ChatGPT token sharing is active"))
             Spacer(minLength: 0)
             Button { openURL(Self.usageURL) } label: {
-                Text("Manage usage").font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.primary)
+                Text("Manage usage").textFont(12, weight: .medium).foregroundStyle(MStyle.primary)
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)

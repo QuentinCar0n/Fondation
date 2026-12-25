@@ -46,20 +46,20 @@ struct TimelineSenderFoldHeader: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: fold.kind == .agent ? "bubble.left.and.bubble.right" : "calendar.badge.clock")
-                    .font(.system(size: 13, weight: .medium))
+                    .glyphFont(13, weight: .medium)
                     .foregroundStyle(.secondary)
                 switch fold.kind {
                 case .agent:
-                    Text(fold.label).font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(fold.label).textFont(14, weight: .medium).foregroundStyle(.secondary).lineLimit(1)
                         .layoutPriority(1)
-                    Text(summary).font(.system(size: 14)).foregroundStyle(.primary).lineLimit(1)
+                    Text(summary).textFont(14).foregroundStyle(.primary).lineLimit(1)
                 case .automation:
-                    Text("Automation").font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                    Text("Automation").textFont(14, weight: .medium).foregroundStyle(.secondary).lineLimit(1)
                         .layoutPriority(1)
-                    Text(fold.label.isEmpty ? summary : fold.label).font(.system(size: 14)).foregroundStyle(.primary).lineLimit(1)
+                    Text(fold.label.isEmpty ? summary : fold.label).textFont(14).foregroundStyle(.primary).lineLimit(1)
                 }
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
+                    .glyphFont(11, weight: .semibold)
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(expanded ? 180 : 0))
             }

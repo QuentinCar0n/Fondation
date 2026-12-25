@@ -12,6 +12,25 @@ final class PadNavigationModelTests: XCTestCase {
         XCTAssertEqual(m.chatsPath, [])
     }
 
+    /// A press while a new chat is dictated goes back to that draft, on whatever tab the iPad is (#3).
+    func test_dictationDraft_showsTheDraftBeingDictated() {
+        let m = PadNavigationModel()
+        m.route(.openThread("t1"))
+        m.tab = .usage
+        m.route(.dictationDraft(key: "draft:p1", homeProjectId: "p2"))
+        XCTAssertEqual(m.tab, .chats)
+        XCTAssertEqual(m.chatsSelection, .draft("p1"))
+        m.route(.openThread("t1"))
+        m.route(.dictationDraft(key: "draft:p2", homeProjectId: "p2")) // the start page holds that draft
+        XCTAssertNil(m.chatsSelection)
+        XCTAssertTrue(m.chatsPath.isEmpty)
+        m.route(.draft(projectId: "p2"))
+        m.route(.screen(.terminal(threadId: "t1", terminalId: nil)))
+        m.route(.dictationDraft(key: "draft:p2", homeProjectId: "p2"))
+        XCTAssertEqual(m.chatsSelection, .draft("p2"), "its own page is open")
+        XCTAssertTrue(m.chatsPath.isEmpty)
+    }
+
     func test_compose_clearsSelection() {
         let m = PadNavigationModel()
         m.route(.openThread("t1"))

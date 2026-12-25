@@ -19,7 +19,7 @@ fn runtime(dir: &Path) -> Arc<FondationRuntime> {
     FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0)
 }
 
-fn write(p: &Path, text: &str) {
+pub(super) fn write(p: &Path, text: &str) {
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(p, text).unwrap();
 }

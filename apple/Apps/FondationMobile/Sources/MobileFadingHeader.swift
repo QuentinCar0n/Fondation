@@ -16,6 +16,10 @@ extension View {
 }
 
 struct MobileFadingHeader: ViewModifier {
+    /// False for a page under a header of its own (a bot's chat): the fade starts at the top of the
+    /// screen, so it would cover that header.
+    var fades = true
+
     func body(content: Content) -> some View {
         Group {
             if #available(iOS 26.0, *) {
@@ -26,7 +30,7 @@ struct MobileFadingHeader: ViewModifier {
                 content.toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             }
         }
-        .overlay(alignment: .top) { MobileHeaderFade() }
+        .overlay(alignment: .top) { if fades { MobileHeaderFade() } }
     }
 }
 
@@ -43,9 +47,10 @@ struct MobileHeaderFade: View {
             let height = barBottom + Self.fadeTail
             let canvas = MStyle.screen
             let barEnd = height > 0 ? barBottom / height : 0.7
-            // Opaque under the status bar, dense behind the title, then a short soft tail.
+            // Opaque under the status bar, dense down to the foot of the title, so no row shows through it,
+            // then a short soft tail.
             LinearGradient(stops: [.init(color: canvas, location: 0),
-                                   .init(color: canvas.opacity(0.94), location: barEnd * 0.55),
+                                   .init(color: canvas.opacity(0.97), location: barEnd * 0.88),
                                    .init(color: canvas.opacity(0.78), location: barEnd),
                                    .init(color: canvas.opacity(0.3), location: barEnd + (1 - barEnd) * 0.5),
                                    .init(color: canvas.opacity(0), location: 1)],

@@ -1,9 +1,10 @@
 //! HTTP API of the central memory (Memory page on Mac, iPhone and iPad):
 //!
-//! - `GET /api/memories` (filters `scope`, `status`, `kind`, `history`, `q`, `limit`),
-//!   `POST /api/memories` (the user's write), `DELETE /api/memories?scope=` (forget a scope)
-//! - `PATCH`, `DELETE /api/memories/{id}`, `POST /api/memories/{id}/approve|reject`,
-//!   `GET /api/memories/{id}/history`
+//! - `GET /api/memories` (filters `scope`, `status`, `kind`, `history`, `hidden`, `closed`,
+//!   `q`, `limit`), `POST /api/memories` (the user's write), `DELETE /api/memories?scope=`
+//!   (forget a scope)
+//! - `PATCH`, `DELETE /api/memories/{id}`, `POST /api/memories/{id}/approve|reject` (a closed
+//!   memory that is approved comes back), `GET /api/memories/{id}/history`
 //! - `GET /api/memories/search` (hybrid recall), `GET /api/memories/export`
 //! - `GET`, `PUT /api/memories/config`, `POST /api/memories/model/download`
 //! - `POST /api/memories/import` (`apply: false` previews what is new)
@@ -15,7 +16,9 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use fondation_memory::{Kind, ListFilter, MemoryError, MemoryPatch, NewMemory, Status};
+use fondation_memory::{
+    Kind, ListFilter, Memory, MemoryError, MemoryPatch, NewMemory, Scope, Status,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -74,6 +77,31 @@ fn project_names(rt: &FondationRuntime) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
+/// Names of the bots and titles of the chats these memories belong to or come from, by scope
+/// (`agent:<id>`, `thread:<id>`).
+fn names_of(rt: &Arc<FondationRuntime>, list: &[Memory]) -> HashMap<String, String> {
+    let state = rt.store.load_orchestrator_state().ok();
+    let title = |id: &str| Some(state.as_ref()?.threads.get(id)?.title.clone());
+    let mut names = HashMap::new();
+    for m in list {
+        if let Some(t) = title(&m.source) {
+            names.insert(Scope::Thread(m.source.clone()).key(), t);
+        }
+        let name = match Scope::parse(&m.scope) {
+            Some(Scope::Thread(id)) => title(&id),
+            Some(Scope::Agent(id)) if !names.contains_key(&m.scope) => rt
+                .bots()
+                .and_then(|b| b.store.get_bot(&id).ok().flatten())
+                .map(|b| b.name),
+            _ => None,
+        };
+        if let Some(n) = name {
+            names.insert(m.scope.clone(), n);
+        }
+    }
+    names
+}
+
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 struct ListQuery {
@@ -81,33 +109,69 @@ struct ListQuery {
     status: Option<String>,
     kind: Option<String>,
     history: Option<bool>,
+    hidden: Option<bool>,
+    closed: Option<bool>,
     q: Option<String>,
     limit: Option<usize>,
 }
 
 async fn api_list(State(ctx): State<Ctx>, Query(q): Query<ListQuery>) -> ApiResult {
     let c = ctx.central()?;
-    let names = project_names(&ctx.rt);
+    let projects = project_names(&ctx.rt);
     let filter = ListFilter {
         scope: q.scope,
         status: q.status.as_deref().and_then(Status::parse),
         kind: q.kind.as_deref().and_then(Kind::parse),
         include_history: q.history.unwrap_or(false),
+        hidden: q.hidden.unwrap_or(false),
+        closed: q.closed.unwrap_or(false),
         query: q.q.filter(|s| !s.trim().is_empty()),
         limit: q.limit,
     };
     let c2 = Arc::clone(&c);
-    let (list, counts) = blocking(move || {
-        let list = c2.store.list(&filter).map_err(mem_err)?;
+    let (list, newer, counts) = blocking(move || {
+        let mut list = c2.store.list(&filter).map_err(mem_err)?;
+        // What an approval closes today, a memory newer than the proposal too.
+        for m in list.iter_mut().filter(|m| m.status == Status::Pending) {
+            let closes = c2.store.closed_by(&m.id).map_err(mem_err)?;
+            m.replaces = closes.into_iter().next().map(|o| o.id);
+        }
+        // Close in meaning to what was typed, after the memories that hold the words.
+        if let Some(q) = &filter.query
+            && filter.status == Some(Status::Active)
+            && !filter.include_history
+            && !filter.closed
+        {
+            let scopes = match &filter.scope {
+                Some(s) => vec![s.clone()],
+                None => c2.store.scopes().map_err(mem_err)?,
+            };
+            let near = c2.recall(q, scopes, 10).into_iter();
+            for m in near.filter(|h| h.matched != "keyword").map(|h| h.memory) {
+                if list.iter().all(|x| x.id != m.id) {
+                    list.push(m);
+                }
+            }
+        }
+        // What took the place of a closed one, and goes when it comes back.
+        let mut newer = HashMap::new();
+        for m in list.iter().filter(|m| !m.is_live()) {
+            if let Some(n) = c2.store.successor(m).map_err(mem_err)? {
+                newer.insert(m.id.clone(), n.text);
+            }
+        }
         let counts = c2.store.counts().map_err(mem_err)?;
-        Ok((list, counts))
+        Ok((list, newer, counts))
     })
     .await?;
+    let names = names_of(&ctx.rt, &list);
     Ok(Json(json!({
         "memories": list,
         "counts": { "active": counts.0, "pending": counts.1 },
-        "projects": names,
-        "model": c.model_status(),
+        "projects": projects,
+        "names": names,
+        "newer": newer,
+        "model": c.model_status(), "learning": c.learning.lock().failure,
         "config": c.config(),
     })))
 }
@@ -146,6 +210,11 @@ async fn api_patch(
 ) -> ApiResult {
     let c = ctx.central()?;
     let m = blocking(move || {
+        c.no_secret(
+            p.subject.as_deref().unwrap_or(""),
+            p.text.as_deref().unwrap_or(""),
+        )
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
         let m = c.store.update(&id, &p, crate::now_ms()).map_err(mem_err)?;
         if p.text.is_some() {
             c.spawn_backfill();
@@ -227,7 +296,7 @@ async fn api_export(State(ctx): State<Ctx>) -> ApiResult {
 async fn api_get_config(State(ctx): State<Ctx>) -> ApiResult {
     let c = ctx.central()?;
     Ok(Json(
-        json!({ "config": c.config(), "model": c.model_status() }),
+        json!({ "config": c.config(), "model": c.model_status(), "learning": c.learning.lock().failure }),
     ))
 }
 
@@ -252,7 +321,9 @@ async fn api_put_config(State(ctx): State<Ctx>, Json(p): Json<ConfigPatch>) -> A
         cfg.extract = v;
     }
     c.save_config(&cfg);
-    Ok(Json(json!({ "config": cfg, "model": c.model_status() })))
+    Ok(Json(
+        json!({ "config": cfg, "model": c.model_status(), "learning": c.learning.lock().failure }),
+    ))
 }
 
 #[derive(Deserialize, Default)]
@@ -276,7 +347,9 @@ async fn api_import(State(ctx): State<Ctx>, Json(b): Json<ImportBody>) -> ApiRes
 async fn api_download(State(ctx): State<Ctx>) -> ApiResult {
     let c = ctx.central()?;
     c.ensure_model();
-    Ok(Json(json!({ "model": c.model_status() })))
+    Ok(Json(
+        json!({ "model": c.model_status(), "learning": c.learning.lock().failure }),
+    ))
 }
 
 pub fn router(rt: Arc<FondationRuntime>) -> Router {

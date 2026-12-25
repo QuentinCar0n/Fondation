@@ -5,6 +5,7 @@ import fs from "node:fs";
 import zlib from "node:zlib";
 import os from "node:os";
 import path from "node:path";
+import { cacheFiles, textSizeArgs } from "./mac.mjs";
 import { decodePng, diffFraction, encodePng, isBlank } from "./png.mjs";
 import { acquireDirLock, agentsLockDirs, describeOwner, lockStaleReason, readLockOwner, aggregateScores, buildFreshness, crashBelongs, crashOwner, criteriaSum, lanePort, lastDurations, median, mergeLaneResults, releaseDirLock, scoreDrops, settledCapture, shardScenarios, slug } from "./bench.mjs";
 
@@ -308,4 +309,18 @@ test("crashBelongs: the other lane's simulator and daemon are not this run's", (
   assert.equal(crashBelongs(app, { shared: true, mac: false, macDir: "/tmp/fd-e2e-build/mac" }), false);
   assert.equal(crashBelongs(crashOwner("garbage"), { shared: true, mac: true }), true);
   assert.equal(crashBelongs(crashOwner("garbage"), { shared: true, mac: false }), false);
+});
+
+test("textSizeArgs: a plist integer the app reads as a number, and nothing by default", () => {
+  assert.deepEqual(textSizeArgs(undefined), []);
+  assert.deepEqual(textSizeArgs("20"), ["-pref.appearance.uiFontSize", "<integer>20</integer>"]);
+  assert.throws(() => textSizeArgs("40"));
+  assert.throws(() => textSizeArgs("big"));
+});
+
+test("cacheFiles: the files of the bench app only, one name for every port of this Mac", () => {
+  const e2e = "com.ultra.fondation.mac.e2e";
+  assert.equal(cacheFiles(e2e, "http://127.0.0.1:47930", "/h")[0], "/h/Library/Caches/fondation-shell-cache-v3-http___127_0_0_1_com.ultra.fondation.mac.e2e.json");
+  assert.deepEqual(cacheFiles(e2e, "http://localhost:47933", "/h"), cacheFiles(e2e, "http://127.0.0.1:47930", "/h"));
+  assert.throws(() => cacheFiles("com.ultra.fondation.mac", "http://127.0.0.1:50338", "/h"));
 });

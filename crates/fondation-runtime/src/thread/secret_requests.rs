@@ -1,11 +1,15 @@
 //! `request_secret` with (`packages/contracts/src/secretRequest.ts`,
 //! `orchestratorMcp.ts` 998-1086, `orchestrationV2.ts` 2002-2031).
 //!
+//! A secret saved in a password manager is never typed: [`crate::secrets`] looks there first and
+//! asks the user to approve its use. The card below is for a value no manager has.
+//!
 //! The agent's call waits until the card is answered, declined, or times out (default 10 min).
 //! A saved value never reaches the timeline, the event log, or the logs:
 //! - `delivery: "secretRef"` (default): a one-use `secretRef` the agent passes to a tool that
 //!   accepts one (Fondation: `preview_act` `type`), never the value;
-//! - `delivery: "file"`: an owner-only file per value, deleted after 24 hours.
+//! - `delivery: "file"`: an owner-only file per value, deleted after 24 hours or when the daemon
+//!   stops ([`crate::secrets::SecretFiles`]).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -13,13 +17,16 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use fondation_protocol::{
-    CommandEnvelope, OrchestrationCommand, RunState, SecretRequestField, TurnItem, TurnItemKind,
+    CommandEnvelope, OrchestrationCommand, SecretRequestField, TurnItem, TurnItemKind,
 };
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
+use crate::secrets::{
+    self, Ask, Destination, FieldKind, Outcome, Site, TYPED_TTL, ThreadApprover, WantedField,
+};
 use crate::{CoreRuntime, now_ms};
 
 /// `SECRET_REQUEST_UNSAVED_NOTE`.
@@ -46,6 +53,9 @@ pub fn failure_message(reason: &str) -> &'static str {
             "That secretRef was already used or does not exist. Ask the user again with request_secret."
         }
         "ref_expired" => "That secretRef expired. Ask the user again with request_secret.",
+        "wrong_site" => {
+            "That secretRef is for another site, or this page is not HTTPS. It was not typed."
+        }
         "consume_failed" => "Could not use that secretRef. Try again.",
         "not_a_file_request" => {
             "The user did not save this secret for shell use. Ask again with request_secret and delivery: \"file\"."
@@ -89,9 +99,32 @@ fn answered() -> &'static Mutex<HashMap<String, Instant>> {
     A.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Where a `secretRef` may be typed.
+#[derive(Debug, Clone)]
+pub enum RefUse {
+    /// The user typed the value for this use.
+    Anywhere,
+    /// From a password manager: a secure page of one of these sites only.
+    Sites(Vec<Site>),
+    /// From a password manager, for a page nobody named and an item without a site.
+    SecurePage,
+}
+
+impl RefUse {
+    /// The sites of a saved item, or any secure page when it has none.
+    pub fn of_item(sites: Vec<Site>) -> Self {
+        if sites.is_empty() {
+            Self::SecurePage
+        } else {
+            Self::Sites(sites)
+        }
+    }
+}
+
 struct StoredRef {
     value: String,
     expires: Instant,
+    to: RefUse,
 }
 
 fn refs() -> &'static Mutex<HashMap<String, StoredRef>> {
@@ -100,64 +133,63 @@ fn refs() -> &'static Mutex<HashMap<String, StoredRef>> {
 }
 
 const REF_TTL: Duration = Duration::from_secs(60 * 60);
-const FILE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
-pub fn store_ref(value: String) -> String {
+/// For a value the user typed.
+fn store_ref(value: String) -> String {
+    store_ref_for(value, RefUse::Anywhere)
+}
+
+pub fn store_ref_for(value: String, to: RefUse) -> String {
     let r = format!("secretref_{}", uuid::Uuid::new_v4().simple());
-    refs().lock().insert(
+    let mut refs = refs().lock();
+    refs.retain(|_, stored| stored.expires >= Instant::now());
+    refs.insert(
         r.clone(),
         StoredRef {
             value,
             expires: Instant::now() + REF_TTL,
+            to,
         },
     );
     r
 }
 
-/// One use: the value is removed as it is read. Errors carry a reason code.
-pub fn consume_ref(r: &str) -> Result<String, &'static str> {
+/// One use: the value is removed as it is read. `page` is the address of the page it is typed
+/// into; a reference bound to another site stays unused. Errors carry a reason code.
+pub fn consume_ref(r: &str, page: Option<&str>) -> Result<String, &'static str> {
     if !r.starts_with("secretref_") {
         return Err("invalid_ref");
     }
-    let stored = refs().lock().remove(r).ok_or("ref_unavailable")?;
+    let mut refs = refs().lock();
+    let stored = refs.get(r).ok_or("ref_unavailable")?;
+    let here = || page.and_then(Site::parse).filter(Site::secure);
+    let allowed = match &stored.to {
+        RefUse::Anywhere => true,
+        RefUse::Sites(sites) => {
+            here().is_some_and(|page| sites.iter().any(|site| page.same_as(site)))
+        }
+        RefUse::SecurePage => here().is_some(),
+    };
+    if !allowed {
+        return Err("wrong_site");
+    }
+    let stored = refs.remove(r).ok_or("ref_unavailable")?;
     if stored.expires < Instant::now() {
         return Err("ref_expired");
     }
     Ok(stored.value)
 }
 
-fn secrets_dir() -> PathBuf {
-    std::env::temp_dir().join("fondation-secrets")
-}
-
-fn write_private(dir: &std::path::Path, name: &str, value: &str) -> Result<PathBuf, String> {
-    use std::io::Write;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-    }
-    let path = dir.join(name);
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(&path).map_err(|e| e.to_string())?;
-    f.write_all(value.as_bytes()).map_err(|e| e.to_string())?;
-    Ok(path)
-}
-
-fn schedule_delete(dir: PathBuf) {
-    if let Ok(h) = tokio::runtime::Handle::try_current() {
-        h.spawn(async move {
-            tokio::time::sleep(FILE_TTL).await;
-            let _ = std::fs::remove_dir_all(dir);
-        });
-    }
+/// Owner-only files by field name, for `ttl` or until the daemon stops.
+pub(crate) fn write_files<'a>(
+    delivery: &str,
+    values: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ttl: Duration,
+) -> Result<BTreeMap<String, PathBuf>, String> {
+    secrets::files().write(delivery, values, ttl).map_err(|e| {
+        tracing::warn!(error = %e, "secret_file_write_failed");
+        failure_message("store_failed").to_string()
+    })
 }
 
 fn valid_field_name(n: &str) -> bool {
@@ -205,21 +237,12 @@ fn deliver(request_id: &str, delivery: &str, answer: Answer) -> Result<Value, St
     match (delivery, answer) {
         (_, Answer::Declined) => Ok(json!({ "status": "declined", "note": NOTE_DECLINED })),
         ("file", Answer::Secret(v)) => {
-            let dir = secrets_dir().join(request_id);
-            let p = write_private(&dir, "secret", &v)
-                .map_err(|_| failure_message("store_failed").to_string())?;
-            schedule_delete(dir);
-            Ok(json!({ "status": "saved", "file": p.display().to_string() }))
+            let files = write_files(request_id, [("secret", v.as_str())], TYPED_TTL)?;
+            Ok(json!({ "status": "saved", "file": files["secret"] }))
         }
         ("file", Answer::Values(vals)) => {
-            let dir = secrets_dir().join(request_id);
-            let mut files = serde_json::Map::new();
-            for (k, v) in vals {
-                let p = write_private(&dir, &k, &v)
-                    .map_err(|_| failure_message("store_failed").to_string())?;
-                files.insert(k, json!(p.display().to_string()));
-            }
-            schedule_delete(dir);
+            let vals = vals.iter().map(|(k, v)| (k.as_str(), v.as_str()));
+            let files = write_files(request_id, vals, TYPED_TTL)?;
             Ok(json!({ "status": "saved", "files": files }))
         }
         (_, Answer::Secret(v)) => Ok(json!({ "status": "saved", "secretRef": store_ref(v) })),
@@ -280,6 +303,227 @@ fn set_status(rt: &Arc<CoreRuntime>, item: &TurnItem, status: &str, delivered_vi
     });
 }
 
+/// What a request asks for, whoever makes it.
+pub(crate) struct Wanted {
+    pub label: String,
+    pub reason: String,
+    pub url: Option<String>,
+    /// Title or id of the saved item, when the requester knows it.
+    pub item: Option<String>,
+    pub fields: Vec<SecretRequestField>,
+    pub timeout: Duration,
+}
+
+impl Wanted {
+    pub fn parse(args: &Value) -> Result<Self, String> {
+        let text = |key: &str| {
+            args.get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        };
+        Ok(Self {
+            label: text("label").unwrap_or_else(|| "Secret".into()),
+            reason: text("reason").unwrap_or_default(),
+            url: match args.get("url").and_then(Value::as_str) {
+                Some(u) => Some(page_url(u).ok_or("url must be an http(s) URL")?),
+                None => None,
+            },
+            item: text("item"),
+            fields: parse_fields(args)?,
+            timeout: Duration::from_millis(
+                args.get("timeoutMs")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(600_000)
+                    .clamp(1_000, 3_600_000),
+            ),
+        })
+    }
+
+    pub fn site(&self) -> Option<Site> {
+        self.url.as_deref().and_then(Site::parse)
+    }
+
+    /// The fields, or the one value the label names.
+    pub fn wanted_fields(&self) -> Vec<WantedField> {
+        if self.fields.is_empty() {
+            return vec![WantedField {
+                name: secrets::SINGLE.into(),
+                label: self.label.clone(),
+                kind: FieldKind::of(&self.label),
+                secret: true,
+            }];
+        }
+        self.fields
+            .iter()
+            .map(|f| WantedField::new(&f.name, &f.label, f.secret.unwrap_or(true)))
+            .collect()
+    }
+}
+
+/// What the password managers gave for a request.
+enum Saved {
+    /// Nothing to type: the final answer.
+    Settled(Value),
+    /// Values delivered so far (may be none) and the names still to type.
+    ToType(serde_json::Map<String, Value>),
+}
+
+/// Looks for the request in the password managers until `end`, with an approval of the user.
+async fn from_managers(
+    rt: &Arc<CoreRuntime>,
+    thread_id: &str,
+    wanted: &Wanted,
+    delivery: &str,
+    end: Instant,
+) -> Result<Saved, String> {
+    let as_file = delivery == "file";
+    let site = wanted.site();
+    let fields = wanted.wanted_fields();
+    let approver = ThreadApprover {
+        standalone: false,
+        rt: Arc::clone(rt),
+        thread_id: thread_id.to_string(),
+    };
+    let ask_for = |names: Vec<String>, fields: Vec<WantedField>| Ask {
+        reason: wanted.reason.clone(),
+        item: wanted.item.clone(),
+        ..secrets::thread_ask(
+            rt,
+            thread_id,
+            names,
+            site.clone(),
+            fields,
+            match (&site, as_file) {
+                (_, true) => Destination::Process,
+                (Some(s), false) => Destination::Page(s.clone()),
+                (None, false) => Destination::AnyPage,
+            },
+            end.saturating_duration_since(Instant::now()),
+        )
+    };
+    let whole = rt
+        .secrets
+        .resolve(
+            &ask_for(vec![wanted.label.clone()], fields.clone()),
+            &approver,
+        )
+        .await;
+    let mut settled = vec![whole];
+    // Several values nobody saved together may each be saved under their own name.
+    if settled[0] == Outcome::NotFound
+        && site.is_none()
+        && wanted.item.is_none()
+        && fields.len() > 1
+    {
+        settled.clear();
+        for f in fields.iter().filter(|f| f.secret) {
+            let names = vec![f.name.clone(), f.label.clone()];
+            let one = rt
+                .secrets
+                .resolve(&ask_for(names, vec![f.clone()]), &approver)
+                .await;
+            let stop = secrets::stopped(&one).is_some();
+            settled.push(one);
+            if stop {
+                break;
+            }
+        }
+    }
+    let mut values = BTreeMap::new();
+    let mut from = Vec::new();
+    let mut stop = None;
+    for outcome in settled {
+        if let Some(answer) = secrets::stopped(&outcome) {
+            stop = Some(answer);
+        } else if let Outcome::Approved {
+            source,
+            item,
+            sites,
+            values: v,
+        } = outcome
+            && !v.is_empty()
+        {
+            from.push((source, item));
+            let sites = site.clone().map_or(sites, |s| vec![s]);
+            values.extend(v.into_iter().map(|(name, v)| (name, (v, sites.clone()))));
+        }
+    }
+    let mut out = serde_json::Map::new();
+    if let Some(answer) = stop.take_if(|_| values.is_empty()) {
+        return Ok(Saved::Settled(answer));
+    }
+    if values.is_empty() {
+        return Ok(Saved::ToType(out));
+    }
+    let missing: Vec<&str> = fields
+        .iter()
+        .map(|f| f.name.as_str())
+        .filter(|n| !values.contains_key(*n))
+        .collect();
+    out.insert("status".into(), json!("approved"));
+    if let [(source, item)] = &from[..] {
+        out.insert("source".into(), json!(source));
+        out.insert("item".into(), json!(item));
+    }
+    if !missing.is_empty() {
+        out.insert("missing".into(), json!(missing));
+    }
+    let nothing_left = missing.is_empty();
+    out.extend(secrets::deliver(values, as_file)?);
+    if let Some(answer) = stop {
+        return Ok(Saved::Settled(merge(out, answer)));
+    }
+    Ok(if nothing_left {
+        Saved::Settled(Value::Object(out))
+    } else {
+        Saved::ToType(out)
+    })
+}
+
+/// Adds what the user typed for the missing fields to what the managers gave.
+fn merge(mut saved: serde_json::Map<String, Value>, typed: Value) -> Value {
+    if saved.is_empty() {
+        return typed;
+    }
+    if typed["status"] != "saved" {
+        // The approved values stay usable; `missing` still names the others.
+        saved.insert("missing_status".into(), typed["status"].clone());
+        saved.insert("missing_note".into(), typed["note"].clone());
+        return Value::Object(saved);
+    }
+    saved.remove("missing");
+    for key in ["files", "secretRefs"] {
+        if let (Some(Value::Object(have)), Some(more)) =
+            (saved.get_mut(key), typed[key].as_object())
+        {
+            have.extend(more.clone());
+        }
+    }
+    Value::Object(saved)
+}
+
+/// An entry card on screen. It closes when the caller is gone: nobody would use the answer.
+struct OpenEntry<'a> {
+    rt: &'a Arc<CoreRuntime>,
+    item: &'a TurnItem,
+    request_id: &'a str,
+    waits: bool,
+}
+
+impl Drop for OpenEntry<'_> {
+    fn drop(&mut self) {
+        waiters().lock().remove(self.request_id);
+        answered()
+            .lock()
+            .insert(self.request_id.to_string(), Instant::now());
+        if self.waits {
+            set_status(self.rt, self.item, "cancelled", "declined");
+        }
+    }
+}
+
 /// The `request_secret` MCP tool. Waits for the answer.
 pub async fn request_secret(rt: &Arc<CoreRuntime>, args: &Value) -> Result<Value, String> {
     let delivery = args
@@ -287,8 +531,9 @@ pub async fn request_secret(rt: &Arc<CoreRuntime>, args: &Value) -> Result<Value
         .and_then(Value::as_str)
         .unwrap_or("secretRef");
     let delivery = match delivery {
-        "file" => "file",
-        "secretRef" | "env" | "" => "secretRef",
+        // An environment variable is read from the file by the command that needs it.
+        "file" | "env" => "file",
+        "secretRef" | "" => "secretRef",
         other => return Err(format!("delivery must be secretRef or file, not {other}")),
     };
     // Pasted in this thread: no card.
@@ -299,29 +544,7 @@ pub async fn request_secret(rt: &Arc<CoreRuntime>, args: &Value) -> Result<Value
         let rid = format!("sec_{}", uuid::Uuid::now_v7().simple());
         return deliver(&rid, delivery, Answer::Secret(v.to_string()));
     }
-    let label = args
-        .get("label")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("Secret")
-        .to_string();
-    let reason = args
-        .get("reason")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    let url = match args.get("url").and_then(Value::as_str) {
-        Some(u) => Some(page_url(u).ok_or("url must be an http(s) URL")?),
-        None => None,
-    };
-    let fields = parse_fields(args)?;
-    let timeout_ms = args
-        .get("timeoutMs")
-        .and_then(Value::as_u64)
-        .unwrap_or(600_000)
-        .clamp(1_000, 3_600_000);
+    let wanted = Wanted::parse(args)?;
     let tid = active_thread(rt, args)?;
     let req_id = match args.get("clientRequestId").and_then(Value::as_str) {
         Some(c) => format!("sec_{}", blake_like(&format!("{tid}:{c}"))),
@@ -330,17 +553,26 @@ pub async fn request_secret(rt: &Arc<CoreRuntime>, args: &Value) -> Result<Value
     if answered().lock().contains_key(&req_id) {
         return Err(failure_message("already_answered").into());
     }
-    let st = rt.store.load_orchestrator_state().unwrap_or_default();
-    let ord = *st.next_ordinal.get(&tid).unwrap_or(&2);
-    // Inside a live turn (also one already waiting on another card) the card belongs to that run.
-    // Outside any turn it is a standalone card (B11): shown and counted, the run state untouched,
-    // so the thread can still take messages and a checkpoint never wipes it.
-    let run_id = match st.threads.get(&tid).map(|t| &t.run_state) {
-        Some(RunState::Running { run_id, .. })
-        | Some(RunState::Starting { run_id, .. })
-        | Some(RunState::AwaitingInput { run_id, .. }) => run_id.clone(),
-        _ => fondation_orchestrator::STANDALONE_REQUEST_RUN_ID.to_string(),
+    let end = Instant::now() + wanted.timeout;
+    let saved = match from_managers(rt, &tid, &wanted, delivery, end).await? {
+        Saved::Settled(answer) => return Ok(answer),
+        Saved::ToType(saved) => saved,
     };
+    let Wanted {
+        label,
+        reason,
+        url,
+        mut fields,
+        ..
+    } = wanted;
+    let timed_out = || json!({ "status": "timed_out", "note": NOTE_TIMED_OUT });
+    if end <= Instant::now() {
+        return Ok(merge(saved, timed_out()));
+    }
+    if let Some(missing) = saved.get("missing").and_then(Value::as_array) {
+        fields.retain(|f| missing.iter().any(|m| m == f.name.as_str()));
+    }
+    let (run_id, ord) = secrets::card_place(rt, &tid);
     let item = TurnItem {
         id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
         thread_id: tid.clone(),
@@ -384,9 +616,15 @@ pub async fn request_secret(rt: &Arc<CoreRuntime>, args: &Value) -> Result<Value
         return Err(e);
     }
     tracing::info!(request_id = %req_id, "secret_request_opened");
-    let outcome = tokio::time::timeout(Duration::from_millis(timeout_ms), rx).await;
-    waiters().lock().remove(&req_id);
-    answered().lock().insert(req_id.clone(), Instant::now());
+    let mut open = OpenEntry {
+        rt,
+        item: &item,
+        request_id: &req_id,
+        waits: true,
+    };
+    let outcome = tokio::time::timeout_at(end.into(), rx).await;
+    open.waits = false;
+    drop(open);
     match outcome {
         Ok(Ok(answer)) => {
             tracing::info!(request_id = %req_id, answer = answer.describe(), "secret_request_answered");
@@ -408,15 +646,18 @@ pub async fn request_secret(rt: &Arc<CoreRuntime>, args: &Value) -> Result<Value
                 if res.is_ok() { status } else { "cancelled" },
                 via,
             );
-            res
+            res.map(|typed| merge(saved, typed))
         }
         Ok(Err(_)) => {
             set_status(rt, &item, "cancelled", "declined");
-            Ok(json!({ "status": "cancelled", "note": NOTE_CANCELLED }))
+            Ok(merge(
+                saved,
+                json!({ "status": "cancelled", "note": NOTE_CANCELLED }),
+            ))
         }
         Err(_) => {
             set_status(rt, &item, "cancelled", "declined");
-            Ok(json!({ "status": "timed_out", "note": NOTE_TIMED_OUT }))
+            Ok(merge(saved, timed_out()))
         }
     }
 }
@@ -533,9 +774,26 @@ mod tests {
     #[test]
     fn refs_are_one_use() {
         let r = store_ref("hunter2".into());
-        assert_eq!(consume_ref(&r).unwrap(), "hunter2");
-        assert_eq!(consume_ref(&r).unwrap_err(), "ref_unavailable");
-        assert_eq!(consume_ref("nope").unwrap_err(), "invalid_ref");
+        assert_eq!(consume_ref(&r, None).unwrap(), "hunter2");
+        assert_eq!(consume_ref(&r, None).unwrap_err(), "ref_unavailable");
+        assert_eq!(consume_ref("nope", None).unwrap_err(), "invalid_ref");
+    }
+
+    /// A reference nobody used does not stay in memory after its time.
+    #[test]
+    fn a_reference_past_its_time_is_dropped() {
+        let old = "secretref_past_its_time".to_string();
+        refs().lock().insert(
+            old.clone(),
+            StoredRef {
+                value: "fake-old".into(),
+                expires: Instant::now(),
+                to: RefUse::Anywhere,
+            },
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        store_ref("fake-new".into());
+        assert!(!refs().lock().contains_key(&old));
     }
 
     #[test]
@@ -640,7 +898,7 @@ mod tests {
                 0o600
             );
         }
-        let _ = std::fs::remove_dir_all(secrets_dir().join(&rid));
+        let _ = std::fs::remove_dir_all(PathBuf::from(&p).parent().unwrap());
         assert_eq!(page_url("javascript:alert(1)"), None);
         assert!(page_url("https://accounts.example.com/login").is_some());
     }

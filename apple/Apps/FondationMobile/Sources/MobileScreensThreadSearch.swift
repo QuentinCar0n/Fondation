@@ -4,8 +4,7 @@ import SwiftUI
 // [ios-screens] `features/home/HomeScreen.tsx` (useThreadListSearchMatches) et
 // `features/home/useThreadSearchHistory.ts` :
 // - la recherche de l'accueil filtre les titres ET cherche dans les messages des fils (serveur) ;
-// - états : "Searching thread messages…" / Looking for "<q>" in messages., "Search failed" /
-//   Couldn't search messages for "<q>". Change the search to try again., "No results" / No threads matching "<q>".
+// - états : "Searching messages" (indicateur), "Couldn't search messages", "No chats match “<q>”" ;
 // - historique : menu "Recent searches" (icône horloge) avec les 10 dernières requêtes et
 //   "Clear search history" ; une requête est retenue quand on quitte la recherche, qu'on la valide
 //   ou qu'on ouvre un fil depuis les résultats.
@@ -83,16 +82,22 @@ struct MobileThreadSearchEmptyState: View {
     let query: String
 
     var body: some View {
-        let (title, detail): (String, String) = switch phase {
-        case .pending, .idle: ("Searching thread messages…", "Looking for \"\(query)\" in messages.")
-        case .failed: ("Search failed", "Couldn't search messages for \"\(query)\". Change the search to try again.")
-        case .done: ("No results", "No threads matching \"\(query)\".")
-        }
         // [ui-mode] Shared empty state (FondationUI).
-        FEmptyState(title, systemImage: phase == .failed ? "exclamationmark.triangle" : "magnifyingglass", message: detail)
+        content
             .frame(maxWidth: .infinity)
             .padding(.top, 40)
             .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch phase {
+        case .pending, .idle:
+            FEmptyState("Searching messages", systemImage: "magnifyingglass", working: true)
+        case .failed:
+            FEmptyState("Couldn't search messages", systemImage: "exclamationmark.triangle", message: "Change the search to try again.")
+        case .done:
+            FEmptyState("No chats match \u{201C}\(query)\u{201D}", systemImage: "magnifyingglass")
+        }
     }
 }
 

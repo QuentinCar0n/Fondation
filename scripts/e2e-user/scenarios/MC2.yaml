@@ -1,0 +1,150 @@
+id: MC2
+title: Mac main chat (first in the sidebar, a question and a command from other projects answered there)
+persona: P4
+lane: [nightly]
+devices: [mac]
+# Issue #28, the Mac side of MC1. The row may be an offer (new daemon) or the chat itself (MC1 ran).
+steps:
+  # The seed has a question and a command that already wait. They leave first, so one card is one request.
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${seed.question}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${seed.approval}", reason: "bench" } }
+  # The main chat starts with the default agent: one the bench has.
+  - daemon: { settings: { default_provider_instance_id: "replay" } }
+  - daemon: { settings: { theme: "light" } }
+  - mac: { launch: true }
+  - mac: { visible: "fd.mainChat.row", timeout_ms: 20000 }
+  - mac: { count: "fd.mainChat.row", equals: 1 }
+  - mac: { esc: true, optional: true } # brings the window to the front
+  - sleep: 1500
+  - mac: { screenshot: "MC2-offer-light", optional: true }
+  - mac: { press: "fd.mainChat.row" }
+  - set: { thread: "thr_main_chat" }
+  - wait: { daemon: "thread.id == 'thr_main_chat'", timeout_ms: 10000 }
+  - sleep: 1500
+  - mac: { screenshot: "MC2-empty-light", optional: true }
+  - daemon: { create_thread: { title: "Desktop network", project: "long-docs", mode: supervised }, as: asker }
+  - daemon: { send: "/question", thread: "${asker}" }
+  # The plan stays on screen, and "1 of 2" says that another request waits.
+  - mac: { visible: "fd.mainChat.request.next", timeout_ms: 20000 }
+  - mac: { visible: "fd.plan.card" }
+  - mac: { screenshot: "MC2-two-wait-light", optional: true }
+  - mac: { press: "fd.mainChat.request.next" }
+  - mac: { visible: "fd.question.card", timeout_ms: 5000 }
+  - mac: { visible: "fd.mainChat.update" }
+  - sleep: 1200
+  - mac: { screenshot: "MC2-question-light", optional: true }
+  - mac: { dump: "MC2-question" }
+  - mac: { press: "fd.question.option.1" }
+  - sleep: 600
+  - mac: { press: "fd.question.submit", optional: true }
+  - set: { thread: "${asker}" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - check: { daemon: "question.answer.indexOf('QUIC 0-RTT') >= 0", blocking: true }
+  - mac: { gone: "fd.question.card", timeout_ms: 10000 }
+  - sleep: 1500
+  - mac: { screenshot: "MC2-answered-light", optional: true }
+  # Its line opens that chat, which went on with the answer.
+  - mac: { press: "Desktop network, long-docs, Finished" }
+  - sleep: 2000
+  - mac: { screenshot: "MC2-first-chat-light", optional: true }
+  - mac: { dump: "MC2-first-chat" }
+  - mac: { press: "fd.mainChat.row" }
+  - mac: { visible: "fd.plan.card", timeout_ms: 8000 }
+  # The seed has a plan that waits: it is approved here too.
+  - mac: { press: "fd.plan.approve" }
+  - mac: { gone: "fd.plan.card", timeout_ms: 10000 }
+  # A chat makes a picture, a film and a sound while it works: they show in the main chat.
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "make", "${root}/media"]
+  - daemon: { create_thread: { title: "New drafts", project: "notes-app" }, as: drafts }
+  - daemon: { send: "/longturn 6", thread: "${drafts}" }
+  - daemon:
+      post: "/mcp"
+      as: sent1
+      body:
+        jsonrpc: "2.0"
+        id: 1
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${drafts}", path: "${root}/media/draft-b.png", alt: "The home screen in light mode", caption: "Draft" }
+  - daemon:
+      post: "/mcp"
+      as: sent2
+      body:
+        jsonrpc: "2.0"
+        id: 2
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${drafts}", path: "${root}/media/film.mp4", alt: "The home screen in motion", caption: "The film" }
+  - daemon:
+      post: "/mcp"
+      as: sent3
+      body:
+        jsonrpc: "2.0"
+        id: 3
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${drafts}", path: "${root}/media/note.m4a", caption: "Voice note" }
+  - let: { refused: "[vars.sent1, vars.sent2, vars.sent3].map((r) => r.json && r.json.error && r.json.error.message).filter(Boolean).join('; ')" }
+  - check: { daemon: "vars.refused === ''", blocking: true }
+  - set: { thread: "thr_main_chat" }
+  - wait: { daemon: "count(items where kind=='chat_updates' && JSON.stringify(updates).includes('note.m4a')) >= 1", timeout_ms: 20000 }
+  - mac: { visible: "fd.message.media", timeout_ms: 10000 }
+  - sleep: 2500
+  - mac: { screenshot: "MC2-media-light", optional: true }
+  - mac: { dump: "MC2-media" }
+  - daemon: { create_thread: { title: "Ship the site", project: "notes-app", mode: supervised }, as: ship }
+  - daemon: { send: "/approve", thread: "${ship}" }
+  - daemon: { create_thread: { title: "Check the feeds", project: "notes-app" }, as: links }
+  - daemon: { send: "/fail", thread: "${links}" }
+  - daemon: { create_thread: { title: "Index the site", project: "long-docs" }, as: index }
+  - daemon: { send: "/hang", thread: "${index}" }
+  - mac: { visible: "fd.approval.card", timeout_ms: 20000 }
+  # The updates of the two other chats come after the request: it stays.
+  - sleep: 4000
+  - mac: { screenshot: "MC2-approval-light", optional: true }
+  - mac: { press: "fd.mainChat.status" }
+  - mac: { visible: "fd.mainChat.live.chat", timeout_ms: 8000 }
+  - sleep: 1200
+  - mac: { screenshot: "MC2-live-light", optional: true }
+  - mac: { dump: "MC2-live" }
+  # The first one, which waits, opens with its messages. Then back to the main chat.
+  - mac: { press: "fd.mainChat.live.chat" }
+  - mac: { visible: "Message Ship the site", timeout_ms: 8000 }
+  - mac: { visible: "fd.message.user", timeout_ms: 8000 }
+  - sleep: 1200
+  - mac: { screenshot: "MC2-live-opened-light", optional: true }
+  - mac: { press: "fd.mainChat.row" }
+  - mac: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "thr_main_chat", E2E_TEXT_SIZE: "20" } }
+  - mac: { visible: "fd.approval.card", timeout_ms: 20000 }
+  - mac: { esc: true, optional: true }
+  - sleep: 2000
+  - mac: { screenshot: "MC2-approval-dark-largest", optional: true }
+  - mac: { press: "fd.approval.approve" }
+  - set: { thread: "${ship}" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - check: { daemon: "count(items where kind=='approval_request' && decision != null) == 1", blocking: true }
+  - mac: { count: "fd.sidebar.thread.thr_main_chat", equals: 0 }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "agents" } }
+  - mac: { visible: "fd.settings.mainChat", timeout_ms: 15000 }
+  - sleep: 1000
+  - mac: { screenshot: "MC2-settings-dark", optional: true }
+  # Off: the row goes. On again: it is back.
+  - mac: { press: "fd.settings.mainChat" }
+  - mac: { gone: "fd.mainChat.row", timeout_ms: 8000 }
+  - sleep: 800
+  - mac: { screenshot: "MC2-off-dark", optional: true }
+  - mac: { press: "fd.settings.mainChat" }
+  - mac: { visible: "fd.mainChat.row", timeout_ms: 8000 }
+teardown:
+  - daemon: { settings: { default_provider_instance_id: "claude-default" } }
+  - daemon: { send: "/question which file?", thread: "${seed.question}" }
+  - daemon: { send: "/approve push", thread: "${seed.approval}" }
+  - daemon: { send: "/plan split calc.py", thread: "${seed.plan}" }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${asker}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${ship}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${index}", reason: "bench" } }

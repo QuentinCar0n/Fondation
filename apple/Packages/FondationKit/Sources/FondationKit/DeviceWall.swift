@@ -136,13 +136,13 @@ public struct DeviceWallView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Circle().fill(FStyle.done).frame(width: 7, height: 7)
-                Text("Live devices").font(.system(size: 14)).foregroundStyle(FStyle.text(scheme))
-                Text("\(devices.count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme))
+                Text("Live devices").textFont(14).foregroundStyle(FStyle.text(scheme))
+                Text("\(devices.count)").textFont(12).monospacedDigit().foregroundStyle(FStyle.textMuted(scheme))
                 Spacer()
                 #if os(macOS)
-                Text("Click a screen to open it").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("Click a screen to open it").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                 #else
-                Text("Tap a screen to open it").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("Tap a screen to open it").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                 #endif
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: DeviceWall.minimumTileWidth(count: devices.count), maximum: 280),
@@ -183,14 +183,14 @@ struct DeviceWallTile: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
                         Image(systemName: device.platform == "android" ? "smartphone" : (device.name.contains("iPad") ? "ipad" : "iphone"))
-                            .font(.system(size: 10))
-                        Text(device.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                            .glyphFont(10)
+                        Text(device.name).textFont(13, weight: .medium).lineLimit(1)
                     }
                     .foregroundStyle(FStyle.textStrong(scheme))
                     Text(DeviceWall.status(runtime: device.runtime, foregroundApp: detail?.foregroundApp, fps: fps))
-                        .font(.system(size: 11).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
+                        .textFont(11).monospacedDigit().foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
                     if let e = lastEvent {
-                        Text(e.summary).font(.system(size: 11))
+                        Text(e.summary).textFont(11)
                             .foregroundStyle(e.ok ? FStyle.textDim(scheme) : FStyle.removed).lineLimit(1)
                     }
                 }
@@ -235,7 +235,7 @@ public struct DeviceJumpBar: View {
     public var body: some View {
         HStack(spacing: 8) {
             Button(action: onWall) {
-                Image(systemName: "square.grid.2x2").font(.system(size: 12)).foregroundStyle(FStyle.text(scheme))
+                Image(systemName: "square.grid.2x2").glyphFont(12).foregroundStyle(FStyle.text(scheme))
                     .frame(width: 28, height: 28)
                     .background(RoundedRectangle(cornerRadius: 6).fill(FStyle.pill(scheme).opacity(0.6)))
                     .contentShape(Rectangle())
@@ -283,14 +283,14 @@ private struct JumpChip: View {
                 Group {
                     if selected {
                         RoundedRectangle(cornerRadius: 4, style: .continuous).fill(FStyle.accent(scheme).opacity(0.25))
-                            .overlay(Image(systemName: "eye").font(.system(size: 8)).foregroundStyle(FStyle.accent(scheme)))
+                            .overlay(Image(systemName: "eye").glyphFont(8).foregroundStyle(FStyle.accent(scheme)))
                             .aspectRatio(0.46, contentMode: .fit)
                     } else {
                         DeviceLiveThumb(store: store, device: device, profile: .peek, cornerRadius: 4, fps: $fps)
                     }
                 }
                 .frame(height: 30)
-                Text(device.name).font(.system(size: 12, weight: selected ? .semibold : .regular)).lineLimit(1)
+                Text(device.name).textFont(12, weight: selected ? .semibold : .regular).lineLimit(1)
                     .foregroundStyle(selected ? FStyle.textStrong(scheme) : FStyle.text(scheme))
             }
             .padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 3)

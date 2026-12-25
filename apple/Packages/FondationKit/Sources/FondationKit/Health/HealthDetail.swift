@@ -19,6 +19,7 @@ struct HealthMetricDetail: View {
     @State private var span: HealthDetailRange
     @State private var selection: Date?
     @State private var showTable = false
+    @State private var infoNotes = PageInfoNotes()
     @Environment(\.colorScheme) private var scheme
 
     init(model: HealthModel, metric: HealthMetric, asking: Bool, still: HealthStill? = nil, showsHeader: Bool = true,
@@ -56,7 +57,6 @@ struct HealthMetricDetail: View {
                     if metric == .workouts { workoutTypes(all) }
                 }
                 askButton
-                aboutCard
                 if span != .day { dataCard(points) }
             }
             .padding(.horizontal, platform == .mac ? 28 : 16)
@@ -66,6 +66,15 @@ struct HealthMetricDetail: View {
         }
         .background(DataSurface.page(scheme).ignoresSafeArea())
         .onChange(of: span) { selection = nil }
+        .pageInfoNote("", metric.about)
+        .pageInfoHost(infoNotes)
+        #if os(iOS)
+        .toolbar {
+            if !showsHeader {
+                PageInfoToolbarItem(pageTitle: metric.title, notes: infoNotes)
+            }
+        }
+        #endif
     }
 
     // MARK: Header and picker
@@ -74,8 +83,8 @@ struct HealthMetricDetail: View {
         VStack(alignment: .leading, spacing: 12) {
             Button(action: onBack) {
                 HStack(spacing: 4) {
-                    Image(systemName: "chevron.left").font(.system(.subheadline, weight: .semibold))
-                    Text("Health").font(.system(.subheadline, weight: .medium))
+                    Image(systemName: "chevron.left").textFont(.style(.subheadline, weight: .semibold))
+                    Text("Health").textFont(.style(.subheadline, weight: .medium))
                 }
                 .frame(minHeight: DataMetrics.minTarget)
                 .contentShape(Rectangle())
@@ -84,29 +93,25 @@ struct HealthMetricDetail: View {
             .foregroundStyle(DataHue.accent.ink(scheme))
             .keyboardShortcut(.cancelAction)
             HStack(spacing: 12) {
-                Image(systemName: metric.symbol)
-                    .font(.system(.title3, weight: .semibold))
-                    .foregroundStyle(metric.hue.ink(scheme))
-                    .frame(width: 40, height: 40)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(metric.hue.wash(scheme)))
+                DataSymbolTile(metric.symbol, hue: metric.hue, style: .title3, side: 40, cornerRadius: 10)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(metric.section.title).font(DataType.captionStrong).foregroundStyle(metric.hue.ink(scheme))
-                    Text(metric.title).font(.system(size: 28, weight: .bold)).foregroundStyle(DataSurface.primary(scheme))
+                    Text(metric.section.title).textFont(DataType.captionStrong).foregroundStyle(metric.hue.ink(scheme))
+                    Text(metric.title).textFont(28, weight: .bold).foregroundStyle(DataSurface.primary(scheme))
                         .accessibilityAddTraits(.isHeader)
                 }
+                Spacer(minLength: 8)
+                PageInfoNotesButton(pageTitle: metric.title, notes: infoNotes)
             }
         }
     }
 
     private var picker: some View {
-        Picker("Range", selection: Binding(get: { span }, set: { r in withAnimation(DataMotion.change) { span = r } })) {
+        FSegmentedPicker("Range", selection: Binding(get: { span }, set: { r in withAnimation(DataMotion.change) { span = r } })) {
             ForEach(HealthDetailRange.allCases) { r in
                 Text(r.rawValue).tag(r).accessibilityLabel(r.spoken)
             }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
         .frame(maxWidth: platform == .mac ? 400 : .infinity)
     }
 
@@ -116,16 +121,16 @@ struct HealthMetricDetail: View {
         let from = HealthMath.start(of: range, today: model.today)
         return VStack(alignment: .leading, spacing: 4) {
             Text(metric.kind == .total ? "Daily average" : "Average")
-                .font(DataType.captionStrong)
+                .textFont(DataType.captionStrong)
                 .foregroundStyle(DataSurface.secondary(scheme))
             if let avg = cmp.current.average {
-                DataCountingValue(avg, format: metric.parts, numberFont: DataType.hero, unitFont: .system(.title3, design: .rounded, weight: .semibold))
+                DataCountingValue(avg, format: metric.parts, numberFont: DataType.hero, unitFont: .style(.title3, weight: .semibold, design: .rounded))
                     .id(span)
             } else {
-                Text("No data in this range").font(.system(.title3, weight: .semibold)).foregroundStyle(DataSurface.secondary(scheme))
+                Text("No data in this range").textFont(.style(.title3, weight: .semibold)).foregroundStyle(DataSurface.secondary(scheme))
             }
             HStack(spacing: 8) {
-                Text(HealthDates.span(from, model.today)).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                Text(HealthDates.span(from, model.today)).textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                 if let avg = cmp.current.average, let prev = cmp.previous.average {
                     DataDeltaLabel(DataDelta(current: avg, usual: prev, higherIsBetter: metric.higherIsBetter),
                                    label: "vs \(range.previousLabel)")
@@ -149,7 +154,7 @@ struct HealthMetricDetail: View {
                         .padding(.top, metric == .sleep ? 4 : 30) // room for the scrub callout (sleep: its legend)
                     if points.count < 3 {
                         Text("Only \(points.count) \(points.count == 1 ? "reading" : "readings") in this range.")
-                            .font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                            .textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                     }
                 }
             }
@@ -191,8 +196,8 @@ struct HealthMetricDetail: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: 8)], spacing: 8) {
                 ForEach(items, id: \.0) { k, v in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(k).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
-                        Text(v).font(DataType.smallNumber).foregroundStyle(DataSurface.primary(scheme))
+                        Text(k).textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                        Text(v).textFont(DataType.smallNumber).foregroundStyle(DataSurface.primary(scheme))
                             .lineLimit(1).minimumScaleFactor(0.75)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -221,16 +226,16 @@ struct HealthMetricDetail: View {
         let top = rows.first?.value ?? 1
         return DataCard(title: "By activity", symbol: "figure.mixed.cardio", hue: .green) {
             if rows.isEmpty {
-                Text("No workouts in this range").font(DataType.body).foregroundStyle(DataSurface.secondary(scheme))
+                Text("No workouts in this range").textFont(DataType.body).foregroundStyle(DataSurface.secondary(scheme))
             }
             VStack(spacing: 12) {
                 ForEach(rows, id: \.key) { k, v in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(k).font(.system(.subheadline, weight: .medium)).foregroundStyle(DataSurface.primary(scheme))
+                            Text(k).textFont(.style(.subheadline, weight: .medium)).foregroundStyle(DataSurface.primary(scheme))
                             Spacer()
-                            Text("\(sessions[k] ?? 0) sessions").font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
-                            Text(HealthFormat.number(v) + " min").font(DataType.smallNumber).foregroundStyle(DataSurface.primary(scheme))
+                            Text("\(sessions[k] ?? 0) sessions").textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                            Text(HealthFormat.number(v) + " min").textFont(DataType.smallNumber).foregroundStyle(DataSurface.primary(scheme))
                                 .frame(minWidth: 72, alignment: .trailing)
                         }
                         GeometryReader { geo in
@@ -264,17 +269,8 @@ struct HealthMetricDetail: View {
             .accessibilityHint("Starts a chat with this summary attached")
             if !model.snapshot.allowed(metric) {
                 Text("Allow \(metric.title) in Accounts to ask about it.")
-                    .font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                    .textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
             }
-        }
-    }
-
-    private var aboutCard: some View {
-        DataCard(title: "About \(metric.title)", symbol: "info.circle.fill", hue: metric.hue) {
-            Text(metric.about)
-                .font(DataType.body)
-                .foregroundStyle(DataSurface.primary(scheme))
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -284,11 +280,11 @@ struct HealthMetricDetail: View {
             VStack(alignment: .leading, spacing: 0) {
                 Button { withAnimation(DataMotion.change) { showTable.toggle() } } label: {
                     HStack {
-                        Text(showTable ? "Hide All Data" : "Show All Data").font(.system(.subheadline, weight: .semibold))
+                        Text(showTable ? "Hide All Data" : "Show All Data").textFont(.style(.subheadline, weight: .semibold))
                             .foregroundStyle(DataHue.accent.ink(scheme))
                         Spacer()
                         Image(systemName: showTable ? "chevron.up" : "chevron.down")
-                            .font(.system(.footnote, weight: .semibold))
+                            .textFont(.style(.footnote, weight: .semibold))
                             .foregroundStyle(DataSurface.tertiary(scheme))
                     }
                     .frame(minHeight: DataMetrics.minTarget - 8)
@@ -297,13 +293,13 @@ struct HealthMetricDetail: View {
                 .buttonStyle(.plain)
                 if showTable {
                     ForEach(points.reversed()) { p in
-                        Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5)
+                        Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight()
                         HStack {
                             Text(HealthDates.label(p.date, bucket: range.bucket)).foregroundStyle(DataSurface.primary(scheme))
                             Spacer()
                             Text(metric.format(p.value)).monospacedDigit().foregroundStyle(DataSurface.primary(scheme))
                         }
-                        .font(.system(.subheadline))
+                        .textFont(.style(.subheadline))
                         .padding(.vertical, 8)
                         .accessibilityElement(children: .combine)
                     }
@@ -335,10 +331,10 @@ struct HealthStageBreakdown: View {
             ForEach(stages, id: \.title) { st in
                 HStack(spacing: 8) {
                     RoundedRectangle(cornerRadius: 3).fill(st.hue.mark(scheme)).frame(width: 10, height: 10)
-                    Text(st.title).font(.system(.subheadline)).foregroundStyle(DataSurface.primary(scheme))
+                    Text(st.title).textFont(.style(.subheadline)).foregroundStyle(DataSurface.primary(scheme))
                     Spacer()
-                    Text(HealthMetric.sleep.format(st.hours)).font(DataType.smallNumber).foregroundStyle(DataSurface.primary(scheme))
-                    Text(HealthFormat.number(st.hours / total * 100) + "%").font(DataType.caption)
+                    Text(HealthMetric.sleep.format(st.hours)).textFont(DataType.smallNumber).foregroundStyle(DataSurface.primary(scheme))
+                    Text(HealthFormat.number(st.hours / total * 100) + "%").textFont(DataType.caption)
                         .foregroundStyle(DataSurface.secondary(scheme)).frame(minWidth: 40, alignment: .trailing)
                 }
                 .accessibilityElement(children: .combine)

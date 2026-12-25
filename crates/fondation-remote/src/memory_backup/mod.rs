@@ -817,7 +817,6 @@ fn spawn_loops(rt: &Arc<FondationRuntime>, svc: &Arc<MemoryBackup>) {
 // ── Session injection ──
 
 pub const SERVER_NAME: &str = "fondation-memory";
-pub const ON_NOTE: &str = "Fondation memory, shared by every agent and provider: memory_recall finds what is remembered about the user and this project, memory_remember saves one durable fact, preference or procedure (with a short subject, so newer facts replace older ones), memory_forget marks a wrong one. With a conversation backup, memory_search, memory_get and memory_recent search past conversations and memory_note saves a note. Never store secrets or health information.";
 
 pub fn endpoint(http_port: u16, thread_id: &str) -> String {
     format!("http://127.0.0.1:{http_port}/mcp/memory/{thread_id}")
@@ -841,7 +840,7 @@ pub fn session_for(rt: &Arc<FondationRuntime>, thread_id: &str) -> SessionMcp {
             )],
             stdio: None,
         });
-        s.notes.push(ON_NOTE.into());
+        s.notes.push(central::tools::note(rt));
     }
     if !cfg.enabled || !svc.repo_ready() {
         return s;
@@ -891,6 +890,7 @@ fn status_json(ctx: &Ctx) -> Value {
         "state": st,
         "dirtyThreads": ctx.svc.dirty_count(),
         "repoReady": ctx.svc.repo_ready(),
+        "memoriesProblem": central::shared(&ctx.rt).and_then(|c| c.backup_problem.lock().clone()),
         "localPath": ctx.svc.repo_dir().display().to_string(),
         "defaultRepoName": DEFAULT_REPO_NAME,
         "github": {

@@ -25,7 +25,7 @@ struct MobileBotsStrip: View {
                 Spacer()
                 if store.botsStopped {
                     Button { resumeAll() } label: {
-                        Text("All stopped · Resume").font(.scaled(12.5, weight: .medium)).foregroundStyle(MStyle.fg)
+                        Text("All stopped · Resume").textFont(12.5, weight: .medium).foregroundStyle(MStyle.fg)
                             .frame(minHeight: 32).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -111,11 +111,7 @@ struct MobileBotsStrip: View {
     private var newBot: some View {
         Button { showNewBot = true } label: {
             VStack(spacing: 8) {
-                Image(systemName: "plus")
-                    .font(.system(.title3, weight: .medium))
-                    .foregroundStyle(DataHue.accent.ink(scheme))
-                    .frame(width: 40, height: 40)
-                    .background(DataHue.accent.wash(scheme), in: Circle())
+                DataSymbolTile("plus", hue: .accent, style: .title3, weight: .medium, side: 40)
                 Text("New bot").font(.system(.footnote, weight: .semibold)).foregroundStyle(DataSurface.secondary(scheme))
                     .lineLimit(1)
                     .fixedSize(horizontal: false, vertical: true)
@@ -140,7 +136,7 @@ struct MobileBotsStrip: View {
                 Image(systemName: "plus")
                 Text("New bot").lineLimit(1).fixedSize()
             }
-            .font(.scaled(15, weight: .medium))
+            .textFont(15, weight: .medium)
             .foregroundStyle(MStyle.primary)
             .frame(minHeight: 44)
             .contentShape(Rectangle())

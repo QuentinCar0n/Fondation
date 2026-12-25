@@ -143,7 +143,7 @@ struct MSMixedValuesLabel: View {
     let projectSelected: Bool
     var body: some View {
         Text("Mixed")
-            .font(MSType.footnote)
+            .textFont(MSType.footnote)
             .foregroundStyle(MStyle.muted)
             .padding(.horizontal, MSMetrics.hig.textInset)
             .accessibilityLabel(projectSelected ? "Selected project checkouts use different values" : "Selected environments use different values")
@@ -175,8 +175,8 @@ struct MSAutoSettleAcrossEnvironments: View {
         if prefs.loaded, !list.isEmpty {
             MSSection("Across environments") {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Auto-settle defaults differ").font(MSType.body).foregroundStyle(MStyle.fg)
-                    Text(list.map(\.label).joined(separator: ", ")).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    Text("Auto-settle defaults differ").textFont(MSType.body).foregroundStyle(MStyle.fg)
+                    Text(list.map(\.label).joined(separator: ", ")).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     Button {
                         applying = true
                         let merged = prefs.values[mergedKey] ?? true
@@ -188,7 +188,7 @@ struct MSAutoSettleAcrossEnvironments: View {
                         }
                     } label: {
                         Text("Apply auto-settle defaults")
-                            .font(.scaled(15, weight: .medium))
+                            .textFont(15, weight: .medium)
                             .frame(maxWidth: .infinity, minHeight: 40)
                             .background(MStyle.chipStrong)
                             .clipShape(RoundedRectangle(cornerRadius: MSMetrics.innerRadius, style: .continuous))

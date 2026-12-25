@@ -1047,12 +1047,17 @@ fn set_focus(rt: &FondationRuntime, id: &str, thread_id: &str) {
 fn tool_list() -> Value {
     let id = json!({ "type": "string", "description": "Device id from device_list." });
     let host = json!({ "type": "string", "description": "Host id from device_list (\"local\")." });
-    json!([
+    let mut list = json!([
         { "name": "device_list", "description": "List the iOS Simulators and Android Emulators this machine can open, with their state.", "inputSchema": { "type": "object", "properties": {} } },
         { "name": "device_open", "description": "Open a simulator or emulator for this thread. Pass `deviceId` and `hostId` from `device_list`. Boots it if needed and shows it in the user's Device panel. Returns the `agent-device` CLI call pinned to that device. Drive the device with that CLI.", "inputSchema": { "type": "object", "properties": { "deviceId": id, "hostId": host }, "required": ["deviceId"] } },
         { "name": "device_screenshot", "description": "Get a PNG of an open device's screen, to look at it. Interact through the agent-device CLI from device_open.", "inputSchema": { "type": "object", "properties": { "deviceId": id, "hostId": host }, "required": ["deviceId"] } },
         { "name": "device_close", "description": "End this thread's session on a device. Pass shutdown: true to also shut the simulator or emulator down.", "inputSchema": { "type": "object", "properties": { "deviceId": id, "hostId": host, "shutdown": { "type": "boolean" } }, "required": ["deviceId"] } }
-    ])
+    ]);
+    fondation_providers::session_mcp::declare_reads(
+        &mut list,
+        &["device_list", "device_screenshot"],
+    );
+    list
 }
 
 fn text_result(text: impl Into<String>, is_error: bool) -> Value {
@@ -1085,6 +1090,9 @@ pub async fn call_tool(
         "device_list" | "device_open" | "device_screenshot" | "device_close"
     ) {
         return text_result(format!("Unknown tool {name}."), true);
+    }
+    if let Some(why) = crate::main_chat::tools::tool_refusal(rt, thread_id, name) {
+        return text_result(why, true);
     }
     if !access_allowed(&rt.store) {
         return text_result(OFF_MESSAGE, true);
@@ -1643,10 +1651,14 @@ mod tests {
     #[test]
     fn session_injection_follows_the_setting() {
         let on = session_for_setting(true, 50338, "thr_1");
-        let args = fondation_providers::session_mcp::claude_args(&on);
-        assert!(args.iter().any(|a| a.starts_with("--mcp-config=")
-            && a.contains("\"fondation-devices\"")
-            && a.contains("/mcp/agent-devices/thr_1")));
+        let args = fondation_providers::session_mcp::claude_args(&on, None);
+        let config = fondation_providers::session_mcp::claude_config(&on).unwrap();
+        assert!(
+            config["mcpServers"]["fondation-devices"]["url"]
+                .as_str()
+                .unwrap()
+                .ends_with("/mcp/agent-devices/thr_1")
+        );
         assert!(
             args.iter()
                 .any(|a| a == "--allowedTools=mcp__fondation-devices")

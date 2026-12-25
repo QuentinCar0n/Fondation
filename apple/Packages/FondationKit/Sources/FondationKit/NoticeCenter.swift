@@ -58,7 +58,9 @@ public final class NoticeCenter {
 
     /// App state read at decision time.
     @ObservationIgnored public var appActive: () -> Bool = { true }
+    /// The chat open in the app. `threadOnScreen` says whether the person sees it.
     @ObservationIgnored public var viewingThreadId: () -> String? = { nil }
+    @ObservationIgnored private var chatCovered = false
     @ObservationIgnored public var quiet: () -> Bool = { false }
     @ObservationIgnored public var preferences: () -> NoticePreferences = { .default }
     @ObservationIgnored public weak var deliverer: NoticeDeliverer?
@@ -89,8 +91,21 @@ public final class NoticeCenter {
     /// Banners in display order: the first is shown, the rest are "+N".
     public var banners: [NoticeBannerItem] { engine.orderedBanners }
 
+    /// The open chat, unless a page covers it: what happens in it is then told as for any other (#28).
+    public var threadOnScreen: String? { chatCovered ? nil : viewingThreadId() }
+
+    /// Set by each app: a page, a tab or Settings stands in front of the open chat.
+    public func coverChat(_ covered: Bool) {
+        guard covered != chatCovered else { return }
+        chatCovered = covered
+        if appActive(), let thread = threadOnScreen { markThreadReadLocally(thread) }
+        Task { await NoticePresenceSync.shared.report() }
+    }
+
     public func context() -> NoticeContext {
-        NoticeContext(appActive: appActive(), viewingThreadId: viewingThreadId(), peers: peers, quiet: quiet())
+        let thread = threadOnScreen
+        return NoticeContext(appActive: appActive(), viewingThreadId: thread,
+                             viewingMainChat: thread == MainChat.threadId && MainChatCenter.shared.isOn, peers: peers, quiet: quiet())
     }
 
     // MARK: Submitting
@@ -126,10 +141,30 @@ public final class NoticeCenter {
         save()
     }
 
-    /// Clears every open request notice whose thread no longer waits (`staleAttention`). Both apps
-    /// call it with each loaded thread list, so the bell and the inbox follow the daemon's state.
-    public func reconcileAttention(_ threads: [NoticeThreadState]) {
+    /// Clears every open request notice whose thread no longer waits (`staleAttention`), and marks
+    /// read the notices of archived threads: they have no row to open any more, so the badge counted
+    /// them for good. Both apps call it with each loaded thread list, so the badge, the bell and the
+    /// inbox follow the daemon's state. A thread that is only missing from `threads` keeps its
+    /// notices: the list may be another computer's, or cut short.
+    public func reconcile(_ threads: [NoticeThreadState], archived: Set<String>) {
         for key in NoticeThreadWatcher.staleAttention(open: engine.history, threads: threads) { resolve(key: key) }
+        let gone = archived.subtracting(threads.map(\.id))
+        let unread = Set(engine.history.compactMap { $0.read ? nil : $0.threadId }).intersection(gone)
+        guard !unread.isEmpty else { return }
+        deliverer?.withdraw(keys: unread.flatMap { engine.markThreadRead($0) })
+        save()
+    }
+
+    /// The notices of a closed or merged pull request are read: there is nothing left to do on it,
+    /// and the badge counted them until each was opened. `open` is the list of open pull requests
+    /// just read. One that is missing from it may only be past its end, so `state` reads each of
+    /// those from the daemon (nil: not known, its notice stays).
+    public func clearClosedPullRequests(open: [NoticePullRequestState],
+                                        state: @MainActor (_ projectId: String, _ number: UInt64) async -> String?) async {
+        for pr in NoticePullRequestWatcher.unlisted(engine.history, open: open) {
+            guard let s = await state(pr.projectId, pr.number)?.lowercased(), s == "closed" || s == "merged" else { continue }
+            resolve(key: pr.key)
+        }
     }
 
     // MARK: User actions
@@ -141,6 +176,7 @@ public final class NoticeCenter {
 
     /// The user opened the thread on this device.
     public func markThreadReadLocally(_ threadId: String) {
+        if threadId == MainChat.threadId, MainChatCenter.shared.isOn { engine.mainChatOpened() }
         // Tell the other devices once per new notice, not on every call (iOS checks every 5 s).
         let latest = engine.history.filter { $0.threadId == threadId }.map(\.lastAt).max()
         let keys = engine.markThreadRead(threadId)

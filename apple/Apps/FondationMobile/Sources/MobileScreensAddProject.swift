@@ -3,10 +3,10 @@ import SwiftUI
 
 // [ios-screens] Assistant "Add project" (features/projects/AddProjectScreen.tsx, routes AddProject,
 // AddProjectNew, AddProjectLocal, AddProjectRepository, AddProjectDestination) :
-// - Source : "Add project", état "Environment unavailable" + "Add environment", lignes "New project",
-//   "Local folder" (Browse a folder on disk), "Git URL" (Clone from a remote URL), "GitHub repository".
+// - Source : "Add project", état "No computer connected" + "Add computer", lignes "New project",
+//   "Folder on your computer", "Git URL", "GitHub repository" (une ligne chacune, une deuxième si refusé).
 // - New : "Project name", "Creates <path> on <env>" / "Goes in <root> on <env>", "Create project".
-// - Local : "Folder path" (~/projects/my-app), "Browse folders", "..", "Use folder".
+// - Local : "Folder on <computer>" (~/projects/my-app), "Browse folders", "..", "Use folder" en bas.
 // - Repository : champ URL ou owner/repo, "Continue" / "Lookup repository".
 // - Destination : "Clone destination", navigateur de dossiers, "Clone project".
 // API du démon : /api/sources/{new-project,local,clone,github-repos,browse}.
@@ -37,7 +37,7 @@ enum MobileAddProjectAPI {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         req.timeoutInterval = 620
-        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else { return (nil, "Could not reach the environment.") }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else { return (nil, "Could not reach the computer.") }
         if (r as? HTTPURLResponse)?.statusCode == 200, let p = try? JSONDecoder().decode(MobileAddedProject.self, from: d) { return (p.project_id, nil) }
         return (nil, String(data: d, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "Request failed.")
     }
@@ -48,7 +48,7 @@ enum MobileAddProjectAPI {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["project_id": projectId])
-        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else { return "Could not reach the environment." }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else { return "Could not reach the computer." }
         if (r as? HTTPURLResponse)?.statusCode == 200 { return nil }
         return String(data: d, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "Request failed."
     }
@@ -59,7 +59,7 @@ enum MobileAddProjectAPI {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["mode": mode, "path": path])
-        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else { return "Could not reach the environment." }
+        guard let (d, r) = try? await DaemonClient.shared.data(for: req) else { return "Could not reach the computer." }
         if (r as? HTTPURLResponse)?.statusCode == 200 { return nil }
         return String(data: d, encoding: .utf8).flatMap { $0.isEmpty ? nil : $0 } ?? "Could not change the workspace."
     }
@@ -80,7 +80,7 @@ enum MobileAddProjectAPI {
         var c = URLComponents(url: base.appendingPathComponent("api/sources/github-repo"), resolvingAgainstBaseURL: false)
         c?.queryItems = [URLQueryItem(name: "repo", value: repo)]
         guard let u = c?.url, let (d, r) = try? await DaemonClient.shared.data(from: u) else {
-            return .failure(LookupError(text: "Could not reach the environment."))
+            return .failure(LookupError(text: "Could not reach the computer."))
         }
         if (r as? HTTPURLResponse)?.statusCode == 200, let v = try? JSONDecoder().decode(GitHubRepository.self, from: d) { return .success(v) }
         let text = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -114,7 +114,7 @@ private struct MobileAddSection<C: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let title {
-                Text(title).font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted).padding(.leading, 16)
+                Text(title).textFont(13, weight: .semibold).foregroundStyle(MStyle.muted).padding(.leading, 16)
             }
             VStack(spacing: 0) { content }
                 .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
@@ -132,13 +132,13 @@ private struct MobileAddRow: View {
     var separator = true
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: icon).font(.scaled(17)).foregroundStyle(disabled ? MStyle.muted : MStyle.fg).frame(width: 24)
+            Image(systemName: icon).glyphFont(17).foregroundStyle(disabled ? MStyle.muted : MStyle.fg).frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.scaled(16)).foregroundStyle(disabled ? MStyle.muted : MStyle.fg)
-                if let subtitle, !subtitle.isEmpty { Text(subtitle).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(2) }
+                Text(title).textFont(16).foregroundStyle(disabled ? MStyle.muted : MStyle.fg)
+                if let subtitle, !subtitle.isEmpty { Text(subtitle).textFont(13).foregroundStyle(MStyle.muted).lineLimit(2) }
             }
             Spacer(minLength: 8)
-            if let trailing { Image(systemName: trailing).font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron) }
+            if let trailing { Image(systemName: trailing).glyphFont(13, weight: .semibold).foregroundStyle(MStyle.chevron) }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .frame(minHeight: 56)
@@ -148,20 +148,36 @@ private struct MobileAddRow: View {
     }
 }
 
-private struct MobileAddShell<C: View>: View {
+private struct MobileAddShell<C: View, B: View>: View {
     let title: String
     @ViewBuilder let content: C
+    /// Main action of a page with a long list: it stays under the thumb while the list scrolls.
+    @ViewBuilder let bottom: B
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) { content }
                 .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 40)
         }
         .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
         .background(MStyle.screen.ignoresSafeArea())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(MStyle.screen, for: .navigationBar)
         .modifier(MobileHidesDock())
+    }
+}
+
+extension MobileAddShell where B == EmptyView {
+    init(title: String, @ViewBuilder content: () -> C) {
+        self.init(title: title, content: content, bottom: { EmptyView() })
+    }
+}
+
+private extension View {
+    /// The bar that holds the main action of `MobileAddShell(bottom:)`.
+    func mobileAddBottomBar() -> some View {
+        padding(.horizontal, 16).padding(.vertical, 12).background(.bar)
     }
 }
 
@@ -173,11 +189,11 @@ private struct MobileAddPrimary: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if loading { ProgressView().tint(.white) }
-                Text(label).font(.scaled(16, weight: .bold))
+                if loading { ProgressView().tint(MStyle.onPrimary) }
+                Text(label).textFont(17, weight: .semibold)
             }
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity).frame(height: 50)
+            .foregroundStyle(MStyle.onPrimary)
+            .frame(maxWidth: .infinity).frame(minHeight: 50)
             .background(MStyle.primary.opacity(disabled ? 0.4 : 1), in: Capsule())
         }
         .buttonStyle(.plain)
@@ -186,10 +202,21 @@ private struct MobileAddPrimary: View {
     }
 }
 
+/// The error above the pinned button. A long git message scrolls, so that it never covers the page.
+private struct MobileAddBarError: View {
+    let message: String
+    var body: some View {
+        ScrollView { MobileAddError(message: message).frame(maxWidth: .infinity, alignment: .leading) }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 160)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 private struct MobileAddError: View {
     let message: String
     var body: some View {
-        Text(message).font(.scaled(14)).foregroundStyle(MStyle.danger)
+        Text(message).textFont(14).foregroundStyle(MStyle.danger)
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(MStyle.danger.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
             .accessibilityAddTraits(.isStaticText)
@@ -212,7 +239,7 @@ struct MobileScreensAddProject: View {
     private var envName: String { store.shell?.environment.name ?? "" }
     private var connected: Bool { store.shell != nil && MobileConnectionPhase.of(store) == .connected }
     /// `useEnvironmentOptions` : un environnement déconnecté n'est proposé que s'il est demandé
-    /// explicitement ; sinon aucun environnement n'est choisi et l'écran dit "Environment unavailable".
+    /// explicitement ; sinon aucun environnement n'est choisi et l'écran dit "No computer connected".
     /// Un cache périmé ne suffit pas à rendre l'environnement disponible.
     private var noEnvironment: Bool {
         store.shell == nil || (handoffThreadId == nil && store.hasAttemptedConnection && !connected)
@@ -221,13 +248,10 @@ struct MobileScreensAddProject: View {
     var body: some View {
         MobileAddShell(title: "Add project") {
             if noEnvironment {
-                VStack(spacing: 10) {
-                    Text("Environment unavailable").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
-                    Text("Start or reconnect an environment before adding a project.").font(.scaled(14)).foregroundStyle(MStyle.muted)
-                        .multilineTextAlignment(.center)
-                    Button("Add computer") { addEnvironment = true }.buttonStyle(.bordered)
-                }
-                .frame(maxWidth: .infinity).padding(.top, 80)
+                FEmptyState(String(localized: "No computer connected"), systemImage: "desktopcomputer",
+                            message: "Wake your computer and open Fondation, or add another one.", prominent: true,
+                            action: ("Add computer", { addEnvironment = true }))
+                    .padding(.top, 56)
             } else {
                 if !store.isConnected {
                     MobileAddSection(title: "Computers") {
@@ -236,25 +260,25 @@ struct MobileScreensAddProject: View {
                 }
                 MobileAddSection(title: nil) {
                     NavigationLink { MobileScreensAddProjectNew(store: store) } label: {
-                        MobileAddRow(icon: "plus", title: "New project", subtitle: "Start a new Git repository from a name", disabled: !connected)
+                        MobileAddRow(icon: "plus", title: "New project", disabled: !connected)
                     }
                     .disabled(!connected)
                     NavigationLink { MobileScreensAddProjectLocal(store: store) } label: {
-                        MobileAddRow(icon: "folder.badge.plus", title: "Local folder",
-                                     subtitle: canCreateProject ? "Browse a folder on disk" : "This connection cannot add projects.",
+                        MobileAddRow(icon: "folder.badge.plus", title: "Folder on your computer",
+                                     subtitle: canCreateProject ? nil : "This connection cannot add projects.",
                                      disabled: !connected || !canCreateProject)
                     }
                     .disabled(!connected || !canCreateProject)
                     NavigationLink { MobileScreensAddProjectRepository(store: store, github: false, handoffThreadId: handoffThreadId) } label: {
                         MobileAddRow(icon: "link", title: "Git URL",
-                                     subtitle: canCloneProject ? "Clone from a remote URL" : "This connection cannot clone projects.",
+                                     subtitle: canCloneProject ? nil : "This connection cannot clone projects.",
                                      disabled: !connected || !canCloneProject, separator: gh)
                     }
                     .disabled(!connected || !canCloneProject)
                     if gh {
                         NavigationLink { MobileScreensAddProjectRepository(store: store, github: true, handoffThreadId: handoffThreadId) } label: {
                             MobileAddRow(icon: "chevron.left.forwardslash.chevron.right", title: "GitHub repository",
-                                         subtitle: canCloneProject ? "Clone GitHub owner/repo" : "This connection cannot clone projects.",
+                                         subtitle: canCloneProject ? nil : "This connection cannot clone projects.",
                                          disabled: !connected || !canCloneProject, separator: false)
                         }
                         .disabled(!connected || !canCloneProject)
@@ -286,7 +310,7 @@ struct MobileScreensAddProjectNew: View {
     @State private var publish = false // [w4]
     @State private var publishFailure: (title: String, message: String, projectId: String)?
 
-    private var envName: String { store.shell?.environment.name ?? "this environment" }
+    private var envName: String { store.shell?.environment.name ?? "your computer" }
     private var preview: String? {
         guard let root else { return nil }
         let n = name.trimmingCharacters(in: .whitespaces)
@@ -300,21 +324,21 @@ struct MobileScreensAddProjectNew: View {
                 TextField("Project name", text: $name)
                     .focused($focused)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(.horizontal, 16).frame(height: 48)
+                    .padding(.horizontal, 16).frame(minHeight: 48)
                     .background(MStyle.groupedCard, in: Capsule())
                     .accessibilityLabel("Project name")
                     .onSubmit(create)
                 Text(preview.map { "Creates \($0) on \(envName)" } ?? root.map { "Goes in \($0) on \(envName)" } ?? "")
-                    .font(.scaled(13)).foregroundStyle(MStyle.muted).padding(.leading, 16)
+                    .textFont(13).foregroundStyle(MStyle.muted).padding(.leading, 16)
             }
             if gh {
                 // [w4] Dépôt privé créé sur l'hôte avec le projet (gh repo create).
                 MobileAddSection(title: nil) {
                     Toggle(isOn: $publish) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Create private repository on \(W4AddProject.githubLabel)").font(.scaled(16)).foregroundStyle(MStyle.fg)
+                            Text("Create private repository on \(W4AddProject.githubLabel)").textFont(16).foregroundStyle(MStyle.fg)
                             Text(name.trimmingCharacters(in: .whitespaces).isEmpty ? "Your GitHub account" : name.trimmingCharacters(in: .whitespaces))
-                                .font(.scaled(13)).foregroundStyle(MStyle.muted)
+                                .textFont(13).foregroundStyle(MStyle.muted)
                         }
                     }
                     .tint(MStyle.primary)
@@ -325,7 +349,7 @@ struct MobileScreensAddProjectNew: View {
             // AddProjectScreen.tsx:1478 : ligne "Add existing project" sous le bouton, retour aux sources existantes.
             MobileAddSection(title: nil) {
                 Button { dismiss() } label: {
-                    MobileAddRow(icon: "folder.badge.plus", title: "Add existing project", subtitle: "Open a folder or clone a repository", separator: false)
+                    MobileAddRow(icon: "folder.badge.plus", title: "Add existing project", separator: false)
                 }
                 .buttonStyle(.plain)
             }
@@ -372,13 +396,13 @@ struct MobileFolderBrowser: View { // [bots] also used by the bot settings' fold
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Browse folders").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted).padding(.leading, 16)
+            Text("Browse folders").textFont(13, weight: .semibold).foregroundStyle(MStyle.muted).padding(.leading, 16)
             if !MobileThreadB2Scopes.shared.canReadFiles {
-                Text("This connection cannot browse host folders.").font(.scaled(14)).foregroundStyle(MStyle.danger).padding(.leading, 16)
+                Text("This connection cannot browse host folders.").textFont(14).foregroundStyle(MStyle.danger).padding(.leading, 16)
             }
             if let l = listing, !l.exists {
                 Text(cloning ? "This folder does not exist yet. Cloning creates it." : "This folder does not exist.")
-                    .font(.scaled(14)).foregroundStyle(MStyle.muted).padding(.leading, 16)
+                    .textFont(14).foregroundStyle(MStyle.muted).padding(.leading, 16)
             }
             VStack(spacing: 0) {
                 if loading && listing == nil { ProgressView().tint(MStyle.muted).padding(20) }
@@ -408,13 +432,14 @@ struct MobileFolderBrowser: View { // [bots] also used by the bot settings' fold
 
 private struct MobilePathField: View {
     @Binding var path: String
+    var title = "Folder path"
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Folder path").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted).padding(.leading, 16)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).textFont(13, weight: .semibold).foregroundStyle(MStyle.muted).padding(.leading, 16)
             TextField("~/projects/my-app", text: $path)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .font(.scaled(15, design: .monospaced))
-                .padding(.horizontal, 16).frame(height: 48)
+                .textFont(15, design: .monospaced)
+                .padding(.horizontal, 16).frame(minHeight: 48)
                 .background(MStyle.groupedCard, in: Capsule())
                 .accessibilityLabel("Folder path")
         }
@@ -435,61 +460,62 @@ struct MobileScreensAddProjectLocal: View {
     @State private var projectNotAdded: String?
 
     private var title: String {
-        guard workspaceThreadId != nil else { return "Local folder" }
+        guard workspaceThreadId != nil else { return "Choose a folder" }
         return changeProject ? "Change project folder" : "Choose a workspace folder"
     }
 
     var body: some View {
         MobileAddShell(title: title) {
-            if let error { MobileAddError(message: error) }
             // Portée orchestration:operate absente (créer un projet ou changer le dossier d'un fil).
             if !MobileThreadB2Scopes.shared.canOperateThread {
-                MobileAddError(message: workspaceThreadId != nil ? "This connection cannot change threads." : "This connection cannot add projects.")
+                MobileAddError(message: workspaceThreadId != nil ? "This connection cannot change chats." : "This connection cannot add projects.")
             }
-            if workspaceThreadId != nil {
-                Text(store.environmentLabel).font(.scaled(14)).foregroundStyle(MStyle.muted)
-            }
-            MobilePathField(path: $path)
-            MobileAddPrimary(label: workspaceThreadId != nil ? "Use folder" : "Add project",
-                             disabled: path.trimmingCharacters(in: .whitespaces).isEmpty
-                                 || (workspaceThreadId != nil && MobileConnectionPhase.of(store) != .connected),
-                             loading: busy) {
-                busy = true
-                Task {
-                    var p = path.trimmingCharacters(in: .whitespaces)
-                    if p.hasPrefix("~"), let l = await MobileAddProjectAPI.browse(store.baseURL, path: p) { p = l.path }
-                    if let tid = workspaceThreadId {
-                        // [ios-thread] moveThreadWorkspace { type: directory | project-directory, path } :
-                        // POST /api/threads/{id}/workspace-folder (workspace_folder.rs), rien n'est créé ni lu.
-                        let moveErr = await MobileAddProjectAPI.setWorkspaceFolder(store.baseURL, threadId: tid,
-                                                                                    mode: changeProject ? "project-directory" : "directory", path: p)
-                        busy = false
-                        if let moveErr { error = moveErr } else { await store.refreshShell(); dismiss() }
-                        return
-                    }
-                    // « Project not added » : portée relue juste avant l'ajout (elle a pu changer).
-                    await MobileThreadB2Scopes.shared.load(store.baseURL, force: true)
-                    if !MobileThreadB2Scopes.shared.canOperateThread {
-                        busy = false
-                        projectNotAdded = "This connection cannot add projects right now. Any existing files remain at \(p)."
-                        return
-                    }
-                    let (pid, err) = await MobileAddProjectAPI.post(store.baseURL, "api/sources/local", ["path": p])
-                    if let tid = workspaceThreadId, let pid {
-                        // Le fil garde son historique et tourne dans ce dossier.
-                        let moveErr = await MobileAddProjectAPI.moveThread(store.baseURL, threadId: tid, projectId: pid)
-                        busy = false
-                        if let moveErr { error = moveErr } else { await store.refreshShell(); dismiss() }
-                        return
-                    }
-                    busy = false
-                    if let pid { await MobileAddProjectFinish.open(store, projectId: pid) } else { error = err }
-                }
-            }
-            .alert("Project not added", isPresented: Binding(get: { projectNotAdded != nil }, set: { if !$0 { projectNotAdded = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: { Text(projectNotAdded ?? "") }
+            MobilePathField(path: $path, title: "Folder on \(store.environmentLabel)")
             MobileFolderBrowser(base: store.baseURL, path: $path)
+        } bottom: {
+            VStack(spacing: 12) {
+                if let error { MobileAddBarError(message: error) }
+                MobileAddPrimary(label: workspaceThreadId != nil ? "Use folder" : "Add project",
+                                 disabled: path.trimmingCharacters(in: .whitespaces).isEmpty
+                                     || (workspaceThreadId != nil && MobileConnectionPhase.of(store) != .connected),
+                                 loading: busy) {
+                    busy = true
+                    Task {
+                        var p = path.trimmingCharacters(in: .whitespaces)
+                        if p.hasPrefix("~"), let l = await MobileAddProjectAPI.browse(store.baseURL, path: p) { p = l.path }
+                        if let tid = workspaceThreadId {
+                            // [ios-thread] moveThreadWorkspace { type: directory | project-directory, path } :
+                            // POST /api/threads/{id}/workspace-folder (workspace_folder.rs), rien n'est créé ni lu.
+                            let moveErr = await MobileAddProjectAPI.setWorkspaceFolder(store.baseURL, threadId: tid,
+                                                                                        mode: changeProject ? "project-directory" : "directory", path: p)
+                            busy = false
+                            if let moveErr { error = moveErr } else { await store.refreshShell(); dismiss() }
+                            return
+                        }
+                        // « Project not added » : portée relue juste avant l'ajout (elle a pu changer).
+                        await MobileThreadB2Scopes.shared.load(store.baseURL, force: true)
+                        if !MobileThreadB2Scopes.shared.canOperateThread {
+                            busy = false
+                            projectNotAdded = "This connection cannot add projects right now. Any existing files remain at \(p)."
+                            return
+                        }
+                        let (pid, err) = await MobileAddProjectAPI.post(store.baseURL, "api/sources/local", ["path": p])
+                        if let tid = workspaceThreadId, let pid {
+                            // Le fil garde son historique et tourne dans ce dossier.
+                            let moveErr = await MobileAddProjectAPI.moveThread(store.baseURL, threadId: tid, projectId: pid)
+                            busy = false
+                            if let moveErr { error = moveErr } else { await store.refreshShell(); dismiss() }
+                            return
+                        }
+                        busy = false
+                        if let pid { await MobileAddProjectFinish.open(store, projectId: pid) } else { error = err }
+                    }
+                }
+                .alert("Project not added", isPresented: Binding(get: { projectNotAdded != nil }, set: { if !$0 { projectNotAdded = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: { Text(projectNotAdded ?? "") }
+            }
+            .mobileAddBottomBar()
         }
         .onAppear {
             // [ios-thread] Preuves robot : FONDATION_FOLDER_PATH préremplit le dossier du mode fil.
@@ -515,7 +541,7 @@ struct MobileScreensAddProjectRepository: View {
             if let error { MobileAddError(message: error) }
             TextField(github ? "owner/repo" : "https://github.com/org/repo.git", text: $input)
                 .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                .padding(.horizontal, 16).frame(height: 48)
+                .padding(.horizontal, 16).frame(minHeight: 48)
                 .background(MStyle.groupedCard, in: Capsule())
                 .accessibilityLabel(github ? "GitHub repository" : "Git URL")
                 .onSubmit(lookup)
@@ -581,51 +607,55 @@ struct MobileScreensAddProjectDestination: View {
 
     var body: some View {
         MobileAddShell(title: "Clone destination") {
-            if let error { MobileAddError(message: error) }
             VStack(alignment: .leading, spacing: 4) {
-                Text(target.title).font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg).lineLimit(2)
+                Text(target.title).textFont(16, weight: .semibold).foregroundStyle(MStyle.fg).lineLimit(2)
                 if !parent.isEmpty {
-                    Text("Clones into \((parent as NSString).appendingPathComponent(target.name))").font(.scaled(13)).foregroundStyle(MStyle.muted)
+                    Text("Clones into \((parent as NSString).appendingPathComponent(target.name))").textFont(13).foregroundStyle(MStyle.muted)
                 }
             }
-            .padding(.leading, 4)
+            .padding(.leading, 16)
             MobilePathField(path: $parent)
-            MobileAddPrimary(label: busy ? (clonedProject != nil ? "Moving…" : "Cloning…")
-                             : clonedProject != nil ? "Move" : handoffThreadId != nil ? "Add project and move" : "Clone project",
-                             disabled: parent.isEmpty && clonedProject == nil, loading: busy) {
-                busy = true
-                Task {
-                    if let tid = handoffThreadId {
-                        let pid: String?
-                        if let done = clonedProject { pid = done } else {
-                            let (p, err) = await MobileAddProjectAPI.post(store.baseURL, "api/sources/clone", ["url": target.url, "parent": parent, "name": target.name])
-                            if p == nil { error = err ?? "Could not start the clone." }
-                            pid = p
+            MobileFolderBrowser(base: store.baseURL, path: $parent, cloning: true)
+        } bottom: {
+            VStack(spacing: 12) {
+                if let error { MobileAddBarError(message: error) }
+                MobileAddPrimary(label: busy ? (clonedProject != nil ? "Moving…" : "Cloning…")
+                                 : clonedProject != nil ? "Move" : handoffThreadId != nil ? "Add project and move" : "Clone project",
+                                 disabled: parent.isEmpty && clonedProject == nil, loading: busy) {
+                    busy = true
+                    Task {
+                        if let tid = handoffThreadId {
+                            let pid: String?
+                            if let done = clonedProject { pid = done } else {
+                                let (p, err) = await MobileAddProjectAPI.post(store.baseURL, "api/sources/clone", ["url": target.url, "parent": parent, "name": target.name])
+                                if p == nil { error = err ?? "Could not start the clone." }
+                                pid = p
+                            }
+                            guard let pid else { busy = false; return }
+                            clonedProject = pid
+                            if let err = await MobileScreensThreadMove.move(store.baseURL, threadId: tid, projectId: pid) {
+                                error = err
+                            } else {
+                                error = nil
+                                await store.refreshShell()
+                                MobileScreens.replace(.addProjectMoved(threadId: tid))
+                            }
+                            busy = false
+                            return
                         }
-                        guard let pid else { busy = false; return }
-                        clonedProject = pid
-                        if let err = await MobileScreensThreadMove.move(store.baseURL, threadId: tid, projectId: pid) {
-                            error = err
-                        } else {
-                            error = nil
-                            await store.refreshShell()
-                            MobileScreens.replace(.addProjectMoved(threadId: tid))
-                        }
+                        // [threads-B1] Le projet est ajouté tout de suite, le dépôt se clone en arrière-plan
+                        // (bannière « Cloning <nom> » du brouillon, MobileThreadB1CloneBanner).
+                        let (pid, err) = await MobileAddProjectAPI.post(store.baseURL, "api/sources/clone-background", ["url": target.url, "parent": parent, "name": target.name])
                         busy = false
-                        return
+                        if let pid {
+                            // suggestAppAccessForRemote, avant de quitter l'écran (l'alerte vit sur l'écran racine).
+                            MobileAppAccessSuggestionCenter.shared.pending = await MobileAppAccessSuggestion.check(store.baseURL, remote: target.url)
+                            await MobileAddProjectFinish.open(store, projectId: pid)
+                        } else { error = err ?? "Could not start the clone." }
                     }
-                    // [threads-B1] Le projet est ajouté tout de suite, le dépôt se clone en arrière-plan
-                    // (bannière « Cloning <nom> » du brouillon, MobileThreadB1CloneBanner).
-                    let (pid, err) = await MobileAddProjectAPI.post(store.baseURL, "api/sources/clone-background", ["url": target.url, "parent": parent, "name": target.name])
-                    busy = false
-                    if let pid {
-                        // suggestAppAccessForRemote, avant de quitter l'écran (l'alerte vit sur l'écran racine).
-                        MobileAppAccessSuggestionCenter.shared.pending = await MobileAppAccessSuggestion.check(store.baseURL, remote: target.url)
-                        await MobileAddProjectFinish.open(store, projectId: pid)
-                    } else { error = err ?? "Could not start the clone." }
                 }
             }
-            MobileFolderBrowser(base: store.baseURL, path: $parent, cloning: true)
+            .mobileAddBottomBar()
         }
     }
 }
@@ -639,10 +669,10 @@ enum MobileScreensThreadMove {
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["project_id": projectId])
         req.timeoutInterval = 20
         guard let (d, r) = try? await DaemonClient.shared.data(for: req), let http = r as? HTTPURLResponse else {
-            return "Could not move the thread."
+            return "Could not move the chat."
         }
         if (200..<300).contains(http.statusCode) { return nil }
         let text = String(data: d, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return text.isEmpty ? "Could not move the thread." : text
+        return text.isEmpty ? "Could not move the chat." : text
     }
 }

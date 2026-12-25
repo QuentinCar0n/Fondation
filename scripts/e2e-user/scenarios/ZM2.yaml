@@ -24,6 +24,7 @@ steps:
   - sleep: 1500
   - mac: { screenshot: "ZM2-home" }
   # Home to chat by the first message: the composer travels from the middle to the bottom.
+  # The probe row "home-first-message" starts at the Return and says when the chat took the window (issue #26).
   - mac: { type: "fd.composer.field", text: "/echo ZM2 first ${uid}" }
   - sleep: 600
   - mac: { key: "return" }

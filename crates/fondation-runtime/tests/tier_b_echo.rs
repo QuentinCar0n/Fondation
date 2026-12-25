@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
-use fondation_ext_api::{HostServices, Manifest, Slots};
+use fondation_ext_api::{HostFuture, HostServices, Manifest, Slots};
 use fondation_runtime::{
     CallError, ExtensionApprovals, ExtensionRegistry, ProcessExtension, StoreHost,
 };
@@ -47,6 +47,8 @@ struct TestHost {
     slots: Slots,
     approvals: Mutex<Vec<(String, String, String)>>,
     notices: Mutex<Vec<(String, String)>>,
+    /// How long the user takes to answer a secret request.
+    answer_after: Mutex<Duration>,
 }
 
 impl HostServices for TestHost {
@@ -66,6 +68,15 @@ impl HostServices for TestHost {
         let mut a = self.approvals.lock();
         a.push((ext_id.into(), title.into(), detail.into()));
         Ok(format!("req_{}", a.len()))
+    }
+    fn request_secret(&self, ext_id: &str, ask: Value) -> HostFuture {
+        let answer = json!({ "status": "approved", "for": ext_id, "label": ask["label"], "file": "/tmp/fake" });
+        let after = *self.answer_after.lock();
+        Box::pin(async move {
+            // The user takes a moment; the extension keeps talking to the host meanwhile.
+            tokio::time::sleep(after).await;
+            Ok(answer)
+        })
     }
     fn notify(&self, ext_id: &str, source: &str, _message: &str) {
         self.notices.lock().push((ext_id.into(), source.into()));
@@ -91,6 +102,7 @@ fn bench_with(m: Manifest, env: &[(&str, &str)], sample_every: Duration) -> Benc
         slots: Slots::default(),
         approvals: Mutex::new(Vec::new()),
         notices: Mutex::new(Vec::new()),
+        answer_after: Mutex::new(Duration::from_millis(200)),
     });
     let reg = Arc::new(ExtensionRegistry::new(store, host.clone()));
     let env = env
@@ -213,6 +225,36 @@ async fn approval_request_creates_card() {
     let a = b.host.approvals.lock();
     assert_eq!(a[0].0, ID);
     assert_eq!(a[0].1, "Echo wants to ping");
+}
+
+#[tokio::test]
+async fn a_secret_request_is_answered_once_the_user_decided() {
+    let b = bench("", &[], Duration::from_secs(5));
+    let out = b
+        .ext
+        .call("action.invoke", json!({"action_id": "secret"}))
+        .await
+        .unwrap();
+    assert_eq!(out["status"], "approved");
+    assert_eq!(out["for"], ID);
+    assert_eq!(out["label"], "Echo token");
+}
+
+/// The user takes longer than the idle time of the extension: it still gets the answer.
+#[tokio::test]
+async fn a_process_that_waits_for_a_secret_is_not_idle() {
+    let mut m = manifest("");
+    m.resources.idle_shutdown_s = 1;
+    let b = bench_with(m, &[], Duration::from_secs(5));
+    *b.host.answer_after.lock() = Duration::from_millis(3000);
+    let out = b
+        .ext
+        .call("action.invoke", json!({"action_id": "secret"}))
+        .await;
+    assert_eq!(out.unwrap()["status"], "approved");
+    // Then the idle time counts again.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(b.ext.pid().await, None);
 }
 
 #[tokio::test]

@@ -231,6 +231,7 @@ extension FondationStoreViewModel {
 
     /// A streaming delta joins the next batch; any other frame applies after the pending deltas.
     func acceptWireFrame(_ frame: DecodedWireFrame, coalesce: Bool = true) async {
+        defer { MainChatCenter.shared.received(frame, from: self) } // #28
         if frame.isStreamingDelta && coalesce {
             frameCoalescer.enqueue(frame) { [weak self] batch in batch.forEach { self?.applyStreamingDelta($0) } }
             return

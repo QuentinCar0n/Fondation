@@ -3,8 +3,8 @@ import SwiftUI
 // The live sign of a running turn, inline at the end of the thread (issue #23): no spinner and no
 // bar, the Fondation mark turning on its spine (FondationWorkingMark.swift), then the step in words
 // ("Running a command", "Editing a file") with a soft light crossing it, then the timer. The step
-// crossfades when it changes and the row fades in when the turn starts. Reduce Motion: the mark and
-// the words stay still, only the timer moves. The same row on the Mac, the iPhone and the iPad.
+// crossfades when it changes; the whole line comes and goes in LiveTurnRow.swift. Reduce Motion: the
+// mark and the words stay still, only the timer moves. The same row on the Mac, the iPhone and the iPad.
 
 public struct FondationWorkingStatus: View {
     let label: String
@@ -15,7 +15,6 @@ public struct FondationWorkingStatus: View {
     let dim: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var visible = false
-    @State private var shown = false
 
     public init(label: String, startedAt: Date?, fontSize: CGFloat, word: Color, highlight: Color, dim: Color) {
         self.label = label
@@ -32,7 +31,7 @@ public struct FondationWorkingStatus: View {
             let t = ctx.date.timeIntervalSinceReferenceDate
             HStack(spacing: 8) {
                 FondationWorkingMark(t: t, size: fontSize + 3, color: word, animated: !reduceMotion)
-                    .frame(width: 16)
+                    .glyphColumn(16)
                 FondationWorkingWord(text: label, t: t, base: word, highlight: highlight,
                                      font: .system(size: fontSize), animated: !reduceMotion)
                     .id(label)
@@ -46,12 +45,8 @@ public struct FondationWorkingStatus: View {
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: label)
         }
-        .opacity(shown ? 1 : 0)
-        .onAppear {
-            visible = true
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) { shown = true }
-        }
-        .onDisappear { visible = false; shown = false }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
     }
 }
 

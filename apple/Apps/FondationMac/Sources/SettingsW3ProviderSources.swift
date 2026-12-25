@@ -117,9 +117,9 @@ struct AddUsageLimitSourceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(http ? "Add an HTTP quota source" : "Add a CLIProxyAPI hub").font(SFont.ui(15, .semibold))
+            Text(http ? "Add an HTTP quota source" : "Add a CLIProxyAPI hub").settingsFont(15, .semibold)
                 .foregroundStyle(SettingsColors.strong(scheme))
-            SMuted(http ? "Read quotas from an endpoint on \(environmentName)."
+            SNote(http ? "Read quotas from an endpoint on \(environmentName)."
                         : "Show the quota of every Codex, Claude, and Grok account the hub pools, next to the providers on \(environmentName). The key stays on that server.")
             field(http ? "Endpoint URL" : "Hub URL") { STextField(placeholder: "https://hub.example.ts.net:8318", text: $url, width: nil, mono: true) }
             field(http ? "Bearer token (optional)" : "Management key") {
@@ -132,7 +132,7 @@ struct AddUsageLimitSourceSheet: View {
                 }
             }
             field("Label (optional)") { STextField(placeholder: "Defaults to the hub's host name", text: $label, width: nil) }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
+            if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.removed) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onClose() }
@@ -140,10 +140,11 @@ struct AddUsageLimitSourceSheet: View {
             }
         }
         .padding(20).frame(width: 440)
+        .pageInfoHost(http ? "HTTP quota source" : "CLIProxyAPI hub")
     }
 
     private func field<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) { Text(title).font(SFont.ui(12, .medium)); c() }
+        VStack(alignment: .leading, spacing: 6) { Text(title).settingsFont(12, .medium); c() }
     }
 
     private func save() async {
@@ -180,7 +181,7 @@ struct TextGeneratorsSection: View {
         SSection("Text generators", accessory: {
             SSmallButton("Add generator", icon: "plus") { adding = true }
         }) {
-            if generators.isEmpty { SRow("No text generators yet", "Add a model API to write thread titles, commit messages, and other short text without starting a coding agent.") }
+            if generators.isEmpty { SRow("No text generators yet", info: "Add a model API to write chat titles, commit messages, and other short text without starting a coding agent.") }
             ForEach(generators) { g in
                 SRow(g.enabled ? g.name : "\(g.name) · Disabled", g.baseUrl) {
                     HStack(spacing: 6) {
@@ -242,27 +243,26 @@ struct AddTextGeneratorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Add a text generator").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-            SMuted("Writes thread titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.")
+            Text("Add a text generator").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
+            SNote("Writes chat titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.")
             if let (g, count) = connected {
                 SMuted("\(g.name) is connected and lists \(count) models. Switch any of these to it, or keep what they use now.")
                 HStack { Spacer(); SButton("Done", prominent: true) { onDone(g) } }
             } else {
-                Text("Service").font(SFont.ui(12, .medium))
-                Picker("Service", selection: $preset) {
+                Text("Service").settingsFont(12, .medium)
+                FSegmentedPicker("Service", selection: $preset) {
                     ForEach(Self.presets, id: \.id) { Text($0.label).tag($0.id) }
                 }
-                .pickerStyle(.segmented).labelsHidden()
                 .onChange(of: preset) { _, p in baseUrl = Self.presets.first { $0.id == p }?.url ?? ""; error = nil }
                 if preset == "custom" {
-                    Text("Base URL").font(SFont.ui(12, .medium))
+                    Text("Base URL").settingsFont(12, .medium)
                     STextField(placeholder: "http://localhost:11434/v1", text: $baseUrl, width: nil, mono: true)
                 }
-                Text(preset == "custom" ? "API key (optional)" : "API key").font(SFont.ui(12, .medium))
+                Text(preset == "custom" ? "API key (optional)" : "API key").settingsFont(12, .medium)
                 SecureField("", text: $key).textFieldStyle(.roundedBorder).accessibilityLabel("API key")
-                Text("Name (optional)").font(SFont.ui(12, .medium))
+                Text("Name (optional)").settingsFont(12, .medium)
                 STextField(placeholder: preset == "custom" ? "e.g. My local model" : Self.presets.first { $0.id == preset }?.label ?? "", text: $name, width: nil)
-                if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
+                if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.removed) }
                 HStack {
                     Spacer()
                     SButton("Cancel") { onDone(nil) }
@@ -272,6 +272,7 @@ struct AddTextGeneratorSheet: View {
             }
         }
         .padding(20).frame(width: 480)
+        .pageInfoHost("Text generator")
     }
 
     private func connect() async {
@@ -298,14 +299,14 @@ struct TextGeneratorModelsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("\(generator.name) models").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("\(generator.name) models").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
             SMuted(models == nil ? (error != nil ? "The model list couldn't load." : "Loading the model list.")
                                  : "\(models?.count ?? 0) models available. Pick one in a text generation model picker.")
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
+            if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.removed) }
             if let models {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
-                        ForEach(models, id: \.self) { Text($0).font(.system(size: 12, design: .monospaced)) }
+                        ForEach(models, id: \.self) { Text($0).textFont(12, design: .monospaced) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

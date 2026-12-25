@@ -72,10 +72,8 @@ struct BotPermissionsSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Let bots use this Mac").font(.system(size: 16, weight: .semibold))
-                Text("Bots see and drive the screen through Fondation Computer Helper. Allow it in System Settings, then run the test.")
-                    .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
-                    .fixedSize(horizontal: false, vertical: true)
+                Text("Let bots use this Mac").textFont(16, weight: .semibold)
+                SNote("Bots see and drive the screen through Fondation Computer Helper. Allow it in System Settings, then run the test.")
             }
             if loaded, status?.running != true {
                 notice("Fondation Computer Helper is not running. Fondation tries to start it; if it stays off, open Fondation again.",
@@ -93,7 +91,7 @@ struct BotPermissionsSheet: View {
             HStack {
                 if !allGranted {
                     Text("You can finish this later from Settings > Bots.")
-                        .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 Spacer()
                 SButton("Cancel") { onCancel() }
@@ -104,6 +102,7 @@ struct BotPermissionsSheet: View {
         }
         .padding(20)
         .frame(width: 540)
+        .pageInfoHost("Let bots use this Mac")
         .task { await refresh() }
         .onReceive(poll) { _ in Task { await refresh() } }
     }
@@ -112,16 +111,16 @@ struct BotPermissionsSheet: View {
         let state = row.granted(status)
         return HStack(alignment: .center, spacing: 12) {
             Image(systemName: state == true ? "checkmark.circle.fill" : state == false ? "xmark.circle.fill" : "questionmark.circle")
-                .font(.system(size: 16))
+                .glyphFont(16)
                 .foregroundStyle(state == true ? FStyle.done : state == false ? FondationPalette.diffRed : SettingsColors.muted(scheme))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(row.title).font(SFont.ui(13.5, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text(row.title).settingsFont(13.5, .medium).foregroundStyle(SettingsColors.strong(scheme))
                     Text(state == true ? "Allowed" : state == false ? "Not allowed" : "Unknown")
-                        .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 }
-                Text(row.detail).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text(row.detail).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
@@ -151,7 +150,7 @@ struct BotPermissionsSheet: View {
                     Text("Reads the Finder's controls and takes one capture to confirm.").foregroundStyle(SettingsColors.muted(scheme))
                 }
             }
-            .font(SFont.ui(12.5))
+            .settingsFont(12.5)
             .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -165,7 +164,7 @@ struct BotPermissionsSheet: View {
     private func notice(_ text: String, icon: String, color: Color) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: icon).foregroundStyle(color)
-            Text(text).font(SFont.ui(12.5)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(text).settingsFont(12.5).foregroundStyle(SettingsColors.strong(scheme))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10)

@@ -215,13 +215,13 @@ struct FPlanDeskCard: View {
                     Text(step).foregroundStyle(FStyle.fg(scheme)).truncationMode(.tail)
                 }
                 Spacer(minLength: 8)
-                Text(summary.count).font(.system(size: 12)).monospacedDigit().foregroundStyle(FStyle.textMuted(scheme))
+                Text(summary.count).textFont(12).monospacedDigit().foregroundStyle(FStyle.textMuted(scheme))
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                    .glyphFont(9, weight: .semibold)
                     .foregroundStyle(hovering ? FStyle.fg(scheme) : FStyle.textDim(scheme))
                     .rotationEffect(.degrees(open ? 180 : 0))
             }
-            .font(.system(size: 13))
+            .textFont(13)
             .lineLimit(1)
             .frame(minHeight: 22)
             .contentShape(Rectangle())
@@ -246,7 +246,7 @@ private struct FPlanDeskRow: View {
             FStepIndicator(state: step.state, still: place != .live)
                 .frame(height: 16)
             Text(step.title)
-                .font(.system(size: 13))
+                .textFont(13)
                 .foregroundStyle(step.color(scheme))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 16, alignment: .leading)
@@ -272,8 +272,8 @@ struct FPlanTouchCard: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
-    @ScaledMetric(relativeTo: .footnote) private var noteSize: CGFloat = 13
+    @TextSize private var titleSize: CGFloat = 16
+    @TextSize private var noteSize: CGFloat = 13
     let planId: String
     let steps: [FChecklistStep]
     let place: FPlanPlace
@@ -318,7 +318,7 @@ struct FPlanTouchCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 13, weight: .semibold))
+                    .glyphFont(13, weight: .semibold)
                     .foregroundStyle(FStyle.textDim(scheme))
                     .rotationEffect(.degrees(open ? 180 : 0))
             }
@@ -382,9 +382,9 @@ struct FPlanRing: View {
                 }
             }
             if let current {
-                Text("\(current)").font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                Text("\(current)").textFont(12, weight: .semibold).monospacedDigit()
             } else {
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold))
+                Image(systemName: "checkmark").glyphFont(11, weight: .bold)
             }
         }
         .foregroundStyle(fg)

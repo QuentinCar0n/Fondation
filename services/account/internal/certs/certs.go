@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -81,25 +82,83 @@ func ProofOfPossession(purpose, id string, nonce []byte) []byte {
 	return []byte("fondation-pop/1\n" + purpose + "\n" + id + "\n" + B64(nonce))
 }
 
-// ApprovalCode is the code both sides show before an approval
-// (first 40 bits of a SHA-256, Crockford base32, "XXXX-XXXX"). A cloud that swaps a key
-// changes the code, so the person sees a mismatch.
-func ApprovalCode(signPub, noisePub []byte) string {
+const codeAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+// Characters of the two approval codes, without dashes.
+const (
+	codeChars   = 8
+	codeV2Chars = 13
+)
+
+func codeHash(label string, signPub, noisePub []byte) []byte {
 	h := sha256.New()
-	h.Write([]byte("fondation-code/1"))
+	h.Write([]byte(label))
 	h.Write(signPub)
 	h.Write(noisePub)
-	sum := h.Sum(nil)
-	const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-	v := uint64(sum[0])<<32 | uint64(binary.BigEndian.Uint32(sum[1:5]))
-	out := make([]byte, 0, 9)
-	for i := 7; i >= 0; i-- {
-		out = append(out, alphabet[(v>>(uint(i)*5))&31])
-		if i == 4 {
+	return h.Sum(nil)
+}
+
+// crockford writes the first n groups of 5 bits of sum, with a dash every 4 characters.
+func crockford(sum []byte, n int) string {
+	out := make([]byte, 0, n+n/4)
+	for i := range n {
+		if i > 0 && i%4 == 0 {
 			out = append(out, '-')
 		}
+		bit := i * 5
+		w := binary.BigEndian.Uint16(sum[bit/8:])
+		out = append(out, codeAlphabet[(w>>(11-bit%8))&31])
 	}
 	return string(out)
+}
+
+// ApprovalCode is the 8-character code "XXXX-XXXX" (first 40 bits of a SHA-256, Crockford
+// base32) that apps before the 13-character code read in `code` and `approval_code`.
+func ApprovalCode(signPub, noisePub []byte) string {
+	return crockford(codeHash("fondation-code/1", signPub, noisePub), codeChars)
+}
+
+// ApprovalCodeV2 is the code a person compares before an approval: 13 characters
+// "XXXX-XXXX-XXXX-X", the first 65 bits of a SHA-256 over both public keys.
+func ApprovalCodeV2(signPub, noisePub []byte) string {
+	return crockford(codeHash("fondation-code/2", signPub, noisePub), codeV2Chars)
+}
+
+var notCode = regexp.MustCompile(`[^0-9A-Z]`)
+
+// ParseCode reads a typed code in either form ("783a mrrv tgp8 1", "QYBE-BVNM") and returns it
+// as printed, or "" when it is not a code.
+func ParseCode(raw string) string {
+	c := notCode.ReplaceAllString(strings.ToUpper(raw), "")
+	if len(c) != codeChars && len(c) != codeV2Chars {
+		return ""
+	}
+	out := make([]byte, 0, len(c)+len(c)/4)
+	for i := range len(c) {
+		if strings.IndexByte(codeAlphabet, c[i]) < 0 {
+			return ""
+		}
+		if i > 0 && i%4 == 0 {
+			out = append(out, '-')
+		}
+		out = append(out, c[i])
+	}
+	return string(out)
+}
+
+// CodeKey is the first 64 bits of the hash behind a 13-character code, the key its machine is
+// stored under (`host_links.code_key`). ok is false for any other code.
+func CodeKey(code string) (key []byte, ok bool) {
+	c := strings.ReplaceAll(ParseCode(code), "-", "")
+	if len(c) != codeV2Chars {
+		return nil, false
+	}
+	var v uint64
+	for i := range codeV2Chars - 1 {
+		v = v<<5 | uint64(strings.IndexByte(codeAlphabet, c[i]))
+	}
+	v = v<<4 | uint64(strings.IndexByte(codeAlphabet, c[codeV2Chars-1]))>>1
+	return binary.BigEndian.AppendUint64(nil, v), true
 }
 
 // ErrBadSignature is returned for any signature or key that does not verify.

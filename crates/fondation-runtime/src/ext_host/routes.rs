@@ -8,6 +8,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use fondation_protocol::ApprovalDecision;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -20,7 +21,11 @@ struct Toggle {
 
 #[derive(Deserialize)]
 struct Answer {
+    #[serde(default)]
     approved: bool,
+    /// Finer than `approved`, for the use of a saved secret: `approve_session`...
+    #[serde(default)]
+    decision: Option<ApprovalDecision>,
 }
 
 async fn approvals(State(reg): State<Arc<ExtensionRegistry>>) -> Json<serde_json::Value> {
@@ -32,8 +37,12 @@ async fn answer(
     Path((id, request_id)): Path<(String, String)>,
     Json(body): Json<Answer>,
 ) -> Response {
-    if reg.resolve_approval(&id, &request_id, body.approved) {
-        Json(json!({ "request_id": request_id, "approved": body.approved })).into_response()
+    let decision = body
+        .decision
+        .unwrap_or_else(|| ApprovalDecision::from_resolution(body.approved, None));
+    let (approved, _) = decision.resolution();
+    if reg.resolve_approval(&id, &request_id, decision) {
+        Json(json!({ "request_id": request_id, "approved": approved })).into_response()
     } else {
         (
             StatusCode::NOT_FOUND,

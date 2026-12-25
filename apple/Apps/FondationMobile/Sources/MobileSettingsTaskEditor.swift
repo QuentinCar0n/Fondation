@@ -80,7 +80,7 @@ extension MSTaskOptions.Filter {
 
 /// Libellés (THREAD_MODE_LABELS, WEBHOOK_FILTER_OPS, jours).
 enum MSTaskText {
-    static let threadModes: [(String, String)] = [("new_thread", "New thread each run"), ("continue", "One thread, same conversation"), ("fresh_session", "One thread, fresh session")]
+    static let threadModes: [(String, String)] = [("new_thread", "New chat each run"), ("continue", "One chat, same conversation"), ("fresh_session", "One chat, fresh session")]
     /// « Runs go to » : les modes de thread, plus la boîte de réception d'un bot.
     static let destinations: [(String, String)] = threadModes + [(ScheduleDestinationDTO.botKind, "A bot")]
     static let filterOps: [(String, String)] = [("equals", "equals"), ("notEquals", "does not equal"), ("in", "is one of"), ("startsWith", "starts with"), ("exists", "exists")]
@@ -153,7 +153,7 @@ struct MobileSettingsTaskEditor: View {
     private var threadLabel: String {
         guard let id = o.threadId else { return "First run starts it" }
         let t = store.shell?.activeThreads.first { $0.id == id }
-        return t.map { $0.title.isEmpty ? "Untitled thread" : $0.title } ?? "Untitled thread"
+        return t.map { $0.title.isEmpty ? "Untitled chat" : $0.title } ?? "Untitled chat"
     }
 
     /// L'environnement annonce `oneTimeSchedules`, ou la tâche est déjà ponctuelle.
@@ -189,18 +189,17 @@ struct MobileSettingsTaskEditor: View {
     private var page: some View {
         MSPage(spacing: 21) {
             if taskMissing {
-                Text("This task no longer exists.").font(MSType.body).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                Text("This task no longer exists.").textFont(MSType.body).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
             }
             if environmentUnavailable {
-                Text("This environment is disconnected. Reconnect before saving.").font(MSType.body).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                Text("This environment is disconnected. Reconnect before saving.").textFont(MSType.body).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
             }
             MSSection { MSRowLayout(icon: "laptopcomputer", label: "Runs on", detail: msHostLabel(store)) }
             taskSection
             contextSection
             destinationSection
             if !toBot { workspaceSection }
-            MSSection("Schedule", footer: o.mode == "fixed_time" ? "Uses the environment's time zone." : nil,
-                      info: o.mode == "webhook" ? Self.webhookInfo : Self.scheduleInfo) { scheduleRows }
+            MSSection("Schedule", info: o.mode == "webhook" ? Self.webhookInfo : Self.scheduleInfo) { scheduleRows }
             saveButton
         }
     }
@@ -210,7 +209,7 @@ struct MobileSettingsTaskEditor: View {
             msField("Name", text: $title, placeholder: "Check for issues")
             MSSeparator()
             VStack(alignment: .leading, spacing: 6) {
-                Text("Prompt").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
+                Text("Prompt").textFont(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                 TextField("What should the agent do each time?", text: $prompt, axis: .vertical)
                     .lineLimit(4...12).accessibilityLabel("Prompt")
             }
@@ -245,9 +244,9 @@ struct MobileSettingsTaskEditor: View {
         let botId: String = o.destination?.botId ?? ""
         let botValue: String = bots?.first { $0.0 == botId }?.1
             ?? (botsFailed ? "Could not load bots" : bots == nil ? "Loading bots…" : bots?.isEmpty == true ? "No bots yet" : "Choose bot")
-        let botFooter: String = "Each run goes to the bot's inbox. The bot works on it in its own thread."
+        let botInfo: String = "Each run goes to the bot's inbox. The bot works on it in its own chat."
             + (o.mode == "webhook" ? " Requests to this URL become tasks for the bot. Each action needs your approval." : "")
-        return MSSection("Destination", footer: toBot ? botFooter : destinationFooter) {
+        return MSSection("Destination", info: toBot ? botInfo : destinationInfo) {
             msSelect("Runs go to", value: modeValue, options: MSTaskText.destinations, selected: choice) { v in
                 if v == ScheduleDestinationDTO.botKind {
                     o.destination = .bot(o.destination?.botId ?? bots?.first?.0)
@@ -262,7 +261,7 @@ struct MobileSettingsTaskEditor: View {
                 msSelect("Bot", value: botValue, options: bots ?? [], selected: botId) { o.destination = .bot($0) }
             } else if o.threadMode != "new_thread" {
                 MSSeparator()
-                MSActionRow(label: "Thread", value: threadLabel, disabled: projectId.isEmpty || saving) { pickingThread = true }
+                MSActionRow(label: "Chat", value: threadLabel, disabled: projectId.isEmpty || saving) { pickingThread = true }
             }
         }
     }
@@ -296,7 +295,7 @@ struct MobileSettingsTaskEditor: View {
         let inactive: Bool = saving || !store.isConnected || taskMissing || (o.mode == "webhook" && enabled && webhookDenial != nil)
         return Button(action: save) {
             Text(label)
-                .font(.scaled(16, weight: .semibold)).foregroundStyle(.white)
+                .textFont(16, weight: .semibold).foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(MStyle.primary, in: Capsule())
         }
@@ -354,11 +353,12 @@ struct MobileSettingsTaskEditor: View {
             .task { await MSManagedPolicy.shared.load(store) }
     }
 
-    private var destinationFooter: String {
+    /// Nothing to add for a new thread each run: the choice says it.
+    private var destinationInfo: String? {
         switch o.threadMode {
-        case "new_thread": return "Each run starts a new thread."
-        case "continue": return o.threadId == nil ? "Runs continue one conversation. The first run starts the thread. Deleting it also deletes this task." : "Runs continue one conversation. Deleting it also deletes this task."
-        default: return o.threadId == nil ? "Runs share one thread, each in a fresh session without earlier runs' context. The first run starts the thread. Deleting it also deletes this task." : "Runs share one thread, each in a fresh session without earlier runs' context. Deleting it also deletes this task."
+        case "new_thread": return nil
+        case "continue": return o.threadId == nil ? "Runs continue one conversation. The first run starts the chat. Deleting it also deletes this task." : "Runs continue one conversation. Deleting it also deletes this task."
+        default: return o.threadId == nil ? "Runs share one chat, each in a fresh session without earlier runs' context. The first run starts the chat. Deleting it also deletes this task." : "Runs share one chat, each in a fresh session without earlier runs' context. Deleting it also deletes this task."
         }
     }
 
@@ -385,6 +385,7 @@ struct MobileSettingsTaskEditor: View {
         case "fixed_time":
             MSSeparator()
             timeRow(label: "Time", value: MSTaskText.time(o.timeOfDay), a11y: "Time, \(MSTaskText.time(o.timeOfDay)) \(TimeZone.current.abbreviation() ?? "")") { timeOpen.toggle() }
+                .pageInfoNote(PageInfoText.localized("Time"), PageInfoText.localized("Uses the environment's time zone."))
             if timeOpen {
                 DatePicker("Time", selection: Binding(get: { timeDate }, set: { d in
                     let c = Calendar.current.dateComponents([.hour, .minute], from: d)
@@ -421,7 +422,7 @@ struct MobileSettingsTaskEditor: View {
             if let denial = webhookDenial, enabled {
                 MSSeparator()
                 Text("\(denial) Switch the task to a timer, or turn it off, to save it.")
-                    .font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    .textFont(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
             } else {
                 webhookRows
             }
@@ -430,10 +431,10 @@ struct MobileSettingsTaskEditor: View {
             msField("Minutes between runs", text: $intervalMinutes, placeholder: "60", keyboard: .decimalPad)
             if !((Double(intervalMinutes) ?? 0) >= 1) {
                 Text("Intervals must be at least 1 minute. Update this interval before saving.")
-                    .font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, 16).padding(.bottom, 12)
+                    .textFont(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, 16).padding(.bottom, 12)
             } else if let t = task, t.cronExpr != "webhook", savedMode == nil || savedMode == "interval", (1..<60).contains(t.intervalSecs) {
                 Text("This task previously ran more than once per minute. Saving requires an interval of at least 1 minute.")
-                    .font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.bottom, 12)
+                    .textFont(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.bottom, 12)
             }
         }
         if o.mode != "webhook" {
@@ -442,7 +443,7 @@ struct MobileSettingsTaskEditor: View {
         }
         MSSeparator()
         HStack {
-            Text("Enabled").font(MSType.body)
+            Text("Enabled").textFont(MSType.body)
             Spacer()
             Toggle("Task enabled", isOn: $enabled).labelsHidden().tint(MStyle.primary).accessibilityLabel("Task enabled")
         }
@@ -474,8 +475,8 @@ struct MobileSettingsTaskEditor: View {
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(copied ? "Copied" : copyable ? "Webhook URL" : "Webhook path").font(MSType.body).foregroundStyle(MStyle.fg)
-                        Text(url).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(2).textSelection(.enabled)
+                        Text(copied ? "Copied" : copyable ? "Webhook URL" : "Webhook path").textFont(MSType.body).foregroundStyle(MStyle.fg)
+                        Text(url).textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(2).textSelection(.enabled)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -485,10 +486,10 @@ struct MobileSettingsTaskEditor: View {
                 .accessibilityHint("Copies the URL to the clipboard")
                 Button(rotating ? "Rotating…" : "Rotate URL", role: .destructive) { confirmRotate = true }
                     .disabled(rotating || saving)
-                    .font(.scaled(16, weight: .medium))
+                    .textFont(16, weight: .medium)
                     .frame(minHeight: 40)
             } else {
-                Text("Save the task to get its webhook URL.").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                Text("Save the task to get its webhook URL.").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -497,7 +498,7 @@ struct MobileSettingsTaskEditor: View {
         ForEach(Array(o.filters.enumerated()), id: \.element.id) { i, f in
             MSSeparator()
             HStack {
-                Text("Filter \(i + 1)").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                Text("Filter \(i + 1)").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                 Spacer()
                 Button { o.filters.removeAll { $0.id == f.id } } label: { Image(systemName: "trash").foregroundStyle(MStyle.danger) }
                     .buttonStyle(.plain).accessibilityLabel("Remove filter \(i + 1)")
@@ -514,7 +515,7 @@ struct MobileSettingsTaskEditor: View {
         if o.filters.count < 8 {
             MSSeparator()
             Button { o.filters.append(.init()) } label: {
-                HStack { Text("Add filter").font(MSType.body).foregroundStyle(MStyle.fg); Spacer(); Image(systemName: "plus").foregroundStyle(MStyle.fg) }
+                HStack { Text("Add filter").textFont(MSType.body).foregroundStyle(MStyle.fg); Spacer(); Image(systemName: "plus").foregroundStyle(MStyle.fg) }
                     .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow).contentShape(Rectangle())
             }
             .buttonStyle(MSPressStyle())
@@ -529,7 +530,7 @@ struct MobileSettingsTaskEditor: View {
         if o.signature != nil {
             MSSeparator()
             Text("Signature check configured on desktop/web.")
-                .font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                .textFont(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
         }
     }
 
@@ -545,9 +546,9 @@ struct MobileSettingsTaskEditor: View {
 
     private func msField(_ label: String, text: Binding<String>, placeholder: String, keyboard: UIKeyboardType = .default, mono: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
+            Text(label).textFont(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
             TextField(placeholder, text: text)
-                .font(mono ? .system(size: 15, design: .monospaced) : MSType.body)
+                .textFont(mono ? .scaled(15, design: .monospaced) : MSType.body)
                 .keyboardType(keyboard)
                 .textInputAutocapitalization(.never).autocorrectionDisabled(mono)
                 .disabled(saving)
@@ -568,10 +569,13 @@ struct MobileSettingsTaskEditor: View {
 
     private func selectLabel(_ label: String, _ value: String) -> some View {
         HStack(spacing: 12) {
-            Text(label).font(MSType.body).foregroundStyle(MStyle.fg)
-            Spacer(minLength: 8)
-            Text(value).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
-            Image(systemName: "chevron.down").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
+            TextStack(spacing: 4) {
+                Text(label).textFont(MSType.body).foregroundStyle(MStyle.fg)
+                Spacer(minLength: 0)
+                Text(value).textFont(MSType.footnote).foregroundStyle(MStyle.muted).textLines(1, large: 3)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.down").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.chevron)
         }
         .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow).contentShape(Rectangle())
     }
@@ -583,10 +587,10 @@ struct MobileSettingsTaskEditor: View {
     private func timeRow(label: String, value: String, a11y: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Text(label).font(MSType.body).foregroundStyle(MStyle.fg)
+                Text(label).textFont(MSType.body).foregroundStyle(MStyle.fg)
                 Spacer()
-                Text(value).font(MSType.footnote).foregroundStyle(MStyle.muted)
-                Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                Text(value).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                Image(systemName: "chevron.right").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.chevron)
             }
             .padding(.horizontal, MSMetrics.hig.hPad).frame(minHeight: MSMetrics.hig.minRow).contentShape(Rectangle())
         }
@@ -756,22 +760,22 @@ struct MobileSettingsTaskThreadPicker: View {
                 MSSection {
                     MSChoice(label: "First run starts it", selected: selected == nil) { onPick(nil); dismiss() }
                     ForEach(threads) { t in
-                        MSChoice(label: t.title.isEmpty ? "Untitled thread" : t.title, description: t.branch, selected: selected == t.id, separated: true) { onPick(t.id); dismiss() }
+                        MSChoice(label: t.title.isEmpty ? "Untitled chat" : t.title, description: t.branch, selected: selected == t.id, separated: true) { onPick(t.id); dismiss() }
                     }
                 }
-                if threads.isEmpty && !query.isEmpty { MSNote("No matching threads") }
+                if threads.isEmpty && !query.isEmpty { MSNote("No matching chats") }
             }
         }
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(MStyle.muted)
-                TextField("Search threads", text: $query).accessibilityLabel("Search threads")
+                TextField("Search chats", text: $query).accessibilityLabel("Search chats")
                 if !query.isEmpty {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(MStyle.muted) }
-                        .accessibilityLabel("Clear thread search")
+                        .accessibilityLabel("Clear chat search")
                 }
             }
-            .padding(.horizontal, 16).frame(height: 48)
+            .padding(.horizontal, 16).frame(minHeight: 48)
             .mobileGlassCapsule()
             .padding(.horizontal, 20).padding(.bottom, 8)
         }

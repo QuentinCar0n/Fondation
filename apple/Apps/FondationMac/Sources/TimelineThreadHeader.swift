@@ -56,7 +56,7 @@ struct TimelineGapRow: View {
     private var firstItem: TurnItem? {
         switch block {
         case .item(let i): i
-        case .work(_, let its, _, _): its.first
+        case .work(_, let its, _, _), .artifacts(let its): its.first
         }
     }
 
@@ -83,7 +83,8 @@ struct TimelineGapRow: View {
 /// sinon simple bouton "Attach files". Sélection multiple comme l'input.
 struct ComposerAttachMenu<Glyph: View>: View {
     let store: FondationStoreViewModel
-    let onAttached: ([AssetRef]) -> Void
+    /// Files uploaded, with the key of the draft they were picked for.
+    let onAttached: DraftUploadQueue.Join
     let onFolder: (String) -> Void
     /// Section basse du menu + (style Claude) : Connectors, Skills.
     var onConnectors: (() -> Void)? = nil
@@ -120,8 +121,8 @@ struct ComposerAttachMenu<Glyph: View>: View {
                 let d = PermissionModeDisplay(permission.wrappedValue.rawValue)
                 Button { showsPermissions = true; open = true } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: d.systemImage).font(.system(size: 12, weight: .medium))
-                        Text(d.chipTitle).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                        Image(systemName: d.systemImage).glyphFont(12, weight: .medium)
+                        Text(d.chipTitle).textFont(12, weight: .medium).lineLimit(1)
                     }
                     .foregroundStyle(FTone.warning.color)
                     .padding(.horizontal, 8)
@@ -135,7 +136,6 @@ struct ComposerAttachMenu<Glyph: View>: View {
                 .e2eMarker("fd.composer.risk", value: d.mode)
             }
         }
-        .onAppear { AttachmentUploads.shared.onAttached = onAttached }
         .fPopover(isPresented: $open, id: "attach", placement: .aboveLeading, gap: 6) {
             if showsPermissions, let permission { permissionsPage(permission) } else { panel }
         }
@@ -154,7 +154,7 @@ struct ComposerAttachMenu<Glyph: View>: View {
         // Symbols match the rest of the app: Connectors "link" and Skills "wand.and.stars" as in Settings.
         VStack(alignment: .leading, spacing: 1) {
             Text("Add to message")
-                .font(.system(size: 11, weight: .semibold))
+                .textFont(11, weight: .semibold)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .padding(.horizontal, 9).padding(.top, 5).padding(.bottom, 3)
             AttachPanelRow(icon: "doc.text", title: "Files…", detail: "Documents, code, PDFs") { run(pickFiles) }
@@ -203,23 +203,21 @@ struct ComposerAttachMenu<Glyph: View>: View {
 
     /// "Photos…" : images et vidéos (dossier Images par défaut).
     private func pickPhotos() {
+        let draft = store.composerDraftKey // read first: the chat can change behind the panel
         let urls = MacAttachmentIntake.pickPhotos()
         guard !urls.isEmpty else { return }
-        let uploads = AttachmentUploads.shared
-        uploads.onAttached = onAttached
-        Task { onAttached(await uploads.upload(urls, store: store)) }
+        Task { await AttachmentUploads.shared.upload(urls, to: draft, store: store, join: onAttached) }
     }
 
     private func pickFiles() {
+        let draft = store.composerDraftKey
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
         guard panel.runModal() == .OK else { return }
         let urls = panel.urls
-        let uploads = AttachmentUploads.shared
-        uploads.onAttached = onAttached
-        Task { onAttached(await uploads.upload(urls, store: store)) }
+        Task { await AttachmentUploads.shared.upload(urls, to: draft, store: store, join: onAttached) }
     }
 
     private func pickFolder() {
@@ -238,108 +236,84 @@ struct ComposerAttachMenu<Glyph: View>: View {
 @Observable
 final class AttachmentUploads {
     static let shared = AttachmentUploads()
-    struct Entry: Identifiable, Equatable {
-        let id = UUID()
-        let url: URL
-        var name: String { url.lastPathComponent }
-        var mime: String { UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream" }
-        var failed: Bool
-        /// Part envoyée (0...1), anneau de progression de MacAttachmentChipRow.
-        var progress: Double = 0
-        var sizeBytes: UInt64 { UInt64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
-    }
-    var entries: [Entry] = []
-    var onAttached: (([AssetRef]) -> Void)?
+    /// The files, each with the draft it was added to (FondationKit, tested).
+    let queue: DraftUploadQueue
     /// Pièces déjà dans le brouillon (limite de 100), tenu à jour par MacAttachmentChipRow.
     var draftCount = 0
-    /// Avis de limite affiché en ligne sous la rangée de puces.
-    var notice: String?
+    /// Avis de limite affiché en ligne sous la rangée de puces, dans le composer de son brouillon.
+    struct Notice: Equatable { let text: String, draft: String }
+    var notice: Notice?
     private var noticeToken = 0
 
     init() {
         // FONDATION_COMPOSER_ATTACH_FAILED="/p/a.png|/p/b.pdf" : envois en échec de démonstration.
-        let raw = ProcessInfo.processInfo.environment["FONDATION_COMPOSER_ATTACH_FAILED"] ?? ""
-        entries = raw.split(separator: "|").map { Entry(url: URL(fileURLWithPath: String($0)), failed: true) }
+        let env = ProcessInfo.processInfo.environment
+        let raw = env["FONDATION_COMPOSER_ATTACH_FAILED"] ?? ""
+        let draft = env["FONDATION_THREAD"] ?? ComposerDraftStore.newThreadKey
+        queue = DraftUploadQueue(entries: raw.split(separator: "|").map {
+            DraftUploadQueue.Entry(url: URL(fileURLWithPath: String($0)), draft: draft, failed: true)
+        })
     }
 
-    /// Envoie chaque fichier ; ceux qui échouent restent en entrée `failed` avec Retry upload.
-    func upload(_ urls: [URL], store: FondationStoreViewModel) async -> [AssetRef] {
-        var refs: [AssetRef] = []
-        for url in admit(urls) {
-            let entry = Entry(url: url, failed: false)
-            entries.append(entry)
-            if let ref = await send(entry, store: store) {
-                refs.append(ref)
-                entries.removeAll { $0.id == entry.id }
-            } else if let i = entries.firstIndex(where: { $0.id == entry.id }) {
-                entries[i].failed = true
-                show("Attachment '\(entry.name)' failed to upload.")
+    /// Envoie chaque fichier, qui rejoint `draft` ; ceux qui échouent restent en entrée `failed` avec Retry upload.
+    func upload(_ urls: [URL], to draft: String, store: FondationStoreViewModel, join: DraftUploadQueue.Join) async {
+        await queue.add(admit(urls, to: draft), to: draft, send: { entry in
+            let ref = await self.send(entry, store: store)
+            if ref == nil, let left = self.queue.entries.first(where: { $0.id == entry.id }) {
+                self.show("Attachment '\(entry.name)' failed to upload.", in: left.draft)
             }
-        }
-        return refs
+            return ref
+        }, join: join)
     }
 
     /// Avis en ligne sous les puces, effacé après 6 s.
-    private func show(_ m: String) {
+    private func show(_ m: String, in draft: String) {
         noticeToken += 1
         let token = noticeToken
-        notice = m
+        notice = Notice(text: m, draft: draft)
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(6))
             if noticeToken == token { withAnimation { notice = nil } }
         }
     }
 
-    func retry(_ entry: Entry, store: FondationStoreViewModel) {
-        guard let i = entries.firstIndex(where: { $0.id == entry.id }) else { return }
-        entries[i].failed = false
-        Task {
-            if let ref = await send(entry, store: store) {
-                entries.removeAll { $0.id == entry.id }
-                onAttached?([ref])
-            } else if let j = entries.firstIndex(where: { $0.id == entry.id }) {
-                entries[j].failed = true
-            }
-        }
+    func retry(_ entry: DraftUploadQueue.Entry, store: FondationStoreViewModel, join: @escaping DraftUploadQueue.Join) {
+        Task { await queue.retry(entry.id, send: { await self.send($0, store: store) }, join: join) }
     }
 
-    func remove(_ entry: Entry) { entries.removeAll { $0.id == entry.id } }
-
-    private func send(_ entry: Entry, store: FondationStoreViewModel) async -> AssetRef? {
+    private func send(_ entry: DraftUploadQueue.Entry, store: FondationStoreViewModel) async -> AssetRef? {
         guard let data = try? Data(contentsOf: entry.url) else { return nil }
         let id = entry.id
         let ref = await store.uploadAttachment(filename: entry.name, mime: entry.mime, data: data) { p in
-            Task { @MainActor in AttachmentUploads.shared.setProgress(id, p) }
+            Task { @MainActor in AttachmentUploads.shared.queue.setProgress(id, p) }
         }
         // Retirée pendant l'envoi : la pièce n'entre pas dans le brouillon.
-        guard let ref, entries.contains(where: { $0.id == id }) else { return nil }
-        MacAttachmentMedia.shared.promote(entryKey: "upload:\(id.uuidString)", ref: ref, url: entry.url)
+        guard let ref, queue.entries.contains(where: { $0.id == id }) else { return nil }
+        MacAttachmentMedia.shared.promote(entryKey: MacAttachmentMedia.uploadKey(id), ref: ref, url: entry.url)
         return ref
     }
 
-    private func setProgress(_ id: UUID, _ p: Double) {
-        guard let i = entries.firstIndex(where: { $0.id == id }), !entries[i].failed else { return }
-        entries[i].progress = min(max(p, entries[i].progress), 1)
-    }
-
     /// Limites (FondationKit AttachmentLimits) : garde ce qui tient, avis doux pour le reste.
-    private func admit(_ urls: [URL]) -> [URL] {
+    private func admit(_ urls: [URL], to draft: String) -> [URL] {
         let candidates = urls.map { u in
             AttachmentLimits.Candidate(filename: u.lastPathComponent, mime: AttachmentLimits.mime(for: u.lastPathComponent),
                                        bytes: (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
-        let v = AttachmentLimits.check(candidates, existingCount: draftCount + entries.count)
-        if let m = AttachmentLimits.message(v.rejections) {
-            noticeToken += 1
-            let token = noticeToken
-            notice = m
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(6))
-                if noticeToken == token { withAnimation { notice = nil } }
-            }
-        }
+        let v = AttachmentLimits.check(candidates, existingCount: draftCount + queue.files(of: draft).count)
+        if let m = AttachmentLimits.message(v.rejections) { show(m, in: draft) }
         return v.accepted.map { urls[$0] }
     }
+}
+
+extension DraftUploadQueue.Entry {
+    var name: String { url.lastPathComponent }
+    var mime: String { UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream" }
+    var sizeBytes: UInt64 { UInt64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+}
+
+extension FondationStoreViewModel {
+    /// The draft of the chat on screen, or of the new chat.
+    var composerDraftKey: String { selectedThreadId ?? ComposerDraftStore.newThreadKey }
 }
 
 /// One row of the composer attach panel: neutral icon tile and a single-line title, like a native menu.
@@ -365,33 +339,33 @@ private struct AttachPanelRow: View {
             HStack(spacing: 9) {
                 Image(systemName: icon)
                     .symbolRenderingMode(.hierarchical)
-                    .font(.system(size: 12, weight: .medium))
+                    .glyphFont(12, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme).opacity(dark ? 0.92 : 0.78))
                     .frame(width: 22, height: 22)
                     .background(FStyle.fg(scheme).opacity(hover ? (dark ? 0.10 : 0.07) : (dark ? 0.07 : 0.045)), in: tile)
                     .overlay(tile.strokeBorder(dark ? Color.white.opacity(0.08) : Color.black.opacity(0.04), lineWidth: 1))
                 Text(title)
-                    .font(.system(size: 13))
+                    .textFont(13)
                     .foregroundStyle(FStyle.fg(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let trailing {
                     Text(trailing)
-                        .font(.system(size: 12))
+                        .textFont(12)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .lineLimit(1)
                         .monospacedDigit()
                 }
                 if let checked {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .glyphFont(11, weight: .semibold)
                         .foregroundStyle(FStyle.fg(scheme))
                         .opacity(checked ? 1 : 0)
                         .frame(width: 14)
                 }
                 if chevron {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
+                        .glyphFont(10, weight: .semibold)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }

@@ -24,7 +24,7 @@ struct JumpspaceSettingsPage: View {
         if Jumpspace.isEnabled(catalog) {
             RemoteDesktopSettingsSection(store: store)
         } else {
-            SSection("Jumpspace", subtitle: "Control this Mac from Fondation on your iPhone and iPad.") {
+            SSection("Jumpspace", info: "Control this Mac from Fondation on your iPhone and iPad.") {
                 SRow("Jumpspace is off", "Turn it on in Extensions above.")
             }
         }
@@ -44,7 +44,7 @@ struct RemoteDesktopSettingsSection: View {
 
     var body: some View {
         SSection("Remote desktop",
-                 subtitle: "Control this Mac from Fondation on your iPhone and iPad. Paired devices connect after Face ID or Touch ID on the device.",
+                 info: "Control this Mac from Fondation on your iPhone and iPad. Paired devices connect after Face ID or Touch ID on the device.",
                  accessory: {
                      if let s = status, !s.sessions.isEmpty {
                          SSmallButton(stopping ? "Stopping…" : "Stop all", destructive: true) { Task { await stopAll() } }
@@ -55,7 +55,7 @@ struct RemoteDesktopSettingsSection: View {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); SMuted("Loading remote desktop…") }
                     .padding(.vertical, 12)
             } else if let s = status {
-                SRow("Allow remote control", "Fondation on your other devices can show this Mac's screen and drive the pointer and keyboard.") {
+                SRow("Allow remote control", "Your other devices can see and control this Mac.") {
                     SSwitch(isOn: Binding(get: { enabled }, set: { v in
                         enabled = v
                         Task { await apply(enabled: v) }
@@ -107,8 +107,9 @@ struct RemoteDesktopSettingsSection: View {
                     }
                 }
                 SRow("Ask for local network connections", askEachTime
-                     ? "Viewers on this Mac or the local network wait for an answer here, like a new device."
-                     : "Viewers on this Mac or the local network with Fondation's API token connect without asking.") {
+                     ? ""
+                     : "Viewers on this Mac or the local network with Fondation's API token connect without asking.",
+                     info: "Viewers on this Mac or the local network wait for an answer here, like a new device.") {
                     SSwitch(isOn: Binding(get: { askEachTime }, set: { v in
                         askEachTime = v
                         Task { await apply(askEachTime: v) }
@@ -240,8 +241,8 @@ private struct RemoteDesktopDeviceRow<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: symbol)
-                .font(.system(size: 17, weight: .regular))
-                .foregroundStyle(highlight ? Color.accentColor : SettingsColors.muted(scheme))
+                .glyphFont(17, weight: .regular)
+                .foregroundStyle(highlight ? FStyle.accentAuto : SettingsColors.muted(scheme))
                 .frame(width: 26)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
@@ -257,7 +258,7 @@ private struct RemoteDesktopDeviceRow<Trailing: View>: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
-        .background(highlight ? Color.accentColor.opacity(0.08) : Color.clear)
+        .background(highlight ? FStyle.accentAuto.opacity(0.08) : Color.clear)
         .accessibilityElement(children: .contain)
     }
 }

@@ -12,7 +12,10 @@ import SwiftUI
 /// Dismiss, libellé court, puis "Record again" / "Retry" (Retry transcription) / "Settings" (Open voice settings).
 struct DictationMicButton: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let controller: DictationController
+    /// Its last take is of the chat on screen: an error shows there only (#18).
+    var isHere = true
     /// Appelé juste avant le début d'une dictée (clic ou ⌘⇧D) : mémorise le texte déjà tapé.
     var onWillStart: (() -> Void)? = nil
     let onText: (String) -> Void
@@ -25,56 +28,60 @@ struct DictationMicButton: View {
     @State private var lastPressEnd = Date.distantPast
 
     var body: some View {
-        if controller.errorCode != nil {
+        if isHere, controller.errorCode != nil, !controller.takeIsSaved {
             errorPill
         } else {
             let state = controller.voiceState
             let active = state != .idle
+            // A saved take transcribed again has no cross: there is no take in progress to throw away.
+            let live = controller.isRecording || controller.isBusy
             // Repos : micro sobre. Dictée : pastille en verre, ✕ à gauche, onde au vrai niveau du micro.
-            HStack(spacing: 0) {
-                if active {
-                    Button { controller.discard() } label: {
-                        FIcon(name: .x, size: 11, color: FStyle.fgMuted(scheme))
-                            .frame(width: 22, height: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Cancel dictation (Esc)")
-                    .accessibilityLabel("Cancel dictation")
-                    .transition(.scale(scale: 0.5, anchor: .trailing).combined(with: .opacity))
+            DictationPillRow(live: live, crossTransition: grow(0.5, .trailing)) {
+                Button { controller.cancel() } label: {
+                    FIcon(name: .x, size: 11, color: FStyle.fgMuted(scheme))
+                        .frame(width: 22, height: 28).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help("Cancel dictation (Esc)")
+                .accessibilityLabel("Cancel dictation")
+            } microphone: {
                 micButton
             }
-            .padding(.leading, active ? 3 : 0)
+            .padding(.leading, live ? 3 : 0)
             .background {
                 if active {
                     DictationPillBackground(state: state, levels: { controller.levels }, tint: FStyle.accent(scheme))
-                        .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .trailing)))
+                        .transition(grow(0.85, .trailing))
                 }
             }
-            .animation(.dictationMorph, value: state)
+            .animation(.dictationMorph(reduceMotion: reduceMotion), value: state)
+            .modifier(DiscardDictationQuestion(asks: Bindable(controller).asksDiscard,
+                                               keep: controller.isRecording ? "Keep recording" : "Keep dictation") { controller.discard() })
         }
+    }
+
+    /// Reduce Motion: a part of the pill fades in, nothing grows (#10).
+    private func grow(_ scale: CGFloat, _ anchor: UnitPoint = .center) -> AnyTransition {
+        reduceMotion ? .opacity : .scale(scale: scale, anchor: anchor).combined(with: .opacity)
     }
 
     /// Glyphe du bouton : `mic` au repos, onde, respiration ou points pendant la dictée.
     @ViewBuilder private var micFace: some View {
         let state = controller.voiceState
         if state == .idle {
-            Image(systemName: "mic")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(hover ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
+            DictationMicFace(hover: hover).transition(grow(0.6))
         } else {
             // Isolé : seule cette vue suit les niveaux, à la cadence de l'écran.
             DictationVoiceGlyph(state: state, levels: { controller.levels }, tint: FStyle.accent(scheme),
                                 bars: 7, barWidth: 2.5, spacing: 2.5, maxHeight: 16)
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                .transition(grow(0.6))
         }
     }
 
     private var micButton: some View {
         Button {
             // Clic souris : déjà traité à l'appui. Raccourci ⌘⇧D ou accessibilité : bascule.
-            if Date().timeIntervalSince(lastPressEnd) < 0.35 { return }
+            if Date().timeIntervalSince(lastPressEnd) < 0.35 || DictationHeldKey.repeats(NSApp.currentEvent) { return }
             if !controller.isRecording && !controller.isBusy { onWillStart?() }
             controller.toggle(onText: onText)
         } label: {
@@ -95,7 +102,7 @@ struct DictationMicButton: View {
             .pickerStyle(.inline)
         }
         .onChange(of: language) { _, v in controller.setLanguage(MacDictation.language(v)) }
-        .modifier(MicButtonAccessibility(recording: controller.isRecording, value: controller.voiceState.accessibilityValue))
+        .modifier(MicButtonAccessibility(recording: controller.canStop, value: controller.voiceState.accessibilityValue))
     }
 
     /// Appui souris sur le micro : démarre à l'appui, s'arrête au relâchement selon le mode.
@@ -118,7 +125,7 @@ struct DictationMicButton: View {
                     startedByPress = false
                     // Auto : maintenu = parler puis valider au relâchement ; clic court = bascule.
                     if mode == "hold" || (mode == "auto" && held >= 0.4) { controller.stop() }
-                } else if controller.isRecording {
+                } else if controller.canStop {
                     controller.stop()
                 }
             }
@@ -139,26 +146,27 @@ struct DictationMicButton: View {
             .accessibilityLabel("Dismiss voice input error")
             .help("Dismiss (Esc)")
             HStack(spacing: 6) {
-                Image(systemName: "mic.slash").font(.system(size: 11))
+                Image(systemName: "mic.slash").glyphFont(11)
                 Text(DictationController.shortLabel(code)).lineLimit(1)
             }
-            .font(.system(size: 13, weight: .medium))
+            .textFont(13, weight: .medium)
             .foregroundStyle(FStyle.removed)
             .help(controller.errorMessage ?? "Voice input failed")
             .accessibilityElement(children: .combine)
             .accessibilityLabel(controller.errorMessage ?? "Voice input failed")
             Button {
+                if DictationHeldKey.repeats(NSApp.currentEvent) { return }
                 if settings {
                     controller.dismissError()
                     NotificationCenter.default.post(name: .fondationCommand, object: "settings")
                 } else {
                     // "Record again" : nouvelle prise, le texte déjà tapé est repris comme au clic sur le micro.
-                    onWillStart?()
+                    if !controller.canRetryTranscription { onWillStart?() }
                     controller.retry()
                 }
             } label: {
                 Text(action.text)
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme))
                     .padding(.horizontal, 8)
                     .frame(height: 22)
@@ -166,6 +174,7 @@ struct DictationMicButton: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .dictationShortcut()
             .accessibilityLabel(action.label)
         }
         .padding(2)
@@ -173,6 +182,57 @@ struct DictationMicButton: View {
         .background(Capsule().fill(FStyle.removed.opacity(0.06)))
         .overlay(Capsule().strokeBorder(FStyle.removed.opacity(0.24), lineWidth: 1))
         .onExitCommand { controller.dismissError() }
+    }
+}
+
+/// The microphone at rest.
+private struct DictationMicFace: View {
+    @Environment(\.colorScheme) private var scheme
+    let hover: Bool
+
+    var body: some View {
+        Image(systemName: "mic")
+            .glyphFont(14, weight: .medium)
+            .foregroundStyle(hover ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
+    }
+}
+
+/// The microphone of the short bar (`CollapsedComposerBar`): it opens the full composer, where the take starts. On a click
+/// and not on the press: the bar is gone when the mouse goes up.
+struct ShortBarMicButton: View {
+    @Environment(\.colorScheme) private var scheme
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            DictationMicFace(hover: hover)
+                .frame(width: 28, height: 28)
+                .background(hover ? FStyle.fg(scheme).opacity(0.06) : .clear)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .dictationShortcut()
+        .help("Dictate (\u{2318}\u{21E7}D)")
+        .accessibilityLabel("Start voice input")
+    }
+}
+
+/// The question before a dictation is thrown away (#18): the one in progress when it is long, and every saved one.
+struct DiscardDictationQuestion: ViewModifier {
+    @Binding var asks: Bool
+    let keep: String
+    let discard: () -> Void
+
+    func body(content: Content) -> some View {
+        content.alert("Discard this dictation?", isPresented: $asks) {
+            Button(keep, role: .cancel) {}
+            Button("Discard", role: .destructive, action: discard)
+        } message: {
+            Text("The recording can\u{2019}t be recovered.")
+        }
     }
 }
 

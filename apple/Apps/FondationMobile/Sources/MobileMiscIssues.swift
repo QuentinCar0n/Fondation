@@ -82,7 +82,7 @@ struct MobileIssueAvatar: View {
     var body: some View {
         let l = login ?? "?"
         Text(String(l.prefix(1)).uppercased())
-            .font(.scaled(size * 0.55, weight: .bold)).foregroundStyle(.white)
+            .glyphFont(size * 0.55, weight: .bold).foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(Circle().fill(FStyle.hex(0x3B3B3B)))
             .accessibilityHidden(true)
@@ -97,7 +97,7 @@ struct MobileIssueLabelPill: View {
         // [ui-mode] FPill chrome (FondationUI), the label color stays as a dot.
         HStack(spacing: 6) {
             if let c { Circle().fill(c).frame(width: 6, height: 6) }
-            Text(name).font(.scaled(12)).lineLimit(1)
+            Text(name).textFont(12).lineLimit(1)
         }
         .fPillChrome(tone: .neutral)
     }
@@ -122,6 +122,7 @@ struct MobileIssuesListContent: View {
     @State private var limit = 50
     @State private var hasMore = false
     @State private var filterSearch: String?   // "labels" | "assignee"
+    @State private var addingComputer = false
     @State private var trackerReadable = true
     @State private var loadingMore = false
     @State private var moreFailure: String?
@@ -214,7 +215,7 @@ struct MobileIssuesListContent: View {
                 LazyVStack(spacing: 0) {
                     chips
                     ForEach(notices, id: \.self) { n in
-                        Text(n).font(.scaled(14)).foregroundStyle(MStyle.muted).textSelection(.enabled)
+                        Text(n).textFont(14).foregroundStyle(MStyle.muted).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 6)
                     }
                     // [perf] Erreurs par projet repliées en une ligne ; projets sans remote ignorés.
@@ -227,7 +228,7 @@ struct MobileIssuesListContent: View {
                         let prefetchIds = Set(rows.suffix(8).map(\.id))
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, i in
                             MobileScreensDetailLink(value: MobileIssueRoute.issue(i)) { MobileIssueRow(item: i).mobileZoomSource(.issue(i.id), background: MStyle.screen) } // [ios-screens] iPad : détail ; [motion] zoom
-                                .mobileSkeletonReveal(index: index, gate: reveal) { MobileListSkeletonRow(index: index).padding(.horizontal, 16) }
+                                .mobileSkeletonReveal(index: index, gate: reveal) { MobileForgeSkeletonRow(index: index).padding(.horizontal, 16) }
                                 .buttonStyle(.plain)
                                 .onAppear { if prefetchIds.contains(i.id) { loadMore() } }
                         }
@@ -248,7 +249,12 @@ struct MobileIssuesListContent: View {
         .sheet(item: Binding(get: { filterSearch.map { MobileIssueFilterKind(id: $0) } }, set: { filterSearch = $0?.id })) { kind in
             MobileIssueFilterSearchScreen(kind: kind.id, items: items, selectedLabels: $filters.labels, selectedAssignee: $filters.assignee)
         }
-        .task(id: filters.state) { await load() }
+        .sheet(isPresented: $addingComputer) { MobileAddEnvironmentSheet(store: store) }
+        // Again when the Mac is back (#8), as the pull requests do; a cut leaves the list as it is.
+        .task(id: "\(filters.state)|\(store.baseURL.absoluteString)|\(store.isConnected)") {
+            guard store.isConnected || items.isEmpty || loadedState != filters.state else { return }
+            await load()
+        }
         .onChange(of: filters.state) {
             moreTask?.cancel(); moreTask = nil
             limit = 50; loadingMore = false; moreFailure = nil
@@ -257,37 +263,42 @@ struct MobileIssuesListContent: View {
 
     private var notices: [String] {
         (loadError != nil && !items.isEmpty ? [loadError!] : [])
-            + (trackerReadable ? [] : ["github.com: This tracker cannot be read."])
+            + (trackerReadable || items.isEmpty ? [] : ["github.com: This tracker cannot be read."]) // empty list: the empty state says it
     }
 
     @ViewBuilder
     private var emptyState: some View {
-        let (title, detail): (String, String) = {
-            if loading && items.isEmpty { return ("", "") }
-            // Ne lit pas un environnement hors ligne : l'état de connexion passe avant l'erreur de lecture.
-            if !store.isConnected && MobileEnvironmentStore.shared.saved.isEmpty { return ("Connect an environment", "Add an environment in Settings to browse its issues.") }
-            if !store.isConnected { return ("Environment offline", "Reconnect to load issues.") }
-            if let e = loadError { return ("Couldn't load issues", e) }
-            if !trackerReadable { return ("Issues unavailable", "Sign in to the tracker on the environment's machine to browse issues.") }
-            if !query.isEmpty { return ("Nothing matches \u{201C}\(query)\u{201D}", "Try another word.") }
-            return ("You're all caught up", "No open issues in these projects right now. New ones show up here.")
-        }()
-        if title.isEmpty {
-            MobileListSkeletonRows(a11y: "Loading issues", gate: reveal).padding(.horizontal, 16) // [perf] pas de spinner plein écran
+        if loading && items.isEmpty {
+            MobileForgeSkeletonRows(a11y: "Loading issues", gate: reveal).padding(.horizontal, 16) // [perf] pas de spinner plein écran
         } else {
-            // [ui-mode] Shared empty state (FondationUI).
-            FEmptyState(title, systemImage: loadError != nil ? "exclamationmark.triangle" : "smallcircle.filled.circle", message: detail,
-                        action: retryAction)
-                .padding(.vertical, 24)
-                .accessibilityElement(children: .contain)
+            emptyContent.padding(.vertical, 24).accessibilityElement(children: .contain)
         }
     }
 
-    /// Try again, only after a failed load.
-    private var retryAction: (String, () -> Void)? {
-        guard loadError != nil else { return nil }
-        let reload: () -> Void = { Task { await load(fresh: true) } }
-        return ("Try again", reload)
+    // [ui-mode] Shared empty state (FondationUI).
+    @ViewBuilder
+    private var emptyContent: some View {
+        // Ne lit pas un environnement hors ligne : l'état de connexion passe avant l'erreur de lecture.
+        if !store.isConnected && MobileEnvironmentStore.shared.saved.isEmpty {
+            FEmptyState(String(localized: "No computer connected"), systemImage: "desktopcomputer", prominent: true,
+                        action: ("Add computer", { addingComputer = true }))
+        } else if !store.isConnected {
+            FEmptyState("Computer offline", systemImage: "desktopcomputer",
+                        message: "Issues load once \(store.presenceMachineName) is back.",
+                        action: ("Reconnect", { store.retryConnectionNow() }))
+        } else if let loadError {
+            FEmptyState("Couldn't load issues", systemImage: "exclamationmark.triangle", message: loadError,
+                        action: ("Try again", { Task { await load(fresh: true) } }))
+        } else if !trackerReadable {
+            FEmptyState("Issues unavailable", systemImage: "lock", message: "Sign in to the tracker on your computer.")
+        } else if !query.isEmpty {
+            FEmptyState("Nothing matches \u{201C}\(query)\u{201D}", systemImage: "magnifyingglass")
+        } else if filters.customized {
+            FEmptyState("No matching issues", systemImage: "line.3.horizontal.decrease",
+                        action: ("Reset filters", { filters = MobileIssueFilters(); selectedViewId = nil }))
+        } else {
+            FEmptyState("You're all caught up", systemImage: "checkmark.circle", message: "No open issues.")
+        }
     }
 
     private var chips: some View {
@@ -328,10 +339,14 @@ struct MobileIssuesListContent: View {
                 menuChip(MobileIssueFilters.title(MobileIssueFilters.sorts, filters.sort), active: filters.sort != "updated",
                          ax: "Sort issues", options: MobileIssueFilters.sorts, selected: filters.sort) { filters.sort = $0 }
             }
-            .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, 10)
+            // Same height on screen as the bar of the Pull requests list: the toggle does not move it.
+            .padding(.horizontal, 16).padding(.top, 11).padding(.bottom, 7)
         }
         .scrollIndicators(.never)
         .fixedSize(horizontal: false, vertical: true)
+        // A scroll view draws into the side safe area. A List row cuts it at the content's edge (Pull
+        // requests); in a stack the chips ran under the clock strip of the iPhone Duo.
+        .clipped()
     }
 
     private func menuChip(_ label: String, active: Bool, ax: String, options: [(String, String)], selected: String, onPick: @escaping (String) -> Void) -> some View {
@@ -344,12 +359,16 @@ struct MobileIssuesListContent: View {
 
     private func chipLabel(_ title: String, active: Bool) -> some View {
         HStack(spacing: 5) {
-            Text(title).font(.scaled(14))
-            Image(systemName: "chevron.down").font(.scaled(10, weight: .semibold))
+            Text(title).textFont(14)
+            Image(systemName: "chevron.down").glyphFont(10, weight: .semibold)
         }
         .foregroundStyle(active ? MStyle.fg : MStyle.muted)
-        .padding(.horizontal, 12).frame(height: 32)
-        .background(active ? MStyle.primary.opacity(0.25) : MStyle.groupedCard, in: Capsule())
+        .padding(.horizontal, 11).frame(minHeight: 30)
+        .background(active ? MStyle.primary.opacity(0.22) : MStyle.groupedCard, in: Capsule())
+        // A 44 pt touch target around the 30 pt capsule, laid out at 30 pt (MobilePRListContent.chip).
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .padding(.vertical, -7)
     }
 
     /// [perf] Même chemin que la liste PR : disque, cache du daemon, deuxième passe `fresh` si
@@ -428,6 +447,7 @@ enum MobileIssueRoute: Hashable {
 
 private struct MobileIssueFilterKind: Identifiable { let id: String }
 
+/// Same pattern as MobilePRListRow: the title, one quiet meta line, then the labels when there are some.
 struct MobileIssueRow: View, Equatable {
     let item: AggregatedIssue
     nonisolated static func == (a: Self, b: Self) -> Bool { a.item == b.item }
@@ -435,23 +455,19 @@ struct MobileIssueRow: View, Equatable {
     var body: some View {
         let s = MobileIssueStatus.icon(item.issue.state)
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: s.0).font(.scaled(18)).foregroundStyle(s.1).padding(.top, 10)
+            Image(systemName: s.0).glyphFont(16).foregroundStyle(s.1).frame(width: 20, height: 20).modifier(MobileForgeRowGlyphTop())
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    MobileIssueAvatar(login: item.issue.author)
-                    Text("\(item.projectName) #\(item.issue.number)").font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(MobileIssueTime.relative(item.issue.updatedAt)).font(.scaled(11)).monospacedDigit().foregroundStyle(MStyle.muted)
-                }
-                Text(item.issue.title).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                let age = MobileIssueTime.relative(item.issue.updatedAt)
+                MobileForgeRowTitle(title: item.issue.title, age: age)
+                MobileForgeRowMeta(author: item.issue.author, source: item.projectName, number: "#\(item.issue.number)",
+                                   age: age) { EmptyView() }
                 if !item.issue.labels.isEmpty {
                     HStack(spacing: 4) {
                         ForEach(item.issue.labels.prefix(2), id: \.self) { l in
-                            Text(l).font(.scaled(11)).foregroundStyle(MStyle.muted)
+                            Text(l).textFont(11).foregroundStyle(MStyle.muted)
                                 .padding(.horizontal, 7).padding(.vertical, 2).background(MStyle.groupedCard, in: Capsule())
                         }
-                        if item.issue.labels.count > 2 { Text("+\(item.issue.labels.count - 2)").font(.scaled(11)).foregroundStyle(MStyle.muted) }
+                        if item.issue.labels.count > 2 { Text("+\(item.issue.labels.count - 2)").textFont(11).foregroundStyle(MStyle.muted) }
                     }
                 }
             }
@@ -463,7 +479,7 @@ struct MobileIssueRow: View, Equatable {
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel([
-            "Issue #\(item.issue.number)", item.issue.title, s.2,
+            "Issue #\(item.issue.number)", item.issue.title, s.2, item.projectName,
             "by \(item.issue.author.isEmpty || item.issue.author == "unknown" ? "Unknown author" : item.issue.author)",
             item.issue.labels.isEmpty ? nil : item.issue.labels.joined(separator: ", "),
         ].compactMap { $0 }.joined(separator: ", "))
@@ -523,8 +539,8 @@ struct MobileIssueCandidatesSheet: View {
                     if let note { MSNote(note).padding(.horizontal, 16).padding(.bottom, 10) }
                     if let e = loadError {
                         VStack(spacing: 8) {
-                            Text(people ? "Couldn't load people" : "Couldn't load labels").font(.scaled(17, weight: .semibold))
-                            Text(e).font(.scaled(14)).foregroundStyle(MStyle.muted)
+                            Text(people ? "Couldn't load people" : "Couldn't load labels").textFont(17, weight: .semibold)
+                            Text(e).textFont(14).foregroundStyle(MStyle.muted)
                             if let onRetry { Button("Retry", action: onRetry).buttonStyle(.bordered) }
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 40)
@@ -540,7 +556,7 @@ struct MobileIssueCandidatesSheet: View {
                                     HStack(spacing: 10) {
                                         if people { MobileIssueAvatar(login: c.0, size: 22) }
                                         else if let col = UInt32(c.1, radix: 16) { Circle().fill(FStyle.hex(col)).frame(width: 10, height: 10) }
-                                        Text(c.0).font(.scaled(16)).foregroundStyle(MStyle.fg).frame(maxWidth: .infinity, alignment: .leading)
+                                        Text(c.0).textFont(16).foregroundStyle(MStyle.fg).frame(maxWidth: .infinity, alignment: .leading)
                                         if selected.contains(c.0) { Image(systemName: "checkmark").foregroundStyle(MStyle.primary) }
                                     }
                                     .padding(.horizontal, 16).frame(minHeight: 48).contentShape(Rectangle())
@@ -555,7 +571,7 @@ struct MobileIssueCandidatesSheet: View {
                         // assignableUsers de gh repo view : 100).
                         if candidates.count >= (people ? 100 : 200) {
                             Text(people ? "More people exist than are listed here." : "More labels exist than are listed here.")
-                                .font(.scaled(12)).foregroundStyle(MStyle.muted).padding(.horizontal, 20).padding(.vertical, 16)
+                                .textFont(12).foregroundStyle(MStyle.muted).padding(.horizontal, 20).padding(.vertical, 16)
                         }
                     }
                 }
@@ -566,7 +582,7 @@ struct MobileIssueCandidatesSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: people ? "Search people" : "Search labels")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close \(title.lowercased())")
                 }
@@ -577,8 +593,8 @@ struct MobileIssueCandidatesSheet: View {
 
     private func empty(_ t: String, _ d: String) -> some View {
         VStack(spacing: 6) {
-            Text(t).font(.scaled(17, weight: .semibold))
-            Text(d).font(.scaled(14)).foregroundStyle(MStyle.muted)
+            Text(t).textFont(17, weight: .semibold)
+            Text(d).textFont(14).foregroundStyle(MStyle.muted)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 40)
         .accessibilityElement(children: .combine)
@@ -634,8 +650,8 @@ struct MobileIssueDetailScreen: View {
                     loadedContent(d)
                 } else if let loadError {
                     VStack(spacing: 8) {
-                        Text("Couldn't load this issue").font(.scaled(18, weight: .bold))
-                        Text(loadError).font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                        Text("Couldn't load this issue").textFont(18, weight: .bold)
+                        Text(loadError).textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 48)
                 } else {
@@ -649,7 +665,7 @@ struct MobileIssueDetailScreen: View {
     @ViewBuilder private func loadedContent(_ d: IssueFullDetail) -> some View {
         identity(d)
         if let e = mutationError ?? olderError {
-            Text(e).font(.scaled(14)).foregroundStyle(MStyle.danger).textSelection(.enabled)
+            Text(e).textFont(14).foregroundStyle(MStyle.danger).textSelection(.enabled)
         }
         descriptionSection(d)
         if !linkedPRs.isEmpty {
@@ -659,8 +675,10 @@ struct MobileIssueDetailScreen: View {
             linkedThreadsSection
         }
         // [ios-misc] WorkflowRunsAbout : runs dont cette issue est le sujet ; cachée sans run.
-        MobileWorkflowRunsAbout(store: store, subject: "issue:\(item.issue.number)")
-        activitySection(d)
+        VStack(alignment: .leading, spacing: 0) {
+            MobileWorkflowRunsAbout(store: store, subject: "issue:\(item.issue.number)")
+            activitySection(d)
+        }
     }
 
     private func descriptionText(_ d: IssueFullDetail) -> AttributedString {
@@ -673,7 +691,7 @@ struct MobileIssueDetailScreen: View {
         let text: AttributedString = descriptionText(d)
         return section("Description") {
             Text(text)
-                .font(.scaled(15)).foregroundStyle(MStyle.fg).textSelection(.enabled)
+                .textFont(15).foregroundStyle(MStyle.fg).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14).background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
@@ -691,34 +709,34 @@ struct MobileIssueDetailScreen: View {
         let label: String = "\(p.pr.state.capitalized) pull request \(p.pr.number), \(p.pr.title)" + (closes ? ", \(W4IssueLinks.closesWord)" : "")
         return HStack(spacing: 8) {
             Image(systemName: "arrow.triangle.pull").foregroundStyle(MStyle.emerald)
-            Text(p.pr.title).font(.scaled(14)).lineLimit(1)
+            Text(p.pr.title).textFont(14).lineLimit(1)
             Spacer()
-            Text(closes ? "#\(p.pr.number) · \(W4IssueLinks.closesWord)" : "#\(p.pr.number)").font(.scaled(13)).foregroundStyle(MStyle.muted)
+            Text(closes ? "#\(p.pr.number) · \(W4IssueLinks.closesWord)" : "#\(p.pr.number)").textFont(13).foregroundStyle(MStyle.muted)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
     }
 
     private var linkedThreadsSection: some View {
-        section("Linked threads") {
+        section("Linked chats") {
             ForEach(linkedThreads) { t in linkedThreadRow(t) }
         }
     }
 
     private func linkedThreadRow(_ t: ThreadSummary) -> some View {
-        let title: String = t.title.isEmpty ? "Untitled thread" : t.title
+        let title: String = t.title.isEmpty ? "Untitled chat" : t.title
         let icon: String = t.settledAtMs != nil ? "archivebox" : "text.bubble"
         return Button { NotificationCenter.default.post(name: .mobileOpenThreadFromIssue, object: t.id) } label: {
             HStack(spacing: 8) {
                 Image(systemName: icon).foregroundStyle(MStyle.muted)
-                Text(title).font(.scaled(14)).lineLimit(1)
-                if t.settledAtMs != nil { Text("Archived thread").font(.scaled(12)).foregroundStyle(MStyle.muted) }
+                Text(title).textFont(14).lineLimit(1)
+                if t.settledAtMs != nil { Text("Archived chat").textFont(12).foregroundStyle(MStyle.muted) }
                 Spacer()
-                Image(systemName: "chevron.right").font(.scaled(11)).foregroundStyle(MStyle.muted)
+                Image(systemName: "chevron.right").glyphFont(11).foregroundStyle(MStyle.muted)
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Open thread \(title)")
+        .accessibilityLabel("Open chat \(title)")
     }
 
     private func activityTitle(_ total: Int) -> String {
@@ -736,9 +754,9 @@ struct MobileIssueDetailScreen: View {
                     .buttonStyle(.bordered).disabled(loadingOlder)
             }
             if d.commentsUnavailable == true {
-                Text("Comments could not be loaded.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text("Comments could not be loaded.").textFont(14).foregroundStyle(MStyle.muted)
             } else if d.comments.isEmpty && olderComments.isEmpty {
-                Text("Nothing has happened here yet.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text("Nothing has happened here yet.").textFont(14).foregroundStyle(MStyle.muted)
             }
             ForEach(all) { c in commentRow(c) }
         }
@@ -752,14 +770,14 @@ struct MobileIssueDetailScreen: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 MobileIssueAvatar(login: c.author, size: 18)
-                Text(Self.authorLabel(c.author)).font(.scaled(12, weight: .medium))
+                Text(Self.authorLabel(c.author)).textFont(12, weight: .medium)
                 Spacer()
                 if isInternal {
-                    Text("Internal note").font(.scaled(11, weight: .medium)).foregroundStyle(MStyle.warning)
+                    Text("Internal note").textFont(11, weight: .medium).foregroundStyle(MStyle.warning)
                 }
-                Text(MobileIssueTime.relative(c.createdAt)).font(.scaled(11)).foregroundStyle(MStyle.muted)
+                Text(MobileIssueTime.relative(c.createdAt)).textFont(11).foregroundStyle(MStyle.muted)
             }
-            Text(c.body).font(.scaled(15)).textSelection(.enabled)
+            Text(c.body).textFont(15).textSelection(.enabled)
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
         .background(fill, in: shape)
@@ -782,7 +800,7 @@ struct MobileIssueDetailScreen: View {
         if let d = detail {
             if d.viewerCanComment == false {
                 // IssueCommentComposer `blocked` : la raison remplace l'éditeur.
-                Text("You cannot comment here.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text("You cannot comment here.").textFont(14).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity).padding(.vertical, 14)
                     .mobileGlassCapsule().padding(.horizontal, 12).padding(.bottom, 6)
             } else { composer }
@@ -792,8 +810,8 @@ struct MobileIssueDetailScreen: View {
     private var principalTitle: some View {
         let subtitle: String = store.isConnected ? projectName : "\(projectName) · Offline"
         return VStack(spacing: 0) {
-            Text("#\(item.issue.number)").font(.scaled(16, weight: .semibold))
-            Text(subtitle).font(.scaled(12)).foregroundStyle(MStyle.muted)
+            Text("#\(item.issue.number)").textFont(16, weight: .semibold)
+            Text(subtitle).textFont(12).foregroundStyle(MStyle.muted)
         }
         .accessibilityElement(children: .combine)
     }
@@ -844,39 +862,39 @@ struct MobileIssueDetailScreen: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: s.0).font(.scaled(13)).foregroundStyle(s.1)
-                    Text(d.isOpen ? "Open" : "Closed").font(.scaled(12, weight: .medium)).foregroundStyle(s.1)
-                    Image(systemName: "chevron.down").font(.scaled(9)).foregroundStyle(MStyle.muted)
+                    Image(systemName: s.0).glyphFont(13).foregroundStyle(s.1)
+                    Text(d.isOpen ? "Open" : "Closed").textFont(12, weight: .medium).foregroundStyle(s.1)
+                    Image(systemName: "chevron.down").glyphFont(9).foregroundStyle(MStyle.muted)
                 }
                 .frame(minHeight: 32)
             }
             .accessibilityLabel("Issue state, \(d.isOpen ? "Open" : "Closed")")
-            Text(d.title).font(.scaled(20, weight: .bold)).textSelection(.enabled)
+            Text(d.title).textFont(20, weight: .bold).textSelection(.enabled)
             HStack(spacing: 8) {
                 MobileIssueAvatar(login: d.author, size: 20)
-                Text(d.author.isEmpty || d.author == "unknown" ? "Unknown author" : d.author).font(.scaled(12, weight: .medium)).lineLimit(1)
+                Text(d.author.isEmpty || d.author == "unknown" ? "Unknown author" : d.author).textFont(12, weight: .medium).lineLimit(1)
                 Spacer()
                 // « Closed … ago » quand closedAt existe, sinon « Opened … ago ».
                 Text(d.closedAt.map { "Closed \(MobileIssueTime.relative($0)) ago" } ?? "Opened \(MobileIssueTime.relative(d.createdAt)) ago")
-                    .font(.scaled(11)).foregroundStyle(MStyle.muted)
+                    .textFont(11).foregroundStyle(MStyle.muted)
             }
             FlowRow(spacing: 8) {
                 ForEach(d.labels) { l in MobileIssueLabelPill(name: l.name, color: l.color) }
                 Button { candidates = "labels" } label: {
-                    Label(d.labels.isEmpty ? "Add labels" : "Edit", systemImage: "tag").font(.scaled(12))
+                    Label(d.labels.isEmpty ? "Add labels" : "Edit", systemImage: "tag").textFont(12)
                         .padding(.horizontal, 10).padding(.vertical, 4).background(MStyle.groupedCard, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Edit labels")
             }
             HStack(spacing: 8) {
-                Text("Assignees").font(.scaled(12)).foregroundStyle(MStyle.muted)
-                if d.assignees.isEmpty { Text("none").font(.scaled(12)).foregroundStyle(MStyle.muted) }
+                Text("Assignees").textFont(12).foregroundStyle(MStyle.muted)
+                if d.assignees.isEmpty { Text("none").textFont(12).foregroundStyle(MStyle.muted) }
                 ForEach(d.assignees, id: \.self) { a in
-                    HStack(spacing: 6) { MobileIssueAvatar(login: a, size: 18); Text(a).font(.scaled(12, weight: .medium)) }
+                    HStack(spacing: 6) { MobileIssueAvatar(login: a, size: 18); Text(a).textFont(12, weight: .medium) }
                 }
                 Button { candidates = "assignees" } label: {
-                    Label(d.assignees.isEmpty ? "Assign" : "Edit", systemImage: "person.badge.plus").font(.scaled(12))
+                    Label(d.assignees.isEmpty ? "Assign" : "Edit", systemImage: "person.badge.plus").textFont(12)
                         .padding(.horizontal, 10).padding(.vertical, 4).background(MStyle.groupedCard, in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -920,7 +938,7 @@ struct MobileIssueDetailScreen: View {
         HStack(alignment: .bottom, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
             TextField("Leave a comment", text: $comment, axis: .vertical)
-                .lineLimit(audiences ? 2...5 : 1...5).font(.scaled(16))
+                .lineLimit(audiences ? 2...5 : 1...5).textFont(16)
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .accessibilityLabel("Leave a comment")
             if audiences {
@@ -932,9 +950,9 @@ struct MobileIssueDetailScreen: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(audience == "internal" ? "Internal note" : "Reply to customer")
-                        Image(systemName: "chevron.up.chevron.down").font(.scaled(10))
+                        Image(systemName: "chevron.up.chevron.down").glyphFont(10)
                     }
-                    .font(.scaled(13, weight: .medium)).foregroundStyle(audience == "internal" ? MStyle.warning : MStyle.fg)
+                    .textFont(13, weight: .medium).foregroundStyle(audience == "internal" ? MStyle.warning : MStyle.fg)
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(MStyle.overlay.opacity(0.08), in: Capsule())
                 }
@@ -946,7 +964,7 @@ struct MobileIssueDetailScreen: View {
             }
             Button { submit() } label: {
                 Group {
-                    if posting { ProgressView() } else { Image(systemName: "arrow.up").font(.scaled(15, weight: .bold)) }
+                    if posting { ProgressView() } else { Image(systemName: "arrow.up").glyphFont(15, weight: .bold) }
                 }
                 .frame(width: 34, height: 34)
                 .foregroundStyle(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .white : MStyle.onPrimary)
@@ -1044,7 +1062,7 @@ struct MobileIssueDetailScreen: View {
 
     private func section<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted).accessibilityAddTraits(.isHeader)
+            Text(title).textFont(13, weight: .semibold).foregroundStyle(MStyle.muted).accessibilityAddTraits(.isHeader)
             content()
         }
     }
@@ -1098,7 +1116,7 @@ struct MobileIssueEditScreen: View {
             VStack(alignment: .leading, spacing: 10) {
                 if field == "title" {
                     TextField("Issue title", text: $text, axis: .vertical)
-                        .font(.scaled(17)).padding(14)
+                        .textFont(17).padding(14)
                         .background(MStyle.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .accessibilityLabel("Issue title")
                 } else {
@@ -1109,14 +1127,13 @@ struct MobileIssueEditScreen: View {
                     }
                     .background(MStyle.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                if !allowed { Text("You can't edit this issue.").font(.scaled(12)).foregroundStyle(MStyle.muted) }
-                if let error { Text(error).font(.scaled(14)).foregroundStyle(MStyle.danger).textSelection(.enabled) }
+                if !allowed { Text("You can't edit this issue.").textFont(12).foregroundStyle(MStyle.muted) }
+                if let error { Text(error).textFont(14).foregroundStyle(MStyle.danger).textSelection(.enabled) }
                 Spacer()
             }
             .padding(16)
             .background(MStyle.screen.ignoresSafeArea())
-            .navigationTitle(field == "title" ? "Edit title" : "Edit description")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle(field == "title" ? "Edit title" : "Edit description")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

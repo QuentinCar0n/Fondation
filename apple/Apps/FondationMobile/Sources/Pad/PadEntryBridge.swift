@@ -12,6 +12,8 @@ struct PadEntryBridge: ViewModifier {
     @Binding var screenSheet: MobileScreensRoute?
     /// Feuilles de la palette (« Open automation » d'une tâche planifiée).
     @Binding var paletteSheet: MobilePaletteSheet?
+    /// Closes every sheet of the root: what a link, a notification or a shortcut opens is in front (#3).
+    let closeSheets: () -> Void
     @AppStorage("fondation.mobile.hiddenTabs") private var hiddenTabsRaw = ""
 
     func body(content: Content) -> some View {
@@ -19,18 +21,19 @@ struct PadEntryBridge: ViewModifier {
             // [ios-screens] Routes de MobileScreensRouter.swift (push, replace, projet ajouté).
             .onReceive(NotificationCenter.default.publisher(for: .mobileScreensPush)) { n in
                 guard let r = n.object as? MobileScreensRoute else { return }
-                if r.isSheet { screenSheet = r } else { nav.route(.screen(r)) }
+                if r.isSheet { screenSheet = r } else { closeSheets(); nav.route(.screen(r)) }
             }
             .onReceive(NotificationCenter.default.publisher(for: .mobileScreensReplace)) { n in
                 guard let r = n.object as? MobileScreensRoute else { return }
                 nav.route(.replaceScreen(r, root: n.userInfo?["root"] as? Bool == true))
             }
             .onReceive(NotificationCenter.default.publisher(for: .mobileScreensProjectAdded)) { n in
+                closeSheets()
                 nav.route(.draft(projectId: n.object as? String))
             }
             // [threads-B2] lien de fil "Open thread".
             .onReceive(NotificationCenter.default.publisher(for: .mobileB2PushThread)) { n in
-                if let id = n.object as? String { nav.route(.openThread(id)) }
+                if let id = n.object as? String { closeSheets(); nav.route(.openThread(id)) }
             }
             // [ios-misc] Linked threads d'une issue.
             .onReceive(NotificationCenter.default.publisher(for: .mobileOpenThreadFromIssue)) { n in
@@ -53,7 +56,7 @@ struct PadEntryBridge: ViewModifier {
                 Task { @MainActor in
                     // usePullRequestThreads.ts : un fil qui ne s'ouvre pas donne l'alerte "Couldn't open a thread".
                     if let tid, let failure = await MobileThreadPRLinks.threadOpenFailure(store: store, threadId: tid) {
-                        MobileThreadPRLinks.alert("Couldn't open a thread", failure)
+                        MobileThreadPRLinks.alert("Couldn't open a chat", failure)
                         return
                     }
                     nav.route(.prStartThread(projectId: pid, threadId: tid, text: text))
@@ -63,6 +66,7 @@ struct PadEntryBridge: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .mobileOpenThreadPR)) { n in
                 guard let number = n.userInfo?["number"] as? UInt64 else { return }
                 MobileThreadPRLinks.openPullRequest(store: store, number: number, projectId: n.userInfo?["projectId"] as? String) { pr in
+                    closeSheets()
                     MobilePRRouter.shared.pending = pr
                     nav.setTab(.pullRequests, hiddenTabsRaw: hiddenTabsRaw)
                 }
@@ -74,7 +78,12 @@ struct PadEntryBridge: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: Notification.Name("fondation.command"))) { n in
                 switch n.object as? String {
                 case "scheduledSettings": paletteSheet = .settings("Scheduled tasks")
-                case "compose": nav.route(.compose)
+                case "compose": closeSheets(); nav.route(.compose)
+                // The draft a take in progress writes to (Action button, Live Activity).
+                case "dictationDraft":
+                    guard let key = MSGlobalVoice.shared.ownerKey else { return }
+                    closeSheets()
+                    nav.route(.dictationDraft(key: key, homeProjectId: PadChatsTab.homeProjectId(filter: nav.chatsProjectFilter)))
                 case "usage": nav.setTab(.usage, hiddenTabsRaw: hiddenTabsRaw)
                 default: break
                 }

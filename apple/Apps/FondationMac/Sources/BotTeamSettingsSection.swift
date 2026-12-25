@@ -54,7 +54,7 @@ private struct BotTeamSettingsContent: View {
                 if let error { SBlock { errorText(error) } }
             }
             Text(BotTeamSettingsSection.footer)
-                .font(.system(size: 12)).foregroundStyle(SettingsColors.muted(scheme))
+                .textFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 32)
         }
@@ -84,11 +84,11 @@ private struct BotTeamSettingsContent: View {
     }
 
     private func muted(_ text: String) -> some View {
-        Text(text).font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+        Text(text).textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
     }
 
     private func errorText(_ text: String) -> some View {
-        Text(verbatim: text).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
+        Text(verbatim: text).textFont(12).foregroundStyle(FondationPalette.diffRed)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

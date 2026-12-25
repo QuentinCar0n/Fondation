@@ -7,20 +7,25 @@ import Testing
 final class ScriptedAudioSource: DictationAudioSource, @unchecked Sendable {
     let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 1, interleaved: false)!
     private let samples: [Float]
+    /// Seconds between two buffers. 0: all the audio at once.
+    private let pace: Double
     private let lock = NSLock()
     private var running = false
     private(set) var startCount = 0
     private(set) var stopCount = 0
     private var sentAll = false
+    private var sent = 0
+    /// Seconds of audio that went out.
+    var sentSeconds: Double { lock.withLock { Double(sent) / format.sampleRate } }
     /// Every sample went out: tests wait for this instead of a fixed delay (slow CI machines).
     var finished: Bool { lock.withLock { sentAll } }
     var onInterrupted: (@Sendable (String) -> Void)?
     var onPause: (@Sendable (Bool, String) -> Void)?
     var name: String { "scripted" }
     func pause() { onPause?(true, "Paused") }
-    func resume() { onPause?(false, "Resumed") }
+    func resume() async -> Bool { onPause?(false, "Resumed"); return true }
 
-    init(samples: [Float]) { self.samples = samples }
+    init(samples: [Float], pace: Double = 0.02) { self.samples = samples; self.pace = pace }
 
     /// Sinus 220 Hz (au-dessus du seuil de parole) pendant `seconds`.
     static func sine(seconds: Double, amp: Float = 0.2) -> ScriptedAudioSource {
@@ -30,7 +35,7 @@ final class ScriptedAudioSource: DictationAudioSource, @unchecked Sendable {
     func start(buffers: @escaping Buffers, samples cb: @escaping Samples) throws -> AVAudioFormat {
         lock.withLock { running = true; startCount += 1 }
         let down = DictationDownsampler(from: format)
-        let all = samples, fmt = format
+        let all = samples, fmt = format, pace = self.pace
         Thread.detachNewThread { [weak self] in
             var off = 0
             while off < all.count {
@@ -42,7 +47,8 @@ final class ScriptedAudioSource: DictationAudioSource, @unchecked Sendable {
                 buffers(b)
                 if let (a, l) = down.convert(b) { cb(a, l) }
                 off += n
-                Thread.sleep(forTimeInterval: 0.02)
+                self.lock.withLock { self.sent = off }
+                if pace > 0 { Thread.sleep(forTimeInterval: pace) }
             }
             self?.lock.withLock { self?.sentAll = true }
         }
@@ -53,12 +59,8 @@ final class ScriptedAudioSource: DictationAudioSource, @unchecked Sendable {
 }
 
 @MainActor
-private func waitFor(_ what: String, timeout: Double = 20, _ cond: () -> Bool) async throws {
-    let end = Date().addingTimeInterval(timeout)
-    while !cond() {
-        if Date() > end { Issue.record("timeout: \(what)"); return }
-        try await Task.sleep(for: .milliseconds(20))
-    }
+private func waitFor(_ what: String, _ cond: () -> Bool) async throws {
+    try await patiently(what, cond)
 }
 
 @MainActor
@@ -148,7 +150,7 @@ final class LostDuringPrepareSource: DictationAudioSource, @unchecked Sendable {
     var onPause: (@Sendable (Bool, String) -> Void)?
     var name: String { "lost" }
     func pause() {}
-    func resume() {}
+    func resume() async -> Bool { false }
     func start(buffers: @escaping Buffers, samples: @escaping Samples) throws -> AVAudioFormat {
         onInterrupted?("Microphone stopped sending audio")
         return AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 24_000, channels: 1, interleaved: false)!
@@ -207,7 +209,7 @@ struct DictationStateMachineTests {
         s.micSilenceAlertSeconds = 1
         s.start(settings: settings, backends: backends) { _, _ in }
         try await waitFor("recording") { s.phase == .recording }
-        try await waitFor("warning", timeout: 15) { s.micWarning != nil }
+        try await waitFor("warning") { s.micWarning != nil }
         #expect(s.phase == .recording)
         #expect(!s.micConfirmed)
         s.cancel()
@@ -217,7 +219,7 @@ struct DictationStateMachineTests {
     @Test func realSignalConfirmsTheMicrophone() async throws {
         let s = session { ScriptedAudioSource.sine(seconds: 10) }
         s.start(settings: settings, backends: backends) { _, _ in }
-        try await waitFor("confirmed", timeout: 15) { s.micConfirmed }
+        try await waitFor("confirmed") { s.micConfirmed }
         try await Task.sleep(for: .seconds(1))
         #expect(s.micWarning == nil)
         s.cancel()
@@ -260,7 +262,10 @@ struct DictationJournalTests {
     @Test func sessionJournalsEverySampleAndKeepsAudioWithoutText() async throws {
         let root = tempRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let source = ScriptedAudioSource.sine(seconds: 2)
-        let s = DictationSession(hardware: DictationHardware(makeSource: { source }, microphoneAllowed: { true }, speechAuthorized: { true }))
+        var hardware = DictationHardware(makeSource: { source }, microphoneAllowed: { true }, speechAuthorized: { true })
+        // The recognition of this Mac may not be there, and a take nobody listened to ends another way.
+        hardware.liveEngine = { ScriptedLive([], stopsAt: .infinity, onUpdate: $0) }
+        let s = DictationSession(hardware: hardware)
         s.journal = DictationJournal(root: root)
         s.originKey = "draft:p1"
         s.start(settings: DictationSettings(engine: .apple, language: .en), backends: DictationBackends(environment: nil, isMac: false)) { _, _ in }

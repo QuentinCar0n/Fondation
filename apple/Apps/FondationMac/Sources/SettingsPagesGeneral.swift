@@ -38,7 +38,7 @@ struct GeneralSettingsPage: View {
         // Notifications moved to their own page (Settings > Notifications, SettingsNotifications.swift).
         // [ui-mode] Simple: Language and one "Ask before deleting or archiving" switch. The rest is advanced.
         SSection("Sidebar") {
-            SRow("Navigation entries", "Choose which links appear in the sidebar. Settings always stays visible, and Usage lives on the account bar ring. Saved on this device.") {
+            SRow("Navigation entries", info: "Choose which links appear in the sidebar. Settings always stays visible, and Usage lives on the account bar ring. Saved on this device.") {
                 Menu {
                     Toggle("Pull requests", isOn: $navPRs)
                     Toggle("Issues", isOn: $navIssues)
@@ -50,12 +50,12 @@ struct GeneralSettingsPage: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("Navigation entries: \([navPRs, navIssues].filter { $0 }.count) of 2 on")
             }
-            SRow("Project grouping", "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders. Same setting as Boring sidebar in Labs.") { SSwitch(isOn: $projectGrouping, label: "Project grouping") }
+            SRow("Project grouping", info: "Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Settled stay below the folders. Same setting as Boring sidebar in Labs.") { SSwitch(isOn: $projectGrouping, label: "Project grouping") }
                 .titleExtra { SResetIcon(projectGrouping != false, label: "Reset project grouping to default") { projectGrouping = false } }
-            SRow("Project order", "Order of projects in the sidebar project picker and command palette.") {
+            SRow("Project order", info: "Order of projects in the sidebar project picker and command palette.") {
                 SPicker(value: $projectOrder, options: [("updated_at", "Last user message"), ("created_at", "Created at"), ("manual", "Manual")], label: "Project order")
             }
-            SRow("Working section", "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.") {
+            SRow("Working section", info: "Fold working and monitoring chats into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section.") {
                 SSwitch(isOn: $workingSection, label: "Working section")
             }
             .titleExtra { SResetIcon(workingSection != true, label: "Reset working section to default") { workingSection = true } }
@@ -63,24 +63,24 @@ struct GeneralSettingsPage: View {
         .advancedOnly()
         SSection("Confirmations") {
             // D4: writes both preferences; on when either one is on.
-            SRow("Ask before deleting or archiving", "Ask before a chat is deleted or archived.") {
+            SRow("Ask before deleting or archiving") {
                 SSwitch(isOn: Binding(get: { confirmArchive || confirmDelete },
                                       set: { confirmArchive = $0; confirmDelete = $0 }),
                         label: "Ask before deleting or archiving")
             }
             .simpleOnly()
             Group {
-                SRow("Unpin confirmation", "Ask before unpinning a thread from the pinned section.") { SSwitch(isOn: $confirmUnpin, label: "Confirm thread unpinning") }
-                SRow("Archive confirmation", "Require a second click on the inline archive action before a thread is archived.") { SSwitch(isOn: $confirmArchive, label: "Confirm thread archiving") }
-                SRow("Delete confirmation", "Ask before deleting a thread and its chat history.") { SSwitch(isOn: $confirmDelete, label: "Confirm thread deletion") }
-                SRow("Terminal close confirmation", "Ask before closing terminals and stopping their running processes.") { SSwitch(isOn: $confirmTerminalClose, label: "Confirm terminal closing") }
-                SRow("Quit shortcut", "Hold mode also quits on two quick presses.") { SPicker(value: $confirmQuit, options: QuitShortcutPref.options, width: 160, label: "Quit shortcut behavior") }
+                SRow("Unpin confirmation") { SSwitch(isOn: $confirmUnpin, label: "Confirm chat unpinning") }
+                SRow("Archive confirmation", info: "Require a second click on the inline archive action before a chat is archived.") { SSwitch(isOn: $confirmArchive, label: "Confirm chat archiving") }
+                SRow("Delete confirmation") { SSwitch(isOn: $confirmDelete, label: "Confirm chat deletion") }
+                SRow("Terminal close confirmation", info: "Ask before closing terminals and stopping their running processes.") { SSwitch(isOn: $confirmTerminalClose, label: "Confirm terminal closing") }
+                SRow("Quit shortcut", info: "Hold mode also quits on two quick presses.") { SPicker(value: $confirmQuit, options: QuitShortcutPref.options, width: 160, label: "Quit shortcut behavior") }
                     .titleExtra { SResetIcon(confirmQuit != QuitShortcutPref.defaultValue, label: "Reset quit shortcut behavior to default") { confirmQuit = QuitShortcutPref.defaultValue } }
             }
             .advancedOnly()
         }
         SSection("Display") {
-            SRow("Language", "System default follows your browser or OS language.") {
+            SRow("Language") {
                 SPicker(value: $language, options: [("system", "System default"), ("en", "English"), ("fr", "Français")], label: "Language")
             }
             .onChange(of: language) { _, v in
@@ -91,7 +91,7 @@ struct GeneralSettingsPage: View {
                     UserDefaults.standard.set([v], forKey: "AppleLanguages")
                 }
             }
-            SRow("Time format", "System default follows your browser or OS clock preference.") {
+            SRow("Time format") {
                 SPicker(value: $timeFormat, options: [("locale", "System default"), ("12h", "12-hour"), ("24h", "24-hour")], label: "Timestamp format")
             }
         }
@@ -251,28 +251,28 @@ struct AppearanceSettingsPage: View {
         }
         .advancedOnly()
         SSection("Text") {
-            SRow("Text size", "Size of the text outside code blocks and the terminal.") {
+            SRow("Text size", info: "Size of the text outside code blocks and the terminal.") {
                 SIntPicker(value: $uiFontSize, options: (12...20).map { ($0, "\($0) px") }, width: 110, label: "Text size")
             }
             .titleExtra { SResetIcon(uiFontSize != 16, label: "Reset text size to default") { uiFontSize = 16 } }
         }
         .padding(.top, 24)
         SSection("Interface") {
-            SRow("Contrast", "Adjust the contrast of colors and borders across the interface.") {
+            SRow("Contrast") {
                 slider($contrast, 50...200, "Contrast")
             }
             .unwiredSetting("Theme colors do not take a contrast factor yet.")
-            SRow("Glass opacity", "Higher values make menus, dialogs, and the composer more solid.") {
+            SRow("Glass opacity", info: "Higher values make menus, dialogs, and the composer more solid.") {
                 slider($glassOpacity, 40...100, "Glass opacity")
             }
-            SRow("Chat width", "Set how wide messages and the composer can grow on large screens.") {
+            SRow("Chat width", info: "Set how wide messages and the composer can grow on large screens.") {
                 SPicker(value: $chatWidth, options: [("compact", "Compact"), ("comfortable", "Comfortable"), ("wide", "Wide"), ("full", "Full width")], width: 160, label: "Chat width")
             }
-            SRow("HTML preview width", "Let HTML previews in a chat grow wider than its messages, which stay centered.") {
+            SRow("HTML preview width", info: "Let HTML previews in a chat grow wider than its messages, which stay centered.") {
                 SPicker(value: $htmlPreviewWidth, options: [("chat", "Match chat (default)"), ("wide", "Wide"), ("full", "Full width")], width: 160, label: "HTML preview width")
             }
             .unwiredSetting("Chats have no inline HTML preview yet.")
-            SRow("Thread details", "Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.") {
+            SRow("Chat details", info: "Choose what the chat details card shows. On the card, right-click for this list or drag an item to move it.") {
                 let shown = ThreadDetailsItem.allCases.filter { ThreadDetailsLayout.isVisible($0, csv: threadDetailsItems) }.count
                 Menu {
                     ThreadDetailsChooseMenu(itemsCSV: $threadDetailsItems, orderCSV: $threadDetailsOrder)
@@ -280,26 +280,26 @@ struct AppearanceSettingsPage: View {
                     SDropdownLabel(text: "\(shown) of \(ThreadDetailsItem.allCases.count) on", width: 160)
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Thread details: \(shown) of \(ThreadDetailsItem.allCases.count) on")
+                .accessibilityLabel("Chat details: \(shown) of \(ThreadDetailsItem.allCases.count) on")
             }
-            SRow("Sidebar thread rows", "Choose what sidebar thread cards show, and where.") {
+            SRow("Sidebar chat rows") {
                 SButton("Customize") { customizingRows = true }
                     .sheet(isPresented: $customizingRows) {
                         SidebarRowLayoutSheet { customizingRows = false }
                     }
             }
-            SRow("Effort display", "Show reasoning effort in the composer as its name, such as High, or as bars.") {
+            SRow("Effort display", info: "Show reasoning effort in the composer as its name, such as High, or as bars.") {
                 SPicker(value: $effortDisplay, options: [("label", "Word (default)"), ("bars", "Bars")], width: 160, label: "Effort display")
             }
-            SRow("Render math", #"Typeset LaTeX math, such as $x^2$ or \[x^2\], in messages and Markdown previews. The composer keeps TeX source editable."#) {
+            SRow("Render math", info: #"Typeset LaTeX math, such as $x^2$ or \[x^2\], in messages and Markdown previews. The composer keeps TeX source editable."#) {
                 SSwitch(isOn: $renderMath, label: "Render math")
             }
             .titleExtra { SResetIcon(renderMath != true, label: "Reset math rendering to default") { renderMath = true } }
             SAdvanced {
-                SRow("Panel animations", "Set how fast panels open and close.") {
+                SRow("Panel animations") {
                     HStack(spacing: 12) {
                         panelPreview
-                        Text("\(panelAnimationMs) ms").font(.system(size: 12, weight: .medium, design: .monospaced))
+                        Text("\(panelAnimationMs) ms").glyphFont(12, weight: .medium, design: .monospaced)
                             .foregroundStyle(SettingsColors.strong(scheme))
                             .frame(width: 48, height: 24)
                             .background(RoundedRectangle(cornerRadius: 6).fill(scheme == .dark ? Color.white.opacity(0.03) : Color.black.opacity(0.03)))
@@ -307,22 +307,22 @@ struct AppearanceSettingsPage: View {
                             .frame(width: 92)
                     }
                 }
-                SRow("Environment identification", "Show Dev or Nightly artwork in the sidebar header.") {
+                SRow("Environment identification", info: "Show Dev or Nightly artwork in the sidebar header.") {
                     SPicker(value: $envIdentification, options: [("artwork", "Artwork"), ("nightly-artwork", "Nightly artwork"), ("dev-artwork", "Dev artwork"), ("pill", "Version pill"), ("none", "None")], width: 110, label: "Environment identification")
                 }
                 .unwiredSetting("The sidebar header has no Dev or Nightly artwork yet.")
-                SRow("Composer context", "Keep branch and worktree controls below the composer after a thread starts.") {
-                    SSwitch(isOn: $composerContext, label: "Keep composer context visible in active threads")
+                SRow("Composer context", info: "Keep branch and worktree controls below the composer after a chat starts.") {
+                    SSwitch(isOn: $composerContext, label: "Keep composer context visible in active chats")
                 }
                 .titleExtra { resetIcon(composerContext != false, label: "Reset composer context to default") { composerContext = false } }
-                SRow("Translucent sidebar", "Use macOS vibrancy behind the left sidebar.") {
+                SRow("Translucent sidebar") {
                     SSwitch(isOn: store.serverBinding(\.translucentSidebar, fallback: true), label: "Translucent sidebar")
                 }
             }
         }
         .advancedOnly()
         SSection("Typography") {
-            SRow("Interface font", "Everything outside code blocks and the terminal.") {
+            SRow("Interface font", info: "Everything outside code blocks and the terminal.") {
                 HStack(spacing: 8) {
                     fontMenu($uiFontFamily, placeholder: "System", mono: false)
                     SIntPicker(value: $uiFontSize, options: (12...20).map { ($0, "\($0) px") }, width: 110, label: "Interface font size")
@@ -335,7 +335,7 @@ struct AppearanceSettingsPage: View {
                                   monoSize: CGFloat(codeFontSize))
             }
             .unwiredSetting("Preview of the interface font above.")
-            SRow(separateFonts ? "Code font" : "Monospace font", separateFonts ? "Code blocks, diffs, and file previews." : "Code blocks, diffs, file previews, and the terminal.") {
+            SRow(separateFonts ? "Code font" : "Monospace font", info: separateFonts ? "Code blocks, diffs, and file previews." : "Code blocks, diffs, file previews, and the terminal.") {
                 HStack(spacing: 8) {
                     fontMenu($monoFontFamily, placeholder: "SF Mono", mono: true)
                     SIntPicker(value: $codeFontSize, options: (10...18).map { ($0, "\($0) px") }, width: 110, label: "Code font size")
@@ -358,13 +358,13 @@ struct AppearanceSettingsPage: View {
             }
             Group {
             if separateFonts {
-                SRow("Prompt font", "The composer and your messages.") {
+                SRow("Prompt font", info: "The composer and your messages.") {
                     HStack(spacing: 8) {
                         fontMenu($promptFontFamily, placeholder: "Same as monospace", mono: true, label: "Prompt font family")
                         SIntPicker(value: $promptFontSize, options: (10...20).map { ($0, "\($0) px") }, width: 110, label: "Prompt font size")
                     }
                 }
-                SRow("Terminal font", "The integrated terminal.") {
+                SRow("Terminal font") {
                     HStack(spacing: 8) {
                         fontMenu($terminalFontFamily, placeholder: "Same as monospace", mono: true, label: "Terminal font family")
                         SIntPicker(value: $terminalFontSize, options: (9...20).map { ($0, "\($0) px") }, width: 110, label: "Terminal font size")
@@ -372,15 +372,15 @@ struct AppearanceSettingsPage: View {
                 }
             }
             }
-            SRow("Word wrap", "Wrap long lines in code blocks, diffs, and file previews by default.") {
+            SRow("Word wrap", info: "Wrap long lines in code blocks, diffs, and file previews by default.") {
                 SSwitch(isOn: $wordWrap, label: "Wrap code, diffs, and file previews by default")
             }
             .titleExtra { resetIcon(wordWrap != SharedPrefs.wordWrapDefault, label: "Reset word wrapping to default") { wordWrap = SharedPrefs.wordWrapDefault } }
             SAdvanced {
-                SRow("Separate fonts", "Set the prompt, code, and terminal fonts separately instead of one monospace font.") {
+                SRow("Separate fonts", info: "Set the prompt, code, and terminal fonts separately instead of one monospace font.") {
                     SSwitch(isOn: $separateFonts, label: "Separate fonts")
                 }
-                SRow("Font smoothing", "Use thinner grayscale text smoothing instead of the macOS default.") {
+                SRow("Font smoothing", info: "Use thinner grayscale text smoothing instead of the macOS default.") {
                     SSwitch(isOn: $fontSmoothing, label: "Font smoothing")
                 }
             }
@@ -392,7 +392,7 @@ struct AppearanceSettingsPage: View {
         let sel = b.wrappedValue == value
         return Button { b.wrappedValue = value } label: {
             VStack(spacing: 6) {
-                Group {
+                SchemePreviewFit {
                     if value == "system" {
                         ZStack {
                             SchemePreview(dark: false)
@@ -402,17 +402,15 @@ struct AppearanceSettingsPage: View {
                         SchemePreview(dark: value == "dark")
                     }
                 }
-                .frame(width: 255, height: 138)
                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .padding(1)
                 .sBorder(scheme == .dark ? Color.white.opacity(0.048) : Color.black.opacity(0.06), radius: 8)
-                Text(title).font(SFont.ui(12, .medium))
+                Text(title).settingsFont(12, .medium)
                     .foregroundStyle(sel ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme))
                     .frame(height: 16)
             }
             .padding(8)
             .frame(maxWidth: .infinity)
-            .frame(height: 180, alignment: .top)
             .background(sel ? (scheme == .dark ? FStyle.hex(0x030303) : FStyle.hex(0xFCFCFC)) : SettingsColors.themeCard(scheme))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
@@ -519,7 +517,7 @@ struct AppearanceSettingsPage: View {
 
     private func slider(_ b: Binding<Double>, _ range: ClosedRange<Double>, _ label: String) -> some View {
         HStack(spacing: 12) {
-            Text("\(Int(b.wrappedValue))%").font(.system(size: 12, weight: .medium, design: .monospaced))
+            Text("\(Int(b.wrappedValue))%").glyphFont(12, weight: .medium, design: .monospaced)
                 .foregroundStyle(SettingsColors.strong(scheme))
                 .frame(width: 48, height: 24)
                 .background(RoundedRectangle(cornerRadius: 6).fill(scheme == .dark ? Color.white.opacity(0.03) : Color.black.opacity(0.03)))
@@ -592,22 +590,22 @@ struct ChatSettingsPage: View {
     var body: some View {
         // [ui-mode] Simple: "Send with" only (the Send shortcut row, renamed). The rest is advanced.
         SSection(uiMode == .advanced ? "Composer" : "Keyboard") {
-            SRow("Rich text composer", "Show formatted Markdown as you type.") { SSwitch(isOn: $richText, label: "Rich text composer") }
+            SRow("Rich text composer", info: "Show formatted Markdown as you type.") { SSwitch(isOn: $richText, label: "Rich text composer") }
                 .unwiredSetting("The composer is plain text; there is no Markdown editor yet.")
-            SRow(uiMode == .advanced ? "Send shortcut" : "Send with", "Choose when Enter sends a prompt or inserts a new line") {
+            SRow(uiMode == .advanced ? "Send shortcut" : "Send with", info: "Choose when Enter sends a prompt or inserts a new line") {
                 SPicker(value: $sendShortcut, options: [("enter", "Enter"), ("cmdEnter", "⌘ + Enter")], width: 160, label: uiMode == .advanced ? "Send shortcut" : "Send with")
             }
             Group {
-            SRow("Model picker", "Full shows providers, models, and reasoning side by side. Minimal is one short list of your favorite and recent models.") {
+            SRow("Model picker", info: "Full shows providers, models, and reasoning side by side. Minimal is one short list of your favorite and recent models.") {
                 SPicker(value: $modelPicker, options: [("full", "Full (default)"), ("minimal", "Minimal")], width: 160, label: "Model picker")
             }
             .titleExtra { SResetIcon(modelPicker != "full", label: "Reset model picker to default") { modelPicker = "full" } }
-            SRow("Model label in composer", "Choose what the model button shows. Icon only keeps the details in its tooltip.") {
+            SRow("Model label in composer", info: "Choose what the model button shows. Icon only keeps the details in its tooltip.") {
                 SPicker(value: $modelChipLabel, options: [("full", "Full (default)"), ("compact", "Compact"), ("icon", "Icon only")], width: 160, label: "Model label in composer")
             }
             .titleExtra { SResetIcon(modelChipLabel != "full", label: "Reset model label to default") { modelChipLabel = "full" } }
             SAdvanced {
-                SRow("Show skills in slash menu", "Also include skills in the / command menu. Skills always appear when you type $.") { SSwitch(isOn: $showSkillsInSlash, label: "Show skills in slash menu") }
+                SRow("Show skills in slash menu", info: "Also include skills in the / command menu. Skills always appear when you type $.") { SSwitch(isOn: $showSkillsInSlash, label: "Show skills in slash menu") }
             }
             }
             .advancedOnly()
@@ -618,21 +616,21 @@ struct ChatSettingsPage: View {
         }
         .task { await store.migrateFollowUpSettingIfNeeded(oldKey: Pref.followUpBehavior) }
         SSection("Subagents and side chats") {
-            SRow("Open subagents and side chats in", "Where a click opens a subagent, a side chat, or a thread on a linked environment. ⌘-click or middle-click opens it in the main view instead.") {
+            SRow("Open subagents and side chats in", info: "Where a click opens a subagent, a side chat, or a chat on a linked environment. ⌘-click or middle-click opens it in the main view instead.") {
                 SPicker(value: $openSubagents, options: [("panel", "Side panel"), ("main", "Main view")], width: 160, label: "Open subagents and side chats in")
             }
         }
         SSection("Activity") {
-            SRow("Tool calls in chat", "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.") {
+            SRow("Tool calls in chat", info: "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.") {
                 SPicker(value: $toolCalls, options: [("showAll", "Show all"), ("hideSuccessful", "Hide successful"), ("zen", "Zen")], width: 160, label: "Tool calls in chat")
             }
             .titleExtra { SResetIcon(toolCalls != "showAll", label: "Reset tool calls in chat to default") { toolCalls = "showAll" } }
         }
         SSection("Screen reader") {
-            SRow("Screen reader announcements", "What a screen reader hears from the open thread: a turn starting, needing you, and ending. Status and messages adds what the agent writes before its last message. Everything adds each step.") {
+            SRow("Screen reader announcements", info: "What a screen reader hears from the open chat: a turn starting, needing you, and ending. Status and messages adds what the agent writes before its last message. Everything adds each step.") {
                 SPicker(value: $srAnnouncements, options: [("off", "Off"), ("status", "Status only"), ("statusAndMessages", "Status and messages"), ("everything", "Everything")], width: 192, label: "Screen reader announcements")
             }
-            SRow("Screen reader window title", "Start the window title with the thread's status, like Needs approval, and its name, so screen readers read them first when you switch apps. Taskbars, shared screens, and time trackers see it too.") {
+            SRow("Screen reader window title", "Taskbars, shared screens, and time trackers see it too.", info: "Start the window title with the chat's status, like Needs approval, and its name, so screen readers read them first when you switch apps.") {
                 SSwitch(isOn: $srWindowTitle, label: "Screen reader window title")
             }
             .titleExtra { SResetIcon(srWindowTitle != false, label: "Reset screen reader window title to default") { srWindowTitle = false } }
@@ -655,27 +653,27 @@ struct DiffsSettingsPage: View {
 
     var body: some View {
         SSection("Diffs") {
-            SRow("Diff layout", "Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.") {
+            SRow("Diff layout", info: "Show diffs stacked or side by side. The toggle in the diff toolbar changes this too.") {
                 SPicker(value: $layout, options: [("stacked", "Stacked"), ("split", "Side by side")], width: 160, label: "Diff layout")
             }
             .titleExtra { SResetIcon(layout != SharedPrefs.diffLayoutDefault, label: "Reset diff layout to default") { layout = SharedPrefs.diffLayoutDefault } }
-            SRow("Hide whitespace changes", "Set whether the diff panel ignores whitespace-only edits by default.") {
+            SRow("Hide whitespace changes") {
                 SSwitch(isOn: $hideWhitespace, label: "Hide whitespace changes by default")
             }
-            SRow("Default diff file state", "Start with files expanded or collapsed when opening diffs or a pull request's Code tab.") {
+            SRow("Default diff file state", info: "Start with files expanded or collapsed when opening diffs or a pull request's Code tab.") {
                 SPicker(value: $fileState, options: [("collapsed", "Collapsed"), ("expanded", "Expanded")], width: 160, label: "Default diff file state")
             }
             .titleExtra { SResetIcon(fileState != SharedPrefs.diffFileStateDefault, label: "Reset default diff file state to default") { fileState = SharedPrefs.diffFileStateDefault } }
-            SRow("Diff colors", "Choose colors for additions and deletions, including change counts.") {
+            SRow("Diff colors") {
                 SPicker(value: $colors, options: [("red-green", "Red & green"), ("blue-orange", "Blue & orange")], width: 160, label: "Diff colors",
                         dots: colors == "blue-orange" ? [FStyle.hex(0xF97316), FStyle.hex(0x3B82F6)] : [FStyle.hex(0xEF4444), FStyle.hex(0x22C55E)])
             }
         }
         SSection("Pull requests") {
-            SRow("Open pull requests and changes panels proactively", "Open linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.") {
+            SRow("Open pull requests and changes panels proactively", info: "Changes opens at the first file a chat edits. Its pull request opens when the turn ends. Close the panel and it stays closed in that chat.") {
                 SSwitch(isOn: $proactive, label: "Open pull requests and changes panels proactively")
             }
-            SRow("Open pull requests in Fondation", "Clicking a pull request link opens it in Fondation. Turn off to open pull request links like any other link, on your git host.") {
+            SRow("Open pull requests in Fondation", info: "Clicking a pull request link opens it in Fondation. Turn off to open pull request links like any other link, on your git host.") {
                 SSwitch(isOn: $openInApp, label: "Open pull requests in Fondation")
             }
         }
@@ -768,7 +766,7 @@ struct VoiceSettingsPage: View {
                 VoiceMicTestRow(deviceId: firstMic)
             }
             .advancedOnly()
-            SRow("Dictation shortcut", "Tap to toggle, hold to talk.") {
+            SRow("Dictation shortcut") {
                 SPicker(value: $dictationMode, options: [("auto", "Auto"), ("hold", "Hold"), ("toggle", "Toggle")], width: 160, label: "Dictation shortcut mode", details: ["auto": "Tap to toggle, hold to talk", "hold": "Record while held", "toggle": "Tap to start, tap to stop"])
             }
         }
@@ -782,16 +780,16 @@ struct VoiceSettingsPage: View {
             if transcriber == "whisper" { VoiceLocalModelRows(store: store) }
             if transcriber == "cloud" { VoiceCloudRows(store: store) }
             if transcriber != "unset" { TranscriptionTestRow(store: store) }
-            SRow("Silence filtering", silenceDetail) {
+            SRow("Silence filtering", silenceDetail, info: "Skip silence and background noise before transcribing.") {
                 SSwitch(isOn: $silenceFiltering, label: "Silence filtering").disabled(silenceHandled)
             }
-            SRow("Remove filler words", "Drop “um” and “uh” from transcripts.") { SSwitch(isOn: $removeFillers, label: "Remove filler words") }
+            SRow("Remove filler words") { SSwitch(isOn: $removeFillers, label: "Remove filler words") }
         }
         SSection("Dictionary") {
-            SStackRow("Your dictionary", "Names and terms to spell your way, saved on this device.") {
+            SStackRow("Your dictionary", info: "Names and terms to spell your way, saved on this device.") {
                 SStringList(json: $dictionaryJSON, placeholder: "Add words, separated by commas", fieldLabel: "Add a word or phrase to the dictionary")
             }
-            SStackRow("Shared dictionary", "Used by everyone who dictates on this environment.") {
+            SStackRow("Shared dictionary", info: "Used by everyone who dictates on this environment.") {
                 SStringList(json: $sharedDictionaryJSON, placeholder: "Add words, separated by commas", fieldLabel: "Add a word or phrase to the shared dictionary")
             }
             if !scopeProject.isEmpty { ProjectDictionaryRow(store: store, projectId: scopeProject) }
@@ -803,7 +801,7 @@ struct VoiceSettingsPage: View {
             UserDefaults.standard.set(v, forKey: VoiceW3.sharedMirrorKey)
         }
         SSection("Cleanup") {
-            SRow("Clean up transcripts", "Off by default. Sends the transcript and nearby draft text, never audio, to the cleanup model.") {
+            SRow("Clean up transcripts", "Sends the transcript and nearby draft text, never audio, to the cleanup model.") {
                 SSwitch(isOn: $cleanup, label: "Clean up transcripts")
             }
             if cleanup {
@@ -815,7 +813,8 @@ struct VoiceSettingsPage: View {
         }
         .advancedOnly()
         SSection("Read aloud") {
-            SRow("Speech provider", "Read completed replies with the play button beside Copy. Hosted providers receive the response text through the selected environment; a local model runs on it.") {
+            SRow("Speech provider", "Hosted providers receive the text of the reply.",
+                 info: "Read completed replies with the play button beside Copy. The text goes through the selected environment; a local model runs on it.") {
                 SPicker(value: $readAloud, options: [("off", "Off"), ("system", "System voices"), ("openai", "OpenAI")], width: 160, label: "Read-aloud provider")
             }
             Group {
@@ -830,11 +829,11 @@ struct VoiceSettingsPage: View {
 
     private func micRow(_ i: Int, _ m: (id: String, name: String)) -> some View {
         HStack(spacing: 8) {
-            Text("\(i + 1)").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 16, height: 16)
+            Text("\(i + 1)").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 16, height: 16)
             HStack(spacing: 7) {
-                Text(m.name).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+                Text(m.name).settingsFont(14).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
                 if i == 0 {
-                    Text("In use").font(SFont.ui(11)).foregroundStyle(FStyle.hex(0x00D492))
+                    Text("In use").settingsFont(11).foregroundStyle(FStyle.hex(0x00D492))
                         .padding(.horizontal, 4).frame(height: 16)
                         .background(RoundedRectangle(cornerRadius: 4).fill(FStyle.hex(0x00BC7D, 0.12)))
                 }
@@ -855,7 +854,7 @@ struct VoiceSettingsPage: View {
             let label = store.shell?.environment.name ?? "This Mac"
             return "\(label) can’t transcribe audio locally. Choose another destination."
         }
-        return "Where your speech is turned into text."
+        return ""
     }
 
     /// Le fournisseur filtre déjà le silence : OpenAI en cloud, Apple Speech sur le Mac.
@@ -863,7 +862,7 @@ struct VoiceSettingsPage: View {
     private var silenceDetail: String {
         if transcriber == "apple" { return "Apple Speech handles silence itself." }
         if silenceHandled { return "OpenAI handles silence itself." }
-        return "Skip silence and background noise before transcribing."
+        return ""
     }
 
     private var micTestDetail: String {
@@ -943,7 +942,27 @@ struct SchemePreview: View {
                 box(204, 22 + CGFloat(i) * 19, 22, 3, 1.5, line)
             }
         }
-        .frame(width: 255, height: 138, alignment: .topLeading)
+        .frame(width: SchemePreviewFit<EmptyView>.size.width, height: SchemePreviewFit<EmptyView>.size.height, alignment: .topLeading)
+    }
+}
+
+/// Shrinks a `SchemePreview` to the width of its card. At a fixed size, three cards were wider than
+/// the smallest window and pushed the sidebar and the Close button out of Settings.
+struct SchemePreviewFit<Content: View>: View {
+    static var size: CGSize { CGSize(width: 255, height: 138) }
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(Self.size.width / Self.size.height, contentMode: .fit)
+            .frame(maxWidth: Self.size.width)
+            .overlay(alignment: .topLeading) {
+                GeometryReader { geo in
+                    content
+                        .frame(width: Self.size.width, height: Self.size.height)
+                        .scaleEffect(geo.size.width / Self.size.width, anchor: .topLeading)
+                }
+            }
     }
 }
 

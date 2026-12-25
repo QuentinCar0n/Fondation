@@ -40,7 +40,6 @@ struct PadRoot: View {
             .mobileTurnHaptics(store)
             .mobileColorScheme()
             .environment(nav)
-            .overlay { MSGlobalVoicePill() } // [ios-settings] dictée globale
             .onChange(of: hiddenTabsRaw) { _, raw in nav.applyHiddenTabs(raw) }
             .task(id: store.isConnected) {
                 guard store.isConnected else { return }
@@ -68,7 +67,13 @@ struct PadRoot: View {
             }
             .modifier(MobilePaletteHost(store: store, show: $showPalette, sheet: $paletteSheet, activeThreadId: activeThreadId) { runPalette($0) })
             .modifier(MobileLinkedThreadHost(store: store)) // [ios-threads] LinkedThreadSheet
-            .modifier(PadEntryBridge(nav: nav, store: store, screenSheet: $screenSheet, paletteSheet: $paletteSheet))
+            .modifier(PadEntryBridge(nav: nav, store: store, screenSheet: $screenSheet, paletteSheet: $paletteSheet) {
+                screenSheet = nil; paletteSheet = nil; showPalette = false; showWelcome = false
+                MobileRootSheets.dismissPresented()
+            })
+            .onChange(of: nav.tab != .chats || showWelcome || (nav.chatsPath.last ?? nav.chatsSelection)?.showsChat != true, initial: true) { _, covered in
+                NoticeCenter.shared.coverChat(covered)
+            }
             .modifier(PadLaunchRouteTracker(nav: nav, store: store)) // écran d'ouverture (dernier fil)
             .task(id: store.baseURL) { MobileScreensFavicons.shared.base = store.baseURL } // [ios-screens] favicons de projet
             .task {

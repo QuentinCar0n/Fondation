@@ -12,7 +12,9 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::routing::post;
 use axum::{Json, Router};
-use fondation_protocol::{AssetRef, CommandEnvelope, OrchestrationCommand, TurnItem, TurnItemKind};
+use fondation_protocol::{
+    AssetRef, CommandEnvelope, OrchestrationCommand, QueuedSender, TurnItem, TurnItemKind,
+};
 use fondation_store::FondationStore;
 use serde::{Deserialize, Serialize};
 
@@ -88,13 +90,27 @@ pub fn mark_context_replay(store: &FondationStore, thread_id: &str) {
     );
 }
 
+/// Who sent a message the person did not type, as the agent reads it. No name: a title is text of
+/// another chat.
+pub fn author(sender: &QueuedSender) -> &'static str {
+    match sender.attribution.as_str() {
+        "agent" => "the agent of another chat",
+        "automation" => "an automation",
+        "guest" => "a guest of this chat",
+        _ => "Fondation",
+    }
+}
+
 /// Texte rejoué à une session neuve : messages utilisateur et réponses, hors tour `run_id`.
 pub fn build_replay_context(items: &[TurnItem], run_id: &str) -> Option<String> {
     let mut lines: Vec<String> = Vec::new();
     for i in items.iter().filter(|i| i.run_id != run_id) {
         match &i.kind {
-            TurnItemKind::UserMessage { text, .. } if !text.trim().is_empty() => {
-                lines.push(format!("User: {}", text.trim()));
+            TurnItemKind::UserMessage { text, sender, .. } if !text.trim().is_empty() => {
+                let by = sender
+                    .as_ref()
+                    .map_or("User".into(), |s| format!("Message from {}", author(s)));
+                lines.push(format!("{by}: {}", text.trim()));
             }
             TurnItemKind::AssistantMessage { text, .. } if !text.trim().is_empty() => {
                 lines.push(format!("Assistant: {}", text.trim()));
@@ -676,6 +692,19 @@ mod tests {
         // `lost_session_context` rewrites this reason line.
         assert!(ctx.contains(REPLAY_REASON_REWOUND));
         assert_eq!(build_replay_context(&[b], "r2"), None);
+        // A message the person did not type says so, without the title of the other chat.
+        let mut c = a.clone();
+        if let TurnItemKind::UserMessage { sender, .. } = &mut c.kind {
+            *sender = Some(QueuedSender {
+                attribution: "agent".into(),
+                label: Some("Alpha".into()),
+                thread_id: Some("t2".into()),
+                task_id: None,
+            });
+        }
+        let ctx = build_replay_context(&[c], "r2").unwrap();
+        assert!(ctx.contains("Message from the agent of another chat: old"));
+        assert!(!ctx.contains("User:") && !ctx.contains("Alpha"));
         a.kind = TurnItemKind::AssistantMessage {
             text: "x".repeat(REPLAY_CONTEXT_MAX_CHARS * 2),
             streaming: false,

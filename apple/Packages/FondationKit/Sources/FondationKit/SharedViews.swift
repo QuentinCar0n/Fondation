@@ -9,7 +9,6 @@ import AppKit
 public struct TurnItemCallbacks: Sendable {
     public var onApprove: @MainActor (String, String, String?) -> Void
     public var onAnswerQuestion: @MainActor (String, String) -> Void
-    public var onSubmitSecret: @MainActor (String, String, Bool) -> Void
     public var onApprovePlan: @MainActor (String, Bool, String?) -> Void
     public var onRollbackCheckpoint: @MainActor (String) -> Void
     public var onOpenChildThread: @MainActor (String) -> Void
@@ -39,7 +38,6 @@ public struct TurnItemCallbacks: Sendable {
     public init(
         onApprove: @escaping @MainActor (String, String, String?) -> Void = { _, _, _ in },
         onAnswerQuestion: @escaping @MainActor (String, String) -> Void = { _, _ in },
-        onSubmitSecret: @escaping @MainActor (String, String, Bool) -> Void = { _, _, _ in },
         onApprovePlan: @escaping @MainActor (String, Bool, String?) -> Void = { _, _, _ in },
         onRollbackCheckpoint: @escaping @MainActor (String) -> Void = { _ in },
         onOpenChildThread: @escaping @MainActor (String) -> Void = { _ in },
@@ -63,7 +61,6 @@ public struct TurnItemCallbacks: Sendable {
         self.onOpenFile = onOpenFile
         self.onApprove = onApprove
         self.onAnswerQuestion = onAnswerQuestion
-        self.onSubmitSecret = onSubmitSecret
         self.onApprovePlan = onApprovePlan
         self.onRollbackCheckpoint = onRollbackCheckpoint
         self.onOpenChildThread = onOpenChildThread
@@ -79,8 +76,7 @@ public struct InlineHTMLView: NSViewRepresentable {
     public let html: String
     public init(html: String) { self.html = html }
     public func makeNSView(context: Context) -> WKWebView {
-        let cfg = WKWebViewConfiguration()
-        let wv = WKWebView(frame: .zero, configuration: cfg)
+        let wv = WKWebView(frame: .zero, configuration: Self.configuration())
         wv.setValue(false, forKey: "drawsBackground")
         wv.loadHTMLString(html, baseURL: nil)
         return wv
@@ -92,7 +88,7 @@ public struct InlineHTMLView: UIViewRepresentable {
     public let html: String
     public init(html: String) { self.html = html }
     public func makeUIView(context: Context) -> WKWebView {
-        let wv = WKWebView(frame: .zero)
+        let wv = WKWebView(frame: .zero, configuration: Self.configuration())
         wv.isOpaque = false
         wv.backgroundColor = .clear
         wv.loadHTMLString(html, baseURL: nil)
@@ -101,6 +97,15 @@ public struct InlineHTMLView: UIViewRepresentable {
     public func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 #endif
+
+extension InlineHTMLView {
+    /// The page has no address, so WebKit gives it no storage: its data store is in memory.
+    @MainActor static func configuration() -> WKWebViewConfiguration {
+        let c = WKWebViewConfiguration()
+        c.websiteDataStore = .nonPersistent()
+        return c
+    }
+}
 
 /// Une ligne de la timeline telle que la minimap la représente : un repère par ligne affichée
 /// (message, réponse, pli "Worked for", carte), pour que la bande "à l'écran" couvre exactement
@@ -253,7 +258,7 @@ public struct TimelineMinimapView: View {
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Thread minimap")
+        .accessibilityLabel("Chat minimap")
     }
 
     private static func index(at y: CGFloat, pitch: CGFloat, count: Int) -> Int? {
@@ -313,7 +318,7 @@ public struct TimelineMinimapView: View {
 
     private func chevronButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 8, weight: .semibold)).frame(width: 14, height: Self.chevron)
+            Image(systemName: symbol).glyphFont(8, weight: .semibold).frame(width: 14, height: Self.chevron)
                 .frame(width: Self.railWidth).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -414,13 +419,16 @@ public struct TurnItemRow: View {
         case "user_message":
             // E2E bench ids (scripts/e2e-user/CONTRACT.md): one element per message, value = item id.
             TimelineUserMessageRow(item: item, callbacks: callbacks)
+                .firstMessageFlight(item.id) // a new chat: it rises from the composer (#26)
                 .accessibilityElement(children: .contain)
                 .e2eMarker("fd.message.user", value: item.id)
+                .placeProbe(item.id)
 
         case "assistant_message":
             TimelineAssistantMessageRow(item: item, callbacks: callbacks)
                 .accessibilityElement(children: .contain)
                 .e2eMarker("fd.message.assistant", value: item.id)
+                .placeProbe(item.id)
 
         case "reasoning":
             TimelineReasoningRow(item: item, inProgress: item.runId == workingRunId && item.kind.durationMs == nil)
@@ -443,42 +451,35 @@ public struct TurnItemRow: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "terminal")
-                            .font(.system(size: 11))
+                            .glyphFont(11)
                             .foregroundStyle(.secondary)
                         Text(item.kind.command ?? "")
-                            .font(.system(size: 12, design: .monospaced))
+                            .textFont(12, design: .monospaced)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                         Spacer()
-                        if let code = item.kind.exitCode {
+                        if let code = item.kind.exitCode, code != 0 {
                             Text("exit \(code)")
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundStyle(code == 0 ? FondationPalette.doneGreen : FondationPalette.diffRed)
+                                .textFont(10.5, design: .monospaced)
+                                .foregroundStyle(FondationPalette.diffRed)
                         }
                         if let ms = item.kind.durationMs {
-                            Text("\(ms) ms")
-                                .font(.system(size: 10.5, design: .monospaced))
+                            Text(ElapsedFormat.exact(ms: ms))
+                                .textFont(10.5, design: .monospaced)
                                 .foregroundStyle(.tertiary)
                         }
+                        StepMark(item.shownStepState(workingRunId: workingRunId))
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 10))
+                            .glyphFont(10)
                             .foregroundStyle(.tertiary)
                     }
                     .padding(.vertical, 4)
+                    .contentShape(Rectangle()) // the empty middle of the row takes the click too
                 }
                 .buttonStyle(.plain)
 
                 if expanded {
-                    ScrollView(.horizontal) {
-                        Text(liveCommandOutput?.isEmpty == false ? (liveCommandOutput ?? "") : "Exit code: \(item.kind.exitCode ?? 0)")
-                            .font(.system(size: 11.5, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .padding(10)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(FondationPalette.codeBlock(scheme))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    CommandOutputPanel(item: item, output: liveCommandOutput)
                 }
             }
 
@@ -488,21 +489,22 @@ public struct TurnItemRow: View {
                 Button { expanded.toggle() } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "doc.badge.gearshape")
-                            .font(.system(size: 11.5))
+                            .glyphFont(11.5)
                             .foregroundStyle(.secondary)
                         Text(item.kind.path ?? "file")
-                            .font(.system(size: 12, design: .monospaced))
+                            .textFont(12, design: .monospaced)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         Spacer()
                         Text("+\(item.kind.added ?? 0)")
-                            .font(.system(size: 11, design: .monospaced))
+                            .textFont(11, design: .monospaced)
                             .foregroundStyle(FStyle.diffAdded)
                         Text("-\(item.kind.removed ?? 0)")
-                            .font(.system(size: 11, design: .monospaced))
+                            .textFont(11, design: .monospaced)
                             .foregroundStyle(FStyle.diffRemoved)
+                        StepMark(item.shownStepState(workingRunId: workingRunId))
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 10))
+                            .glyphFont(10)
                             .foregroundStyle(.tertiary)
                     }
                     .padding(.vertical, 4)
@@ -510,11 +512,12 @@ public struct TurnItemRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(item.kind.path ?? "file"), +\(item.kind.added ?? 0) -\(item.kind.removed ?? 0)")
+                .accessibilityValue(item.shownStepState(workingRunId: workingRunId)?.word ?? "")
                 if expanded {
                     VStack(alignment: .leading, spacing: 6) {
                         if let p = item.kind.path {
                             Text(p)
-                                .font(.system(size: 11.5, design: .monospaced))
+                                .textFont(11.5, design: .monospaced)
                                 .foregroundStyle(.primary)
                                 .textSelection(.enabled)
                         }
@@ -523,10 +526,10 @@ public struct TurnItemRow: View {
                                 Text("+\(item.kind.added ?? 0)").foregroundStyle(FStyle.diffAdded)
                                 Text("-\(item.kind.removed ?? 0)").foregroundStyle(FStyle.diffRemoved)
                             }
-                            .font(.system(size: 11.5, design: .monospaced))
+                            .textFont(11.5, design: .monospaced)
                             if let p = item.kind.path {
                                 Button("Open diff") { callbacks.onOpenDiffFile(p) }
-                                    .buttonStyle(.bordered)
+                                    .fBorderedButton()
                                     .controlSize(.small)
                             }
                         }
@@ -549,29 +552,30 @@ public struct TurnItemRow: View {
         case "file_search", "web_search", "dynamic_tool":
             HStack(spacing: 8) {
                 Image(systemName: item.kind.type == "web_search" ? "globe" : (item.kind.type == "file_search" ? "magnifyingglass" : "wrench.and.screwdriver"))
-                    .font(.system(size: 11))
+                    .glyphFont(11)
                     .foregroundStyle(.tertiary)
                 // Daemon tools read as a sentence.
                 if item.kind.type == "dynamic_tool", let name = item.kind.name,
                    let activity = ToolActivity.label(name: name, summary: item.kind.summary, status: item.kind.status) {
                     Text(activity)
-                        .font(.system(size: 12))
+                        .textFont(12)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .help(name)
                 } else {
                 Text(item.kind.name ?? item.kind.query ?? item.kind.type)
-                    .font(.system(size: 12, design: .monospaced))
+                    .textFont(12, design: .monospaced)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 }
                 if item.kind.type != "dynamic_tool" || ToolActivity.label(name: item.kind.name ?? "", status: nil) == nil,
                    let sum = item.kind.summary, !sum.isEmpty {
                     Text(sum)
-                        .font(.system(size: 11.5))
+                        .textFont(11.5)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
                 }
+                StepMark(item.shownStepState(workingRunId: workingRunId))
             }
             .padding(.vertical, 2)
 
@@ -607,24 +611,24 @@ public struct TurnItemRow: View {
         case "checkpoint":
             HStack(spacing: 8) {
                 Image(systemName: "flag")
-                    .font(.system(size: 11))
+                    .glyphFont(11)
                     .foregroundStyle(.secondary)
                 Text("Checkpoint · \(item.kind.gitRef ?? "")")
-                    .font(.system(size: 11.5, design: .monospaced))
+                    .textFont(11.5, design: .monospaced)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer()
                 Text("+\(item.kind.added ?? 0)")
-                    .font(.system(size: 11, design: .monospaced))
+                    .textFont(11, design: .monospaced)
                     .foregroundStyle(FStyle.diffAdded)
                 Text("-\(item.kind.removed ?? 0)")
-                    .font(.system(size: 11, design: .monospaced))
+                    .textFont(11, design: .monospaced)
                     .foregroundStyle(FStyle.diffRemoved)
                 if let cpId = item.kind.checkpointId, item.kind.gitRef != "none" {
                     Button("Rollback") {
                         callbacks.onRollbackCheckpoint(cpId)
                     }
-                    .buttonStyle(.bordered)
+                    .fBorderedButton()
                     .controlSize(.mini)
                 }
             }
@@ -659,6 +663,7 @@ public struct TurnItemRow: View {
 
         case "created_thread":
             TimelineCreatedThreadRow(item: item, callbacks: callbacks)
+        case "chat_updates": MainChatUpdatesRow(item: item, callbacks: callbacks) // #28
 
         case "workflow_opening":
             if let wf = item.kind.workflow { WorkflowOpeningBlock(workflow: wf, callbacks: callbacks) }
@@ -675,6 +680,14 @@ public struct TurnItemRow: View {
                                      actionLabel: item.kind.sourceThreadId == nil ? nil : "Open source conversation",
                                      action: { if let src = item.kind.sourceThreadId { callbacks.onOpenChildThread(src) } })
             }
+
+        case "html_visual" where item.kind.artifact != nil:
+            ArtifactCardGroup(items: [item])
+
+        case "media": // #29
+            MediaItemCard(item: item)
+                .accessibilityElement(children: .contain)
+                .e2eMarker("fd.message.media", value: item.id)
 
         case "html_visual":
             // Html-render : cadre sans en-tête, bouton "Open full screen" en haut à droite (survol).
@@ -807,7 +820,7 @@ private struct TimelineActionButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: large ? 13 : 11.5))
+                .glyphFont(large ? 13 : 11.5)
                 .frame(width: large ? TimelineMobileTarget.side : 22, height: large ? TimelineMobileTarget.side : 20)
                 .contentShape(Rectangle())
                 .padding(.vertical, large ? TimelineMobileTarget.inset : 0)
@@ -854,6 +867,7 @@ final class TimelineExpandedMessages {
 /// Message utilisateur : Show full message / Show less, Copy, Edit from here.
 struct TimelineUserMessageRow: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.timelineWorkingRunId) private var workingRunId
     @Environment(\.timelineContext) private var context
     @Environment(\.timelineStore) private var store
     let item: TurnItem
@@ -869,8 +883,10 @@ struct TimelineUserMessageRow: View {
     /// A chat started from Health carries a `<health_summary>` block after the question: the
     /// bubble shows the question, the block is drawn as a chip under it.
     private var healthSplit: (summary: HealthSummaryAttachment?, rest: String) { HealthSummaryAttachment.extract(text) }
-    /// What the bubble shows: the message without the health summary.
-    private var shownText: String { healthSplit.rest }
+    /// A change asked for an artifact (#31): its last line names the artifact, drawn as a chip.
+    private var artifactSplit: (reference: ArtifactReference?, rest: String) { ArtifactReference.extract(healthSplit.rest) }
+    /// What the bubble shows: the message without the health summary and the artifact line.
+    private var shownText: String { artifactSplit.rest }
     /// Un message d'un autre agent ou d'une automatisation se replie sur une ligne.
     @State private var foldOpen = false
     private var senderFold: TimelineSenderFold? { TimelineSenderFold(sender: item.kind.sender) }
@@ -911,7 +927,7 @@ struct TimelineUserMessageRow: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(.secondary)
                 }
             }
@@ -951,11 +967,15 @@ struct TimelineUserMessageRow: View {
                 if let health = healthSplit.summary {
                     HealthSummaryChip(summary: health, id: item.id)
                 }
+                if let artifact = artifactSplit.reference { ArtifactReferenceChip(reference: artifact) }
                 if let atts = item.kind.attachments, !atts.isEmpty {
                     TimelineMessageAttachments(attachments: atts)
                 }
                 if item.kind.isSteer == true {
-                    SteerMarker(unread: context.unreadSteerIds.contains(item.id), threadId: item.threadId, text: text)
+                    SteerMarker(unread: context.unreadSteerIds.contains(item.id), threadId: item.threadId, text: text,
+                                live: item.runId == workingRunId)
+                } else {
+                    SentFromQueueMarker(threadId: item.threadId, runId: item.runId, live: item.runId == workingRunId)
                 }
                 if let sender = item.kind.sender { TimelineMessageSenderLinks(sender: sender, callbacks: callbacks) }
                 UserMessageActions(text: text, promptLink: promptLink, editDisabled: context.running, createdAtMs: item.createdAtMs) { confirmEdit = true }
@@ -1051,29 +1071,34 @@ struct TimelineAssistantMessageRow: View {
     }
     @Environment(\.timelineMobileActions) private var mobile
     @Environment(\.timelineLatestAssistantId) private var latestId
+    @Environment(\.timelineWorkingRunId) private var workingRunId
     /// Reply text size (ReadingMetrics): Dynamic Type and Text size on iPhone, Text size on the Mac.
     private let messageSize = TimelineMessageSize()
 
     /// [chat-ui] Barre d'actions visible : partout sur Mac, seulement sous la dernière réponse sur iPhone.
     private var showsActions: Bool { !mobile || latestId == nil || latestId == item.id }
+    /// Until its turn ends, an answer keeps the place of its bar for the live line (LiveTurnRow.swift), and shows no bar.
+    private var waits: Bool { streaming || item.runId == workingRunId }
 
     private var fontSize: CGFloat { messageSize.points }
 
     var body: some View {
         VStack(alignment: .leading, spacing: mobile ? ReadingMetrics.replyActionsGap.mobile : ReadingMetrics.replyActionsGap.mac) {
             MarkdownView(shownText, fontSize: fontSize, onOpenFile: callbacks.onOpenFile)
-            if streaming {
-                if !mobile { ProgressView().controlSize(.mini) }
-            } else if !text.isEmpty && showsActions {
-                AssistantMessageActions(item: item, text: text, callbacks: callbacks,
+            if !text.isEmpty && showsActions {
+                // While the turn runs the bar keeps its place, unseen: the end of the turn moves nothing (#23).
+                AssistantMessageActions(item: item, text: streaming ? "" : text, callbacks: callbacks,
                                         pinned: !mobile && latestId == item.id)
+                    .opacity(waits ? 0 : 1)
+                    .allowsHitTesting(!waits)
+                    .accessibilityHidden(waits)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(TimelineHoverActions())
         #if os(iOS)
         // [chat-ui] Réponses plus anciennes : mêmes actions à l'appui long, sans barre sous chaque message.
-        .contextMenu(mobile && !streaming && !showsActions && !text.isEmpty ? ContextMenu {
+        .contextMenu(mobile && !streaming && (waits || !showsActions) && !text.isEmpty ? ContextMenu {
             Button { fondationCopyToPasteboard(text) } label: { Label("Copy message", systemImage: "doc.on.doc") }
             ShareLink(item: text) { Label("Share response", systemImage: "square.and.arrow.up") }
             Button { callbacks.onFork(item.id) } label: { Label("Fork from this response", systemImage: "arrow.triangle.branch") }
@@ -1115,7 +1140,7 @@ private struct AssistantMessageActions: View {
             HStack(spacing: 0) {
                 TimelineCopyButton(text: text, label: "Copy message").timelineMobileActionSize()
                 ShareLink(item: text) {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 13, weight: .regular)).foregroundStyle(.tertiary)
+                    Image(systemName: "square.and.arrow.up").glyphFont(13, weight: .regular).foregroundStyle(.tertiary)
                         .frame(width: TimelineMobileTarget.side, height: TimelineMobileTarget.side).contentShape(Rectangle())
                         .padding(.vertical, TimelineMobileTarget.inset)
                 }
@@ -1131,10 +1156,11 @@ private struct AssistantMessageActions: View {
                     // Theme muted grey: 12 pt tertiary failed the contrast audit (E2E G3), and
                     // .secondary is still 3.4:1 on white in light mode (E2E G2 light).
                     Text(TimestampFormat.current.time(date))
-                        .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).padding(.leading, 6)
+                        .textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).padding(.leading, 6)
                 }
             }
             .padding(.leading, -14) // the first icon keeps its place under the text (44 pt targets)
+            .frame(minHeight: ReadingMetrics.answerBar.mobile)
         } else {
             desktop
         }
@@ -1152,7 +1178,7 @@ private struct AssistantMessageActions: View {
             }
             if item.createdAtMs > 0 {
                 Text(TimestampFormat.current.time(date))
-                    .font(.system(size: 11))
+                    .textFont(11)
                     .foregroundStyle(.tertiary)
                     .padding(.leading, 6)
                     .help(TimestampFormat.current.full(date))
@@ -1161,6 +1187,7 @@ private struct AssistantMessageActions: View {
         // Boutons toujours présents : invisibles hors survol mais lisibles par l'accessibilité.
         .opacity(visible || pinned ? 1 : 0.001)
         .allowsHitTesting(visible || pinned)
+        .frame(minHeight: ReadingMetrics.answerBar.mac)
     }
 }
 
@@ -1195,16 +1222,16 @@ struct ProposedPlanCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        RequestCardStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "list.bullet.clipboard")
                     .foregroundStyle(FondationPalette.terracotta)
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .textFont(13, weight: .semibold)
                 Spacer()
                 if let app = decision {
                     Text(app ? "Approved" : "Revision asked")
-                        .font(.system(size: 11, weight: .semibold))
+                        .textFont(11, weight: .semibold)
                         .foregroundStyle(app ? FondationPalette.doneGreen : FondationPalette.diffRed)
                 }
                 Menu {
@@ -1219,7 +1246,7 @@ struct ProposedPlanCard: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 12))
+                        .glyphFont(12)
                         .frame(width: 22, height: 18)
                         .contentShape(Rectangle())
                 }
@@ -1235,7 +1262,7 @@ struct ProposedPlanCard: View {
                 }
             }
 
-            MarkdownView(markdown, fontSize: 13, onOpenFile: callbacks.onOpenFile)
+            MarkdownView(markdown, textSize: 13, onOpenFile: callbacks.onOpenFile)
                 .frame(maxHeight: isLong && !expanded ? Self.collapsedHeight : nil, alignment: .top)
                 .clipped()
                 .mask {
@@ -1256,14 +1283,14 @@ struct ProposedPlanCard: View {
                     HStack(spacing: 4) {
                         Text(expanded ? "Collapse plan" : "Expand plan")
                         Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .glyphFont(9.5, weight: .semibold)
                     }
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
             }
-
+        } actions: {
             if decision == nil {
                 HStack(spacing: 8) {
                     Button("Approve and run") {
@@ -1271,22 +1298,19 @@ struct ProposedPlanCard: View {
                         sentDecision = true
                         callbacks.onApprovePlan(item.id, true, nil)
                     }
-                    .fProminentButton(fill: 0xD97757, glass: false) // FondationPalette.terracotta
+                    .fAccentProminentButton(glass: false)
                     .accessibilityIdentifier("fd.plan.approve")
                     Button("Revise") {
                         guard sentDecision == nil else { return }
                         sentDecision = false
                         callbacks.onApprovePlan(item.id, false, "Adjust the plan")
                     }
-                    .buttonStyle(.bordered)
+                    .fBorderedButton()
                     .accessibilityIdentifier("fd.plan.revise")
                 }
             }
         }
-        .padding(14)
-        .background(FondationPalette.surfaceCard(scheme))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(FondationPalette.strongBorder(scheme), lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .modifier(RequestCardFrame(padding: 14, border: FondationPalette.strongBorder(scheme), lineWidth: 0.5))
     }
 
     #if os(macOS)
@@ -1302,144 +1326,4 @@ struct ProposedPlanCard: View {
         }
     }
     #endif
-}
-
-
-/// SecretRequestCard (apps/mobile/src/features/threads/SecretRequestCard.tsx,
-/// packages/client-runtime/src/secretRequest.ts) : titre, raison, bouton "Open <host>" pour `url`,
-/// un champ par valeur (`fields`, masqués sauf `secret: false`), "Save securely", note de
-/// confidentialité selon `delivery`, "Decline". Statuts : "Saved securely and kept private",
-/// "Declined", "Request ended". La valeur n'est jamais écrite dans la timeline ni gardée par l'app.
-struct SecretRequestCard: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.openURL) private var openURL
-    let item: TurnItem
-    let callbacks: TurnItemCallbacks
-    @State private var values: [String: String] = [:]
-    @State private var revealed: Set<String> = []
-    @State private var busy = false
-    /// Réponse donnée depuis cette vue, avant que le démon ne renvoie `status`.
-    @State private var outcome: String?
-
-    private var label: String { item.kind.label ?? "Secret" }
-    private var fields: [SecretRequestFieldDTO] { item.kind.fields ?? [] }
-    private var inputs: [(key: String, label: String, placeholder: String, secret: Bool)] {
-        if fields.isEmpty { return [("", label, item.kind.placeholder ?? "Paste the secret", true)] }
-        return fields.map { ($0.name, $0.label, $0.placeholder ?? "", $0.secret != false) }
-    }
-    private var status: String {
-        if let s = item.kind.status, s != "pending" { return s }
-        if item.kind.answered == true { return outcome ?? "saved" }
-        return "pending"
-    }
-    /// `secretRequestPrivacyNote`.
-    private var privacyNote: String {
-        if item.kind.delivery != "file" { return "Stored securely, never shown to the agent" }
-        return fields.isEmpty
-            ? "Kept out of chat, in a private file this agent's commands can read for 24 hours"
-            : "Kept out of chat, in private files this agent's commands can read for 24 hours"
-    }
-    private var pageURL: URL? {
-        guard let raw = item.kind.url, let u = URL(string: raw), ["http", "https"].contains(u.scheme ?? ""), u.host?.isEmpty == false else { return nil }
-        return u
-    }
-    private var complete: Bool { inputs.allSatisfy { !(values[$0.key] ?? "").trimmingCharacters(in: .whitespaces).isEmpty } }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(label).font(.system(size: 14, weight: .medium))
-            if let r = item.kind.reason, !r.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(r).font(.system(size: 13)).foregroundStyle(.secondary).textSelection(.enabled)
-            }
-            if status != "pending" {
-                HStack(spacing: 6) {
-                    Image(systemName: status == "declined" ? "xmark" : (status == "cancelled" ? "clock" : "lock")).font(.system(size: 12))
-                    Text(status == "declined" ? "Declined" : (status == "cancelled" ? "Request ended" : "Saved securely and kept private"))
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("secretRequestStatus")
-            } else if let reqId = item.kind.requestId {
-                if let u = pageURL {
-                    Button { openURL(u) } label: { Label("Open \(u.host ?? "")", systemImage: "arrow.up.right.square") }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("secretRequestOpenPage")
-                }
-                ForEach(inputs, id: \.key) { input in
-                    VStack(alignment: .leading, spacing: 4) {
-                        if !fields.isEmpty { Text(input.label).font(.system(size: 12)).foregroundStyle(.secondary) }
-                        HStack(spacing: 4) {
-                            Group {
-                                if !input.secret || revealed.contains(input.key) {
-                                    TextField(input.placeholder, text: binding(input.key))
-                                } else {
-                                    SecureField(input.placeholder, text: binding(input.key))
-                                }
-                            }
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 13, design: input.secret ? .monospaced : .default))
-                            .autocorrectionDisabled()
-                            .accessibilityLabel(fields.isEmpty ? label : input.label)
-                            .accessibilityIdentifier("secretField_\(input.key.isEmpty ? "value" : input.key)")
-                            .onSubmit { save(reqId) }
-                            if input.secret {
-                                Button {
-                                    if revealed.contains(input.key) { revealed.remove(input.key) } else { revealed.insert(input.key) }
-                                } label: {
-                                    Image(systemName: revealed.contains(input.key) ? "eye.slash" : "eye").font(.system(size: 12)).frame(width: 22, height: 22)
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel("Show \(input.label)")
-                            }
-                        }
-                        .padding(.horizontal, 8)
-                        .frame(height: 32)
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.15)))
-                    }
-                }
-                Button("Save securely") { save(reqId) }
-                    .fAccentProminentButton(glass: false)
-                    .disabled(busy || !complete)
-                    .accessibilityIdentifier("secretRequestSave")
-                HStack(spacing: 8) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "lock").font(.system(size: 11))
-                        Text(privacyNote)
-                    }
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    Spacer(minLength: 8)
-                    Button("Decline") { busy = true; outcome = "declined"; callbacks.onRequestAction(.secretDecline(requestId: reqId)) }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .disabled(busy)
-                }
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(FondationPalette.surfaceCard(scheme))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private func binding(_ key: String) -> Binding<String> {
-        Binding(get: { values[key] ?? "" }, set: { values[key] = $0 })
-    }
-
-    private func save(_ reqId: String) {
-        guard complete, !busy else { return }
-        busy = true
-        outcome = "saved"
-        let sent = values
-        values = [:]
-        if fields.isEmpty {
-            // Le démon garde la valeur ; l'app ne la met pas au Trousseau.
-            callbacks.onSubmitSecret(reqId, sent[""] ?? "", false)
-        } else {
-            callbacks.onRequestAction(.secretSave(requestId: reqId, values: sent))
-        }
-    }
 }

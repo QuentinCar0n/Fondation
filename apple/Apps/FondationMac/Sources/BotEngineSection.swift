@@ -122,13 +122,11 @@ struct BotEngineSection: View {
     // MARK: Kind
 
     private var kindRow: some View {
-        row("Engine", style == .settings ? (showsNative ? "The daemon calls the vendor's API with your key and counts what it costs." : "The agent that runs the bot's turns, as for a thread.") : "") {
-            Picker("Engine", selection: Binding(get: { showsNative ? "native" : "provider" }, set: { switchKind($0) })) {
+        row("Engine", style == .settings ? (showsNative ? "The daemon calls the vendor's API with your key and counts what it costs." : "The agent that runs the bot's turns, as for a chat.") : "") {
+            FSegmentedPicker("Engine", selection: Binding(get: { showsNative ? "native" : "provider" }, set: { switchKind($0) })) {
                 Text("Provider").tag("provider")
                 Text("Native API").tag("native")
             }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-            .accessibilityLabel("Engine")
         } below: {
             fieldRefusal(.engine)
         }
@@ -260,7 +258,7 @@ struct BotEngineSection: View {
                 keyState
                 HStack(spacing: 8) {
                     SecureField("", text: $key, prompt: Text("API key"))
-                        .textFieldStyle(.plain).font(SFont.ui(13))
+                        .textFieldStyle(.plain).settingsFont(13)
                         .padding(.horizontal, 8).frame(width: style == .settings ? 200 : 260, height: 28).sField()
                         .accessibilityLabel("\(vendorLabel) API key")
                         .onSubmit(saveKey)
@@ -287,12 +285,12 @@ struct BotEngineSection: View {
     @ViewBuilder
     private var keyState: some View {
         if let d = draft, !usesVendorKey, !d.secretId.isEmpty {
-            Text("Uses the key stored as \(d.secretId)").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Uses the key stored as \(d.secretId)").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
         } else if let v = vendorInfo {
             HStack(spacing: 6) {
                 Circle().fill(v.hasKey ? FStyle.hex(0x10B981) : FStyle.removed).frame(width: 7, height: 7)
                 Text(v.hasKey ? "Key saved in the vault" : "No key")
-                    .font(SFont.ui(12.5, .medium))
+                    .settingsFont(12.5, .medium)
                     .foregroundStyle(v.hasKey ? SettingsColors.muted(scheme) : FStyle.removed)
             }
             .accessibilityElement(children: .combine)
@@ -348,9 +346,9 @@ struct BotEngineSection: View {
     private var costRow: some View {
         row("Today") {
             if let cost {
-                Text(cost.line).font(SFont.ui(13)).foregroundStyle(cost.usd == nil ? FStyle.removed : SettingsColors.strong(scheme))
+                Text(cost.line).settingsFont(13).foregroundStyle(cost.usd == nil ? FStyle.removed : SettingsColors.strong(scheme))
             } else if costFailed {
-                Text("Today's spend could not be read").font(SFont.ui(13)).foregroundStyle(FStyle.removed)
+                Text("Today's spend could not be read").settingsFont(13).foregroundStyle(FStyle.removed)
             } else {
                 ProgressView().controlSize(.small)
             }
@@ -360,7 +358,7 @@ struct BotEngineSection: View {
     private func limitRow(_ limit: Double, save: @escaping (Int) async -> Bool) -> some View {
         row("Daily cost limit ($)", style == .settings ? "Whole dollars, at least $1. Turns stop once today's spend reaches it." : "") {
             HStack(spacing: 6) {
-                Text("$").font(.system(size: 13)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("$").textFont(13).foregroundStyle(SettingsColors.muted(scheme))
                 BotNumberField(shown: BotSettingsPatch.dollarsText(limit), range: 1...1000,
                                label: "Daily cost limit in whole dollars", hint: "Enter whole dollars, at least $1.", save: save)
             }
@@ -403,7 +401,7 @@ struct BotEngineSection: View {
     }
 
     private func message(_ text: String, red: Bool) -> some View {
-        Text(text).font(SFont.ui(12)).foregroundStyle(red ? FStyle.removed : SettingsColors.muted(scheme))
+        Text(text).settingsFont(12).foregroundStyle(red ? FStyle.removed : SettingsColors.muted(scheme))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(text)
     }
@@ -427,7 +425,7 @@ struct BotEngineSection: View {
             }
         case .sheet:
             VStack(alignment: .leading, spacing: 5) {
-                Text(title).font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                Text(title).settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
                 control()
                 below()
             }

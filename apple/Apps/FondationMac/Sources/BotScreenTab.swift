@@ -24,7 +24,7 @@ struct BotScreenTab: View {
                 controlButton
             }
             if let actionError {
-                Text(actionError).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
+                Text(actionError).textFont(12).foregroundStyle(FondationPalette.diffRed)
             }
         }
         .padding(20)
@@ -40,10 +40,10 @@ struct BotScreenTab: View {
         let name = holder.flatMap { h in store.bots.first(where: { $0.id == h })?.name }
         let waits = holder != nil && holder != bot.id
         return HStack(spacing: 7) {
-            Image(systemName: "display").font(.system(size: 12))
+            Image(systemName: "display").glyphFont(12)
                 .foregroundStyle(waits ? FondationPalette.amber : FStyle.textMuted(scheme))
             Text(BotScreenHolderText.line(botName: bot.name, botId: bot.id, holderId: holder, holderName: name))
-                .font(.system(size: 12.5, weight: holder == nil ? .regular : .medium))
+                .textFont(12.5, weight: holder == nil ? .regular : .medium)
                 .foregroundStyle(holder == nil ? FStyle.textMuted(scheme) : FStyle.fg(scheme))
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -61,7 +61,7 @@ struct BotScreenTab: View {
                 .disabled(busy || store.botsStopped)
         case .idle, .working, .waitingApproval:
             Button { run { await store.pauseBot(bot.id) } } label: { Label("Take control", systemImage: "hand.raised") }
-                .buttonStyle(.bordered)
+                .fBorderedButton()
                 .disabled(busy)
                 .help("Pause the bot so you can use the Mac. It stays paused until you resume it.")
         case .blocked:
@@ -80,7 +80,7 @@ struct BotScreenTab: View {
             let f = BotScreenFreshness.of(capturedAt: at, paused: bot.status == .paused, now: ctx.date)
             HStack(spacing: 5) {
                 if f == .live { Circle().fill(Color.green).frame(width: 6, height: 6) }
-                Text(f.label).font(.system(size: 11, weight: .medium).monospacedDigit())
+                Text(f.label).textFont(11, weight: .medium).monospacedDigit()
                     .foregroundStyle(f == .live ? Color.primary : Color.secondary)
             }
             .padding(.horizontal, 8)
@@ -120,10 +120,10 @@ struct BotScreenTab: View {
                 .accessibilityLabel("Latest screenshot taken by \(bot.name)")
         } else {
             VStack(spacing: 8) {
-                Image(systemName: "rectangle.dashed").font(.system(size: 28, weight: .light)).foregroundStyle(FStyle.textDim(scheme))
-                Text("No screenshot yet").font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                Image(systemName: "rectangle.dashed").glyphFont(28, weight: .light).foregroundStyle(FStyle.textDim(scheme))
+                Text("No screenshot yet").textFont(14, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                 Text("When \(bot.name) looks at the screen, its latest capture shows here and updates as it works.")
-                    .font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+                    .textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 360)
             }

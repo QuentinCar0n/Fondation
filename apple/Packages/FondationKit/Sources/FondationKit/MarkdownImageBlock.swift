@@ -15,9 +15,16 @@ public struct MarkdownImageBlock: View {
     let url: String
     @Environment(\.markdownMediaGallery) private var gallery
     @Environment(\.timelineStore) private var store
+    /// iPhone and iPad: full screen. Mac: the sheet to draw on the image.
     @State private var zoomed = false
+    /// Two messages can cite the same video: only the one that was tapped plays.
+    @State private var card = UUID().uuidString
     #if canImport(UIKit)
     @State private var uiImage: UIImage?
+    #endif
+    #if os(iOS)
+    /// L'image à l'écran : elle retourne à sa place (#25).
+    @State private var page: String?
     #endif
 
     static let maxWidth: CGFloat = 420
@@ -53,7 +60,7 @@ public struct MarkdownImageBlock: View {
         switch source {
         case .host(let path): URL(fileURLWithPath: path)
         case .local(let u), .web(let u): u
-        case nil: resolvedURL
+        case .media, nil: resolvedURL
         }
     }
 
@@ -67,64 +74,111 @@ public struct MarkdownImageBlock: View {
         #endif
     }
 
-    /// [threads-B2] Audio et documents : pas de légende sous la carte.
-    private var isB2Media: Bool {
-        #if os(iOS)
-        guard let u = resolvedURL ?? URL(string: url) else { return false }
-        return MarkdownB2MediaKind.of(u) != nil
-        #else
-        return false
-        #endif
+    #if os(iOS)
+    /// Un document cité : un lien, sans légende.
+    private var document: URL? {
+        guard let u = resolvedURL ?? URL(string: url), MarkdownFileMediaLink.opens(u) else { return nil }
+        return u
     }
+    #endif
 
     public var body: some View {
+        if let file = source.flatMap({ MediaFile.cited($0, name: alt) }) {
+            // Un son ou une vidéo : la même carte que ceux qu'un agent envoie (#29).
+            MediaCards(files: [file], name: nil, id: card)
+        } else {
+            #if os(iOS)
+            if let document { MarkdownFileMediaLink(url: document, alt: alt) } else { picture } // [threads-B2] « Open <name> »
+            #else
+            picture
+            #endif
+        }
+    }
+
+    /// Images of the message, this one among them. Its videos and its sounds have their own cards.
+    private var pictures: [(alt: String, url: String, source: MarkdownMediaSource)] {
+        var all = gallery.entries
+        if !all.contains(where: { $0.url == url }) { all = [.init(alt: alt, url: url)] }
+        return all.compactMap { entry in
+            guard let source = MarkdownMediaSource.of(entry.url), MediaFile.cited(source, name: "") == nil else { return nil }
+            return (entry.alt, entry.url, source)
+        }
+    }
+
+    private var picture: some View {
         VStack(alignment: .leading, spacing: 6) {
-            content
-            if !alt.isEmpty && !isB2Media {
-                Text(alt).font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
+            imageContent
+            if !alt.isEmpty {
+                Text(alt).textFont(12).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
         #if os(iOS)
         // Plein écran : glisser entre les images du message, pincer pour zoomer, Save et Share.
         .fullScreenCover(isPresented: $zoomed) {
-            let urls = gallery.isEmpty ? [url] : gallery
-            let entries = urls.compactMap { u in MarkdownMediaSource.of(u).map { (alt: u == url ? alt : "", source: $0) } }
-            let at = urls.compactMap { MarkdownMediaSource.of($0) != nil ? $0 : nil }.firstIndex(of: url) ?? 0
-            MarkdownImageViewer(entries: entries, index: at, host: mediaHost) { zoomed = false }
+            let all = pictures
+            ImageZoomCover(page ?? url, in: message, onClosed: { zoomed = false }) { close in
+                MarkdownImageViewer(entries: all.map { (alt: $0.alt, source: $0.source) }, index: all.firstIndex { $0.url == url } ?? 0,
+                                    host: mediaHost, onPage: { page = all[$0].url }) { close(true) }
+            }
         }
         #else
-        // Previous / Next media dans les images du message, Draw on image, Add to chat.
         .sheet(isPresented: $zoomed) {
-            ExpandedMediaView(urls: gallery.isEmpty ? [url] : gallery, index: gallery.firstIndex(of: url) ?? 0, alt: alt,
-                              host: mediaHost) { zoomed = false }
+            ExpandedMediaView(urls: [url], index: 0, alt: alt, host: mediaHost, drawing: true) { zoomed = false }
                 .frame(minWidth: 720, minHeight: 520)
         }
         #endif
     }
 
-    @ViewBuilder private var content: some View {
-        #if os(iOS)
-        if let u = resolvedURL, MarkdownMediaURL.isVideo(u) {
-            MarkdownVideoPreview(url: u, label: alt.isEmpty ? "Markdown video" : alt) { mediaActions(u) }
-        } else if let u = resolvedURL, MarkdownB2MediaKind.of(u) == .audio {
-            MarkdownAudioPreview(url: u, alt: alt) // [threads-B2] ThreadInlineFilePreview
-        } else if let u = resolvedURL ?? URL(string: url), MarkdownB2MediaKind.of(u) == .file {
-            MarkdownFileMediaLink(url: u, alt: alt) // [threads-B2] « Open <name> »
-        } else { imageContent }
-        #else
-        imageContent
-        #endif
+    /// The images of one message find each other's place.
+    private var message: String { gallery.message.map { "\($0)" } ?? card }
+
+    #if os(macOS)
+    /// The place of an image of this message, for the panel that grows out of it and closes into it (#25).
+    private func place(_ url: String) -> String { "\(message)|\(url)" }
+
+    private func open() {
+        let all = pictures, host = mediaHost
+        QuickLookZoom.shared.show(all.map { entry in
+            QuickLookPicture(title: entry.alt.isEmpty ? entry.source.fileName : entry.alt, source: place(entry.url), here: nil) {
+                try await MediaExport.file(entry.source, host: host)
+            }
+        }, at: all.firstIndex { $0.url == url } ?? 0)
     }
+
+    /// The image joins the next message.
+    private func addToChat(_ source: MarkdownMediaSource) {
+        let host = mediaHost
+        Task {
+            do { FileLinkCommands.post(.addToChat, path: try await MediaExport.file(source, host: host).path) }
+            catch { MediaExport.say("Could not add image", error) }
+        }
+    }
+    #endif
 
     @ViewBuilder private var imageContent: some View {
         if let source {
-            MarkdownImageTile(source: source, host: mediaHost, label: zoomLabel, onLoaded: remember) { zoomed = true }
+            #if os(iOS)
+            MarkdownImageTile(source: source, host: mediaHost, label: zoomLabel, onLoaded: remember) {
+                page = nil
+                withImageZoom { zoomed = true }
+            }
                 .id(source)
-                .help("Click to zoom in or return to fit. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.")
+                .imageZoomSource(url, in: message, cornerRadius: DataMetrics.cardRadius)
                 .accessibilityHint("Touch and hold for media actions")
                 .contextMenu { if let u = actionURL { mediaActions(u) } }
+            #else
+            MarkdownImageTile(source: source, host: mediaHost, label: zoomLabel, onLoaded: remember, onTap: open)
+                .id(source)
+                .quickLookZoomSource(place(url))
+                .help("Open image")
+                .contextMenu {
+                    Button("Add to chat") { addToChat(source) }
+                    Button("Draw on image") { zoomed = true }
+                    if let u = actionURL { mediaActions(u) }
+                }
+            #endif
         } else {
-            placeholder { Text("Image unavailable").font(.system(size: 12)).foregroundStyle(.secondary) }
+            placeholder { Text("Image unavailable").textFont(12).foregroundStyle(.secondary) }
         }
     }
 

@@ -69,13 +69,162 @@ public struct UINodeSeries: Decodable, Equatable, Sendable {
     }
 }
 
+/// Colour role of a bar, a gauge or a row; the app picks the colour. Unknown roles read as primary.
+public enum UINodeTone: String, Decodable, Equatable, Sendable {
+    case primary, secondary, warning, critical
+    public init(from decoder: Decoder) throws {
+        self = UINodeTone(rawValue: (try? decoder.singleValueContainer().decode(String.self)) ?? "") ?? .primary
+    }
+}
+
+public struct UINodeGauge: Decodable, Equatable, Sendable {
+    public var value: Double
+    public var min: Double = 0
+    public var max: Double = 1
+    public var label = ""
+    /// "ring", else the linear gauge.
+    public var style: String?
+    /// The value ready to show ("42%").
+    public var valueLabel: String?
+    public var tone: UINodeTone = .primary
+
+    enum CodingKeys: String, CodingKey { case value, min, max, label, style, tone, valueLabel = "value_label" }
+
+    public init(value: Double, min: Double = 0, max: Double = 1, label: String = "", style: String? = nil,
+                valueLabel: String? = nil, tone: UINodeTone = .primary) {
+        self.value = value
+        self.min = min
+        self.max = max
+        self.label = label
+        self.style = style
+        self.valueLabel = valueLabel
+        self.tone = tone
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        value = try c.decode(Double.self, forKey: .value)
+        min = (try? c.decodeIfPresent(Double.self, forKey: .min)) ?? 0
+        max = (try? c.decodeIfPresent(Double.self, forKey: .max)) ?? 1
+        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? ""
+        style = try? c.decodeIfPresent(String.self, forKey: .style)
+        valueLabel = try? c.decodeIfPresent(String.self, forKey: .valueLabel)
+        tone = (try? c.decodeIfPresent(UINodeTone.self, forKey: .tone)) ?? .primary
+    }
+}
+
+/// One tab; the app keeps the chosen `id` between two renders.
+public struct UINodeTab: Decodable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let child: UINode
+
+    public init(id: String, title: String, child: UINode) {
+        self.id = id
+        self.title = title
+        self.child = child
+    }
+
+    enum CodingKeys: String, CodingKey { case id, title, child }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? id
+        child = (try? c.decodeIfPresent(UINode.self, forKey: .child)) ?? .unknown
+    }
+}
+
+/// One layer of stacked bars, from the bottom up.
+public struct UINodeBarSeries: Decodable, Equatable, Sendable {
+    public let name: String
+    public let tone: UINodeTone
+
+    public init(name: String, tone: UINodeTone = .primary) {
+        self.name = name
+        self.tone = tone
+    }
+
+    enum CodingKeys: String, CodingKey { case name, tone }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        tone = (try? c.decodeIfPresent(UINodeTone.self, forKey: .tone)) ?? .primary
+    }
+}
+
+/// Bars side by side, oldest first; each bar has one value per series.
+public struct UINodeBars: Decodable, Equatable, Sendable {
+    public var series: [UINodeBarSeries]
+    public var bars: [[Double]]
+    /// Top of the scale; nil: the highest bar.
+    public var max: Double?
+    public var maxLabel: String?
+    /// What the bars cover ("Last 60 s").
+    public var period: String?
+    /// What VoiceOver reads instead of the bars.
+    public var summary: String?
+
+    public init(series: [UINodeBarSeries], bars: [[Double]], max: Double? = nil, maxLabel: String? = nil,
+                period: String? = nil, summary: String? = nil) {
+        self.series = series
+        self.bars = bars
+        self.max = max
+        self.maxLabel = maxLabel
+        self.period = period
+        self.summary = summary
+    }
+
+    enum CodingKeys: String, CodingKey { case series, bars, max, period, summary, maxLabel = "max_label" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        series = (try? c.decodeIfPresent([UINodeBarSeries].self, forKey: .series)) ?? []
+        bars = (try? c.decodeIfPresent([[Double]].self, forKey: .bars)) ?? []
+        max = try? c.decodeIfPresent(Double.self, forKey: .max)
+        maxLabel = try? c.decodeIfPresent(String.self, forKey: .maxLabel)
+        period = try? c.decodeIfPresent(String.self, forKey: .period)
+        summary = try? c.decodeIfPresent(String.self, forKey: .summary)
+    }
+}
+
+/// One row: a label, a value ready to show, and a bar when `fraction` (0 to 1) is set.
+public struct UINodeMeterRow: Decodable, Equatable, Sendable {
+    public let label: String
+    public let value: String
+    public let fraction: Double?
+    public let tone: UINodeTone
+
+    public init(label: String, value: String, fraction: Double? = nil, tone: UINodeTone = .primary) {
+        self.label = label
+        self.value = value
+        self.fraction = fraction
+        self.tone = tone
+    }
+
+    enum CodingKeys: String, CodingKey { case label, value, fraction, tone }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? ""
+        value = (try? c.decodeIfPresent(String.self, forKey: .value)) ?? ""
+        fraction = try? c.decodeIfPresent(Double.self, forKey: .fraction)
+        tone = (try? c.decodeIfPresent(UINodeTone.self, forKey: .tone)) ?? .primary
+    }
+}
+
 public indirect enum UINode: Decodable, Equatable, Sendable {
     case text(String, style: String?)
     case list([UINode])
     case form(id: String, fields: [UINodeField], submit: UINodeAction)
     case button(title: String, action: UINodeAction, role: String?)
     case timeChart(series: [UINodeSeries], unit: String?)
-    case gauge(value: Double, min: Double, max: Double, label: String)
+    case gauge(UINodeGauge)
+    case tabs([UINodeTab])
+    case section(title: String, trailing: String?, child: UINode)
+    case stackedBars(UINodeBars)
+    case meterList([UINodeMeterRow])
     case table(columns: [String], rows: [[String]])
     case image(assetURL: String, alt: String)
     case videoStream(streamURL: String, codecHint: String?)
@@ -84,7 +233,7 @@ public indirect enum UINode: Decodable, Equatable, Sendable {
     case unknown
 
     enum K: String, CodingKey {
-        case type, text, style, items, id, fields, submit, title, action, role, series, unit, value, min, max, label
+        case type, text, style, items, id, fields, submit, title, action, role, series, unit, trailing, child
         case columns, rows, alt, axis, children
         case assetURL = "asset_url", streamURL = "stream_url", codecHint = "codec_hint", requestId = "request_id"
     }
@@ -124,9 +273,18 @@ public indirect enum UINode: Decodable, Equatable, Sendable {
         case "time_chart":
             self = .timeChart(series: (try? c.decodeIfPresent([UINodeSeries].self, forKey: .series)) ?? [], unit: s(.unit))
         case "gauge":
-            guard let value = try? c.decode(Double.self, forKey: .value) else { self = .unknown; return }
-            self = .gauge(value: value, min: (try? c.decodeIfPresent(Double.self, forKey: .min)) ?? 0,
-                          max: (try? c.decodeIfPresent(Double.self, forKey: .max)) ?? 1, label: s(.label) ?? "")
+            guard let gauge = try? UINodeGauge(from: decoder) else { self = .unknown; return }
+            self = .gauge(gauge)
+        case "tabs":
+            self = .tabs((try? c.decodeIfPresent([UINodeTab].self, forKey: .items)) ?? [])
+        case "section":
+            guard let title = s(.title) else { self = .unknown; return }
+            self = .section(title: title, trailing: s(.trailing), child: (try? c.decodeIfPresent(UINode.self, forKey: .child)) ?? .unknown)
+        case "stacked_bars":
+            guard let bars = try? UINodeBars(from: decoder) else { self = .unknown; return }
+            self = .stackedBars(bars)
+        case "meter_list":
+            self = .meterList((try? c.decodeIfPresent([UINodeMeterRow].self, forKey: .rows)) ?? [])
         case "table":
             self = .table(columns: (try? c.decodeIfPresent([String].self, forKey: .columns)) ?? [],
                           rows: (try? c.decodeIfPresent([[String]].self, forKey: .rows)) ?? [])

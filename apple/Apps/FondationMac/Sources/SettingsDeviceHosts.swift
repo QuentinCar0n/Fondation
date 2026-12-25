@@ -112,11 +112,11 @@ private struct HostLimitField: View {
     let range: ClosedRange<Int>
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(SFont.ui(12, .medium))
+            Text(title).settingsFont(12, .medium)
             HStack(spacing: 4) {
                 TextField("", value: $value, format: .number).textFieldStyle(.roundedBorder).frame(width: 64)
                     .accessibilityLabel(title)
-                Text("\(range.lowerBound)–\(range.upperBound)").font(SFont.ui(11)).foregroundStyle(.secondary)
+                Text("\(range.lowerBound)–\(range.upperBound)").settingsFont(11).foregroundStyle(.secondary)
             }
         }
     }
@@ -139,8 +139,8 @@ struct SimlockHostSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(isNew ? "Add Simlock host" : "Edit Simlock host").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-            SMuted("Each selected environment's server leases devices from your Simlock gateway with its own agent token, and releases them when they close.")
+            Text(isNew ? "Add Simlock host" : "Edit Simlock host").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
+            SNote("Each selected environment's server leases devices from your Simlock gateway with its own agent token, and releases them when they close.")
             SMuted("Connect from \(environmentName).")
             field("Label") { STextField(placeholder: "Office Mac mini", text: $host.label, width: nil) }
             field("Gateway origin") { STextField(placeholder: "https://gateway.example.ts.net:4700", text: $host.origin, width: nil, mono: true) }
@@ -158,7 +158,7 @@ struct SimlockHostSheet: View {
                 HostLimitField(title: "Lease minutes", value: $host.maxLeaseMinutes, range: 5...480)
             }
             SMuted(host.summary)
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
+            if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.removed) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onClose() }
@@ -166,10 +166,11 @@ struct SimlockHostSheet: View {
             }
         }
         .padding(20).frame(width: 460)
+        .pageInfoHost("Simlock host")
     }
 
     private func field<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 4) { Text(title).font(SFont.ui(12, .medium)); c() }
+        VStack(alignment: .leading, spacing: 4) { Text(title).settingsFont(12, .medium); c() }
     }
 
     /// Mêmes contrôles que : libellé, origine http(s) sans chemin, limites dans les plages.
@@ -229,8 +230,8 @@ struct ExpoHostSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(isNew ? "Add Expo host" : "Edit Expo host").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-            SMuted("The environment's server signs in to Expo and starts the sessions. Without a token here it uses EXPO_TOKEN, then its eas login.")
+            Text(isNew ? "Add Expo host" : "Edit Expo host").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
+            SNote("The environment's server signs in to Expo and starts the sessions. Without a token here it uses EXPO_TOKEN, then its eas login.")
             field("Label") { STextField(placeholder: "Expo", text: $host.label, width: nil) }
             field("Access token") {
                 HStack(spacing: 6) {
@@ -239,23 +240,23 @@ struct ExpoHostSheet: View {
                     SButton("Check account") { Task { await check() } }.disabled(account == .checking)
                 }
             }
-            Text(accountText).font(SFont.ui(12))
+            Text(accountText).settingsFont(12)
                 .foregroundStyle({ if case .failed = account { return FStyle.removed } else { return SettingsColors.muted(scheme) } }())
                 .fixedSize(horizontal: false, vertical: true)
             field("Expo project") {
                 SPicker(value: Binding(get: { host.appId ?? Self.threadProject }, set: { host.appId = $0 == Self.threadProject ? nil : $0 }),
-                        options: [(Self.threadProject, "From the thread's project")] + apps.map { ($0.id, $0.name) },
+                        options: [(Self.threadProject, "From the chat's project")] + apps.map { ($0.id, $0.name) },
                         width: 300, label: "Expo project")
                     .disabled(!signedIn)
             }
-            SMuted("Sessions bill the project's Expo account. \"From the thread's project\" reads extra.eas.projectId from the project's app config.")
+            SNote("Expo project", "Sessions bill the project's Expo account. \"From the chat's project\" reads extra.eas.projectId from the project's app config.")
             HStack(spacing: 16) {
                 HostLimitField(title: "Sessions at once", value: $host.maxConcurrentSessions, range: 1...20)
                 HostLimitField(title: "Session minutes", value: $host.maxSessionMinutes, range: 5...115)
                 HostLimitField(title: "Idle minutes", value: $host.idleMinutes, range: 1...60)
             }
             SMuted(host.summary)
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
+            if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.removed) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onClose() }
@@ -263,10 +264,11 @@ struct ExpoHostSheet: View {
             }
         }
         .padding(20).frame(width: 500)
+        .pageInfoHost("Expo host")
     }
 
     private func field<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 4) { Text(title).font(SFont.ui(12, .medium)); c() }
+        VStack(alignment: .leading, spacing: 4) { Text(title).settingsFont(12, .medium); c() }
     }
 
     private func save() {

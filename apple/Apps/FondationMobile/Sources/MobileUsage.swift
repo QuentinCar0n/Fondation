@@ -23,7 +23,7 @@ struct MobileUsageScreen: View {
     @AppStorage("activity.usage.agentConsent") private var agentConsent = ""
     @State private var allowClaude = true
     /// [ios-screens] UsageRouteScreen environmentMenu : l'environnement peut être désélectionné
-    /// (« Select an environment to see usage. »).
+    /// (« Select a computer to see usage. »).
     @State private var envSelected = true
     /// [w4] Fournisseurs masqués par le menu « Filters ».
     @State private var hiddenProviders: Set<String> = []
@@ -85,16 +85,16 @@ struct MobileUsageScreen: View {
                 .withoutGlass()
             }
             // UsageRouteScreen environmentMenu: shown once an environment exists. One daemon here,
-            // so "All environments" and that environment are both selected.
+            // so "All computers" and that computer are both selected.
             if let env = store.shell?.environment, uiMode == .advanced {
                 ToolbarItem(placement: .topBarTrailing) {
                     // [w4] « Filters » en coût / tokens (environnements puis fournisseurs),
-                    // « Filter usage environments » en Limits.
-                    let filterTitle = view == "limits" ? "Filter usage environments" : "Filters"
+                    // « Filter usage by computer » en Limits.
+                    let filterTitle = view == "limits" ? "Filter usage by computer" : "Filters"
                     Menu {
                         Section(filterTitle) {
                             Button { envSelected = true } label: {
-                                if envSelected { Label("All environments", systemImage: "checkmark") } else { Text("All environments") }
+                                if envSelected { Label("All computers", systemImage: "checkmark") } else { Text("All computers") }
                             }
                             Button { envSelected.toggle() } label: {
                                 if envSelected { Label(env.name, systemImage: "checkmark") } else { Text(env.name) }
@@ -119,7 +119,7 @@ struct MobileUsageScreen: View {
                         }
                     } label: {
                         let customized = !envSelected || (view != "limits" && !hiddenProviders.isEmpty)
-                        Image(systemName: customized ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease").font(.scaled(17, weight: .medium))
+                        Image(systemName: customized ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease").glyphFont(17, weight: .medium)
                             .foregroundStyle(MStyle.fg)
                     }
                     .accessibilityLabel(filterTitle)
@@ -134,7 +134,7 @@ struct MobileUsageScreen: View {
 
     /// At least one environment is paired. `isConnected` is not the gate: it drops during a
     /// reconnect (or after one failed shell refresh) while the daemon still serves usage, and
-    /// "Connect an environment" must only show when there is truly nothing to connect to.
+    /// "Connect a computer" must only show when there is truly nothing to connect to.
     static func hasEnvironment(saved: Int, hasShell: Bool, connected: Bool) -> Bool {
         saved > 0 || hasShell || connected
     }
@@ -190,7 +190,7 @@ struct MobileUsageScreen: View {
     @ViewBuilder
     private var content: some View {
         if !hasEnvironment {
-            note("Connect an environment to see usage.")
+            note("Connect a computer to see usage.")
         } else if shownView == "limits" {
             MobileScreensUsageLimits(store: store) // [ios-screens] UsageLimitsPooled
         } else {
@@ -198,16 +198,18 @@ struct MobileUsageScreen: View {
             periodPicker
             if envSelected { MobileScreensChatGptUsageSummary(store: store) } // [ios-screens] ChatGptUsageSummary.tsx
             if !envSelected {
-                note("Select an environment to see usage.")
+                note("Select a computer to see usage.")
             } else if let r = report {
                 // [ios-parity2] Échec d'actualisation, derniers totaux gardés.
-                if let error { Text("\(error) Showing saved totals.").font(.scaled(13)).foregroundStyle(MStyle.muted) }
+                if let error { Text("\(error) Showing saved totals.").textFont(13).foregroundStyle(MStyle.muted) }
                 summary(r)
                 chartCard(r)
                 providers(r)
-                totals(r)
-                byType(r)
-                byModel(r)
+                if Self.processed(r.totals) > 0 { // else rows of zeros
+                    totals(r)
+                    byType(r)
+                    byModel(r)
+                }
                 byConversation(r)
             } else if let error {
                 errorCard(error)
@@ -221,19 +223,19 @@ struct MobileUsageScreen: View {
     private var usageAccessCard: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(spacing: 6) {
-                Text("Show agent usage?").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text("Show agent usage?").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                 Text("Fondation reads these from each agent, system-wide. Pick which agents to allow.")
-                    .font(.scaled(15)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                    .textFont(15).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
                     MobileProviderLogo(provider: "claude", size: 20)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Claude Code").font(.scaled(16)).foregroundStyle(MStyle.fg)
+                        Text("Claude Code").textFont(16).foregroundStyle(MStyle.fg)
                         // UsageAccessCard.tsx:129 : « <environnement> · <détail> » dès que plusieurs environnements existent.
-                        Text(MobileEnvironmentStore.shared.saved.count > 1 ? "\(store.shell?.environment.name ?? "This environment") · Session history" : "Session history")
-                            .font(.scaled(13)).foregroundStyle(MStyle.muted)
+                        Text(MobileEnvironmentStore.shared.saved.count > 1 ? "\(store.shell?.environment.name ?? "This computer") · Session history" : "Session history")
+                            .textFont(13).foregroundStyle(MStyle.muted)
                     }
                     Spacer()
                     Toggle("Claude Code", isOn: $allowClaude).labelsHidden().accessibilityLabel("Claude Code")
@@ -241,19 +243,19 @@ struct MobileUsageScreen: View {
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
                 Text("Your choice is saved on this device.")
-                    .font(.scaled(13)).foregroundStyle(MStyle.muted).padding(.horizontal, 16)
+                    .textFont(13).foregroundStyle(MStyle.muted).padding(.horizontal, 16)
                 Text("You can change this for each agent in web or desktop Settings → Providers.") // [ios-parity2] UsageAccessCard footer
-                    .font(.scaled(13)).foregroundStyle(MStyle.muted).padding(.horizontal, 16)
+                    .textFont(13).foregroundStyle(MStyle.muted).padding(.horizontal, 16)
             }
             VStack(spacing: 10) {
                 Button { answer(allowClaude) } label: {
-                    Text("Allow").font(.scaled(16, weight: .semibold)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).frame(height: 48).background(MStyle.primary, in: Capsule())
+                    Text("Allow").textFont(16, weight: .semibold).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).frame(minHeight: 48).background(MStyle.primary, in: Capsule())
                 }
                 .buttonStyle(.plain).disabled(!allowClaude).opacity(allowClaude ? 1 : 0.5)
                 Button { answer(false) } label: {
-                    Text("Don't allow").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
-                        .frame(maxWidth: .infinity).frame(height: 48).background(MStyle.overlay.opacity(0.1), in: Capsule())
+                    Text("Don't allow").textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
+                        .frame(maxWidth: .infinity).frame(minHeight: 48).background(MStyle.overlay.opacity(0.1), in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -276,13 +278,13 @@ struct MobileUsageScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small).tint(MStyle.muted)
-                Text("Scanning provider transcripts…").font(.scaled(15)).foregroundStyle(MStyle.muted)
+                Text("Scanning provider transcripts…").textFont(15).foregroundStyle(MStyle.muted)
             }
             if let scan, scan.filesTotal > 0 {
                 ProgressView(value: scan.fraction).tint(MStyle.primary)
                     .animation(MobileMotion.snappy, value: scan.fraction)
                 Text("\(scan.filesDone.formatted()) of \(scan.filesTotal.formatted()) files · \(Int((scan.fraction * 100).rounded()))%")
-                    .font(.scaled(13)).monospacedDigit().foregroundStyle(MStyle.muted)
+                    .textFont(13).monospacedDigit().foregroundStyle(MStyle.muted)
                     .contentTransition(.numericText())
             }
         }
@@ -299,10 +301,10 @@ struct MobileUsageScreen: View {
         return VStack(alignment: .leading, spacing: 6) {
             let total = metric == "cost" ? Self.usd(r.totals.costUsd) : Self.compact(Self.processed(r.totals))
             Text(total)
-                .font(.scaled(34, weight: .semibold)).monospacedDigit().foregroundStyle(MStyle.fg)
+                .textFont(34, weight: .semibold).monospacedDigit().foregroundStyle(MStyle.fg)
                 .contentTransition(.numericText()).animation(MobileMotion.snappy, value: total) // [motion] chiffres qui roulent
             Text("\(sessions) \(sessions == 1 ? "session" : "sessions")\(metric == "cost" ? " · API estimate" : "")")
-                .font(.scaled(13)).foregroundStyle(MStyle.tertiary)
+                .textFont(13).foregroundStyle(MStyle.tertiary)
         }
         .padding(.top, 4)
     }
@@ -329,9 +331,10 @@ struct MobileUsageScreen: View {
         let title = days == 1 ? (metric == "cost" ? "Hourly cost" : "Hourly processed tokens")
                               : (metric == "cost" ? "Daily cost" : "Daily processed tokens")
         return VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg)
-            if pts.isEmpty {
-                Text("No activity in this window.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+            Text(title).textFont(14, weight: .medium).foregroundStyle(MStyle.fg)
+            // All zeros drew a flat line at mid-height, like a real expense.
+            if pts.allSatisfy({ $0.value <= 0 }) {
+                Text(metric == "cost" && Self.processed(r.totals) > 0 ? "No priced usage in this period." : "No usage in this period.").textFont(14).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, minHeight: 140)
             } else {
                 Chart(pts) { p in
@@ -347,7 +350,7 @@ struct MobileUsageScreen: View {
                     AxisMarks(values: [0, pts.count / 2, max(pts.count - 1, 0)]) { v in
                         AxisValueLabel {
                             if let i = v.as(Int.self), pts.indices.contains(i) {
-                                Text(pts[i].label).font(.scaled(11)).foregroundStyle(MStyle.tertiary)
+                                Text(pts[i].label).textFont(11).foregroundStyle(MStyle.tertiary)
                             }
                         }
                     }
@@ -358,7 +361,7 @@ struct MobileUsageScreen: View {
                         AxisValueLabel {
                             if let d = v.as(Double.self) {
                                 Text(metric == "cost" ? Self.usd(d) : Self.compact(UInt64(max(d, 0))))
-                                    .font(.scaled(11)).foregroundStyle(MStyle.tertiary)
+                                    .textFont(11).foregroundStyle(MStyle.tertiary)
                             }
                         }
                     }
@@ -407,10 +410,10 @@ struct MobileUsageScreen: View {
                       alignment: .leading, spacing: 16) {
                 ForEach(items, id: \.0) { item in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.0).font(.scaled(14)).foregroundStyle(MStyle.muted)
-                        Text(item.1).font(.scaled(20, weight: .medium)).monospacedDigit().foregroundStyle(MStyle.fg)
+                        Text(item.0).textFont(14).foregroundStyle(MStyle.muted)
+                        Text(item.1).textFont(20, weight: .medium).monospacedDigit().foregroundStyle(MStyle.fg)
                         if let detail = item.2 {
-                            Text(detail).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(2)
+                            Text(detail).textFont(12).foregroundStyle(MStyle.muted).lineLimit(2)
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -431,7 +434,7 @@ struct MobileUsageScreen: View {
         let total = max(segments.reduce(0) { $0 + $1.1 }, 0.000_001)
         return section(metric == "cost" ? "Cost" : "Tokens") {
             VStack(alignment: .leading, spacing: 12) {
-                Text("By type").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text("By type").textFont(14).foregroundStyle(MStyle.muted)
                 GeometryReader { geo in
                     HStack(spacing: 2) {
                         ForEach(segments, id: \.0) { s in
@@ -445,10 +448,10 @@ struct MobileUsageScreen: View {
                 ForEach(segments, id: \.0) { s in
                     HStack {
                         Circle().fill(MStyle.fg.opacity(s.2)).frame(width: 8, height: 8)
-                        Text(s.0).font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        Text(s.0).textFont(14).foregroundStyle(MStyle.muted)
                         Spacer()
                         Text(metric == "cost" ? Self.usd(s.1) : Self.compact(UInt64(s.1)))
-                            .font(.scaled(14)).monospacedDigit().foregroundStyle(MStyle.fg)
+                            .textFont(14).monospacedDigit().foregroundStyle(MStyle.fg)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -504,14 +507,14 @@ struct MobileUsageScreen: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 MobileProviderLogo(provider: p.id, size: 16)
-                                Text(Self.providerLabel(p.id)).font(.scaled(16)).foregroundStyle(MStyle.fg)
+                                Text(Self.providerLabel(p.id)).textFont(16).foregroundStyle(MStyle.fg)
                                 Spacer()
                                 Text(cost ? Self.usd(p.cost) : Self.compact(p.tokens))
-                                    .font(.scaled(16)).monospacedDigit().foregroundStyle(MStyle.fg)
+                                    .textFont(16).monospacedDigit().foregroundStyle(MStyle.fg)
                             }
                             Text(cost ? "\(pct) of cost · \(Self.compact(p.tokens)) \(p.tokens == 1 ? "token" : "tokens")"
                                       : "\(pct) of tokens · \(Self.usd(p.cost))")
-                                .font(.scaled(13)).monospacedDigit().foregroundStyle(MStyle.muted)
+                                .textFont(13).monospacedDigit().foregroundStyle(MStyle.muted)
                         }
                         .padding(.horizontal, 16).padding(.vertical, 12)
                         .overlay(alignment: .top) { if i > 0 { Divider().overlay(MStyle.borderSubtle) } }
@@ -542,16 +545,16 @@ struct MobileUsageScreen: View {
                             let value = metric == "cost" ? m.costUsd : Double(Self.tokens(m))
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(alignment: .firstTextBaseline) {
-                                    Text(m.model).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
+                                    Text(m.model).textFont(16, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(2)
                                     Spacer()
                                     Text(metric == "cost" ? (m.priceSource == "unpriced" ? "Unpriced" : Self.usd(m.costUsd)) : Self.compact(Self.tokens(m)))
-                                        .font(.scaled(16, weight: .medium)).monospacedDigit().foregroundStyle(MStyle.fg)
+                                        .textFont(16, weight: .medium).monospacedDigit().foregroundStyle(MStyle.fg)
                                 }
                                 HStack {
-                                    Text(String(format: "%.1f%% of %@", value / total * 100, metric == "cost" ? "cost" : "tokens")).font(.scaled(14)).monospacedDigit()
+                                    Text(String(format: "%.1f%% of %@", value / total * 100, metric == "cost" ? "cost" : "tokens")).textFont(14).monospacedDigit()
                                         .foregroundStyle(MStyle.muted)
                                     Spacer()
-                                    Text("\(Self.compact(Self.tokens(m))) tokens").font(.scaled(14)).monospacedDigit()
+                                    Text("\(Self.compact(Self.tokens(m))) tokens").textFont(14).monospacedDigit()
                                         .foregroundStyle(MStyle.muted)
                                 }
                                 GeometryReader { geo in
@@ -568,25 +571,25 @@ struct MobileUsageScreen: View {
         }
     }
 
-    // MARK: By conversation
+    // MARK: By chat
 
     /// Conversations de la période (registre d'usage du daemon) : un fil supprimé garde ses
     /// chiffres et s'affiche "Deleted conversation".
     @ViewBuilder
     private func byConversation(_ r: UsageReport) -> some View {
-        let threads = Array((r.byThread ?? []).prefix(20))
+        let threads = Array((r.byThread ?? []).filter { $0.totalTokens > 0 || $0.costUsd > 0 }.prefix(20))
         if !threads.isEmpty {
-            section("By conversation") {
+            section("By chat") {
                 VStack(spacing: 0) {
                     ForEach(Array(threads.enumerated()), id: \.element.id) { i, t in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(t.title).font(.scaled(16)).foregroundStyle(t.isDeleted ? MStyle.muted : MStyle.fg).lineLimit(1)
+                                Text(t.title).textFont(16).foregroundStyle(t.isDeleted ? MStyle.muted : MStyle.fg).lineLimit(1)
                                 Text("\(t.runs) \(t.runs == 1 ? "turn" : "turns") · \(Self.compact(t.totalTokens)) tokens")
-                                    .font(.scaled(13)).monospacedDigit().foregroundStyle(MStyle.muted)
+                                    .textFont(13).monospacedDigit().foregroundStyle(MStyle.muted)
                             }
                             Spacer()
-                            Text(Self.usd(t.costUsd)).font(.scaled(16)).monospacedDigit().foregroundStyle(MStyle.fg)
+                            Text(Self.usd(t.costUsd)).textFont(16).monospacedDigit().foregroundStyle(MStyle.fg)
                         }
                         .padding(.horizontal, 16).padding(.vertical, 12)
                         .overlay(alignment: .top) { if i > 0 { Divider().overlay(MStyle.borderSubtle) } }
@@ -601,7 +604,7 @@ struct MobileUsageScreen: View {
 
     private func section<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.muted).padding(.leading, 4)
+            Text(title).textFont(14, weight: .medium).foregroundStyle(MStyle.muted).padding(.leading, 4)
                 .accessibilityAddTraits(.isHeader)
             c().frame(maxWidth: .infinity, alignment: .leading)
                 .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
@@ -612,15 +615,15 @@ struct MobileUsageScreen: View {
     private func errorCard(_ message: String) -> some View {
         VStack(spacing: 12) {
             Text("Could not load usage from \(store.environmentLabel).")
-                .font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
-            Text(message).font(.scaled(13)).foregroundStyle(MStyle.muted)
+                .textFont(15, weight: .medium).foregroundStyle(MStyle.fg)
+            Text(message).textFont(13).foregroundStyle(MStyle.muted)
             Button {
                 if !store.isConnected { store.retryConnectionNow() }
                 error = nil
                 Task { await load() }
             } label: {
-                Text("Retry").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
-                    .padding(.horizontal, 20).frame(height: 36).background(MStyle.overlay.opacity(0.1), in: Capsule())
+                Text("Retry").textFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
+                    .padding(.horizontal, 20).frame(minHeight: 36).background(MStyle.overlay.opacity(0.1), in: Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -629,7 +632,7 @@ struct MobileUsageScreen: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.scaled(15)).foregroundStyle(MStyle.muted)
+        Text(text).textFont(15).foregroundStyle(MStyle.muted)
             .frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.vertical, 64)
     }
 
@@ -705,7 +708,7 @@ struct MobileUsageSegments<Value: Hashable>: View {
                     withAnimation(MobileMotion.spring) { selection = o.value }
                 } label: {
                     Text(o.label)
-                        .font(.scaled(height > 34 ? 15 : 14, weight: on ? .semibold : .medium))
+                        .textFont(height > 34 ? 15 : 14, weight: on ? .semibold : .medium)
                         .foregroundStyle(on ? MStyle.fg : MStyle.muted)
                         .frame(maxWidth: .infinity).frame(height: height)
                         .background {

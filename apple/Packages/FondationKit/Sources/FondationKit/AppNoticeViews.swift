@@ -66,14 +66,14 @@ private struct AppNoticeButtonStyle: ViewModifier {
         } else if #available(macOS 26.0, iOS 26.0, *) {
             switch role {
             case .primary: styled.fAccentProminentButton()
-            case .secondary: styled.buttonStyle(.glass)
-            case .destructive: styled.buttonStyle(.glass).foregroundStyle(.red)
+            case .secondary: styled.fGlassButton()
+            case .destructive: styled.fGlassButton()
             }
         } else {
             switch role {
             case .primary: styled.fAccentProminentButton(glass: false)
-            case .secondary: styled.buttonStyle(.bordered)
-            case .destructive: styled.buttonStyle(.bordered).tint(.red)
+            case .secondary: styled.fBorderedButton()
+            case .destructive: styled.fBorderedButton().tint(.primary)
             }
         }
     }
@@ -87,9 +87,9 @@ private struct StaticCapsule: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(role == .primary ? onAccent : role == .destructive ? Color.red : Color.primary)
-            .padding(.horizontal, 14).frame(height: 30)
+            .textFont(13, weight: .medium)
+            .foregroundStyle(role == .primary ? onAccent : Color.primary)
+            .padding(.horizontal, 14).frame(minHeight: 30)
             .background(role == .primary ? accent : Color.primary.opacity(0.08), in: Capsule())
     }
 }
@@ -100,6 +100,7 @@ private struct StaticCapsule: ButtonStyle {
 /// the inbox use the same card.
 public struct AppNoticeCard: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var textSize
     let notice: AppNotice
     var center: NoticeCenter
     /// Banner: glass background and a close button.
@@ -116,38 +117,22 @@ public struct AppNoticeCard: View {
     public var body: some View {
         let tint = AppNoticeStyle.tint(notice.kind, scheme)
         let busy = center.answering.contains(notice.id)
+        let large = banner && textSize.isAccessibilitySize // the words get the whole width, under the icon
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: notice.kind.systemImage)
-                    .font(.system(size: 14, weight: .semibold))
+                    .glyphFont(14, weight: .semibold)
                     .foregroundStyle(tint)
                     .frame(width: 30, height: 30)
                     .background(tint.opacity(0.15), in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(notice.title)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !notice.body.isEmpty {
-                        Text(notice.body)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let error = center.answerErrors[notice.id] {
-                        Text(error).font(.system(size: 12)).foregroundStyle(.red)
-                    }
-                    if let outcome = notice.outcomeLabel {
-                        Text(outcome).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-                    }
-                }
+                if !large { fittingWords }
                 Spacer(minLength: 4)
                 if banner {
                     if more > 0 {
                         Button { center.inboxPresented = true } label: {
                             Text("+\(more)")
-                                .font(.system(size: 11, weight: .bold).monospacedDigit())
-                                .padding(.horizontal, 7).frame(height: 20)
+                                .textFont(11, weight: .bold).monospacedDigit()
+                                .padding(.horizontal, 7).frame(minHeight: 20)
                                 .background(Color.primary.opacity(0.1), in: Capsule())
                         }
                         .buttonStyle(.plain)
@@ -155,7 +140,7 @@ public struct AppNoticeCard: View {
                     }
                     Button { withAnimation(.snappy) { center.hideNoticeBanner(notice.id) } } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .semibold))
+                            .glyphFont(10, weight: .semibold)
                             .foregroundStyle(.secondary)
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())
@@ -164,27 +149,21 @@ public struct AppNoticeCard: View {
                     .help("Later. It stays in notifications.")
                     .accessibilityLabel("Later")
                 } else {
-                    Text(notice.resolvedAt ?? notice.createdAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
-                        .font(.system(size: 11))
+                    NoticeTime(notice.resolvedAt ?? notice.createdAt)
+                        .textFont(11)
                         .foregroundStyle(.secondary)
                 }
             }
+            if large { fittingWords }
             if notice.state == .pending, !notice.actions.isEmpty {
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    if busy { ProgressView().controlSize(.small) }
-                    // Destructive first, primary last (trailing), as in system alerts.
-                    ForEach(AppNoticeAction.displayOrder(notice.actions)) { a in
-                        Button(a.title) {
-                            #if os(macOS)
-                            // A click from the computer helper or a remote desktop viewer answers nothing.
-                            guard !HelperEventGuard.ignoresCurrentEvent() else { return }
-                            #endif
-                            Task { await center.perform(a.id, on: notice.id) }
-                        }
-                        .modifier(AppNoticeButtonStyle(role: a.role))
-                        .disabled(busy)
+                // One row when every label fits, else one button per line ("Allow for this session").
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        actionButtons(busy: busy)
                     }
+                    VStack(alignment: .trailing, spacing: 8) { actionButtons(busy: busy) }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
         }
@@ -192,6 +171,56 @@ public struct AppNoticeCard: View {
         .modifier(CardBackground(banner: banner))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(notice.kind.label). \(notice.title)")
+    }
+
+    /// A banner taller than its place (the largest text sizes): its words scroll, its buttons stay on the screen.
+    @ViewBuilder private var fittingWords: some View {
+        if banner { ViewThatFits(in: .vertical) { words; ScrollView { words } } } else { words }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(notice.title)
+                .textFont(13.5, weight: .semibold)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !notice.sentence.isEmpty {
+                Text(notice.sentence)
+                    .textFont(12.5)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let code = notice.code {
+                ApprovalCodeText(code)
+                    .textFont(17, weight: .semibold, design: .monospaced)
+                    .foregroundStyle(.primary)
+                    .padding(.top, 4)
+            }
+            if let error = center.answerErrors[notice.id] {
+                Text(error).textFont(12).foregroundStyle(.red)
+            }
+            if let outcome = notice.outcomeLabel {
+                Text(outcome).textFont(12, weight: .medium).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private func actionButtons(busy: Bool) -> some View {
+        if busy { ProgressView().controlSize(.small) }
+        // Destructive first, primary last (trailing), as in system alerts.
+        ForEach(AppNoticeAction.displayOrder(notice.actions)) { a in
+            Button(a.title) {
+                #if os(macOS)
+                // A click from the computer helper or a remote desktop viewer answers nothing.
+                guard !HelperEventGuard.ignoresCurrentEvent() else { return }
+                #endif
+                Task { await center.perform(a.id, on: notice.id) }
+            }
+            .modifier(AppNoticeButtonStyle(role: a.role))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .disabled(busy)
+        }
     }
 
     private struct CardBackground: ViewModifier {
@@ -230,7 +259,7 @@ public struct NoticeInboxButton: View {
             // the capsule and lowered the count's contrast.
             Image(systemName: "bell")
                 .foregroundStyle(Color.primary)
-                .font(.system(size: size, weight: .regular))
+                .glyphFont(size)
                 .symbolEffect(.bounce, value: count)
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
@@ -244,7 +273,7 @@ public struct NoticeInboxButton: View {
         .overlay(alignment: .topTrailing) {
             if count > 0 {
                 Text("\(min(count, 99))")
-                    .font(.system(size: 10, weight: .bold).monospacedDigit())
+                    .glyphFont(10, weight: .bold).monospacedDigit()
                     .foregroundStyle(.white)
                     .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
                     .background(FStyle.hex(NoticeInboxButton.badgeFillHex), in: Capsule())
@@ -278,10 +307,10 @@ public struct NoticeInbox: View {
             VStack(alignment: .leading, spacing: 16) {
                 if pending.isEmpty && approvals.isEmpty {
                     VStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle").font(.system(size: 26)).foregroundStyle(.secondary)
-                        Text("Nothing needs you").font(.system(size: 14, weight: .semibold))
+                        Image(systemName: "checkmark.circle").glyphFont(26).foregroundStyle(.secondary)
+                        Text("Nothing needs you").textFont(14, weight: .semibold)
                         Text("Device requests, approvals and connection issues show up here.")
-                            .font(.system(size: 12.5)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .textFont(12.5).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 18)
@@ -321,7 +350,7 @@ public struct NoticeInbox: View {
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .textFont(12, weight: .semibold)
                 .foregroundStyle(.secondary)
                 .textCase(.uppercase)
                 .accessibilityAddTraits(.isHeader)
@@ -343,7 +372,7 @@ public struct NoticeInboxPanel: View {
     public var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Notifications").font(.system(size: 15, weight: .semibold))
+                Text("Notifications").textFont(15, weight: .semibold)
                 Spacer()
                 Menu {
                     Button("Mark all as read") { center.markAllRead() }.disabled(center.unreadCount == 0)
@@ -357,7 +386,7 @@ public struct NoticeInboxPanel: View {
                 .fixedSize()
                 .accessibilityLabel("More")
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).frame(width: 24, height: 24)
+                    Image(systemName: "xmark").glyphFont(11, weight: .semibold).frame(width: 24, height: 24)
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
@@ -387,6 +416,15 @@ public struct NoticeSurfaceHost: View {
         self.panelInsets = panelInsets
     }
 
+    /// On iPhone and iPad the banner stands under the header: from the top edge it would travel over Back and take its taps.
+    private static var arrival: AnyTransition {
+        #if os(iOS)
+        .offset(y: -10).combined(with: .opacity)
+        #else
+        .move(edge: .top).combined(with: .opacity)
+        #endif
+    }
+
     public var body: some View {
         @Bindable var center = center
         let banners = center.appBook.banners
@@ -411,9 +449,9 @@ public struct NoticeSurfaceHost: View {
                 AppNoticeCard(notice: first, center: center, banner: true, more: banners.count - 1)
                     .frame(maxWidth: 460)
                     .padding(.horizontal, 12)
-                    .padding(.top, 10)
+                    .padding(.vertical, 10)
                     .id(first.id)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(Self.arrival)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

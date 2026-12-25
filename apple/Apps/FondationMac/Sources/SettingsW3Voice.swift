@@ -39,7 +39,7 @@ struct VoiceCleanupInstructionsRow: View {
     @AppStorage(VoiceW3.cleanupCustomKey) private var custom = ""
 
     var body: some View {
-        SRow("Instructions", mode == "custom" ? "Your own instructions for cleanup." : "Fix punctuation, numbers, lists, and spoken corrections.") {
+        SRow("Instructions", info: mode == "custom" ? "" : "Fix punctuation, numbers, lists, and spoken corrections.") {
             Menu {
                 Button("Built-in") { mode = "default" }
                 Button("Custom") {
@@ -71,7 +71,7 @@ struct ProjectDictionaryRow: View {
     private let dictionaryLabel = "project dictionary"
 
     var body: some View {
-        SStackRow("Project dictionary", "Used by everyone who dictates in \(projectName).") {
+        SStackRow("Project dictionary", info: "Used by everyone who dictates in \(projectName).") {
             SStringList(json: $json, placeholder: "Add words, separated by commas", fieldLabel: "Add a word or phrase to the \(dictionaryLabel)")
         }
         .task(id: projectId) {
@@ -103,19 +103,20 @@ struct ReadAloudHostedRows: View {
     @State private var previewing = false
 
     var body: some View {
-        SRow("API key", hasKey ? "Stored in this Mac's keychain. Replies are sent to OpenAI only when you read one aloud." : "This environment has no OpenAI API key. Add one with the key button.") {
+        SRow("API key", hasKey ? "Stored in this Mac's keychain." : "This environment has no OpenAI API key. Add one with the key button.",
+             info: hasKey ? "Replies are sent to OpenAI only when you read one aloud." : "") {
             SButton("Manage key", systemImage: "key") { managing = true }
                 .accessibilityLabel("Manage read-aloud key")
         }
-        SStackRow("Models", "The OpenAI model that reads replies aloud.") {
+        SStackRow("Models") {
             VStack(spacing: 0) {
                 ForEach(HostedSpeech.models, id: \.id) { m in
                     Button { model = m.id } label: {
                         HStack {
-                            Text(m.label).font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
-                            Text(m.id).font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text(m.label).settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
+                            Text(m.id).textFont(11, design: .monospaced).foregroundStyle(SettingsColors.muted(scheme))
                             Spacer()
-                            if m.id == model { Text("Selected").font(SFont.ui(12, .medium)).foregroundStyle(SettingsRootView.accent) }
+                            if m.id == model { Text("Selected").settingsFont(12, .medium).foregroundStyle(SettingsRootView.accent) }
                         }
                         .padding(.horizontal, 10).frame(height: 32).contentShape(Rectangle())
                     }
@@ -127,20 +128,20 @@ struct ReadAloudHostedRows: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Read-aloud models")
         }
-        SRow("Voice", "An empty value uses the provider’s default voice.") {
+        SRow("Voice") {
             SPicker(value: $voice, options: HostedSpeech.voices.map { ($0, $0.capitalized) }, width: 160, label: "Read-aloud voice")
         }
-        SRow("Speed", "Playback speed.") {
+        SRow("Speed") {
             HStack(spacing: 10) {
-                Text(String(format: "%.2g×", speed)).font(.system(size: 12, weight: .medium, design: .monospaced))
+                Text(String(format: "%.2g×", speed)).textFont(12, weight: .medium, design: .monospaced)
                     .foregroundStyle(SettingsColors.strong(scheme)).frame(width: 44)
                 SSlider(value: $speed, range: 0.5...2, step: 0.25, label: "Read-aloud speed").frame(width: 148)
             }
         }
-        SRow("Skip code blocks", "Read the prose and inline identifiers without narrating fenced code blocks.") {
+        SRow("Skip code blocks", info: "Read the prose and inline identifiers without narrating fenced code blocks.") {
             SSwitch(isOn: $skipCode, label: "Skip code blocks when reading")
         }
-        SRow("Preview", "Play a short sample using the selected speech provider.") {
+        SRow("Preview") {
             SButton(previewing ? "Stop preview" : "Play preview") {
                 guard let v = VoiceController.active else { return }
                 if previewing { v.stop(); previewing = false } else {
@@ -168,21 +169,20 @@ struct ReadAloudKeySheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(confirmRemove ? "Remove the OpenAI key?" : hasKey ? "Manage OpenAI key" : "Read replies aloud with OpenAI?")
-                .font(.system(size: 16, weight: .semibold))
+                .textFont(16, weight: .semibold)
             if confirmRemove {
-                Text("Read aloud turns off until you add a key again.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Read aloud turns off until you add a key again.").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
             } else {
-                Text("Reply text is sent to OpenAI with your key when you read it aloud. The key stays in this Mac's keychain.")
-                    .font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
-                Text("API key").font(SFont.ui(12, .medium))
+                SNote("Reply text is sent to OpenAI with your key when you read it aloud. The key stays in this Mac's keychain.")
+                Text("API key").settingsFont(12, .medium)
                 SecureField("", text: $key, prompt: Text("Enter API key"))
-                    .textFieldStyle(.plain).font(SFont.ui(13))
+                    .textFieldStyle(.plain).settingsFont(13)
                     .padding(.horizontal, 8).frame(height: 28).sField()
                     .accessibilityLabel("OpenAI API key")
                 if key.contains("://") || key.hasPrefix("op:") {
-                    Text("Enter an API key, not a URL or secret reference.").font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
+                    Text("Enter an API key, not a URL or secret reference.").settingsFont(12).foregroundStyle(FStyle.hex(0xF87171))
                 }
-                if active { Text("Updating the key keeps read aloud on.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
+                if active { Text("Updating the key keeps read aloud on.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)) }
             }
             HStack {
                 if hasKey, !confirmRemove { SButton("Remove key…", destructive: true) { confirmRemove = true } }
@@ -208,5 +208,6 @@ struct ReadAloudKeySheet: View {
         }
         .padding(20)
         .frame(width: 440)
+        .pageInfoHost("OpenAI key")
     }
 }

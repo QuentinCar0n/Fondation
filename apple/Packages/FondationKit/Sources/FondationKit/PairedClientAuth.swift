@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 // Pairing links and the client token of a paired device (daemon: `local_guard::client_pairing`).
 //
@@ -50,10 +49,11 @@ public protocol ClientTokenStorage: Sendable {
 
 /// Generic passwords of the Fondation vault (`KeychainVault`'s service).
 public struct KeychainClientTokenStorage: ClientTokenStorage {
-    public init() {}
+    let passwords: AppPasswords
+    public init(passwords: AppPasswords = .app) { self.passwords = passwords }
 
     public func load(_ account: String) -> String? {
-        if let value = KeychainVault.load(key: account) { return value }
+        if let value = KeychainVault.load(key: account, in: passwords) { return value }
         #if targetEnvironment(simulator)
         return UserDefaults.standard.string(forKey: Self.simulatorKey(account))
         #else
@@ -62,24 +62,19 @@ public struct KeychainClientTokenStorage: ClientTokenStorage {
     }
 
     public func save(_ account: String, _ value: String) {
-        KeychainVault.save(key: account, value: value)
+        KeychainVault.save(key: account, value: value, in: passwords)
         #if targetEnvironment(simulator)
         // An unsigned simulator build (the E2E bench builds with CODE_SIGNING_ALLOWED=NO) has no
         // keychain entitlement: the write fails with errSecMissingEntitlement and the token would
         // be lost at the next launch. Only there, the token goes to the app's defaults instead.
-        if KeychainVault.load(key: account) == nil {
+        if KeychainVault.load(key: account, in: passwords) == nil {
             UserDefaults.standard.set(value, forKey: Self.simulatorKey(account))
         }
         #endif
     }
 
     public func delete(_ account: String) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.ultra.fondation.vault",
-            kSecAttrAccount as String: account,
-        ]
-        SecItemDelete(query as CFDictionary)
+        KeychainVault.delete(key: account, in: passwords)
         #if targetEnvironment(simulator)
         UserDefaults.standard.removeObject(forKey: Self.simulatorKey(account))
         #endif

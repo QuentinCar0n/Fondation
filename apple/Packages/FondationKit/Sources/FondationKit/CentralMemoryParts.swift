@@ -1,18 +1,28 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // Pièces de la section Memories (#15) : cartes, rangées, bouton rond Liquid Glass de 44 pt,
 // réglages (injection, budget, extraction, modèle, import), éditeur et historique.
 
 struct CentralMemoryCard<Content: View>: View {
     let title: String?
+    /// Stays under the card.
     var footer: String?
+    /// Explains the card: behind the page's info button, or under the card where there is none.
+    var info: String?
+    /// The menu of a card of one project, bot or chat: forget all of it.
+    var forget: (() -> Void)?
     let compact: Bool
     @ViewBuilder let content: Content
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.pageInfoHosted) private var infoHosted
 
-    init(title: String?, footer: String? = nil, compact: Bool, @ViewBuilder content: () -> Content) {
+    init(title: String?, footer: String? = nil, info: String? = nil, forget: (() -> Void)? = nil,
+         compact: Bool, @ViewBuilder content: () -> Content) {
         self.title = title
         self.footer = footer
+        self.info = info
+        self.forget = forget
         self.compact = compact
         self.content = content()
     }
@@ -21,17 +31,29 @@ struct CentralMemoryCard<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: compact ? 22 : 16, style: .continuous)
         VStack(alignment: .leading, spacing: 8) {
             if let title {
-                Text(title).font(.system(size: compact ? 13 : 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
-                    .padding(.horizontal, 4)
+                HStack(spacing: 8) {
+                    Text(title).textFont(compact ? 13 : 12, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
+                    if let forget {
+                        Spacer(minLength: 0)
+                        CentralMemoryMenu {
+                            Button(role: .destructive, action: forget) { Label("Forget everything", systemImage: "trash") }
+                        }
+                        .frame(width: compact ? 44 : 28, height: compact ? 44 : 28)
+                        .accessibilityLabel("Actions for \(title)")
+                        .accessibilityIdentifier("central-memory-scope-menu")
+                    }
+                }
+                .padding(.horizontal, 4)
             }
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .policySurface(shape, fallback: FStyle.cardBg(scheme), border: FStyle.cardBorder(scheme))
-            if let footer {
-                Text(footer).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+            if let under = footer ?? (infoHosted ? nil : info) {
+                Text(under).textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
             }
         }
+        .pageInfoSection(title ?? "", infoHosted ? info : nil)
     }
 }
 
@@ -51,10 +73,12 @@ struct CentralMemoryRow<Content: View>: View {
     }
 }
 
+/// The line between two rows of a glass card. A veil, not a fixed grey: the glass of the Mac is as
+/// light as a card border in dark mode, and a grey line disappears in it.
 struct CentralMemoryDivider: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        Rectangle().fill(FStyle.cardBorder(scheme).opacity(0.6)).frame(height: 0.5).padding(.leading, 14)
+        Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight().padding(.leading, 14)
     }
 }
 
@@ -69,7 +93,7 @@ struct CentralMemoryIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
+                .glyphFont(15, weight: .semibold)
                 .foregroundStyle(prominent ? FStyle.canvas(scheme) : FStyle.fg(scheme))
                 .frame(width: 44, height: 44)
                 .background(prominent ? FStyle.fg(scheme) : Color.clear, in: Circle())
@@ -82,17 +106,43 @@ struct CentralMemoryIconButton: View {
     }
 }
 
+struct CentralMemoryPill: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .buttonStyle(.plain)
+            .textFont(13, weight: .semibold)
+            .padding(.horizontal, 14).frame(minHeight: 44)
+            .centralMemoryGlass(Capsule(style: .continuous), interactive: true)
+    }
+}
+
+/// The memories as the daemon exports them.
+struct CentralMemoryExport: FileDocument {
+    static let readableContentTypes: [UTType] = [.json]
+    let data: Data
+
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
 // MARK: - Réglages, modèle et import
 
 struct CentralMemorySettingsCards: View {
     @Bindable var model: CentralMemoryModel
     let compact: Bool
+    @State private var exported: CentralMemoryExport?
+    @State private var saving = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.pageInfoHosted) private var infoHosted
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 18 : 16) {
             CentralMemoryCard(title: "How agents use memory",
-                              footer: "Health data is never remembered. Lines that look like a secret are left out.",
+                              footer: "Agents never save health data or secrets.",
                               compact: compact) {
                 toggle("Give memories to agents", "Pinned memories and the best matches go before each message, for Claude, Codex and other agents.",
                        Binding(get: { model.config.inject }, set: { v in Task { await model.update(["inject": v]) } }),
@@ -100,9 +150,9 @@ struct CentralMemorySettingsCards: View {
                 CentralMemoryDivider()
                 CentralMemoryRow(compact: compact) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Memory budget").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                        Text("Memory budget").textFont(13, weight: .medium).foregroundStyle(FStyle.text(scheme))
                         Text("\(model.config.budgetTokens) tokens per message at most")
-                            .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                            .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                     }
                     Spacer(minLength: 8)
                     if !ConversationMemorySettingsView.offscreen {
@@ -117,21 +167,36 @@ struct CentralMemorySettingsCards: View {
                 toggle("Learn from chats", "After a turn, new facts and preferences are proposed in Pending. Nothing is kept without your approval.",
                        Binding(get: { model.config.extract }, set: { v in Task { await model.update(["extract": v]) } }),
                        id: "central-memory-extract")
+                if model.config.extract, let why = model.learningProblem {
+                    CentralMemoryDivider()
+                    CentralMemoryRow(compact: compact) {
+                        Text(why) // under its switch, the reason is enough (#14)
+                            .textFont(12).foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel("Nothing was learned lately. \(why)")
+                    }
+                    .accessibilityIdentifier("central-memory-learning-problem")
+                }
             }
             modelCard
             importCard
+            exportCard
         }
+        .fileExporter(isPresented: $saving, document: exported, contentType: .json, defaultFilename: "Fondation memories") { _ in exported = nil }
     }
 
     private func toggle(_ title: String, _ detail: String, _ b: Binding<Bool>, id: String) -> some View {
         CentralMemoryRow(compact: compact) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
-                Text(detail).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                Text(title).textFont(13, weight: .medium).foregroundStyle(FStyle.text(scheme))
+                if !infoHosted {
+                    Text(detail).textFont(12).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 8)
             CentralMemorySwitch(isOn: b).accessibilityIdentifier(id)
         }
+        .pageInfoNote(title, infoHosted ? detail : nil)
     }
 
     private var modelCard: some View {
@@ -139,7 +204,7 @@ struct CentralMemorySettingsCards: View {
             CentralMemoryRow(compact: compact) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(model.phase.line(totalBytes: model.modelBytes))
-                        .font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
+                        .textFont(13).foregroundStyle(FStyle.text(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                     if let p = model.phase.progress {
                         CentralMemoryProgress(value: p)
@@ -147,11 +212,7 @@ struct CentralMemorySettingsCards: View {
                 }
                 Spacer(minLength: 8)
                 if model.phase.canDownload {
-                    Button("Download") { Task { await model.downloadModel() } }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 14).frame(minHeight: 44)
-                        .centralMemoryGlass(Capsule(style: .continuous), interactive: true)
+                    CentralMemoryPill(title: "Download") { Task { await model.downloadModel() } }
                         .accessibilityIdentifier("central-memory-download")
                 }
             }
@@ -160,46 +221,60 @@ struct CentralMemorySettingsCards: View {
 
     private var importCard: some View {
         CentralMemoryCard(title: "Import",
-                          footer: "Reads Claude Code memory, CLAUDE.md, AGENTS.md, project and bot MEMORY.md. These files are never changed.",
+                          info: "Reads Claude Code memory, CLAUDE.md, AGENTS.md, project and bot MEMORY.md. These files are never changed.",
                           compact: compact) {
             CentralMemoryRow(compact: compact) {
                 VStack(alignment: .leading, spacing: 4) {
                     if let p = model.importPreview {
                         if p.added > 0 {
                             Text("\(p.added) memor\(p.added == 1 ? "y" : "ies") imported.")
-                                .font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                                .textFont(13, weight: .medium).foregroundStyle(FStyle.text(scheme))
                         } else if p.total == 0 {
-                            Text("Everything is already imported.").font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
+                            Text("Everything is already imported.").textFont(13).foregroundStyle(FStyle.text(scheme))
                         } else {
                             Text("\(p.total) new memor\(p.total == 1 ? "y" : "ies") found")
-                                .font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                                .textFont(13, weight: .medium).foregroundStyle(FStyle.text(scheme))
                             Text(p.byOrigin.sorted { $0.key < $1.key }
                                 .map { "\(CentralMemoryImportPreview.origin($0.key)) \($0.value)" }.joined(separator: " · "))
-                                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                                .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        if let left = p.leftOut {
+                            Text(left).textFont(12).foregroundStyle(FStyle.textMuted(scheme))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("central-memory-import-left-out")
+                        }
                     } else {
-                        Text("Bring in what your agents already know.").font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
+                        Text("Bring in what your agents already know.").textFont(13).foregroundStyle(FStyle.text(scheme))
                     }
                 }
                 Spacer(minLength: 8)
                 if model.importing {
                     ProgressView().controlSize(.small)
                 } else if let p = model.importPreview, p.added == 0, p.total > 0 {
-                    pill("Import") { Task { await model.applyImport() } }.accessibilityIdentifier("central-memory-import-apply")
+                    CentralMemoryPill(title: "Import") { Task { await model.applyImport() } }.accessibilityIdentifier("central-memory-import-apply")
                 } else {
-                    pill("Check") { Task { await model.previewImport() } }.accessibilityIdentifier("central-memory-import-check")
+                    CentralMemoryPill(title: "Check") { Task { await model.previewImport() } }.accessibilityIdentifier("central-memory-import-check")
                 }
             }
         }
     }
 
-    private func pill(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .buttonStyle(.plain)
-            .font(.system(size: 13, weight: .semibold))
-            .padding(.horizontal, 14).frame(minHeight: 44)
-            .centralMemoryGlass(Capsule(style: .continuous), interactive: true)
+    private var exportCard: some View {
+        CentralMemoryCard(title: "Export", info: "A readable copy of every memory, not encrypted.", compact: compact) {
+            CentralMemoryRow(compact: compact) {
+                Text("Save every memory to a file").textFont(13).foregroundStyle(FStyle.text(scheme))
+                Spacer(minLength: 8)
+                CentralMemoryPill(title: "Export") {
+                    Task {
+                        guard let d = await model.export() else { return }
+                        exported = CentralMemoryExport(data: d)
+                        saving = true
+                    }
+                }
+                .accessibilityIdentifier("central-memory-export")
+            }
+        }
     }
 }
 
@@ -214,21 +289,23 @@ struct CentralMemoryEditor: View {
     @State private var text = ""
     @State private var scope = "user"
     @State private var pinned = false
+    @State private var saving = false
+    @State private var failure: String?
 
     private var isNew: Bool { if case .new = target { true } else { false } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(isNew ? "New memory" : "Edit memory").font(.system(size: 17, weight: .semibold))
+                Text(isNew ? "New memory" : "Edit memory").textFont(17, weight: .semibold)
                 Spacer()
                 CentralMemoryIconButton(icon: "xmark", label: "Cancel") { dismiss() }
                 CentralMemoryIconButton(icon: "checkmark", label: "Save", prominent: true) { save() }
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(saving || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("central-memory-save")
             }
             TextEditor(text: $text)
-                .font(.system(size: 15))
+                .textFont(15)
                 .scrollContentBackground(.hidden)
                 .padding(10)
                 .frame(minHeight: 120)
@@ -241,8 +318,11 @@ struct CentralMemoryEditor: View {
                 }
                 Toggle("Always give to agents (pin)", isOn: $pinned)
             }
-            Text("A newer memory on the same subject replaces the older one. Health data is never kept by agents.")
-                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+            if let failure {
+                Text(failure).textFont(12).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("central-memory-refusal")
+            }
             Spacer(minLength: 0)
         }
         .padding(20)
@@ -258,13 +338,16 @@ struct CentralMemoryEditor: View {
 
     private func save() {
         let t = text
+        saving = true
         Task {
-            switch target {
+            // The text stays on screen until the Mac has it.
+            failure = switch target {
             case .new: await model.add(text: t, scope: scope, pinned: pinned)
             case .edit(let m): await model.edit(m, text: t)
             }
+            saving = false
+            if failure == nil { dismiss() }
         }
-        dismiss()
     }
 }
 
@@ -279,20 +362,16 @@ struct CentralMemoryHistorySheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("History").font(.system(size: 17, weight: .semibold))
+                Text("History").textFont(17, weight: .semibold)
                 Spacer()
                 CentralMemoryIconButton(icon: "xmark", label: "Close") { dismiss() }
+                    .accessibilityIdentifier("central-memory-close")
             }
+            if let e = model.error { Text(e).textFont(12).foregroundStyle(.red) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(model.history.isEmpty ? [memory] : model.history) { m in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(m.text).font(.system(size: 14)).foregroundStyle(m.isHistory ? FStyle.textMuted(scheme) : FStyle.text(scheme))
-                                .strikethrough(m.isHistory)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(Self.when(m)).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        CentralMemoryHistoryRow(model: model, memory: m)
                     }
                 }
             }
@@ -306,14 +385,92 @@ struct CentralMemoryHistorySheet: View {
         .task { await model.loadHistory(memory) }
     }
 
-    static func when(_ m: CentralMemory) -> String {
+    nonisolated static func when(_ m: CentralMemory, from origin: String = "") -> String {
         let f = DateFormatter()
         f.dateStyle = .medium
         f.timeStyle = .short
+        if m.isHidden, let at = m.hiddenAt {
+            return "Hidden since \(f.string(from: Date(timeIntervalSince1970: TimeInterval(at) / 1000)))"
+        }
         let from = f.string(from: Date(timeIntervalSince1970: TimeInterval(m.validFrom) / 1000))
         if let to = m.validTo {
             return "\(from) to \(f.string(from: Date(timeIntervalSince1970: TimeInterval(to) / 1000)))"
         }
-        return "Since \(from) · \(CentralMemoryModel.sourceLabel(m.source))"
+        return ["Since \(from)", origin].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// One version of a memory: past (struck through), hidden or in use. The first two can be used again or deleted.
+private struct CentralMemoryHistoryRow: View {
+    let model: CentralMemoryModel
+    let memory: CentralMemory
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(memory.text).textFont(14)
+                    .foregroundStyle(memory.isHistory || memory.isHidden ? FStyle.textMuted(scheme) : FStyle.text(scheme))
+                    .strikethrough(memory.isHistory)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let newer = model.newer[memory.id] {
+                    Text("Replaced by: \(newer)").textFont(13).foregroundStyle(FStyle.textMuted(scheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(CentralMemoryHistorySheet.when(memory, from: model.sourceLabel(memory.source))).textFont(12).foregroundStyle(FStyle.textMuted(scheme))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if memory.isHidden || (memory.isHistory && memory.status == "active") {
+                CentralMemoryActions(model: model, memory: memory, size: 44, id: "central-memory-unused-actions") {
+                    Button { Task { await model.useAgain(memory) } } label: { Label("Use again", systemImage: "arrow.uturn.backward") }
+                }
+            }
+        }
+    }
+}
+
+/// The memories agents no longer get: each can be used again or deleted.
+struct CentralMemoryUnusedSheet: View {
+    enum Kind: String, CaseIterable, Identifiable {
+        /// Not used for 90 days.
+        case hidden
+        /// Replaced, or marked no longer true.
+        case past
+        var id: Self { self }
+        var title: String { self == .hidden ? "Hidden memories" : "Past memories" }
+        func count(_ n: Int) -> String { n == 1 ? "1 \(rawValue) memory" : "\(n) \(rawValue) memories" }
+        @MainActor func list(_ model: CentralMemoryModel) -> [CentralMemory] { self == .hidden ? model.hidden : model.past }
+    }
+
+    @Bindable var model: CentralMemoryModel
+    let kind: Kind
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let list = kind.list(model)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(kind.title).textFont(17, weight: .semibold)
+                Spacer()
+                CentralMemoryIconButton(icon: "xmark", label: "Close") { dismiss() }
+                    .accessibilityIdentifier("central-memory-close")
+            }
+            if let e = model.error { Text(e).textFont(12).foregroundStyle(.red) }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(list) { m in
+                        CentralMemoryHistoryRow(model: model, memory: m)
+                    }
+                }
+            }
+        }
+        .padding(20)
+        #if os(macOS)
+        .frame(width: 460, height: 360)
+        #else
+        .presentationDetents([.medium, .large])
+        #endif
+        .onChange(of: list.isEmpty) { _, empty in if empty { dismiss() } }
     }
 }

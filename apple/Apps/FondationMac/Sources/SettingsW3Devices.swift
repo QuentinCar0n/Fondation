@@ -38,22 +38,22 @@ struct SSHDeviceSourceCheck: View {
             HStack(spacing: 6) {
                 Button { pickIdentity() } label: {
                     Text(identity.isEmpty ? "Identity file" : (identity as NSString).lastPathComponent)
-                        .font(SFont.ui(12)).lineLimit(1)
+                        .settingsFont(12).lineLimit(1)
                 }
                 .buttonStyle(.plain).foregroundStyle(.secondary)
                 .help(identity.isEmpty ? "Identity file" : identity)
                 .accessibilityLabel("Identity file")
                 if testing {
                     ProgressView().controlSize(.small)
-                    Text("Testing connection").font(SFont.ui(12)).foregroundStyle(.secondary)
+                    Text("Testing connection").settingsFont(12).foregroundStyle(.secondary)
                 } else if let r = result {
                     if r.ok {
-                        Text("\(target.host): connection checks passed").font(SFont.ui(12)).foregroundStyle(FStyle.added)
+                        Text("\(target.host): connection checks passed").settingsFont(12).foregroundStyle(FStyle.added)
                     } else {
                         Button("Show error") { showError.toggle() }
-                            .buttonStyle(.plain).font(SFont.ui(12)).foregroundStyle(FStyle.removed)
+                            .buttonStyle(.plain).settingsFont(12).foregroundStyle(FStyle.removed)
                             .popover(isPresented: $showError) {
-                                Text(r.detail).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                                Text(r.detail).textFont(11, design: .monospaced).textSelection(.enabled)
                                     .padding(12).frame(maxWidth: 420)
                             }
                     }

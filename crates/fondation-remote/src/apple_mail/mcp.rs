@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -10,37 +11,50 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
 use super::tools::{self, MailCtx};
-use super::{APPROVAL_WAIT, CardApprover, NOTE, SERVER_NAME, settings};
+use super::{Approval, Approver, NOTE, Outgoing, SERVER_NAME, sends, settings};
 use crate::FondationRuntime;
+use crate::mcp_wait::reply_when_ready;
 
 const OFF_TEXT: &str = "Apple Mail is off. The user can turn it on in Fondation Settings > Connectors > Email on their Mac.";
+
+pub(super) const NO_HELPER_TEXT: &str =
+    "Apple Mail is not reachable: Fondation Computer Helper is not running on this Mac.";
 
 fn text_result(text: String, is_error: bool) -> Value {
     json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
 }
 
+/// Only `mail_send` asks the person.
+struct NoCard;
+
+#[async_trait]
+impl Approver for NoCard {
+    async fn ask(&self, _: &str, _: &Outgoing) -> Approval {
+        Approval::NoCard
+    }
+}
+
 /// One tool call. The thread comes from the URL (checked against its token), never from the
 /// agent's arguments.
 pub async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, name: &str, args: &Value) -> Value {
+    if let Some(why) = crate::main_chat::tools::tool_refusal(rt, thread_id, name) {
+        return text_result(why, true);
+    }
     let s = settings(rt);
     if !s.enabled {
         return text_result(OFF_TEXT.into(), true);
     }
+    if name == "mail_send" {
+        let (text, is_error) = sends::send(rt, s, thread_id, args).await;
+        return text_result(text, is_error);
+    }
     let Some(bots) = rt.bots() else {
-        return text_result(
-            "Apple Mail is not reachable: Fondation Computer Helper is not running on this Mac."
-                .into(),
-            true,
-        );
-    };
-    let approver = CardApprover {
-        rt: Arc::clone(rt),
-        wait: APPROVAL_WAIT,
+        return text_result(NO_HELPER_TEXT.into(), true);
     };
     let ctx = MailCtx {
         helper: bots.helper.as_ref(),
         settings: &s,
-        approver: &approver,
+        approver: &NoCard,
         thread_id,
     };
     let (text, is_error) = tools::call(&ctx, name, args).await;
@@ -103,8 +117,10 @@ pub async fn handle(
             Json(Value::Array(out)).into_response()
         };
     }
-    match rpc(&rt, &thread_id, body).await {
-        Some(r) => Json(r).into_response(),
-        None => StatusCode::ACCEPTED.into_response(),
+    if body.get("id").is_none() {
+        return StatusCode::ACCEPTED.into_response();
     }
+    let call = body.clone();
+    let answer = async move { rpc(&rt, &thread_id, body).await.unwrap_or_default() };
+    reply_when_ready(&headers, &call, answer).await
 }

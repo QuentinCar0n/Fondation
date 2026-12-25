@@ -6,3 +6,12 @@ FONDATION_COMPUTER_HELPER = { value = "none", force = false }
 # Provider variable values (secret_providers/env_values.rs): `cargo test` and `cargo run` keep
 # them in a 0600 file of the data directory, never in the login Keychain.
 FONDATION_PROVIDER_ENV_STORE = { value = "file", force = false }
+# The device connectors vault (device_connectors.rs): `cargo test` and `cargo run`, and the
+# daemons they start, keep it in memory, never in the login Keychain. An empty value selects the
+# Keychain.
+FONDATION_VAULT_MEMORY = { value = "1", force = false }
+# The same for the GitHub App tokens (github_app.rs).
+FONDATION_GITHUB_APP_MEMORY = { value = "1", force = false }
+# Usage limits (usage_limits_test_config.rs): the Claude sign-in of this Mac is not read. Any
+# other value reads it.
+FONDATION_CLAUDE_SIGN_IN = { value = "none", force = false }

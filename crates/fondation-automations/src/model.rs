@@ -257,6 +257,8 @@ pub struct Run {
 pub enum ItemStatus {
     Queued,
     Running,
+    /// At work, and its agent waits for the user.
+    Waiting,
     Fixed,
     Failed,
     Blocked,
@@ -268,6 +270,7 @@ impl ItemStatus {
         match self {
             Self::Queued => "queued",
             Self::Running => "running",
+            Self::Waiting => "waiting",
             Self::Fixed => "fixed",
             Self::Failed => "failed",
             Self::Blocked => "blocked",
@@ -277,12 +280,17 @@ impl ItemStatus {
     pub fn parse(s: &str) -> Self {
         match s {
             "running" => Self::Running,
+            "waiting" => Self::Waiting,
             "fixed" => Self::Fixed,
             "failed" => Self::Failed,
             "blocked" => Self::Blocked,
             "skipped" => Self::Skipped,
             _ => Self::Queued,
         }
+    }
+    /// Not ended yet.
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Running | Self::Waiting)
     }
     /// Needs the user's eyes in the morning.
     pub fn needs_review(self) -> bool {

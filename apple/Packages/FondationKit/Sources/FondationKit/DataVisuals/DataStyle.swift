@@ -3,33 +3,33 @@ import SwiftUI
 // Type, metrics and motion of the data visuals. Contract: docs/design/2026-12-19-data-visual-language.md.
 
 /// Type roles. Numbers are SF Pro Rounded with tabular digits, so a changing value never jitters;
-/// words are SF Pro. Every role follows Dynamic Type (it is built on a text style).
+/// words are SF Pro. Every role follows the person's text size (Dynamic Type, or Text size on the Mac).
 public enum DataType {
     /// The hero number of a screen (today's steps, a bot's runs today).
-    public static let hero = Font.system(.largeTitle, design: .rounded, weight: .bold).monospacedDigit()
+    public static let hero = TextFont.style(.largeTitle, weight: .bold, design: .rounded).monospacedDigit()
     /// The number of a tile or a card.
-    public static let number = Font.system(.title2, design: .rounded, weight: .semibold).monospacedDigit()
+    public static let number = TextFont.style(.title2, weight: .semibold, design: .rounded).monospacedDigit()
     /// A number inside a dense row or a stat cell.
-    public static let smallNumber = Font.system(.body, design: .rounded, weight: .semibold).monospacedDigit()
+    public static let smallNumber = TextFont.style(.body, weight: .semibold, design: .rounded).monospacedDigit()
     /// The unit after a number ("steps", "bpm", "runs").
-    public static let unit = Font.system(.subheadline, design: .rounded, weight: .semibold)
+    public static let unit = TextFont.style(.subheadline, weight: .semibold, design: .rounded)
     /// The title of a card header, in the category ink.
-    public static let cardTitle = Font.system(.subheadline, weight: .semibold)
+    public static let cardTitle = TextFont.style(.subheadline, weight: .semibold)
     /// A highlight sentence ("You slept 40 min more than usual.").
-    public static let sentence = Font.system(.title3, weight: .semibold)
+    public static let sentence = TextFont.style(.title3, weight: .semibold)
     /// Section titles above a group of cards.
-    public static let section = Font.system(.title3, weight: .bold)
+    public static let section = TextFont.style(.title3, weight: .bold)
     /// Captions, timestamps, deltas, axis labels.
-    public static let caption = Font.system(.footnote).monospacedDigit()
-    public static let captionStrong = Font.system(.footnote, weight: .semibold).monospacedDigit()
+    public static let caption = TextFont.style(.footnote).monospacedDigit()
+    public static let captionStrong = TextFont.style(.footnote, weight: .semibold).monospacedDigit()
     /// Body text of an about block or an empty state.
-    public static let body = Font.system(.body)
+    public static let body = TextFont.style(.body)
 
     /// Page titles: SF Pro, serif under the warm theme when its serif option is on.
-    public static var pageTitle: Font {
+    public static var pageTitle: TextFont {
         let store = FondationThemeStore.shared
         let serif = store.theme == .claude && store.claudeSerif
-        return Font.system(.largeTitle, design: serif ? .serif : .default, weight: serif ? .semibold : .bold)
+        return .style(.largeTitle, weight: serif ? .semibold : .bold, design: serif ? .serif : .default)
     }
 }
 

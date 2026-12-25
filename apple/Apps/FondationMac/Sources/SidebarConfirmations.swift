@@ -8,11 +8,11 @@ enum SidebarConfirmations {
         guard UserDefaults.standard.bool(forKey: Pref.confirmUnpin) else { return true }
         let alert = NSAlert()
         if titles.count == 1 {
-            alert.messageText = "Unpin thread \"\(titles[0].isEmpty ? "this thread" : titles[0])\"?"
-            alert.informativeText = "This will move the thread out of your pinned section."
+            alert.messageText = "Unpin chat \"\(titles[0].isEmpty ? "this chat" : titles[0])\"?"
+            alert.informativeText = "This will move the chat out of your pinned section."
         } else {
-            alert.messageText = "Unpin \(titles.count) threads?"
-            alert.informativeText = "This will move the threads out of your pinned section."
+            alert.messageText = "Unpin \(titles.count) chats?"
+            alert.informativeText = "This will move the chats out of your pinned section."
         }
         alert.addButton(withTitle: "Unpin")
         alert.addButton(withTitle: "Cancel")

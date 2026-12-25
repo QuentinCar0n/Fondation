@@ -26,10 +26,16 @@ enum MobileAccountPresentation {
         switch phase {
         case .online?: return "Connected · Relay online"
         case .connecting?: return "Available · Checking relay status..."
-        case .approvalRequired(let code, let host)?: return "Approve this device on \(host). It shows code \(code)."
+        case .approvalRequired(let host)?: return "Approve this device on \(host) if it shows code \(AccountStore.shared.approvalCode). If it shows a shorter code, update Fondation there."
         case .failed(let m)?: return m + " On \(h.name), check Settings > Fondation Connect or run `fondationd connect status`."
-        default: return h.online ? "Available · Relay online" : "Relay is offline: other devices cannot reach this environment. On \(h.name), check Settings > Fondation Connect or run `fondationd connect status`. It stays on your Fondation Connect account and keeps its host space. Deregister it under Fondation Account → Registered servers to free it."
+        default: return h.online ? "Available · Relay online" : "Relay is offline"
         }
+    }
+
+    /// What to do about a machine whose relay is offline, for the page's info button (#14). Nil otherwise.
+    static func hostHelp(_ h: AccountHostRecord, phase: AccountRelayTunnel.Phase?) -> String? {
+        guard phase == nil || phase == .idle, !h.online else { return nil }
+        return "Other devices cannot reach this environment. On \(h.name), check Settings > Fondation Connect or run `fondationd connect status`. It stays on your Fondation Connect account and keeps its host space. Deregister it under Fondation Account → Registered servers to free it."
     }
 
     // [connect] Saved environments opened through the relay remember their machine, so a machine
@@ -92,9 +98,9 @@ struct MobileAccountUnavailable: View {
                                        seed: p.id, size: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(p.displayName.isEmpty ? p.email : p.displayName)
-                            .font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                            .textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                         if !p.email.isEmpty && !p.displayName.isEmpty {
-                            Text(p.email).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                            Text(p.email).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         }
                     }
                 }
@@ -102,18 +108,22 @@ struct MobileAccountUnavailable: View {
                 .padding(.horizontal, MSMetrics.hig.textInset)
                 .accessibilityElement(children: .combine)
             }
-            MSSection("Account unavailable", footer: account.unavailable?.explanation) {
-                MSTextButton(label: account.rechecking ? "Checking..." : "Try again", disabled: account.rechecking, fullWidth: true) {
-                    Task { await account.retryUnavailable() }
+            VStack(alignment: .leading, spacing: FMetrics.headerSpacing + 1) {
+                MSSection("Account unavailable") {
+                    MSTextButton(label: account.rechecking ? "Checking..." : "Try again", disabled: account.rechecking, fullWidth: true) {
+                        Task { await account.retryUnavailable() }
+                    }
+                    .accessibilityIdentifier("account.retry")
+                    if account.unavailable?.allowsStartOver == true {
+                        MSSeparator()
+                        MSTextButton(label: "Start over", fullWidth: true) { confirmStartOver = true }
+                    }
                 }
-                .accessibilityIdentifier("account.retry")
-                if account.unavailable?.allowsStartOver == true {
-                    MSSeparator()
-                    MSTextButton(label: "Start over", fullWidth: true) { confirmStartOver = true }
-                }
+                // The error in full: a long footer would move behind the info button.
+                if let explanation = account.unavailable?.explanation { MSNote(explanation) }
             }
             if let error = account.errorMessage, error != account.unavailable?.explanation {
-                Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(error).textFont(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
             }
         }
         .confirmationDialog("Start over on this iPhone?", isPresented: $confirmStartOver, titleVisibility: .visible) {
@@ -136,75 +146,126 @@ struct MobileAccountSignIn: View {
 
     var body: some View {
         MSPage(spacing: 20) {
-            Text("Sign in once to connect to all your computers.")
-                .font(.scaled(22, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text("One account for all your computers")
+                .textFont(15).foregroundStyle(MStyle.muted)
                 .padding(.horizontal, MSMetrics.hig.textInset)
             #if DEBUG
             if account.isEphemeralBuild {
                 Text("Dev build: account not persisted. This build keeps the account in memory until it quits.")
-                    .font(MSType.footnote).foregroundStyle(MStyle.warning).padding(.horizontal, MSMetrics.hig.textInset)
+                    .textFont(MSType.footnote).foregroundStyle(MStyle.warning).padding(.horizontal, MSMetrics.hig.textInset)
             }
             #endif
             if let error = account.errorMessage {
-                Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(error).textFont(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
                     .accessibilityIdentifier("account.error")
             }
-            MSSection("E-mail", footer: "End-to-end encrypted between this iPhone and your machines.") {
-                if let pending = account.emailPendingAddress {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Code sent to \(pending)").font(MSType.footnote).foregroundStyle(MStyle.muted)
-                        TextField("12345678", text: $code)
-                            .keyboardType(.numberPad).textContentType(.oneTimeCode)
-                            .font(.scaled(22, weight: .semibold, design: .monospaced))
-                            .focused($focused)
-                            .accessibilityIdentifier("account.code")
-                    }
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    MSSeparator()
-                    MSTextButton(label: "Sign in", disabled: code.filter(\.isNumber).count != 8 || account.busy, fullWidth: true) {
-                        Task { await account.verifyEmail(code: code.filter(\.isNumber)); code = "" }
-                    }
-                    MSSeparator()
-                    MSTextButton(label: "Use another address", fullWidth: true) { account.emailPendingAddress = nil; code = "" }
-                } else {
-                    TextField("you@example.com", text: $email)
-                        .keyboardType(.emailAddress).textContentType(.emailAddress)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .font(MSType.body).padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
-                        .focused($focused)
-                        .accessibilityLabel("E-mail address") // the placeholder alone left the field unnamed (BT1)
-                        .accessibilityIdentifier("account.email")
-                    MSSeparator()
-                    MSTextButton(label: "Continue with e-mail", disabled: !email.contains("@") || account.busy, fullWidth: true) {
-                        Task { await account.startEmail(email) }
-                    }
-                }
+            if let pending = account.emailPendingAddress {
+                codeEntry(pending)
+            } else {
+                quickMethods
+                emailEntry
             }
+            // On the page, not behind an info button: the bar keeps Cancel, the title and Settings.
+            MSNote("End-to-end encrypted. Your keys never leave this iPhone.")
+            if account.busy { ProgressView().frame(maxWidth: .infinity) }
+        }
+    }
+
+    /// One tap, nothing to type: Apple, passkey, GitHub, in the same shape and height.
+    private var quickMethods: some View {
+        VStack(spacing: 12) {
             if account.providers.apple {
                 // Apple's own button (HIG): its mark, wording and full-width shape.
                 AccountAppleSignInButton(.signIn) { result in
                     Task { await account.signInWithApple { try result.get() } }
                 }
                 .frame(height: 50)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .padding(.horizontal, MSMetrics.hig.textInset)
-                .disabled(account.busy)
+                .clipShape(Capsule())
             }
-            MSSection("Other methods", footer: "Your keys never leave this iPhone.") {
-                MSActionRow(icon: AccountProviderStyle.iconToken("passkey"), label: "Sign in with passkey", chevron: false) {
-                    Task { await account.signInWithPasskey { try await auth.assertPasskey(options: $0) } }
-                }
-                if account.providers.github {
-                    MSActionRow(icon: AccountProviderStyle.iconToken("github"), label: "Sign in with GitHub", separated: true, chevron: false) {
-                        Task {
-                            guard let back = try? await auth.webSignIn(account.beginGitHubSignIn()) else { return }
-                            await account.handle(url: back)
-                        }
+            methodButton("passkey", "Sign in with passkey") {
+                Task { await account.signInWithPasskey { try await auth.assertPasskey(options: $0) } }
+            }
+            if account.providers.github {
+                methodButton("github", "Sign in with GitHub") {
+                    Task {
+                        guard let back = try? await auth.webSignIn(account.beginGitHubSignIn()) else { return }
+                        await account.handle(url: back)
                     }
                 }
             }
-            if account.busy { ProgressView().frame(maxWidth: .infinity) }
         }
+        .disabled(account.busy)
+    }
+
+    private var emailEntry: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            MSHeader("Or use your e-mail")
+            TextField("you@example.com", text: $email)
+                .keyboardType(.emailAddress).textContentType(.emailAddress)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .textFont(MSType.body)
+                .focused($focused)
+                .modifier(MobileAccountField())
+                .accessibilityLabel("E-mail address") // the placeholder alone left the field unnamed (BT1)
+                .accessibilityIdentifier("account.email")
+            mainButton("Continue with e-mail", disabled: !email.contains("@") || account.busy) {
+                Task { await account.startEmail(email) }
+            }
+        }
+    }
+
+    /// The code is on its way: the only task left on the page. "Use another address" brings the rest back.
+    private func codeEntry(_ address: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            MSHeader("Code sent to \(address)")
+            TextField("12345678", text: $code)
+                .keyboardType(.numberPad).textContentType(.oneTimeCode)
+                .textFont(22, weight: .semibold, design: .monospaced)
+                .focused($focused)
+                .modifier(MobileAccountField())
+                .accessibilityLabel("Sign-in code")
+                .accessibilityIdentifier("account.code")
+            mainButton("Sign in", disabled: code.filter(\.isNumber).count != 8 || account.busy) {
+                Task { await account.verifyEmail(code: code.filter(\.isNumber)); code = "" }
+            }
+            MSTextButton(label: "Use another address", fullWidth: true) { account.emailPendingAddress = nil; code = "" }
+        }
+    }
+
+    private func methodButton(_ provider: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                AccountProviderIcon(provider, size: 20)
+                Text(label).textFont(17, weight: .medium).multilineTextAlignment(.center)
+            }
+            .foregroundStyle(MStyle.fg)
+            .padding(.horizontal, 18).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(MStyle.chip, in: RoundedRectangle(cornerRadius: 25, style: .circular))
+            .contentShape(RoundedRectangle(cornerRadius: 25, style: .circular))
+        }
+        .buttonStyle(.plain)
+        .opacity(account.busy ? 0.45 : 1)
+    }
+
+    private func mainButton(_ label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).textFont(17, weight: .semibold)
+                .frame(maxWidth: .infinity, minHeight: 36) // 50 pt with the padding of the style
+        }
+        .fAccentProminentButton(glass: false)
+        .buttonBorderShape(.capsule)
+        .disabled(disabled)
+    }
+}
+
+/// Text field of the sign-in page: the shape and height of its buttons, with an edge and no fill,
+/// so it reads as a place to type.
+private struct MobileAccountField: ViewModifier {
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, 16).frame(minHeight: 50)
+            .background(MStyle.screen, in: Capsule())
+            .overlay(Capsule().strokeBorder(MStyle.border, lineWidth: 1))
     }
 }
 
@@ -213,11 +274,11 @@ struct MobileAccountWaiting: View {
 
     var body: some View {
         MSPage(spacing: 20) {
-            MSSection("Waiting for approval", footer: "Approve this iPhone on a device already signed in.",
-                      info: "Open Settings > Fondation Connect on your Mac, or Fondation Account on another device, and approve this iPhone. It shows this code.") {
+            MSSection("Waiting for approval", footer: "Approve this iPhone on a device already signed in. " + ApprovalCode.waitingHint,
+                      info: "Open Settings > Fondation Connect on your computer, or Fondation Account on another device, and approve this iPhone. It shows this code.") {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(account.approvalCode)
-                        .font(.scaled(28, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.fg)
+                    ApprovalCodeText(account.approvalCode)
+                        .textFont(28, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.fg)
                         .accessibilityIdentifier("account.approvalCode")
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
@@ -239,7 +300,7 @@ struct MobileAccountWaiting: View {
 // MARK: - Profile
 
 // Minimal page: centered header (photo, one name line, copyable root key), sign-in methods,
-// one "Machines" list (servers and app installs merged), "Link a machine…" in a sheet,
+// one "Machines" list (servers and app installs merged), "Link a computer…" in a sheet,
 // a quiet host-space counter, and Sign out at the bottom.
 struct MobileAccountProfile: View {
     @Bindable var store: FondationStoreViewModel
@@ -252,12 +313,12 @@ struct MobileAccountProfile: View {
     var body: some View {
         MSPage(spacing: 24) {
             if let error = account.errorMessage {
-                Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(error).textFont(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
             }
             if let p = account.profile {
                 MobileAccountHeader(account: account, profile: p)
                     .padding(.top, 4)
-                MSSection("Sign-in methods", footer: AccountProviderStyle.isLinked("apple", in: p) || !account.providers.apple ? nil
+                MSSection("Sign-in methods", info: AccountProviderStyle.isLinked("apple", in: p) || !account.providers.apple ? nil
                           : "Link your Apple ID to sign in on a new iPhone, iPad or Mac with Face ID or Touch ID.") {
                     ForEach(Array(p.identities.enumerated()), id: \.element.id) { i, id in
                         if i > 0 { MSSeparator(icon: true) }
@@ -280,12 +341,12 @@ struct MobileAccountProfile: View {
             // la liste détaillée reste en mode avancé.
             MobileAccountHostRequests().advancedOnly()
             if let notice = account.connectNotice {
-                Text(notice).font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(notice).textFont(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
                     .onTapGesture { account.connectNotice = nil }
             }
             machines
             Button("Sign out", role: .destructive) { Task { await account.signOut() } }
-                .font(.scaled(15, weight: .medium))
+                .textFont(15, weight: .medium)
                 .foregroundStyle(MStyle.danger)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 4)
@@ -313,7 +374,7 @@ struct MobileAccountProfile: View {
         if let limit = account.hostLimit {
             let used = account.hostsUsed ?? account.hosts.count
             Text("\(used) of \(limit)")
-                .font(MSType.caption.monospacedDigit())
+                .textFont(MSType.caption).monospacedDigit()
                 .foregroundStyle(used >= limit ? MStyle.warning : MStyle.muted)
                 .padding(.trailing, MSMetrics.hig.textInset)
                 .accessibilityLabel("\(used) of \(limit) host spaces used")
@@ -324,8 +385,8 @@ struct MobileAccountProfile: View {
         let list = AccountMachines.merge(hosts: account.hosts, devices: account.devices)
         return MSSection("Computers", trailing: { hostCounter }) {
             if let err = account.hostsLoadError {
-                MSRowLayout(icon: "exclamationmark.triangle", label: "Could not load machines", description: err) {
-                    Button("Retry") { Task { await account.reload() } }.font(.scaled(15, weight: .medium))
+                MSRowLayout(icon: "exclamationmark.triangle", label: "Could not load computers", description: err) {
+                    Button("Retry") { Task { await account.reload() } }.textFont(15, weight: .medium)
                 }
                 MSSeparator(icon: true)
             }
@@ -335,13 +396,13 @@ struct MobileAccountProfile: View {
                                         connect: { h in MobileAccountConnect.connect(h, store: store) },
                                         approve: { d in
                                             // [notices] Through the notice center: banner, bell and notification follow.
-                                            Task { await NoticeCenter.shared.answer(AppNoticeID.accountDevice(d.id), action: AppNoticeAction.approve.id) { await account.approve(d) } }
+                                            Task { await NoticeCenter.shared.answer(d.approvalNoticeID, action: AppNoticeAction.approve.id) { await account.approve(d) } }
                                         },
                                         deregister: { deregistering = $0 },
                                         revoke: { revoking = $0 })
                 MSSeparator(icon: true)
             }
-            MSActionRow(icon: "plus", label: "Link a machine…", chevron: false) { linking = true }
+            MSActionRow(icon: "plus", label: "Link a computer…", chevron: false) { linking = true }
                 .disabled(account.hostSpacesLeft == 0)
                 .accessibilityIdentifier("account.linkMachine")
         }
@@ -373,13 +434,13 @@ struct MobileAccountHeader: View {
             MobileAccountPhotoButton(account: account, size: 96)
             VStack(spacing: 3) {
                 Text(title)
-                    .font(.scaled(22, weight: .semibold))
+                    .textFont(22, weight: .semibold)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .minimumScaleFactor(0.8)
                     .foregroundStyle(MStyle.fg)
                 if !profile.displayName.isEmpty && !profile.email.isEmpty {
-                    Text(profile.email).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    Text(profile.email).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         .lineLimit(1).truncationMode(.middle)
                 }
             }
@@ -390,9 +451,9 @@ struct MobileAccountHeader: View {
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: copied ? "checkmark" : "key.horizontal").font(.scaled(10, weight: .semibold))
+                        Image(systemName: copied ? "checkmark" : "key.horizontal").glyphFont(10, weight: .semibold)
                         Text(copied ? "Copied" : profile.rootFingerprint)
-                            .font(.scaled(12, design: .monospaced))
+                            .textFont(12, design: .monospaced)
                     }
                     .foregroundStyle(copied ? MStyle.emerald : MStyle.muted)
                     .padding(.horizontal, 10).padding(.vertical, 5)
@@ -423,15 +484,15 @@ struct MobileAccountMachineRow: View {
     var body: some View {
         HStack(spacing: MSMetrics.rowIconGap) {
             Image(systemName: machine.symbol)
-                .font(.scaled(17))
+                .glyphFont(17)
                 .foregroundStyle(MStyle.fg)
                 .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(machine.name).font(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
+                    Text(machine.name).textFont(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1).truncationMode(.middle)
                     if machine.isCurrent {
                         Text("This device")
-                            .font(.scaled(11, weight: .medium))
+                            .textFont(11, weight: .medium)
                             .foregroundStyle(MStyle.muted)
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(MStyle.fg.opacity(0.08), in: Capsule())
@@ -439,12 +500,18 @@ struct MobileAccountMachineRow: View {
                 }
                 let detail = machine.detail(phase: phase)
                 if !detail.isEmpty {
-                    Text(detail).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+                    Text(detail).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                        .lineLimit(machine.isPending ? nil : 1)
+                }
+                if machine.isPending, let code = machine.device?.approvalCode {
+                    ApprovalCodeText(code).textFont(16, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.fg)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let d = machine.device, machine.isPending {
-                Button(ApprovalVerb.allow.title()) { approve(d) }.font(.scaled(15, weight: .medium))
+                if d.approvalCode != nil {
+                    Button(ApprovalVerb.allow.title()) { approve(d) }.textFont(15, weight: .medium)
+                }
             } else if hasActions {
                 Menu {
                     if let h = machine.host {
@@ -455,7 +522,7 @@ struct MobileAccountMachineRow: View {
                         Button("Revoke app access", systemImage: "xmark.shield", role: .destructive) { revoke(d) }
                     }
                 } label: {
-                    Image(systemName: "ellipsis").font(.scaled(17)).foregroundStyle(MStyle.muted).frame(width: 32, height: 32)
+                    Image(systemName: "ellipsis").glyphFont(17).foregroundStyle(MStyle.muted).frame(width: 32, height: 32)
                 }
                 .accessibilityLabel("Actions for \(machine.name)")
             }
@@ -471,7 +538,7 @@ struct MobileAccountMachineRow: View {
     }
 }
 
-/// "Link a machine…": the code field and its explanation, only while linking.
+/// "Link a computer…": the code field and its explanation, only while linking.
 struct MobileAccountLinkSheet: View {
     @State private var account = AccountStore.shared
     @State private var code = ""
@@ -482,37 +549,46 @@ struct MobileAccountLinkSheet: View {
     var body: some View {
         NavigationStack {
             MSPage(spacing: 16) {
-                MSNote("On the machine, run `fondationd connect link`, then type the code it shows. Link it only if the code matches.")
+                MSNote("On the computer, run `fondationd connect link`, then type the code it shows. Link it only if the code matches.")
                 if let h = candidate {
                     MSSection {
                         MSRowLayout(icon: AccountMachine(host: h, device: nil).symbol, label: h.name,
-                                    description: "\(h.os) \(h.arch) · Fondation \(h.version)" + (h.requestedIP.map { " · \($0)" } ?? ""),
-                                    detail: h.code)
+                                    description: "\(h.os) \(h.arch) · Fondation \(h.version)" + (h.requestedIP.map { " · \($0)" } ?? ""))
+                        if let shown = h.approvalCode {
+                            ApprovalCodeText(shown).textFont(22, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.fg)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 16).padding(.bottom, 12)
+                        }
                     }
                     MSTextButton(label: "Link \(h.name)", disabled: account.busy || account.hostSpacesLeft == 0, fullWidth: true) {
-                        Task { if await account.approveLinkCode(h) { dismiss() } }
+                        Task { if await account.approveLinkCode(h, typed: code) { dismiss() } }
                     }
                     .msCard()
                 } else {
                     MSSection {
-                        TextField("XXXX-XXXX", text: $code)
-                            .font(.scaled(22, weight: .medium, design: .monospaced))
+                        // Vertical: a long code goes to a second line instead of out of the field.
+                        TextField(ApprovalCode.placeholder, text: $code, axis: .vertical)
+                            .textFont(22, weight: .medium, design: .monospaced)
                             .multilineTextAlignment(.center)
                             .textInputAutocapitalization(.characters).autocorrectionDisabled()
                             .focused($focused)
                             .submitLabel(.search)
-                            .onSubmit(find)
+                            .onChange(of: code) { _, now in
+                                guard now.contains("\n") else { return }
+                                code = now.replacingOccurrences(of: "\n", with: "")
+                                find()
+                            }
                             .padding(.vertical, 14)
                             .accessibilityLabel("Link code")
                     }
-                    MSTextButton(label: "Find machine", disabled: code.trimmingCharacters(in: .whitespaces).count < 8 || account.busy, fullWidth: true, action: find)
+                    MSTextButton(label: "Find computer", disabled: code.trimmingCharacters(in: .whitespaces).count < 8 || account.busy, fullWidth: true, action: find)
                         .msCard()
                 }
                 if let err = account.failureAlert?.message ?? account.errorMessage {
                     MSNote(err)
                 }
             }
-            .navigationTitle("Link a machine")
+            .navigationTitle("Link a computer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
@@ -530,16 +606,15 @@ struct MobileAccountHostRequests: View {
 
     var body: some View {
         if !account.hostRequests.isEmpty || !account.awaitingHosts.isEmpty {
-            MSSection("Machines waiting to join") {
+            MSSection("Computers waiting to join") {
                 // Une demande acceptée reste listée tant que la machine ne s'est pas connectée.
                 ForEach(Array(account.awaitingHosts.enumerated()), id: \.element.id) { i, h in
                     if i > 0 { MSSeparator() }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(h.name).font(MSType.body).foregroundStyle(MStyle.fg)
-                        Text(h.code).font(.scaled(22, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.muted)
+                        Text(h.name).textFont(MSType.body).foregroundStyle(MStyle.fg)
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
-                            Text("Waiting for the machine to connect").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                            Text("Waiting for the computer to connect").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12)
@@ -549,18 +624,21 @@ struct MobileAccountHostRequests: View {
                 ForEach(Array(account.hostRequests.enumerated()), id: \.element.id) { i, h in
                     if i > 0 { MSSeparator() }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(h.name).font(MSType.body).foregroundStyle(MStyle.fg)
-                        Text("Reported: \(h.os) \(h.arch), Fondation \(h.version)").font(MSType.footnote).foregroundStyle(MStyle.muted)
-                        if let ip = h.requestedIP { Text("Seen from \(ip)").font(MSType.footnote).foregroundStyle(MStyle.muted) }
-                        Text("Requested \(h.createdAt.formatted(.relative(presentation: .named)))").font(MSType.footnote).foregroundStyle(MStyle.muted)
-                        Text(h.code).font(.scaled(22, weight: .semibold, design: .monospaced)).foregroundStyle(MStyle.fg)
-                        Text("Add it only if the machine shows this code.").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text(h.name).textFont(MSType.body).foregroundStyle(MStyle.fg)
+                        Text("Reported: \(h.os) \(h.arch), Fondation \(h.version)").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                        if let ip = h.requestedIP { Text("Seen from \(ip)").textFont(MSType.footnote).foregroundStyle(MStyle.muted) }
+                        Text("Requested \(h.createdAt.formatted(.relative(presentation: .named)))").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                        if let code = h.approvalCode {
+                            ApprovalCodeText(code).textFont(22, weight: .semibold, design: .monospaced).foregroundStyle(MStyle.fg)
+                        }
+                        Text(h.approvalProblem ?? ApprovalCode.machineHint).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         HStack {
                             Button("Reject") { Task { await account.rejectHostRequest(h) } }.foregroundStyle(MStyle.danger)
                             Spacer()
-                            Button("Add machine") { Task { await account.approveHostRequest(h) } }.fontWeight(.semibold)
+                            Button("Add computer") { Task { await account.approveHostRequest(h) } }.fontWeight(.semibold)
+                                .disabled(h.approvalCode == nil)
                         }
-                        .font(.scaled(16))
+                        .textFont(16)
                         .padding(.top, 4)
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12)
@@ -605,6 +683,8 @@ enum MobileAccountConnect {
             if !account.hasTunnel(hostID: current.id) { connect(current, store: store) }
             return
         }
+        // A Mac paired directly that does not answer for a moment is still the machine in use (#8).
+        guard !MobileReconnectRules.keepsMachineInUse(url: store.baseURL, saved: MobileEnvironmentStore.shared.saved.map(\.url)) else { return }
         guard let h = account.hosts.first(where: { $0.online }) ?? account.hosts.first else { return }
         connect(h, store: store)
     }
@@ -667,7 +747,7 @@ struct MobileAccountEnvironmentsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("Fondation Connect").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
+            Text("Fondation Connect").textFont(MSType.footnoteMedium).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
             VStack(spacing: 0) {
                 if !account.isSignedIn {
                     NavigationLink { MobileAccountScreen(store: store) } label: {
@@ -676,28 +756,31 @@ struct MobileAccountEnvironmentsSection: View {
                     }
                     .buttonStyle(MSPressStyle())
                 } else if let err = account.hostsLoadError {
-                    MSRowLayout(icon: "exclamationmark.triangle", label: "Could not load Fondation Connect environments", description: err) {
-                        Button("Retry") { Task { await account.reload() } }.font(.scaled(15, weight: .medium))
+                    MSRowLayout(icon: "exclamationmark.triangle", label: "Could not load your computers", description: err) {
+                        Button("Retry") { Task { await account.reload() } }.textFont(15, weight: .medium)
                     }
                 } else if account.profile == nil {
-                    MSRowLayout(label: "Loading linked cloud environments.")
+                    MSRowLayout(label: "Loading your computers")
                 } else if account.hosts.isEmpty {
-                    MSRowLayout(label: "No additional linked cloud environments.")
+                    MSRowLayout(label: "No computers linked to your account")
                 }
                 ForEach(Array(account.hosts.enumerated()), id: \.element.id) { i, h in
                     if i > 0 { MSSeparator(icon: true) }
+                    let status = MobileAccountPresentation.hostStatus(h, phase: account.tunnelPhases[h.id])
                     Button { MobileAccountConnect.connect(h, store: store) } label: {
-                        MSRowLayout(icon: "globe", label: h.name, description: MobileAccountPresentation.hostStatus(h, phase: account.tunnelPhases[h.id])) {
+                        MSRowLayout(icon: "globe", label: h.name, description: status) {
                             if account.tunnelPhases[h.id] == .online { Image(systemName: "checkmark").foregroundStyle(MStyle.emerald) }
                         }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(MSPressStyle())
+                    .accessibilityLabel("\(h.name), \(ApprovalCode.spoken(in: status))")
                     .accessibilityIdentifier("account.host.\(h.name)")
+                    .pageInfoNote(h.name, MobileAccountPresentation.hostHelp(h, phase: account.tunnelPhases[h.id]))
                     .overlay(alignment: .trailing) {
                         // CloudEnvironmentRows « Manage <environnement> » : fiche du compte.
                         NavigationLink { MobileAccountScreen(store: store) } label: {
-                            Image(systemName: "info.circle").font(.scaled(17)).foregroundStyle(MStyle.muted)
+                            Image(systemName: "info.circle").glyphFont(17).foregroundStyle(MStyle.muted)
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .accessibilityLabel("Manage \(h.name)")
@@ -710,7 +793,7 @@ struct MobileAccountEnvironmentsSection: View {
                         MSSeparator(icon: true)
                         NavigationLink { MobileAccountScreen(store: store) } label: {
                             MSRowLayout(icon: "globe", label: env.label, description: "Removed from your account") {
-                                Text("Open Fondation Account").font(.scaled(15)).foregroundStyle(MStyle.muted)
+                                Text("Open Fondation Account").textFont(15).foregroundStyle(MStyle.muted)
                             }
                         }
                         .buttonStyle(MSPressStyle())
@@ -842,7 +925,7 @@ struct MobileAccountPhotoButton: View {
                         }
                     }
                 Image(systemName: "camera.fill")
-                    .font(.scaled(size * 0.13, weight: .semibold))
+                    .glyphFont(size * 0.13, weight: .semibold)
                     .foregroundStyle(MStyle.fg)
                     .frame(width: size * 0.32, height: size * 0.32)
                     .background(MStyle.groupedCard, in: Circle())
@@ -888,7 +971,7 @@ struct MobileAccountPhotoButton: View {
         }
         .overlay(alignment: .bottom) {
             if let err = account.avatarError {
-                Text(err).font(MSType.caption).foregroundStyle(MStyle.danger)
+                Text(err).textFont(MSType.caption).foregroundStyle(MStyle.danger)
                     .fixedSize().offset(y: 22)
                     .onTapGesture { account.avatarError = nil }
             }

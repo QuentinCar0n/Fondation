@@ -1289,6 +1289,7 @@ pub(crate) mod watch {
                 let sent = rt.dispatch(CommandEnvelope {
                     idempotency_key: format!("prwatch_{run_id}"),
                     command: OrchestrationCommand::QueueTurn {
+                        choices: Default::default(),
                         thread_id: e.thread_id.clone(),
                         run_id,
                         text: message(&e.url, &lines),

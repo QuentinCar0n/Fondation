@@ -15,7 +15,7 @@
 //! | `mcpToolCall`, `dynamicToolCall` | `DynamicTool` |
 //! | `webSearch` | `WebSearch` |
 //! | `plan` + `item/plan/delta` | `ProposedPlan` |
-//! | `turn/plan/updated` | `TodoList` (one per turn, updated in place) |
+//! | `turn/plan/updated` | `TodoList` (one per turn, updated in place, posted again every [`PLAN_REPOST_ROWS`] rows) |
 //!
 //! Text and tools interleave in true order: a text segment is closed when a tool, a reasoning
 //! row or the plan starts, and the next text opens a new row. Agent messages with nothing in
@@ -27,6 +27,7 @@ use fondation_protocol::{TodoEntry, TurnItem, TurnItemKind};
 use serde_json::Value;
 
 use crate::ProviderEvent;
+use crate::claude_todos::{is_open_plan, posted_again};
 use crate::codex_approvals::unwrap_shell;
 
 /// Most characters of a tool's arguments shown on its row.
@@ -60,6 +61,10 @@ impl ReasoningState {
     }
 }
 
+/// Rows after which an open plan is posted again, further down: the apps open a chat on its last 80
+/// rows and show the last plan of a turn.
+const PLAN_REPOST_ROWS: usize = 40;
+
 /// Rows of one Codex turn. Feed every app-server message to [`CodexTimeline::observe`], then call
 /// [`CodexTimeline::finish`] when the turn ends.
 pub struct CodexTimeline {
@@ -80,6 +85,8 @@ pub struct CodexTimeline {
     reasoning: HashMap<String, ReasoningState>,
     plans: HashMap<String, (TurnItem, String)>,
     todo: Option<TurnItem>,
+    /// Codex items completed since `todo` was posted.
+    items_since_todo: usize,
 }
 
 fn new_id() -> String {
@@ -159,11 +166,9 @@ fn elapsed(item: &Value) -> Option<u64> {
 }
 
 fn args_summary(args: Option<&Value>) -> String {
-    match args {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => cut(s, SUMMARY_MAX),
-        Some(v) => cut(&v.to_string(), SUMMARY_MAX),
-    }
+    args.map_or(String::new(), |a| {
+        cut(&crate::secret_arguments::row_text(a), SUMMARY_MAX)
+    })
 }
 
 impl CodexTimeline {
@@ -181,6 +186,7 @@ impl CodexTimeline {
             reasoning: HashMap::new(),
             plans: HashMap::new(),
             todo: None,
+            items_since_todo: 0,
         }
     }
 
@@ -288,6 +294,12 @@ impl CodexTimeline {
                 let completed = method == "item/completed";
                 if let Some(item) = p.get("item") {
                     self.on_item(item, completed, now, &mut out);
+                    if completed {
+                        // A file change has one row per file.
+                        let rows = str_at(item, "id").and_then(|id| self.tools.get(id));
+                        self.items_since_todo += rows.map_or(1, |r| r.len().max(1));
+                        self.keep_plan_near(now, &mut out);
+                    }
                 }
             }
             "item/commandExecution/outputDelta" => {
@@ -360,6 +372,7 @@ impl CodexTimeline {
                     Some(t) => t,
                     None => {
                         self.close_segment(now, &mut out);
+                        self.items_since_todo = 0;
                         self.item(new_id(), TurnItemKind::TodoList { items: vec![] }, now)
                     }
                 };
@@ -371,6 +384,17 @@ impl CodexTimeline {
             _ => {}
         }
         out
+    }
+
+    fn keep_plan_near(&mut self, now: i64, out: &mut Vec<ProviderEvent>) {
+        if self.items_since_todo < PLAN_REPOST_ROWS {
+            return;
+        }
+        if let Some(item) = self.todo.as_mut().filter(|t| is_open_plan(t)) {
+            *item = posted_again(item, now);
+            out.push(ProviderEvent::ItemUpserted(item.clone()));
+            self.items_since_todo = 0;
+        }
     }
 
     fn reasoning_state(&mut self, codex_id: &str, now: i64) -> &mut ReasoningState {
@@ -475,7 +499,9 @@ impl CodexTimeline {
                 let text = str_at(item, "text").unwrap_or("");
                 if completed && !text.is_empty() && !self.closed_messages.contains(&codex_id) {
                     *self.message_part(&codex_id) = text.to_string();
-                    out.push(self.seg_event(true, now));
+                    // Written: the apps show that the turn goes on (#7). A later message of the
+                    // same row marks it as being written again.
+                    out.push(self.seg_event(false, now));
                 }
             }
             "reasoning" => {
@@ -548,7 +574,11 @@ impl CodexTimeline {
                     .unwrap_or(0);
                 self.upsert_single(
                     &codex_id,
-                    TurnItemKind::WebSearch { query, results },
+                    TurnItemKind::WebSearch {
+                        query,
+                        results,
+                        status: if completed { "completed" } else { "running" }.into(),
+                    },
                     now,
                     out,
                 );
@@ -596,6 +626,7 @@ impl CodexTimeline {
                     .or_else(|| Some(self.cwd.clone())),
                 exit_code: None,
                 duration_ms: None,
+                background: false,
             };
             let row = self.item(new_id(), kind, now);
             self.open_tool(codex_id, vec![row], now, out);
@@ -815,6 +846,93 @@ impl CodexCompactScan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_row_of_a_tool_hides_a_secret_argument() {
+        let args = serde_json::json!({ "page": "Album", "api_token": "example" });
+        let shown = r#"{"api_token":"hidden","page":"Album"}"#;
+        assert_eq!(args_summary(Some(&args)), shown);
+        assert_eq!(
+            args_summary(Some(&serde_json::json!(args.to_string()))),
+            shown
+        );
+        assert_eq!(args_summary(None), "");
+    }
+
+    use serde_json::json;
+
+    /// A finished note is not "being written" while Codex prepares the next step (#7).
+    #[test]
+    fn a_finished_note_stops_streaming_at_once() {
+        let mut t = CodexTimeline::new("t", "r", "/tmp");
+        let mut writing = |method: &str, params: serde_json::Value| -> Vec<(String, bool)> {
+            t.observe(&json!({"method": method, "params": params}), 5)
+                .into_iter()
+                .filter_map(|e| match e {
+                    ProviderEvent::ItemUpserted(i) => match i.kind {
+                        TurnItemKind::AssistantMessage { text, streaming } => {
+                            Some((text, streaming))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .collect()
+        };
+        let delta = |id: &str, d: &str| json!({"itemId": id, "delta": d});
+        let done = |id: &str, text: &str| json!({"item": {"id": id, "type": "agentMessage", "text": text}});
+        assert!(
+            writing("item/agentMessage/delta", delta("m1", "I will"))
+                .iter()
+                .all(|w| w.1)
+        );
+        assert_eq!(
+            writing("item/completed", done("m1", "I will rewrite it.")),
+            [("I will rewrite it.".to_string(), false)]
+        );
+        // A second message joins the same row: it is written again, then done.
+        assert!(
+            writing("item/agentMessage/delta", delta("m2", "Now"))
+                .iter()
+                .all(|w| w.1)
+        );
+        assert!(!writing("item/completed", done("m2", "Now."))[0].1);
+    }
+
+    #[test]
+    fn an_open_plan_follows_a_long_turn() {
+        let mut t = CodexTimeline::new("t", "r", "/tmp");
+        let plan = |t: &mut CodexTimeline, status: &str| {
+            let params = json!({"plan": [{"step": "A", "status": status}]});
+            t.observe(&json!({"method": "turn/plan/updated", "params": params}), 5)
+        };
+        let commands = |t: &mut CodexTimeline, n: usize| -> Vec<String> {
+            let mut plans = vec![];
+            for i in 0..n {
+                let item = json!({"id": format!("c{i}"), "type": "commandExecution", "command": "ls", "status": "completed", "exitCode": 0});
+                let v = json!({"method": "item/completed", "params": {"item": item}});
+                plans.extend(t.observe(&v, 6).into_iter().filter_map(|e| match e {
+                    ProviderEvent::ItemUpserted(i)
+                        if matches!(i.kind, TurnItemKind::TodoList { .. }) =>
+                    {
+                        Some(i.id)
+                    }
+                    _ => None,
+                }));
+            }
+            plans
+        };
+        assert!(commands(&mut t, 100).is_empty(), "no plan, no row");
+        assert_eq!(plan(&mut t, "inProgress").len(), 1);
+        let again = commands(&mut t, PLAN_REPOST_ROWS * 2);
+        assert_eq!(again.len(), 2);
+        assert_ne!(again[0], again[1]);
+        let ProviderEvent::ItemUpserted(done) = &plan(&mut t, "completed")[0] else {
+            panic!("the plan changed")
+        };
+        assert_eq!(done.id, again[1], "a change goes to the last row");
+        assert!(commands(&mut t, 100).is_empty(), "nothing left to do");
+    }
 
     #[test]
     fn diff_counts_by_kind() {

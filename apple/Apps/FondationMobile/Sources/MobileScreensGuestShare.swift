@@ -54,6 +54,7 @@ struct MobileScreensGuestShareSheet: View {
                 }
                 .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 24)
             }
+            .msPageInfo()
             .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle("Share with guest")
             .navigationBarTitleDisplayMode(.inline)
@@ -75,30 +76,30 @@ struct MobileScreensGuestShareSheet: View {
     private var intro: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "person.badge.plus").font(.scaled(18)).foregroundStyle(MStyle.fg)
+                Image(systemName: "person.badge.plus").glyphFont(18).foregroundStyle(MStyle.fg)
                     .frame(width: 40, height: 40)
                     .background(MStyle.card, in: Circle())
                     .overlay(Circle().stroke(MStyle.borderSubtle))
                     .accessibilityHidden(true)
-                Text("The guest sees the thread as you do, including command output and the agent's reasoning. Each message they send waits for you.")
-                    .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                PageNote("The guest sees the chat as you do. That includes command output and the agent's reasoning. Each message they send waits for you.")
+                    .textFont(14).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             VStack(alignment: .leading, spacing: 6) {
                 if !loaded {
-                    Text(deleted ? "This thread was deleted." : "Checking for an active link…").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                    Text(deleted ? "This chat was deleted." : "Checking for an active link…").textFont(14).foregroundStyle(MStyle.muted)
                 } else if let active {
                     Text(active.guestName.map { "\($0) is a guest. A new link ends their access." } ?? "A guest link is active. A new link ends the current one.")
-                        .font(.scaled(14)).foregroundStyle(MStyle.fg)
+                        .textFont(14).foregroundStyle(MStyle.fg)
                 } else {
-                    Text("The link works once and expires in 24 hours.").font(.scaled(14)).foregroundStyle(MStyle.fg)
+                    Text("The link works once and expires in 24 hours.").textFont(14).foregroundStyle(MStyle.fg)
                 }
                 if pending {
-                    Text("Send or dismiss pending guest messages in the thread before creating a new link.")
-                        .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                    Text("Send or dismiss pending guest messages in the chat before creating a new link.")
+                        .textFont(14).foregroundStyle(MStyle.muted)
                 }
                 if let failed {
-                    Text(failed).font(.scaled(14)).foregroundStyle(MStyle.danger)
+                    Text(failed).textFont(14).foregroundStyle(MStyle.danger)
                         .accessibilityAddTraits(.isStaticText)
                 }
             }
@@ -106,9 +107,9 @@ struct MobileScreensGuestShareSheet: View {
                 HStack(spacing: 8) {
                     if creating { ProgressView().tint(.white) }
                     Text(creating ? "Creating link…" : failed != nil ? "Try again" : active != nil ? "Create new link" : "Create link")
-                        .font(.scaled(16, weight: .semibold))
+                        .textFont(16, weight: .semibold)
                 }
-                .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 48)
+                .foregroundStyle(.white).frame(maxWidth: .infinity).frame(minHeight: 48)
                 .background(MStyle.primary, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -120,26 +121,26 @@ struct MobileScreensGuestShareSheet: View {
     private func linkView(_ c: MobileScreensGuestShare.Created) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(c.url).font(.scaled(14)).foregroundStyle(MStyle.fg).lineLimit(3).textSelection(.enabled)
+                Text(c.url).textFont(14).foregroundStyle(MStyle.fg).lineLimit(3).textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(MStyle.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(MStyle.borderSubtle))
                 Text("Send it to one person. It works once and expires in 24 hours.")
-                    .font(.scaled(12)).foregroundStyle(MStyle.muted).padding(.horizontal, 4)
+                    .textFont(12).foregroundStyle(MStyle.muted).padding(.horizontal, 4)
             }
             HStack(spacing: 12) {
                 Button { copy(c.url) } label: {
                     Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
-                        .frame(maxWidth: .infinity).frame(height: 48)
+                        .textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
+                        .frame(maxWidth: .infinity).frame(minHeight: 48)
                         .background(MStyle.fg.opacity(0.1), in: Capsule())
                 }
                 .buttonStyle(.plain)
                 Button { share(c.url) } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
-                        .font(.scaled(16, weight: .semibold)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).frame(height: 48)
+                        .textFont(16, weight: .semibold).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).frame(minHeight: 48)
                         .background(MStyle.primary, in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -158,7 +159,7 @@ struct MobileScreensGuestShareSheet: View {
 
     private func create() async {
         if pending {
-            alert = ("Guest messages are waiting", "Send or dismiss pending guest messages in the thread before creating a new link.")
+            alert = ("Guest messages are waiting", "Send or dismiss pending guest messages in the chat before creating a new link.")
             return
         }
         creating = true

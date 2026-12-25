@@ -1,0 +1,74 @@
+id: TS3
+title: Titles of the sheets, in full at the largest iPhone text size
+persona: P1
+lane: [nightly]
+devices: [ios]
+# Captures to look at: each title is read in full, on two lines when the buttons leave little room.
+# `sheet:<name>` (MobileSheetTitleProbe, debug builds only) opens the real sheet with sample data:
+# most of them need a pull request, a second machine or an account the bench does not have.
+# TS7 shows them at the normal size, TS4 the steps of a new bot, TS5 the message field, TS6 the Mac.
+steps:
+  - simulator: { appearance: "light", content_size: "accessibility-extra-extra-extra-large" }
+  - daemon: { settings: { theme: "light" } }
+  # The first launch after a change of text size is slow: the home shows before a sheet is asked for.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 30000 }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:link-several", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Link several environments", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-link-several-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:handoff", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Continue on another machine", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-handoff-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:without-project", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Continue without project", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-without-project-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:move-chat", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Move chat to project", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-move-chat-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:connect", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Set up Fondation Connect", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-connect-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:quote-source", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Choose quote source", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-quote-source-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:new-vm", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "New virtual machine", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-new-vm-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:review-comment", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Edit review comment", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-review-comment-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:claude-account", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Add Claude account", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-claude-account-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:bot-folder", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Choose a folder", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-bot-folder-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:issue-description", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Edit description", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-issue-description-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:branches", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Branches & worktrees", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-branches-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:mcp-sign-in", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Sign in to Google Calendar", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-mcp-sign-in-AX5" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:link-machine", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Link build-machine", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS3-link-machine-AX5" }
+teardown:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "dark" } }

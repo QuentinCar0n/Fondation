@@ -10,7 +10,7 @@ import FondationKit
 /// Portées (AuthScope) affichées sous « Your permissions ».
 enum MSScopes {
     static let all: [(String, String)] = [
-        ("orchestration:read", "View threads"), ("orchestration:operate", "Run agents"), ("settings:write", "Change settings"),
+        ("orchestration:read", "View chats"), ("orchestration:operate", "Run agents"), ("settings:write", "Change settings"),
         ("providers:manage", "Manage providers"), ("environment:maintain", "Update the environment"), ("terminal:operate", "Use terminals"),
         ("filesystem:write", "Edit files"), ("source-control:write", "Push and open pull requests"), ("diagnostics:read", "Read diagnostics"),
     ]
@@ -57,7 +57,7 @@ struct MobileSettingsEnvironmentDetail: View {
             }
             if updater.outdated { MSEnvUpdateSection(store: store) }
             if let n = updater.notice {
-                Text(n).font(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
+                Text(n).textFont(MSType.footnote).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
             }
             MSSection("Environment") {
                 // [w4] Type de machine (Server, Laptop, Desktop...) et son symbole.
@@ -160,27 +160,27 @@ struct MobileSettingsEnvironmentDetail: View {
         let paired = store.baseURL.absoluteString
         let found = (env?.routes ?? []).filter { !removedRoutes.contains($0) }
         let all: [(String, Bool)] = [(paired, false)] + found.map { ($0, true) }
-        MSSection("Routes", footer: relayRoute(paired) ? "The Fondation Connect route goes away when you sign out." : nil) {
+        MSSection("Routes", info: relayRoute(paired) ? "The Fondation Connect route goes away when you sign out." : nil) {
             ForEach(Array(all.enumerated()), id: \.offset) { i, r in
                 VStack(spacing: 0) {
                     if i > 0 { MSSeparator() }
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(r.0).font(.scaled(14, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                            Text(r.0).textFont(14, design: .monospaced).lineLimit(1).truncationMode(.middle)
                             HStack(spacing: 6) {
-                                Text(r.1 ? "Found automatically" : relayRoute(r.0) ? "Fondation Connect" : "Paired directly").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                                Text(r.1 ? "Found automatically" : relayRoute(r.0) ? "Fondation Connect" : "Paired directly").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                                 if i == 0 && store.isConnected {
-                                    Text("In use").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.primary)
+                                    Text("In use").textFont(12, weight: .semibold).foregroundStyle(MStyle.primary)
                                         .padding(.horizontal, 6).padding(.vertical, 2).background(MStyle.primary.opacity(0.15), in: Capsule())
                                 }
                                 // [w4] Route dont l'hôte refuse la connexion de l'appareil.
                                 if i == 0 && refused {
-                                    Text("Sign-in refused").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.danger)
+                                    Text("Sign-in refused").textFont(12, weight: .semibold).foregroundStyle(MStyle.danger)
                                         .padding(.horizontal, 6).padding(.vertical, 2).background(MStyle.danger.opacity(0.15), in: Capsule())
                                 }
                             }
                             if i == 0 && refused {
-                                Text(W4Routes.refusedHint).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                                Text(W4Routes.refusedHint).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -210,7 +210,7 @@ struct MobileSettingsEnvironmentDetail: View {
     private func relayRoute(_ url: String) -> Bool { URL(string: url)?.host == "127.0.0.1" }
 
     private var permissionsSection: some View {
-        MSSection("Your permissions", footer: "For the route marked In use.") {
+        MSSection("Your permissions", info: "For the route marked In use.") {
             ForEach(Array(MSScopes.all.enumerated()), id: \.offset) { i, s in
                 let allowed = store.isConnected && MobileThreadB2Scopes.shared.has(s.0)
                 MSRowLayout(label: s.1, detail: allowed ? "Allowed" : "Not granted")

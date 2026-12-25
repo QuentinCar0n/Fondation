@@ -91,6 +91,28 @@ final class MobileFrameProbe: NSObject {
 
     func finishLoop() { if loopMode { finish() } }
 
+    // First message from the home (issue #26): the step starts at the tap on Send, in the composer itself,
+    // and the delay until the chat takes the screen and until its first message shows is kept too.
+    private var armed: String?
+    private var sentAt: CFTimeInterval = 0
+    private var delays: [String: [Double]] = [:]
+
+    /// The next `sendTapped()` starts the transition `label`.
+    func arm(_ label: String) { if loopMode { armed = label } }
+
+    func sendTapped() {
+        guard let label = armed else { return }
+        armed = nil
+        sentAt = CACurrentMediaTime()
+        mark(label)
+    }
+
+    /// `what`: "chat_ms" (the route changes) or "message_ms" (the first bubble is on screen); once per send.
+    func reached(_ what: String) {
+        guard loopMode, sentAt > 0, (delays[what]?.count ?? 0) < (segmentRuns["home>first message"] ?? 0) else { return }
+        delays[what, default: []].append((CACurrentMediaTime() - sentAt) * 1000)
+    }
+
     @objc private func tick(_ l: CADisplayLink) {
         if loopMode {
             if last > 0, let seg = segment {
@@ -148,6 +170,7 @@ final class MobileFrameProbe: NSObject {
                 "hitches": d.filter { $0 > budget * 1.5 }.count,
                 "hitch_ms": segmentHitchMs[label] ?? 0,
                 "hitch_ms_per_s": (segmentHitchMs[label] ?? 0) / max(seconds, 0.001),
+                "after_tap": label == "home>first message" ? delays : [:],
                 "p95_frame_ms": sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))],
                 "max_frame_ms": sorted.last ?? 0,
             ] as [String: Any]

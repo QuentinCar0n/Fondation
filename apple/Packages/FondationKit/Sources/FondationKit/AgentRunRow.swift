@@ -28,11 +28,11 @@ public struct AgentRunRow<Trailing: View>: View {
     let trailing: Trailing
     @Environment(\.colorScheme) private var scheme
     #if os(iOS)
-    @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
-    @ScaledMetric(relativeTo: .subheadline) private var statusSize: CGFloat = 14
+    @TextSize private var titleSize: CGFloat = 16
+    @TextSize private var statusSize: CGFloat = 14
     #else
-    private let titleSize: CGFloat = 14
-    private let statusSize: CGFloat = 12.5
+    @TextSize private var titleSize: CGFloat = 14
+    @TextSize private var statusSize: CGFloat = 12.5
     #endif
 
     public init(title: String, state: State, startedAt: Date? = nil, endedAt: Date? = nil, note: String? = nil,
@@ -47,8 +47,9 @@ public struct AgentRunRow<Trailing: View>: View {
 
     public var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            glyph
-                .frame(width: 18, height: titleSize)
+            AgentRunGlyph(state: state, titleSize: titleSize, statusSize: statusSize)
+                .frame(height: titleSize)
+                .glyphColumn(18)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + titleSize * 0.32 }
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
@@ -78,7 +79,28 @@ public struct AgentRunRow<Trailing: View>: View {
         }
     }
 
-    @ViewBuilder private var glyph: some View {
+}
+
+extension AgentRunRow where Trailing == EmptyView {
+    public init(title: String, state: State, startedAt: Date? = nil, endedAt: Date? = nil, note: String? = nil) {
+        self.init(title: title, state: state, startedAt: startedAt, endedAt: endedAt, note: note) { EmptyView() }
+    }
+}
+
+/// The mark of an agent's state, in its row and in the header of its panel.
+public struct AgentRunGlyph: View {
+    let state: AgentRunState
+    var titleSize: CGFloat = 13
+    var statusSize: CGFloat = 12
+    @Environment(\.colorScheme) private var scheme
+
+    public init(state: AgentRunState, titleSize: CGFloat = 13, statusSize: CGFloat = 12) {
+        self.state = state
+        self.titleSize = titleSize
+        self.statusSize = statusSize
+    }
+
+    public var body: some View {
         switch state {
         case .working:
             FondationProcessingMark(size: titleSize + 2, color: FStyle.textMuted(scheme))
@@ -100,13 +122,15 @@ public struct AgentRunRow<Trailing: View>: View {
     }
 }
 
-extension AgentRunRow where Trailing == EmptyView {
-    public init(title: String, state: State, startedAt: Date? = nil, endedAt: Date? = nil, note: String? = nil) {
-        self.init(title: title, state: state, startedAt: startedAt, endedAt: endedAt, note: note) { EmptyView() }
-    }
-}
-
 extension AgentRunState {
+    /// The agent has not ended, so it can be stopped: it works, waits, or is held or paused.
+    public var canStop: Bool {
+        switch self {
+        case .working, .waiting, .queued, .waitingForSlot, .paused: true
+        case .completed, .failed, .stopped, .idle: false
+        }
+    }
+
     /// State of a child thread from its run state.
     public init(_ thread: ThreadSummary) {
         let rs = thread.runState

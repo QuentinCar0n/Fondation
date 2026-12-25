@@ -136,13 +136,11 @@ struct MobileScreensThreadPullRequestsSheet: View {
                     Section {
                         ForEach(model.lines) { line in row(line) }
                     } header: {
-                        Text(model.summary).font(.scaled(12)).foregroundStyle(MStyle.muted).textCase(nil)
+                        Text(model.summary).textFont(12).foregroundStyle(MStyle.muted).textCase(nil)
                     }
                 } else if model.loaded {
-                    Text("No linked \(model.noun)s.")
-                        .font(.scaled(14)).foregroundStyle(MStyle.muted)
-                        .frame(maxWidth: .infinity).padding(.top, 24)
-                        .listRowBackground(Color.clear)
+                    FEmptyState("No linked \(model.noun)s", systemImage: "arrow.triangle.pull")
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 } else {
                     ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
                 }
@@ -169,7 +167,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Paste a \(model.noun) URL, or enter 123 / #123 for this thread's repository.")
+                Text("Paste a \(model.noun) URL, or enter 123 / #123 for this chat's repository.")
             }
             .alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -191,16 +189,16 @@ struct MobileScreensThreadPullRequestsSheet: View {
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(line.pr?.title ?? "Waiting for host state") // [threads-B] LinkedPullRequestList fallback
-                        .font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
-                    Text(subtitle(line)).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(1)
+                        .textFont(16, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(2)
+                    Text(subtitle(line)).textFont(13).foregroundStyle(MStyle.muted).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.right").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.tertiary)
+                Image(systemName: "chevron.right").glyphFont(12, weight: .semibold).foregroundStyle(MStyle.tertiary)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(MStyle.card)
+        .listRowBackground(MStyle.groupedCard)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(model.nounTitle) \(line.number), \(line.pr?.title ?? "waiting for host state")") // [threads-B] Row label
         .contextMenu { menu(line) } // [threads-B] useLinkedPullRequestActions menuActions
@@ -220,7 +218,7 @@ struct MobileScreensThreadPullRequestsSheet: View {
         }
         Button(role: .destructive) {
             act(line, "Couldn't unlink this \(model.noun)", "api/threads/\(threadId)/links", "DELETE", ["kind": "pr", "url": line.url])
-        } label: { Label(line.explicit ? "Unlink from thread" : "Dismiss from thread", systemImage: "xmark") }
+        } label: { Label(line.explicit ? "Unlink from chat" : "Dismiss from chat", systemImage: "xmark") }
     }
 
     private func act(_ line: MobileScreensThreadPRModel.Line, _ title: String, _ path: String, _ method: String, _ body: [String: Any]) {

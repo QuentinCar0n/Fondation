@@ -2,11 +2,12 @@
 //!
 //! The host sends requests (`initialize`, `ui.render`, `action.invoke`, `event`, `state`,
 //! `shutdown`) and answers the extension's own requests (`kv.get`, `kv.put`, `timeline.emit`,
-//! `approval.request`) through its [`HostHandle`], so kv keys stay under `ext/{id}/`.
+//! `approval.request`, `secret.request`) through its [`HostHandle`], so kv keys stay under
+//! `ext/{id}/`. `secret.request` waits for the user: it is answered later, from its own task.
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use fondation_ext_api::HostHandle;
@@ -15,6 +16,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, ChildStdout};
 use tokio::sync::oneshot;
+use tokio::task::JoinSet;
 
 /// How long the host waits for an answer from the extension.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -25,6 +27,8 @@ pub struct RpcClient {
     stdin: tokio::sync::Mutex<ChildStdin>,
     pending: Arc<Pending>,
     next_id: AtomicU64,
+    /// Requests of the extension that wait for the user.
+    asking: Arc<AtomicUsize>,
 }
 
 impl RpcClient {
@@ -34,16 +38,38 @@ impl RpcClient {
             stdin: tokio::sync::Mutex::new(stdin),
             pending: Arc::new(Mutex::new(HashMap::new())),
             next_id: AtomicU64::new(1),
+            asking: Arc::default(),
         });
+        let asking = Arc::clone(&client.asking);
         let reader = Arc::downgrade(&client);
         let pending = Arc::clone(&client.pending);
         tokio::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
+            // Dropped with the process: a request that waits for the user ends with it.
+            let mut asks = JoinSet::new();
             while let Ok(Some(line)) = lines.next_line().await {
                 let Ok(msg) = serde_json::from_str::<Value>(&line) else {
                     tracing::debug!(extension = host.ext_id(), "extension_rpc_bad_line");
                     continue;
                 };
+                if msg["method"] == "secret.request" {
+                    let Some(id) = msg.get("id").cloned() else {
+                        continue;
+                    };
+                    let asked = host.request_secret(msg["params"].clone());
+                    let writer = reader.clone();
+                    let asking = Arc::clone(&asking);
+                    asking.fetch_add(1, Ordering::SeqCst);
+                    asks.spawn(async move {
+                        let reply = reply(id, asked.await);
+                        if let Some(c) = writer.upgrade() {
+                            let _ = c.write(&reply).await;
+                        }
+                        asking.fetch_sub(1, Ordering::SeqCst);
+                    });
+                    while asks.try_join_next().is_some() {}
+                    continue;
+                }
                 if msg.get("method").is_some() {
                     let reply = answer(&host, &msg);
                     if let (Some(reply), Some(c)) = (reply, reader.upgrade()) {
@@ -68,6 +94,11 @@ impl RpcClient {
             }
         });
         client
+    }
+
+    /// Whether a request of the extension waits for the user: its process is not idle.
+    pub fn asks_the_user(&self) -> bool {
+        self.asking.load(Ordering::SeqCst) > 0
     }
 
     async fn write(&self, v: &Value) -> std::io::Result<()> {
@@ -118,10 +149,14 @@ fn answer(host: &HostHandle, msg: &Value) -> Option<Value> {
             .map(Value::String),
         other => Err(format!("unknown host method {other}")),
     };
-    Some(match out {
+    Some(reply(id, out))
+}
+
+fn reply(id: Value, out: Result<Value, String>) -> Value {
+    match out {
         Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
         Err(message) => {
             json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": message}})
         }
-    })
+    }
 }

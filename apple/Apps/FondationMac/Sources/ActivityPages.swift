@@ -22,9 +22,10 @@ enum AU {
     /// Bordures fines (cartes, séparateurs de menu) : blanc 8 %.
     static func hairline(_ s: ColorScheme) -> Color { s == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08) }
     /// bg-card.
-    static func card(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x111111) : FStyle.hex(0xFFFFFF) }
-    /// oklch(0.571 0.21 264) : bleu primaire / anneau de focus.
-    static let blue = FStyle.hex(0x2D61E8)
+    static func card(_ s: ColorScheme) -> Color { s == .dark ? FStyle.surfaceDark : FStyle.hex(0xFFFFFF) }
+    /// Primary actions, focus ring, selection: the theme accent, light and dark.
+    static var accent: Color { FStyle.accentAuto }
+    static var onAccent: Color { FStyle.onAccentAuto }
     static let maxColumn: CGFloat = 1104
 }
 
@@ -294,12 +295,12 @@ struct AUSearchField: View {
                 .padding(.leading, height < 32 ? 8 : 10)
             ZStack(alignment: .leading) {
                 if text.isEmpty {
-                    Text(placeholder).font(.system(size: fontSize)).foregroundStyle(AU.muted(scheme)).allowsHitTesting(false)
+                    Text(placeholder).textFont(fontSize).foregroundStyle(AU.muted(scheme)).allowsHitTesting(false)
                         .lineLimit(1)
                 }
                 TextField("", text: $text)
                     .textFieldStyle(.plain)
-                    .font(.system(size: fontSize))
+                    .textFont(fontSize)
                     .foregroundStyle(AU.fg(scheme))
                     .focused($focused)
                     .onExitCommand { text = ""; focused = false }
@@ -312,9 +313,9 @@ struct AUSearchField: View {
         .background(shape.fill(AU.controlBg(scheme)))
         .overlay {
             if focused {
-                shape.inset(by: 1).strokeBorder(AU.blue.opacity(0.24), lineWidth: 3)
+                shape.inset(by: 1).strokeBorder(AU.accent.opacity(0.24), lineWidth: 3)
                     .blur(radius: 0.4)
-                shape.strokeBorder(AU.blue, lineWidth: 1)
+                shape.strokeBorder(AU.accent, lineWidth: 1)
             } else {
                 shape.strokeBorder(AU.controlBorder(scheme), lineWidth: 1)
                 shape.strokeBorder(Color.white.opacity(scheme == .dark ? 0.06 : 0), lineWidth: 1)
@@ -335,7 +336,7 @@ func auWidthCorrection(_ s: String, size: CGFloat, weight: NSFont.Weight) -> CGF
     return w.rounded() - ceil(w * scale) / scale
 }
 
-extension Text {
+extension View {
     /// Libellé d'une ligne, largeur arrondie comme dans le navigateur.
     func auLabel(_ s: String, size: CGFloat, weight: NSFont.Weight = .regular) -> some View {
         fixedSize().padding(.trailing, auWidthCorrection(s, size: size, weight: weight))
@@ -432,7 +433,7 @@ struct AUMenuPanelChrome: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         content
             .padding(5)
-            .background(shape.fill(scheme == .dark ? FStyle.hex(0x111111, 0.836) : Color.white.opacity(0.95)))
+            .background(shape.fill(scheme == .dark ? FStyle.surfaceDark.opacity(0.95) : Color.white.opacity(0.95)))
             .overlay(shape.strokeBorder(scheme == .dark ? FStyle.hex(0xF5F5F5, 0.1) : Color.black.opacity(0.1), lineWidth: 1))
             .clipShape(shape)
             .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
@@ -450,7 +451,7 @@ struct AUMenuPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let header {
-                Text(header).font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+                Text(header).textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme))
                     .padding(.horizontal, 8).frame(height: 28)
             }
             ForEach(items) { item in
@@ -494,11 +495,11 @@ struct AUMenuPanel: View {
             } else {
                 Spacer().frame(width: 8)
             }
-            Text(item.title).font(.system(size: 14)).foregroundStyle(AU.fg(scheme))
+            Text(item.title).textFont(14).foregroundStyle(AU.fg(scheme))
                 .auLabel(item.title, size: 14)
             Spacer(minLength: item.value != nil || item.submenu != nil || item.checked ? 8 : 0)
             if let v = item.value {
-                Text(v).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                Text(v).textFont(12).foregroundStyle(AU.muted(scheme))
                     .auLabel(v, size: 12)
                     .padding(.trailing, item.submenu == nil ? 8 : 8)
             }
@@ -548,57 +549,38 @@ func auChoice(_ title: String, options: [(String, String)], glyphs: [String: AUG
 
 // ── Mise en page commune des pages liste ──
 
-/// État vide : visuel, titre 20 semibold, texte 14 atténué (384 pt max), action optionnelle.
+/// Empty list with its own illustration: same sizes and button as the shared `FEmptyState`, which
+/// serves every other case here (error, off, no result).
 struct AUEmptyState<Visual: View>: View {
     @Environment(\.colorScheme) private var scheme
     let title: String
-    let message: String
-    var visualGap: CGFloat = 24
-    var actionTitle: String?
-    var action: (() -> Void)?
-    /// Bouton secondaire à gauche.
-    var secondaryTitle: String? = nil
-    var secondaryAction: (() -> Void)? = nil
+    var message: String?
+    /// Accent button, as in `FEmptyState`: the button is what fills the screen.
+    var prominent = false
+    var action: (String, () -> Void)?
     @ViewBuilder var visual: () -> Visual
 
     var body: some View {
         VStack(spacing: 0) {
             visual()
+                .padding(.bottom, 12)
+                .accessibilityHidden(true)
             VStack(spacing: 4) {
-                Text(title).font(.system(size: 20, weight: .semibold)).foregroundStyle(AU.fg(scheme))
-                    .frame(height: 28)
-                Text(message).font(.system(size: 14)).foregroundStyle(AU.muted(scheme))
-                    .multilineTextAlignment(.center)
-                    .auLineHeight(20, fontSize: 14)
-                    .frame(maxWidth: 384)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(title).textFont(FMetrics.emptyTitle, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
+                    .accessibilityAddTraits(.isHeader)
+                if let message { Text(message).textFont(FMetrics.emptyMessage).foregroundStyle(FStyle.fgMuted(scheme)) }
             }
-            .padding(.top, visualGap)
-            HStack(spacing: 8) {
-                if let secondaryTitle, let secondaryAction { emptyButton(secondaryTitle, glyph: .x, secondaryAction) }
-                if let actionTitle, let action { emptyButton(actionTitle, glyph: .refresh, action) }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            if let action {
+                FEmptyAction(action.0, prominent: prominent, action: action.1)
+                .padding(.top, 20)
             }
-            .padding(.top, 24)
         }
-        .padding(.bottom, 48)
+        .frame(maxWidth: 300)
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func emptyButton(_ title: String, glyph: AUGlyph, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                AUIcon(glyph: glyph, size: 14, color: AU.muted(scheme))
-                Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
-                    .auLabel(title, size: 14, weight: .medium)
-                    .offset(y: -1)
-            }
-            .padding(.leading, 8)
-            .padding(.trailing, 10)
-            .frame(height: 28)
-            .modifier(AUControlChrome())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
     }
 }
 
@@ -655,7 +637,6 @@ struct AUStackedIcon: View {
                 .overlay(AUIcon(glyph: glyph, size: 18, color: AU.fg(scheme)))
         }
         .frame(width: 36, height: 36)
-        .padding(.bottom, 24)
     }
 }
 
@@ -687,47 +668,14 @@ struct ActivityMenuLabel: View {
     var active: Bool
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 12)).foregroundStyle(active ? Color.white : AU.muted(scheme))
-            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(active ? Color.white : AU.fg(scheme))
+            Image(systemName: icon).glyphFont(12).foregroundStyle(active ? AU.onAccent : AU.muted(scheme))
+            Text(title).textFont(14, weight: .medium).foregroundStyle(active ? AU.onAccent : AU.fg(scheme))
                 .auLabel(title, size: 14, weight: .medium).offset(y: -1)
-            AUIcon(glyph: .chevronDown, size: 12, color: active ? Color.white.opacity(0.8) : AU.muted(scheme).opacity(0.7))
+            AUIcon(glyph: .chevronDown, size: 12, color: active ? AU.onAccent.opacity(0.8) : AU.muted(scheme).opacity(0.7))
         }
         .padding(.leading, 10).padding(.trailing, 10)
         .frame(height: 32)
         .modifier(AUHeaderChrome(primary: active))
-    }
-}
-
-struct ActivityEmptyState: View {
-    @Environment(\.colorScheme) private var scheme
-    let icon: String
-    let title: String
-    let message: String
-    var actionTitle: String?
-    var action: (() -> Void)?
-    var body: some View {
-        VStack(spacing: 0) {
-            Image(systemName: icon).font(.system(size: 16)).foregroundStyle(AU.fg(scheme))
-                .frame(width: 36, height: 36)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(AU.card(scheme)))
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(AU.hairline(scheme), lineWidth: 1))
-                .padding(.bottom, 24)
-            Text(title).font(.system(size: 20, weight: .semibold)).foregroundStyle(AU.fg(scheme))
-                .padding(.top, 24)
-            Text(message).font(.system(size: 14)).foregroundStyle(AU.muted(scheme))
-                .multilineTextAlignment(.center).auLineHeight(20, fontSize: 14).frame(maxWidth: 384)
-                .padding(.top, 4)
-            if let actionTitle, let action {
-                Button(action: action) {
-                    Text(actionTitle).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
-                        .padding(.horizontal, 10).frame(height: 28)
-                        .modifier(AUControlChrome())
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 24)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -736,6 +684,9 @@ func activityRelative(_ iso: String) -> String {
     guard let d = f.date(from: iso) else { return "" }
     return FStyle.relative(Int64(d.timeIntervalSince1970 * 1000))
 }
+
+/// "6m" of the lists inside a sentence: "6m ago", "just now".
+func agoText(_ relative: String) -> String { relative == "now" ? "just now" : relative + " ago" }
 
 func activityDate(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso) ?? .distantPast }
 
@@ -929,7 +880,7 @@ struct PullRequestsPage: View {
             if let sel = selected {
                 VStack(spacing: 0) {
                     ActivityDetailHeader(slots: headerSlots, title: "Pull requests", crumb: .pullRequest(sel) { selected = nil })
-                    PullRequestDetailPage(store: store, item: sel, onBack: { selected = nil }, onChanged: { reload() }, showsBreadcrumb: false)
+                    PullRequestDetailPage(store: store, item: sel, onBack: { selected = nil }, onChanged: { reload() }, showsBreadcrumb: false).id(sel.id)
                 }
             } else {
                 VStack(spacing: 0) {
@@ -951,7 +902,7 @@ struct PullRequestsPage: View {
         }
         .task(id: ActivityLoadKey(state: state, limit: limit, nonce: nonce)) { await load() }
         .onChange(of: state) { limit = activityFirstPage; loadMoreError = nil }
-        .forgeConfirm($pending)
+        .forgeConfirm($pending).modifier(FoundPullRequest(selected: $selected)) // Open Pull Request in Shortcuts (#3)
     }
 
     /// Relit la liste (annule la lecture en cours).
@@ -1041,7 +992,7 @@ struct PullRequestsPage: View {
             ActivityIconButton(glyph: .moreHorizontal, axLabel: "More list controls") { toggle("more") }
                 .auMenuAnchor("more").auMenuAnchor("sort").auMenuAnchor("filters").auMenuAnchor("views").auMenuAnchor("provider")
                 .overlay(alignment: .topTrailing) {
-                    if filtersActive { Circle().fill(AU.blue).frame(width: 6, height: 6).offset(x: 1, y: -1) }
+                    if filtersActive { Circle().fill(AU.accent).frame(width: 6, height: 6).offset(x: 1, y: -1) }
                 }
             refreshButton
         }
@@ -1057,7 +1008,7 @@ struct PullRequestsPage: View {
 
     private var refreshHelp: String {
         var lines = ["Refresh pull requests"]
-        if let savedAt { lines.append("Updated \(savedAt.formatted(.relative(presentation: .named)))") }
+        if let savedAt { lines.append("Updated \(agoText(FStyle.relative(Int64(savedAt.timeIntervalSince1970 * 1000))))") }
         lines += (result?.errors ?? []).map { "\($0.projectName): \($0.message)" }
         return lines.joined(separator: "\n")
     }
@@ -1136,30 +1087,26 @@ struct PullRequestsPage: View {
     @ViewBuilder private var content: some View {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         if !hasProjects {
-            AUEmptyState(title: "No pull requests", message: "Pull requests from every project\nin this workspace appear here.",
-                         actionTitle: "Add project", action: onAddProject) { AUPullRequestIllustration() }
+            AUEmptyState(title: "No pull requests", message: "Add a project to see its pull requests.",
+                         prominent: true, action: ("Add project", onAddProject)) { AUPullRequestIllustration() }
         } else if let r = result, !r.ghAvailable {
-            AUEmptyState(title: "GitHub CLI not found", message: "Install gh and run `gh auth login`,\nthen check again.",
-                         actionTitle: "Check again", action: { reload() }) { AUPullRequestIllustration() }
+            FEmptyState("GitHub CLI not found", systemImage: "terminal", message: "Install gh, then run gh auth login.",
+                        action: ("Check again", { reload() }))
         } else if result == nil, let error {
-            AUEmptyState(title: "Could not load pull requests", message: error,
-                         actionTitle: "Retry", action: { reload() }) { AUPullRequestIllustration() }
+            FEmptyState("Couldn't load pull requests", systemImage: "exclamationmark.triangle", message: error,
+                        action: ("Retry", { reload() }))
         } else if result == nil {
             // Vrai premier chargement (rien en cache pour cette liste) : squelette.
             ActivitySkeletonList()
         } else if items.isEmpty && !trimmed.isEmpty {
-            // "Nothing matches “q”" + Clear search / Check again.
-            AUEmptyState(title: "Nothing matches “\(trimmed)”",
-                         message: "The hosts were searched for it. Try fewer words, or search by number, author or branch.",
-                         actionTitle: "Check again", action: { reload() },
-                         secondaryTitle: "Clear search", secondaryAction: { query = "" }) { AUPullRequestIllustration() }
+            // Checking again stays on the refresh button above the list (⌘R).
+            FEmptyState("Nothing matches “\(trimmed)”", systemImage: "magnifyingglass", message: "Try a number, an author or a branch.",
+                        action: ("Clear search", { query = "" }))
         } else if items.isEmpty && filtersActive {
-            AUEmptyState(title: "No pull requests match", message: "Nothing matches these filters.",
-                         actionTitle: "Check again", action: { reload() },
-                         secondaryTitle: "Clear filters", secondaryAction: clearFilters) { AUPullRequestIllustration() }
+            FEmptyState("No pull request matches these filters", systemImage: "line.3.horizontal.decrease",
+                        action: ("Clear filters", { clearFilters() }))
         } else if items.isEmpty {
-            AUEmptyState(title: "No pull requests", message: "Pull requests from every project\nin this workspace appear here.",
-                         actionTitle: "Check again", action: { reload() }) { AUPullRequestIllustration() }
+            AUEmptyState(title: "No open pull requests", action: ("Check again", { reload() })) { AUPullRequestIllustration() }
         } else {
             list
         }
@@ -1420,7 +1367,7 @@ struct PullRequestActivityRow: View {
             Text("+\(item.pr.additions)").foregroundStyle(FStyle.diffAdded.opacity(0.85))
             Text("−\(item.pr.deletions)").foregroundStyle(FStyle.diffRemoved.opacity(0.85))
         }
-        .font(.system(size: 11, design: .monospaced))
+        .textFont(11, design: .monospaced)
         .fixedSize()
         .help("\(item.pr.additions) additions, \(item.pr.deletions) deletions")
     }
@@ -1454,7 +1401,7 @@ struct PullRequestActivityRow: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 AUIcon(glyph: glyph, size: 12, color: AU.muted(scheme))
-                Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                Text(title).textFont(12, weight: .medium).foregroundStyle(AU.fg(scheme))
             }
             .padding(.horizontal, 8).frame(height: 24)
             .modifier(AUControlChrome(radius: 6))
@@ -1641,7 +1588,7 @@ struct IssuesPage: View {
             ActivityIconButton(glyph: .moreHorizontal, axLabel: "More list controls") { toggle("more") }
                 .auMenuAnchor("more").auMenuAnchor("sort").auMenuAnchor("filters").auMenuAnchor("views").auMenuAnchor("tracker")
                 .overlay(alignment: .topTrailing) {
-                    if filtersActive { Circle().fill(AU.blue).frame(width: 6, height: 6).offset(x: 1, y: -1) }
+                    if filtersActive { Circle().fill(AU.accent).frame(width: 6, height: 6).offset(x: 1, y: -1) }
                 }
             refreshButton
         }
@@ -1655,7 +1602,7 @@ struct IssuesPage: View {
 
     private var refreshHelp: String {
         var lines = ["Refresh issues"]
-        if let savedAt { lines.append("Updated \(savedAt.formatted(.relative(presentation: .named)))") }
+        if let savedAt { lines.append("Updated \(agoText(FStyle.relative(Int64(savedAt.timeIntervalSince1970 * 1000))))") }
         lines += (result?.errors ?? []).map { "\($0.projectName): \($0.message)" }
         return lines.joined(separator: "\n")
     }
@@ -1707,28 +1654,23 @@ struct IssuesPage: View {
     @ViewBuilder private var content: some View {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         if everyProjectHidden {
-            AUEmptyState(title: "Every project is hidden", message: "",
-                         actionTitle: "Show all projects", action: { hiddenRaw = "" }) { AUStackedIcon(glyph: .circleDot) }
+            AUEmptyState(title: "Every project is hidden", action: ("Show all projects", { hiddenRaw = "" })) { AUStackedIcon(glyph: .circleDot) }
         } else if noTrackers {
             AUEmptyState(title: "No trackers to read", message: "Add a project whose remote is on a supported tracker.") {
                 AUStackedIcon(glyph: .circleDot)
             }
         } else if result == nil, let error {
-            AUEmptyState(title: "Could not load issues", message: error, actionTitle: "Retry", action: { reload() }) { AUStackedIcon(glyph: .circleDot) }
+            FEmptyState("Couldn't load issues", systemImage: "exclamationmark.triangle", message: error, action: ("Retry", { reload() }))
         } else if result == nil {
             // Vrai premier chargement (rien en cache pour cette liste) : squelette.
             ActivitySkeletonList()
         } else if items.isEmpty && !trimmed.isEmpty {
-            AUEmptyState(title: "Nothing matches “\(trimmed)”", message: "Try fewer words, or search by number, author or label:name.",
-                         actionTitle: "Check again", action: { reload() },
-                         secondaryTitle: "Clear search", secondaryAction: { query = "" }) { AUStackedIcon(glyph: .circleDot) }
+            FEmptyState("Nothing matches “\(trimmed)”", systemImage: "magnifyingglass", message: "Try a number, an author or label:name.",
+                        action: ("Clear search", { query = "" }))
         } else if items.isEmpty && filtersActive {
-            AUEmptyState(title: "No issues match", message: "Nothing matches these filters.",
-                         actionTitle: "Check again", action: { reload() },
-                         secondaryTitle: "Clear filters", secondaryAction: clearFilters) { AUStackedIcon(glyph: .circleDot) }
+            FEmptyState("No issue matches these filters", systemImage: "line.3.horizontal.decrease", action: ("Clear filters", { clearFilters() }))
         } else if items.isEmpty {
-            AUEmptyState(title: "No open issues", message: "Issues from every project in this workspace appear here.",
-                         actionTitle: "Check again", action: { reload() }) { AUStackedIcon(glyph: .circleDot) }
+            AUEmptyState(title: "No open issues", action: ("Check again", { reload() })) { AUStackedIcon(glyph: .circleDot) }
         } else {
             list
         }
@@ -1772,7 +1714,7 @@ struct IssuesPage: View {
                             .contextMenu {
                                 Button("Open on GitHub") { if let u = URL(string: i.issue.url) { openURL(u) } }
                                 Button("Copy link") { forgeCopy(i.issue.url) }
-                                if let onStartThread { Button("Start thread from issue") { onStartThread(i) } }
+                                if let onStartThread { Button("Start chat from issue") { onStartThread(i) } }
                                 Divider()
                                 Button("Hide \(i.projectName)") { hide(i.projectId) }
                             }
@@ -1908,7 +1850,7 @@ struct AUSegmented: View {
                 Button {
                     withAnimation(.spring(duration: 0.25, bounce: 0.15)) { value = opt.0 }
                 } label: {
-                    Text(opt.1).font(.system(size: 14, weight: .medium))
+                    Text(opt.1).textFont(14, weight: .medium)
                         .foregroundStyle(on ? AU.fg(scheme) : AU.muted(scheme))
                         .auLabel(opt.1, size: 14, weight: .medium)
                         .offset(y: -1)
@@ -1938,7 +1880,7 @@ struct AUSegmented: View {
                 Button {
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { value = opt.0 }
                 } label: {
-                    Text(opt.1).font(.system(size: 13, weight: on ? .semibold : .medium))
+                    Text(opt.1).textFont(13, weight: on ? .semibold : .medium)
                         .foregroundStyle(on ? AU.fg(scheme) : AU.muted(scheme))
                         .padding(.horizontal, 14)
                         .frame(height: 26)
@@ -2107,11 +2049,11 @@ struct UsagePage: View {
     private var header: some View {
         HStack(spacing: 0) {
             HStack(spacing: 12) {
-                Text("Usage").font(.system(size: 14, weight: .medium)).foregroundStyle(advancedUI ? AU.muted(scheme) : AU.fg(scheme))
+                Text("Usage").textFont(14, weight: .medium).foregroundStyle(advancedUI ? AU.muted(scheme) : AU.fg(scheme))
                     .auLabel("Usage", size: 14, weight: .medium)
                 if advancedUI {
                     slash
-                    crumb("All environments", id: "env")
+                    crumb("All computers", id: "env")
                     slash
                     crumb(provider == "all" ? "All providers" : providerLabel(provider), id: "provider")
                 }
@@ -2149,13 +2091,13 @@ struct UsagePage: View {
     }
 
     private var slash: some View {
-        Text("/").font(.system(size: 14)).foregroundStyle(AU.muted(scheme)).auLabel("/", size: 14)
+        Text("/").textFont(14).foregroundStyle(AU.muted(scheme)).auLabel("/", size: 14)
     }
 
     private func crumb(_ title: String, id: String) -> some View {
         Button { openMenu = openMenu == id ? nil : id } label: {
             HStack(spacing: 2) {
-                Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                Text(title).textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                     .auLabel(title, size: 14, weight: .medium)
                 AUIcon(glyph: .chevronDown, size: 14, color: AU.muted(scheme).opacity(0.7))
             }
@@ -2169,8 +2111,8 @@ struct UsagePage: View {
     private var menus: [AUMenuSpec] {
         [
             AUMenuSpec(id: "env", items: [
-                AUMenuItem(id: "env.all", glyph: .layers, glyphMuted: false, title: "All environments", checked: true, selected: true, action: {}),
-                AUMenuItem(id: "env.local", glyph: .plug, glyphMuted: false, title: "This machine", value: report == nil ? "Scanning…" : "Ready",
+                AUMenuItem(id: "env.all", glyph: .layers, glyphMuted: false, title: "All computers", checked: true, selected: true, action: {}),
+                AUMenuItem(id: "env.local", glyph: .plug, glyphMuted: false, title: "This computer", value: report == nil ? "Scanning…" : "Ready",
                            checked: true, action: {}),
                 AUMenuItem(id: "env.prices", glyph: .usagePrice, title: "Model prices", separatorBefore: true,
                            action: { pricesPrefill = nil; pricesOpen = true }),
@@ -2287,7 +2229,7 @@ struct UsagePage: View {
             }
             .scrollIndicators(.never)
         } else if let error {
-            ActivityEmptyState(icon: "exclamationmark.triangle", title: "Could not load usage", message: error)
+            FEmptyState("Couldn't load usage", systemImage: "exclamationmark.triangle", message: error, action: ("Retry", { reload() }))
         } else if let r = report {
             ScrollView {
                 column {
@@ -2297,13 +2239,13 @@ struct UsagePage: View {
                         typeBars(r)
                         breakdownTable(r)
                         if !r.byProject.isEmpty && provider == "all" { projectsTable(r) }
-                        if let threads = r.byThread, !threads.isEmpty, provider == "all" { threadsTable(threads) }
+                        if let threads = r.byThread?.filter({ $0.totalTokens > 0 || $0.costUsd > 0 }), !threads.isEmpty, provider == "all" { threadsTable(threads) }
                         if let s = r.agentScan {
-                            Text("Scanned \(s.filesScanned) log files (\(ByteCountFormatter.string(fromByteCount: Int64(s.bytesScanned), countStyle: .file))), \(s.filesCached) from cache. Costs are estimates from public list prices.")
-                                .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                            Text("\(s.filesScanned) log files (\(ByteCountFormatter.string(fromByteCount: Int64(s.bytesScanned), countStyle: .file))), \(s.filesCached) from cache. Costs are estimates from list prices.")
+                                .textFont(12).foregroundStyle(AU.muted(scheme))
                         }
                         if days == 1 {
-                            Text("Past 24h covers the current UTC day.").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                            Text("Past 24h covers the current UTC day.").textFont(12).foregroundStyle(AU.muted(scheme))
                         }
                     }
                 }
@@ -2314,10 +2256,10 @@ struct UsagePage: View {
                 if let p = scan, p.filesTotal > 0 {
                     ProgressView(value: p.fraction).frame(width: 240)
                     Text("Reading agent logs… \(p.filesDone.formatted()) of \(p.filesTotal.formatted()) files")
-                        .font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).monospacedDigit()
+                        .textFont(12).foregroundStyle(AU.muted(scheme)).monospacedDigit()
                 } else {
                     ProgressView().controlSize(.small)
-                    if includeAgents { Text("Reading agent logs…").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)) }
+                    if includeAgents { Text("Reading agent logs…").textFont(12).foregroundStyle(AU.muted(scheme)) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2327,20 +2269,20 @@ struct UsagePage: View {
     /// "Show agent usage?" (UsageAgentConsent).
     private var consentCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Show agent usage?").font(.system(size: 20, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+            Text("Show agent usage?").textFont(20, weight: .semibold).foregroundStyle(AU.fg(scheme))
                 .frame(height: 28)
             Text("Fondation reads these from each agent, system-wide. Pick which agents to allow.")
-                .font(.system(size: 14)).foregroundStyle(AU.muted(scheme))
+                .textFont(14).foregroundStyle(AU.muted(scheme))
                 .auLineHeight(20, fontSize: 14)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 3)
             HStack(spacing: 12) {
-                Image(systemName: "asterisk").font(.system(size: 15, weight: .bold)).foregroundStyle(FStyle.hex(0xD97757))
+                Image(systemName: "asterisk").glyphFont(15, weight: .bold).foregroundStyle(FStyle.hex(0xD97757))
                     .frame(width: 20, height: 20)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Claude Code").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                    Text("Claude Code").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                         .offset(y: -1).frame(height: 20)
-                    Text("Session logs and token counts").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                    Text("Session logs and token counts").textFont(12).foregroundStyle(AU.muted(scheme))
                         .offset(y: -0.5).frame(height: 16)
                 }
                 Spacer(minLength: 8)
@@ -2348,15 +2290,15 @@ struct UsagePage: View {
             }
             .padding(.horizontal, 15)
             .frame(height: 64)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? FStyle.hex(0x070707) : AU.card(scheme)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? FStyle.surfaceDark : AU.card(scheme)))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(scheme == .dark ? Color.white.opacity(0.048) : AU.hairline(scheme), lineWidth: 1))
             .padding(.top, 20)
             HStack(spacing: 12) {
                 AgentLogo(id: "codex", label: "Codex", size: 16).frame(width: 20, height: 20)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Codex").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                    Text("Codex").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                         .offset(y: -1).frame(height: 20)
-                    Text("Reads its session history.").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                    Text("Reads its session history.").textFont(12).foregroundStyle(AU.muted(scheme))
                         .offset(y: -0.5).frame(height: 16)
                 }
                 Spacer(minLength: 8)
@@ -2364,7 +2306,7 @@ struct UsagePage: View {
             }
             .padding(.horizontal, 15)
             .frame(height: 64)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? FStyle.hex(0x070707) : AU.card(scheme)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(scheme == .dark ? FStyle.surfaceDark : AU.card(scheme)))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(scheme == .dark ? Color.white.opacity(0.048) : AU.hairline(scheme), lineWidth: 1))
             .padding(.top, 8)
             HStack(spacing: 8) {
@@ -2372,7 +2314,7 @@ struct UsagePage: View {
                 Button {
                     consent = "denied"; includeAgents = false
                 } label: {
-                    Text("Don't allow").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                    Text("Don't allow").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                         .auLabel("Don't allow", size: 14, weight: .medium).offset(y: -1)
                         .padding(.horizontal, 12).frame(height: 32)
                         .modifier(AUControlChrome())
@@ -2384,10 +2326,10 @@ struct UsagePage: View {
                     includeAgents = allowClaude || allowCodex
                     if tab == "limits" { tab = "cost" }
                 } label: {
-                    Text("Allow").font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
+                    Text("Allow").textFont(14, weight: .medium).foregroundStyle(AU.onAccent)
                         .auLabel("Allow", size: 14, weight: .medium).offset(y: -1)
                         .padding(.horizontal, 12).frame(height: 32)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AU.blue))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(AU.accent))
                         .overlay(
                             RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
                                 .mask(VStack(spacing: 0) { Rectangle().frame(height: 1); Spacer(minLength: 0) })
@@ -2441,12 +2383,12 @@ struct UsagePage: View {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(metric == "cost" ? Self.usd(cost) : Self.compact(tokens))
-                        .font(.system(size: 36, weight: .semibold).monospacedDigit()).foregroundStyle(AU.fg(scheme))
+                        .textFont(36, weight: .semibold).monospacedDigit().foregroundStyle(AU.fg(scheme))
                         .contentTransition(.numericText(value: metric == "cost" ? cost : Double(tokens)))
                         .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: metric == "cost" ? cost : Double(tokens))
                         .frame(height: 40)
                     Text(metric == "cost" ? "\(sessionText) · API estimate" : sessionText)
-                        .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                        .textFont(12).foregroundStyle(AU.muted(scheme))
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Total")
@@ -2460,18 +2402,18 @@ struct UsagePage: View {
                             HStack(spacing: 6) {
                                 Circle().fill(UsageProviders.color(src, scheme)).frame(width: 8, height: 8)
                                 if src == "claude" {
-                                    Image(systemName: "asterisk").font(.system(size: 11, weight: .bold)).foregroundStyle(FStyle.hex(0xD97757))
+                                    Image(systemName: "asterisk").glyphFont(11, weight: .bold).foregroundStyle(FStyle.hex(0xD97757))
                                 }
-                                Text(UsageProviders.label(src)).font(.system(size: 14)).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                                Text(UsageProviders.label(src)).textFont(14).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                                 Spacer(minLength: 8)
                                 Text(metric == "cost" ? Self.usd(sc) : Self.compact(st))
-                                    .font(.system(size: 14).monospacedDigit()).foregroundStyle(AU.fg(scheme))
+                                    .textFont(14).monospacedDigit().foregroundStyle(AU.fg(scheme))
                                     .contentTransition(.numericText())
                                     .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: metric == "cost" ? sc : Double(st))
                             }
                             Text(metric == "cost" ? "\(String(format: "%.1f", share * 100))% of cost · \(Self.compact(st)) tokens"
                                                   : "\(String(format: "%.1f", share * 100))% of tokens · \(Self.usd(sc))")
-                                .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                                .textFont(12).foregroundStyle(AU.muted(scheme))
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -2482,26 +2424,26 @@ struct UsagePage: View {
                 HStack {
                     Text(hourly ? (metric == "tokens" ? "Hourly processed tokens" : "Hourly cost")
                                 : (metric == "tokens" ? "Daily processed tokens" : "Daily cost"))
-                        .font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                        .textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                     Spacer()
                     if !includeAgents || consent == "denied" || allowedSources.isEmpty {
                         // Réglage hors de la page : la ligne le rallume directement.
                         HStack(spacing: 6) {
                             Text("Agent usage is off. Claude Code and Codex tokens are not included.")
-                                .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                                .textFont(12).foregroundStyle(AU.muted(scheme))
                             Button {
                                 consent = "allowed"
                                 if allowedSources.isEmpty { agentSourcesRaw = "claude,codex" }
                                 if includeAgents { reload() } else { includeAgents = true }
                             } label: {
-                                Text("Turn on").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.blue)
+                                Text("Turn on").textFont(12, weight: .medium).foregroundStyle(AU.accent)
                             }
                             .buttonStyle(.plain)
                             .help("Read Claude Code and Codex session logs on this Mac")
                             .accessibilityLabel("Turn on agent usage")
                         }
                     } else if !dayTokensApply {
-                        Text("No token data for this provider.").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                        Text("No token data for this provider.").textFont(12).foregroundStyle(AU.muted(scheme))
                     }
                 }
                 UsageProviderChart(points: chartPoints(r), providers: chartSources(r).isEmpty ? ["claude"] : chartSources(r), metric: metric, hourly: hourly)
@@ -2522,7 +2464,7 @@ struct UsagePage: View {
             return acc + Double(m.cacheReadTokens) * (rt[0] - rt[2]) / 1e6
         }
         return VStack(alignment: .leading, spacing: 16) {
-            Text("Totals").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+            Text("Totals").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
             HStack(alignment: .top, spacing: 0) {
                 UsageStat(label: "Processed tokens", value: Self.compact(total)).frame(maxWidth: .infinity, alignment: .leading)
                 UsageStat(label: "Cached input", value: Self.compact(cacheRead)).frame(maxWidth: .infinity, alignment: .leading)
@@ -2585,7 +2527,7 @@ struct UsagePage: View {
     private func breakdownTable(_ r: UsageReport) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Breakdown").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                Text("Breakdown").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                 Spacer()
                 AUSegmented(options: [("model", "Model"), ("time", hourly ? "Hour" : "Day")],
                             value: Binding(get: { breakdown == "model" ? "model" : "time" }, set: { breakdown = $0 }))
@@ -2646,14 +2588,14 @@ struct UsagePage: View {
     }
 
     private var emptyRow: some View {
-        Text("No activity in this window.").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).padding(12)
+        Text("No usage in this period.").textFont(12).foregroundStyle(AU.muted(scheme)).padding(12)
     }
 
     private func projectsTable(_ r: UsageReport) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("By project").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+            Text("By project").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
             VStack(spacing: 0) {
-                tableRow(["Project", "Threads", "Messages"], header: true, numericFrom: 1)
+                tableRow(["Project", "Chats", "Messages"], header: true, numericFrom: 1)
                 ForEach(r.byProject) { p in
                     Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
                     tableRow([p.name, "\(p.threads)", "\(p.messages)"], numericFrom: 1)
@@ -2667,9 +2609,9 @@ struct UsagePage: View {
     /// chiffres et s'affiche "Deleted conversation".
     private func threadsTable(_ threads: [ThreadUsage]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("By conversation").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+            Text("By chat").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
             VStack(spacing: 0) {
-                tableRow(["Conversation", "Turns", "Tokens", "Cost"], header: true, numericFrom: 1)
+                tableRow(["Chat", "Turns", "Tokens", "Cost"], header: true, numericFrom: 1)
                 ForEach(threads.prefix(20)) { t in
                     Rectangle().fill(AU.hairline(scheme)).frame(height: 1)
                     tableRow([t.title, "\(t.runs)", Self.compact(t.totalTokens), Self.usd(t.costUsd)], numericFrom: 1)
@@ -2684,7 +2626,7 @@ struct UsagePage: View {
         HStack(spacing: 8) {
             ForEach(Array(cols.enumerated()), id: \.offset) { i, c in
                 Text(c)
-                    .font(header ? .system(size: 12, weight: .medium) : (i >= numericFrom ? .system(size: 13).monospacedDigit() : .system(size: 13)))
+                    .textFont(header ? .scaled(12, weight: .medium) : .scaled(13)).monospacedDigit()
                     .foregroundStyle(header ? AU.muted(scheme) : AU.fg(scheme))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: i >= numericFrom ? .trailing : .leading)
@@ -2764,13 +2706,13 @@ struct UsagePage: View {
     }
 }
 
-/// Carte (bg-card #070707 à 40 %, bordure blanc 4,8 %, rayon 12).
+/// Carte (surface relevée, bordure blanc 4,8 %, rayon 12).
 struct AUCardChrome: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         content
-            .background(shape.fill(scheme == .dark ? FStyle.hex(0x070707) : Color.white))
+            .background(shape.fill(scheme == .dark ? FStyle.surfaceDark : Color.white))
             .overlay(shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.048) : Color.black.opacity(0.08), lineWidth: 1))
             .clipShape(shape)
     }
@@ -2784,7 +2726,7 @@ struct AUSwitch: View {
         Button { isOn.toggle() } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 // Light mode: a grey track and a white knob (a white 16 % track and a black knob vanished).
-                Capsule().fill(isOn ? AU.blue : (scheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.14)))
+                Capsule().fill(isOn ? AU.accent : (scheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.14)))
                 Circle().fill(scheme == .dark ? Color.black : Color.white).frame(width: 14, height: 14).padding(2)
                     .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.18), radius: 1, y: 0.5)
             }
@@ -2821,14 +2763,14 @@ struct AUListFooter: View {
                 ProgressView().controlSize(.small)
                     .accessibilityLabel("Loading more \(noun)")
             case .end:
-                Text("End of list").font(.system(size: 12)).foregroundStyle(AU.muted(scheme).opacity(0.8))
+                Text("End of list").textFont(12).foregroundStyle(AU.muted(scheme).opacity(0.8))
             case .failed:
                 Button(action: onRetry) {
                     HStack(spacing: 4) {
                         Text("Couldn't load more.").foregroundStyle(AU.muted(scheme))
                         Text("Retry").foregroundStyle(AU.fg(scheme)).underline()
                     }
-                    .font(.system(size: 12))
+                    .textFont(12)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -3000,11 +2942,12 @@ struct WorkflowsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider().overlay(AU.hairline(scheme))
+            if isOn {
+                header
+                Divider().overlay(AU.hairline(scheme))
+            }
             if !isOn {
-                ActivityEmptyState(icon: "flowchart", title: "Workflows are off",
-                                   message: "Turn them on for this server in Settings → Labs.")
+                FEmptyState("Workflows are off", systemImage: "flowchart", action: ("Turn on", { enabled = true }))
             } else {
                 switch view {
                 case "questions": questionsView
@@ -3061,36 +3004,32 @@ struct WorkflowsPage: View {
         }
     }
 
-    // En-tête : fil d'Ariane "Workflows", Environment, vue Runs / Questions / Definitions.
+    // En-tête (la barre de la fenêtre porte déjà le titre) : Computer, vue Runs / Questions / Definitions.
     private var header: some View {
         HStack(spacing: 8) {
-            Text("Workflows").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
-                .accessibilityLabel("Workflows breadcrumb")
             Spacer()
-            // Le sélecteur "Environment" n'apparaît qu'avec plus d'un serveur.
+            // Le sélecteur "Computer" n'apparaît qu'avec plus d'un serveur.
             if !store.peers.isEmpty || ProcessInfo.processInfo.environment["FONDATION_WF_ENV_SELECT"] == "1" {
                 ActivityMenu(icon: "desktopcomputer", title: environmentLabel) {
-                    Section("Environment") {
-                        Button { environment = "local" } label: { Label("This machine", systemImage: environment == "local" ? "checkmark" : "") }
+                    Section("Computer") {
+                        Button { environment = "local" } label: { Label("This computer", systemImage: environment == "local" ? "checkmark" : "") }
                         ForEach(store.peers) { p in
                             Button { environment = p.environmentId } label: { Label(p.name, systemImage: environment == p.environmentId ? "checkmark" : "") }
                         }
                     }
                 }
-                .accessibilityLabel("Environment")
+                .accessibilityLabel("Computer")
             }
-            Picker("How to show workflows", selection: $view) {
+            FSegmentedPicker("How to show workflows", selection: $view) {
                 Text("Runs").tag("runs")
                 Text("Questions").tag("questions")
                 Text("Definitions").tag("definitions")
             }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-            .accessibilityLabel("How to show workflows")
         }
         .padding(.horizontal, 20).frame(height: 52)
     }
     private var environmentLabel: String {
-        environment == "local" ? "This machine" : (store.peers.first { $0.environmentId == environment }?.name ?? "Environment")
+        environment == "local" ? "This computer" : (store.peers.first { $0.environmentId == environment }?.name ?? "Computer")
     }
 
     private var workflowNames: [String] { Array(Set(runs.map(\.workflow))).sorted() }
@@ -3138,45 +3077,43 @@ struct WorkflowsPage: View {
                 if returnToQuestion {
                     Button { returnToQuestion = false; view = "questions" } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
+                            Image(systemName: "chevron.left").glyphFont(11, weight: .semibold)
                             Text("Back to question")
-                            Text("Esc").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(AU.muted(scheme))
+                            Text("Esc").textFont(10.5, design: .monospaced).foregroundStyle(AU.muted(scheme))
                         }
-                        .font(.system(size: 12.5))
+                        .textFont(12.5)
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
                 }
                 Spacer()
-                Picker("Runs to show", selection: $runScope) {
+                FSegmentedPicker("Runs to show", selection: $runScope) {
                     Text("Needs you").tag("queue")
                     Text("All runs").tag("all")
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .accessibilityLabel("Runs to show")
             }
             .padding(.horizontal, 20).padding(.top, 10)
             if let linkProblem {
-                Text(linkProblem).font(.system(size: 12.5)).foregroundStyle(.orange)
+                Text(linkProblem).textFont(12.5).foregroundStyle(.orange)
                     .padding(.horizontal, 20).padding(.top, 8)
             }
             filterBar("Filter runs", $runFilter, kinds: false)
             if list?.files.contains(where: { $0.error != nil }) == true {
                 // Un fichier invalide n'arrête pas les runs de sa dernière version valide.
                 (Text("A workflow file has a problem.").fontWeight(.medium) + Text(" The last version that did keeps running."))
-                    .font(.system(size: 12.5)).foregroundStyle(.orange)
+                    .textFont(12.5).foregroundStyle(.orange)
                     .padding(.horizontal, 20).padding(.bottom, 8)
             }
             if !runsLoaded {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading workflow runs") }
-                    .font(.system(size: 13)).foregroundStyle(AU.muted(scheme)).padding(20)
+                    .textFont(13).foregroundStyle(AU.muted(scheme)).padding(20)
             } else if peerOffline {
-                ActivityEmptyState(icon: "bolt.horizontal", title: "\(environmentLabel) is not connected",
-                                   message: "Its workflows show again when it reconnects. Pick another environment to see its runs.")
+                FEmptyState("\(environmentLabel) is not connected", systemImage: "bolt.horizontal", message: "Its runs show again when it reconnects.")
             } else if loadError {
-                ActivityEmptyState(icon: "exclamationmark.triangle", title: "Could not load workflow runs", message: "The server did not answer.", actionTitle: "Retry") { Task { await reload() } }
+                FEmptyState("Couldn't load workflow runs", systemImage: "exclamationmark.triangle", message: "Fondation did not answer.",
+                            action: ("Retry", { Task { await reload() } }))
             } else if runs.isEmpty {
-                ActivityEmptyState(icon: "flowchart", title: "No workflow runs yet", message: "Start one from Definitions.")
+                FEmptyState("No workflow runs yet", systemImage: "flowchart", action: ("Open definitions", { view = "definitions" }))
             } else if let fid = focusedRun, let r = runs.first(where: { $0.id == fid }) {
                 // Un run sur sa propre page, "Back to the list" revient à la liste.
                 ScrollView {
@@ -3221,11 +3158,11 @@ struct WorkflowsPage: View {
             HStack(spacing: 8) {
                 Image(systemName: r.status == "waiting" ? "questionmark.circle" : r.status == "completed" ? "checkmark.circle" : "circle.dotted")
                     .foregroundStyle(r.status == "waiting" ? Color.orange : AU.muted(scheme))
-                Text(r.workflow).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
-                Text(statusLabel(r.status)).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                Text(r.workflow).textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
+                Text(statusLabel(r.status)).textFont(12).foregroundStyle(AU.muted(scheme))
                     .accessibilityLabel("Status \(statusLabel(r.status))")
                 Spacer()
-                Text(FStyle.relative(r.started_ms)).font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                Text(FStyle.relative(r.started_ms)).textFont(12).foregroundStyle(AU.muted(scheme))
                 if r.status == "running" || r.status == "waiting" {
                     Button("Stop") { act(r, "stop") }
                 }
@@ -3248,11 +3185,11 @@ struct WorkflowsPage: View {
             }
             if open {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("What the run did").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+                    Text("What the run did").textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme))
                     ForEach(Array(r.transcript.enumerated()), id: \.offset) { _, e in
                         HStack(alignment: .top, spacing: 8) {
-                            Text(FStyle.relative(e.at_ms)).font(.system(size: 11)).foregroundStyle(AU.muted(scheme)).frame(width: 44, alignment: .leading)
-                            Text(e.text).font(.system(size: 13)).foregroundStyle(AU.fg(scheme))
+                            Text(FStyle.relative(e.at_ms)).textFont(11).foregroundStyle(AU.muted(scheme)).frame(width: 44, alignment: .leading)
+                            Text(e.text).textFont(13).foregroundStyle(AU.fg(scheme))
                         }
                     }
                 }
@@ -3295,7 +3232,7 @@ struct WorkflowsPage: View {
                 }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Questions waiting on you").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+                    Text("Questions waiting on you").textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme))
                     if waiting.isEmpty {
                         Text(pairs.isEmpty && !questionFilter.isEmpty ? "No question matches the filter." : "Nothing waits on you.")
                             .foregroundStyle(AU.muted(scheme))
@@ -3303,7 +3240,7 @@ struct WorkflowsPage: View {
                     // La question ouverte a été répondue ou retirée ailleurs pendant la lecture de son élément lié.
                     if let li = linkedItem, !waiting.contains(where: { "\($0.0.id)#\($0.1.step)" == li }) {
                         HStack(spacing: 8) {
-                            Text("This run no longer lists it.").font(.system(size: 12.5)).foregroundStyle(.orange)
+                            Text("This run no longer lists it.").textFont(12.5).foregroundStyle(.orange)
                             Button("Dismiss") { linkedItem = nil }.controlSize(.small)
                         }
                     }
@@ -3315,7 +3252,7 @@ struct WorkflowsPage: View {
                         }
                     }
                     if !done.isEmpty {
-                        Text("Answered").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme)).padding(.top, 8)
+                        Text("Answered").textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme)).padding(.top, 8)
                         ForEach(Array(done.enumerated()), id: \.offset) { _, p in
                             HStack {
                                 Text(p.1.title).foregroundStyle(AU.fg(scheme))
@@ -3323,7 +3260,7 @@ struct WorkflowsPage: View {
                                 Text(p.1.skipped ? "Skipped" : p.1.answer.map { "Answered \($0)" } ?? (p.1.withdrawn_by != nil ? "Closed elsewhere" : "Not answered: \(statusLabel(p.0.status))"))
                                     .foregroundStyle(AU.muted(scheme))
                             }
-                            .font(.system(size: 13))
+                            .textFont(13)
                         }
                     }
                 }
@@ -3337,12 +3274,12 @@ struct WorkflowsPage: View {
     /// Légende des touches de l'inbox.
     private var inboxKeysLegend: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Keyboard shortcuts").font(.system(size: 13, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+            Text("Keyboard shortcuts").textFont(13, weight: .semibold).foregroundStyle(AU.fg(scheme))
             ForEach([("1–9", "answer"), ("r", "reason"), ("o", "read the run"), ("l", "open linked item"), ("esc", "back to the decision"), ("tab", "move between controls")], id: \.0) { k, what in
                 HStack(spacing: 8) {
-                    Text(k).font(.system(size: 11.5, design: .monospaced)).frame(minWidth: 34)
+                    Text(k).textFont(11.5, design: .monospaced).frame(minWidth: 34)
                         .padding(.vertical, 1).background(RoundedRectangle(cornerRadius: 4).fill(AU.controlBg(scheme)))
-                    Text(what).font(.system(size: 12.5)).foregroundStyle(AU.muted(scheme))
+                    Text(what).textFont(12.5).foregroundStyle(AU.muted(scheme))
                 }
             }
         }
@@ -3375,9 +3312,9 @@ struct WorkflowsPage: View {
     private func questionCard(_ r: WfRunDTO, _ q: WfQuestionDTO) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(q.title).font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                Text(q.title).textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                 Spacer()
-                Text("\(r.workflow) · \(q.kind)").font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                Text("\(r.workflow) · \(q.kind)").textFont(12).foregroundStyle(AU.muted(scheme))
             }
             HStack(spacing: 6) {
                 ForEach(Array(q.choices.enumerated()), id: \.offset) { i, c in
@@ -3412,8 +3349,8 @@ struct WorkflowsPage: View {
                 .accessibilityLabel("New file")
                 if loadError {
                     // « Could not read the workflow files ».
-                    Text("Could not read the workflow files").font(.system(size: 12, weight: .medium)).foregroundStyle(.orange)
-                } else if files.isEmpty { Text("Loading the workflow files…").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).opacity(list == nil ? 1 : 0) }
+                    Text("Could not read the workflow files").textFont(12, weight: .medium).foregroundStyle(.orange)
+                } else if files.isEmpty { Text("Loading the workflow files…").textFont(12).foregroundStyle(AU.muted(scheme)).opacity(list == nil ? 1 : 0) }
                 ForEach(files) { f in
                     Button {
                         guard pickedFile == f.file || leaveDraftIfConfirmed(files) else { return }
@@ -3459,36 +3396,36 @@ struct WorkflowsPage: View {
                     let n = runs.filter { $0.file == current.file }.count
                     Text(current.error == nil ? (n == 0 ? "Has not run yet." : "\(n) run\(n == 1 ? "" : "s")")
                          : "The file on disk does not load. The last version that did keeps running.")
-                        .font(.system(size: 12)).foregroundStyle(current.error == nil ? AU.muted(scheme) : .orange)
-                    if let err = current.error { Text(err).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.orange).textSelection(.enabled) }
+                        .textFont(12).foregroundStyle(current.error == nil ? AU.muted(scheme) : .orange)
+                    if let err = current.error { Text(err).textFont(11.5, design: .monospaced).foregroundStyle(.orange).textSelection(.enabled) }
                 }
                 if peerOffline {
                     // Le brouillon reste dans l'éditeur ; Save réessaie quand l'environnement revient.
                     Text("\(environmentLabel) is not connected. What you write here stays, and saves once it is back.")
-                        .font(.system(size: 12)).foregroundStyle(.orange)
+                        .textFont(12).foregroundStyle(.orange)
                 }
                 // Statut de l'éditeur (« Unsaved changes » tant que le brouillon diffère du fichier).
                 if draftIsDirty(current) {
-                    Text("Unsaved changes").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).accessibilityAddTraits(.updatesFrequently)
+                    Text("Unsaved changes").textFont(12).foregroundStyle(AU.muted(scheme)).accessibilityAddTraits(.updatesFrequently)
                 }
                 if !editorStatus.isEmpty {
-                    Text(editorStatus).font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).accessibilityLabel(editorStatus)
+                    Text(editorStatus).textFont(12).foregroundStyle(AU.muted(scheme)).accessibilityLabel(editorStatus)
                 }
-                if copied { Text("Copied").font(.system(size: 12)).foregroundStyle(AU.muted(scheme)) }
+                if copied { Text("Copied").textFont(12).foregroundStyle(AU.muted(scheme)) }
                 if list == nil && !loadError {
                     // Éditeur pas encore prêt tant que les fichiers ne sont pas lus.
-                    Text("Loading the editor…").font(.system(size: 13)).foregroundStyle(AU.muted(scheme))
+                    Text("Loading the editor…").textFont(13).foregroundStyle(AU.muted(scheme))
                         .padding(.vertical, 6).accessibilityAddTraits(.updatesFrequently)
                 }
-                TextEditor(text: $draft).font(.system(size: 12.5, design: .monospaced))
+                TextEditor(text: $draft).textFont(12.5, design: .monospaced)
                     .scrollContentBackground(.hidden)
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: 8).fill(AU.card(scheme)))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(AU.hairline(scheme)))
                     .accessibilityLabel("Workflow definition")
                 if let dir = list?.dir {
-                    Text("Every file in \(dir) defines workflows. A change to one is picked up without a restart.")
-                        .font(.system(size: 11)).foregroundStyle(AU.muted(scheme)).textSelection(.enabled)
+                    Text("Files in \(dir). Changes apply without a restart.")
+                        .textFont(11).foregroundStyle(AU.muted(scheme)).textSelection(.enabled)
                 }
             }
             .padding(16)
@@ -3565,16 +3502,16 @@ struct WorkflowPauseCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Why it paused").font(.system(size: 12, weight: .medium)).foregroundStyle(AU.muted(scheme))
+            Text("Why it paused").textFont(12, weight: .medium).foregroundStyle(AU.muted(scheme))
                 .padding(.bottom, 6)
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.circle").font(.system(size: 13)).foregroundStyle(Color.red)
+                Image(systemName: "exclamationmark.circle").glyphFont(13).foregroundStyle(Color.red)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(failed.map { "Paused at \($0.name)" } ?? "Paused")
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                        .textFont(13, weight: .medium).foregroundStyle(AU.fg(scheme))
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
                         Text(sub(now: Int64(ctx.date.timeIntervalSince1970 * 1000)))
-                            .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                            .textFont(12).foregroundStyle(AU.muted(scheme))
                     }
                 }
                 Spacer()
@@ -3582,12 +3519,12 @@ struct WorkflowPauseCard: View {
                     .disabled(run.unregistered == true)
             }
             if let d = run.detail, !d.isEmpty {
-                Text(d).font(.system(size: 13)).foregroundStyle(AU.fg(scheme)).textSelection(.enabled)
+                Text(d).textFont(13).foregroundStyle(AU.fg(scheme)).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 12)
             }
             if kept {
                 Text("Only the failed step runs again; what finished before it is kept.")
-                    .font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).padding(.top, 8)
+                    .textFont(12).foregroundStyle(AU.muted(scheme)).padding(.top, 8)
             }
         }
         .padding(12)

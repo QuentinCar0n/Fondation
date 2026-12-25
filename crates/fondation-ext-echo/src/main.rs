@@ -87,6 +87,11 @@ impl Echo {
                 )?;
                 Ok(json!({"request_id": id}))
             }
+            // The answer comes once the user decided; it names a file, never the value.
+            "secret" => self.call(
+                "secret.request",
+                json!({"label": "Echo token", "reason": "A test secret."}),
+            ),
             other => Err(format!("unknown action {other}")),
         }
     }

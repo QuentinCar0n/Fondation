@@ -1,0 +1,56 @@
+id: TS2
+title: Largest text size in light, on the home, the list, a chat, a long draft, the settings and the bots; the Mac at Text size 20 in light
+persona: P1
+lane: [nightly]
+# Captures to look at, as TS1 (dark). TS2 adds the light appearance, a draft of several lines and the Mac's bot pages.
+steps:
+  - simulator: { appearance: "light", content_size: "accessibility-extra-extra-extra-large" }
+  - daemon: { settings: { theme: "light" } }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
+  - sleep: 2000
+  - ios: { screenshot: "TS2-home-AX5-light" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS2-list-AX5-light" }
+  - ios: { swipe: "up" }
+  - sleep: 1000
+  - ios: { screenshot: "TS2-list-end-AX5-light" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - sleep: 2000
+  - ios: { screenshot: "TS2-chat-AX5-light" }
+  - ios: { type: "fd.composer.field", text: "A draft of several lines at the largest text size, to see that the field grows, scrolls and keeps its buttons. LAST WORDS" }
+  - sleep: 1000
+  - ios: { screenshot: "TS2-draft-AX5-light" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS2-settings-AX5-light" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Chat", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS2-settings-chat-AX5-light" }
+  - ios: { tap: "fd.page.info" }
+  - sleep: 1200
+  - ios: { screenshot: "TS2-settings-info-AX5-light" }
+  - ios: { launch: ["-FONDATION_SCREEN", "bots", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS2-bots-AX5-light" }
+  - ios: { launch: ["-FONDATION_SCREEN", "health", "-FONDATION_HEALTH_DEMO", "1", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS2-health-AX5-light" }
+  - simulator: { content_size: "large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 2500
+  - ios: { screenshot: "TS2-chat-large-light" }
+  - mac: { launch: true, env: { E2E_TEXT_SIZE: "20", FONDATION_THREAD: "${seed.markdown}" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS2-chat-20-light" }
+  - mac: { launch: true, env: { E2E_TEXT_SIZE: "20", FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "general" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS2-settings-20-light" }
+  - mac: { launch: true, env: { E2E_TEXT_SIZE: "20", FONDATION_BOTS_SHEET: "new" } }
+  - sleep: 3500
+  - mac: { screenshot: "TS2-new-bot-20-light" }
+teardown:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "dark" } }

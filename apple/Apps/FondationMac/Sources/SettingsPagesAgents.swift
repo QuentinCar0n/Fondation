@@ -21,39 +21,35 @@ struct ThreadsSettingsPage: View {
     @AppStorage(Pref.textGenerationModel) private var textGenModel = ""
     @AppStorage(Pref.textGenerationEffort) private var textGenEffort = "low"
     @AppStorage(Pref.threadTitleInstructions) private var titleInstructions = ""
-    @State private var titleSettingLoaded = false
+    /// What the daemon has: nil until it answered, and the controls stay off until then (#22).
+    @State private var savedTitleSetting: TitleGenerationSetting?
     @AppStorage(Pref.responseStreaming) private var responseStreaming = "live"
     @UIModeSetting private var uiMode
 
     private var snooze: [SnoozeOption] { PrefJSON.decode(snoozeJSON, as: [SnoozeOption].self) ?? SnoozeOption.defaults }
 
-    private var responseStreamingDetail: String {
-        switch ResponseStreaming(stored: responseStreaming) {
-        case .live: return "Text appears as the agent writes it."
-        case .paragraph: return "Each paragraph or code block appears as soon as it is complete."
-        case .turn: return "Text appears once the agent finishes its turn."
-        }
-    }
-
     var body: some View {
-        SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
+        // On its own view: the scope bar is hidden under Providers, and a hidden view never runs its .task.
+        Color.clear.frame(height: 0)
             .task(id: scopeProject) { await autoSettle.load(store, scopeProject) }
+        SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         // [ui-mode] Simple: Default model and Permissions. Everything else is advanced.
         SDeviceScopeNote(scopeProject: scopeProject).advancedOnly()
         SSection("New projects") {
-            SRow("Add project starts in", "Leave empty to use \"~/\" when the Add Project browser opens.") {
+            SRow("Add project starts in", info: "Leave empty to use \"~/\" when the Add Project browser opens.") {
                 STextField(placeholder: "~/", text: $baseDir, width: 286)
                     .accessibilityLabel("Add project base directory")
                     .contextMenu { Button("Choose Folder…") { chooseFolder() } }
             }
-            SRow("Clone into host folders", "Clones go to github.com/owner/repo under the folder above, like ghq.") {
+            SRow("Clone into host folders", info: "Clones go to github.com/owner/repo under the folder above, like ghq.") {
                 SSwitch(isOn: $cloneIntoHost, label: "Clone into host folders")
             }
         }
         .disabled(!scopeProject.isEmpty)
         .advancedOnly()
-        SSection(uiMode == .advanced ? "New threads" : "New chats") {
-            SRow(uiMode == .advanced ? "Model" : "Default model", defaultModel.isEmpty ? "Default model for new threads, selected automatically. Projects can override it." : "Default model for new threads. Projects can override it.") {
+        if scopeProject.isEmpty { MacMainChatSetting() } // #28
+        SSection("New chats") {
+            SRow(uiMode == .advanced ? "Model" : "Default model", info: defaultModel.isEmpty ? "Default model for new chats, selected automatically. Projects can override it." : "Default model for new chats. Projects can override it.") {
                 HStack(spacing: 6) {
                     modelMenu(selection: defaultSelection, allowNone: false) { inst, model in
                         store.serverBinding(\.defaultProviderInstanceId, fallback: "claude-default").wrappedValue = inst
@@ -73,7 +69,7 @@ struct ThreadsSettingsPage: View {
                 }
             }
             .titleExtra { SResetIcon(!defaultModel.isEmpty, label: "Reset default model to default") { defaultModel = "" } }
-            SRow("Fallback model", "Used for new threads when the default model's provider is out of usage.") {
+            SRow("Fallback model", info: "Used for new chats when the default model's provider is out of usage.") {
                 modelMenu(selection: fallbackModel, allowNone: true) { inst, model in
                     fallbackModel = inst.isEmpty ? "" : "\(inst)/\(model)"
                     // Copie dans le KV du daemon (partagée avec iOS) ; un refus du serveur est signalé.
@@ -81,7 +77,7 @@ struct ThreadsSettingsPage: View {
                 }
             }
             .advancedOnly()
-            SRow("Permissions", "Default permissions for new threads. Projects can override them.") {
+            SRow("Permissions", info: "Default permissions for new chats. Projects can override them.") {
                 SPicker(value: store.serverBinding(\.defaultRuntimeMode, fallback: "auto"), options: Self.runtimeModes, width: 160, label: "Default permissions",
                         icon: ["full_access": "shield-off", "auto": "shield-check", "auto_accept_edits": "file-pen", "supervised": "shield"][store.settings?.defaultRuntimeMode ?? "auto"], details: Self.runtimeModeDetails)
             }
@@ -90,20 +86,18 @@ struct ThreadsSettingsPage: View {
                     store.serverBinding(\.defaultRuntimeMode, fallback: "auto").wrappedValue = "auto"
                 }
             }
-            SRow("Workspace", "Where new threads start. Projects and their fondation.json can override it.") {
+            SRow("Workspace", info: "Where new chats start. Projects and their fondation.json can override it.") {
                 SPicker(value: $defaultWorkspace, options: [("local", "Current checkout"), ("worktree", "New worktree")], width: 160, label: "Default workspace")
             }
             .advancedOnly()
         }
         Group {
-        SSection("Snooze") {
+        SSection("Snooze", info: "Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today.") {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     SText(text: "Snooze options", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
                     SResetIcon(!snoozeJSON.isEmpty, label: "Reset snooze options to default") { snoozeJSON = "" }
                 }
-                SText(text: "Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today.", size: 12, lineHeight: 18)
-                    .foregroundStyle(SettingsColors.muted(scheme)).padding(.top, 4)
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(snooze.enumerated()), id: \.element.id) { i, opt in snoozeRow(i, opt) }
                 }
@@ -129,29 +123,29 @@ struct ThreadsSettingsPage: View {
             .padding(.vertical, 12)
         }
         SSection("Usage limits") {
-            SRow("Resume after usage limits", "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.") {
+            SRow("Resume after usage limits", info: "Automatically resume chats when their usage limits reset. You can cancel auto-resume in each chat.") {
                 SSwitch(isOn: $resumeAfterLimits, label: "Resume after usage limits")
             }
-            SRow("Snooze until limits reset", "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.") {
+            SRow("Snooze until limits reset", info: "Snooze chats until their usage limits reset. Enable auto-resume to continue the agent after the reset.") {
                 SSwitch(isOn: $snoozeUntilLimits, label: "Snooze until limits reset")
             }
         }
-        .unwiredSetting("The daemon does not resume or snooze threads on usage limits from these switches yet.")
+        .unwiredSetting("The daemon does not resume or snooze chats on usage limits from these switches yet.")
         SSection("Auto-settle") {
-            SRow("Auto-settle merged threads", "Settle a thread when its pull request merges. Closed pull requests still settle automatically.") {
+            SRow("Auto-settle merged chats", info: "Settle a chat when its pull request merges. Closed pull requests still settle automatically.") {
                 SSwitch(isOn: Binding(get: { autoSettle.merged }, set: { v in
                     ProjectOverrideIndex.shared.noteWrite(["autoSettleMerged"], scopeProject)
                     Task { await autoSettle.setMerged(store, scopeProject, v) }
-                }), label: "Auto-settle merged threads")
+                }), label: "Auto-settle merged chats")
             }
             .titleExtra { SInheritance(store: store, scopeProject: scopeProject, names: ["autoSettleMerged"]) { Task { await autoSettle.load(store, scopeProject) } } }
-            SRow("Auto-settle inactive threads", "Sidebar threads with no activity for this long settle automatically.") {
+            SRow("Auto-settle inactive chats", info: "Sidebar chats with no activity for this long settle automatically.") {
                 SSwitch(isOn: Binding(get: { autoSettle.days != nil },
                                       set: { v in
                                           ProjectOverrideIndex.shared.noteWrite(["autoSettleAfterDays"], scopeProject)
                                           Task { await autoSettle.setDays(store, scopeProject, v ? AutoSettleSettings.defaultDays : nil) }
                                       }),
-                        label: "Auto-settle inactive threads")
+                        label: "Auto-settle inactive chats")
             }
             .titleExtra {
                 HStack(spacing: 2) {
@@ -162,39 +156,39 @@ struct ThreadsSettingsPage: View {
                 }
             }
             if let days = autoSettle.days {
-                SRow("Days of inactivity before auto-settle", "Any new activity un-settles a thread automatically.") {
+                SRow("Days of inactivity before auto-settle", info: "Any new activity un-settles a chat automatically.") {
                     SStepper(value: Binding(get: { days }, set: { v in Task { await autoSettle.setDays(store, scopeProject, v) } }),
                              range: 1...90, label: "days of inactivity before auto-settle")
                 }
             }
-            SRow("Keep threads with a PR", "Inactivity does not settle threads with a pull request. Merge and close still do.") {
+            SRow("Keep chats with a PR", info: "Inactivity does not settle chats with a pull request. Merge and close still do.") {
                 SSwitch(isOn: Binding(get: { autoSettle.keepPullRequests },
                                       set: { v in
                                           ProjectOverrideIndex.shared.noteWrite(["autoSettleKeepPullRequests"], scopeProject)
                                           Task { await autoSettle.setKeepPullRequests(store, scopeProject, v) }
                                       }),
-                        label: "Keep threads with a PR")
+                        label: "Keep chats with a PR")
             }
             .titleExtra { SInheritance(store: store, scopeProject: scopeProject, names: ["autoSettleKeepPullRequests"]) { Task { await autoSettle.load(store, scopeProject) } } }
             SAdvanced {
-                SRow("Stream reasoning", "Show the model's reasoning while it thinks. Off: reasoning appears once the turn ends.") {
+                SRow("Stream reasoning", info: "Show the model's reasoning while it thinks. Off: reasoning appears once the turn ends.") {
                     SSwitch(isOn: store.serverBinding(\.streamReasoning, fallback: true), label: "Stream reasoning")
                 }
-                SRow("Automatic checkpoints", "Capture a hidden Git checkpoint after every turn so it can be rolled back.") {
+                SRow("Automatic checkpoints", info: "Capture a hidden Git checkpoint after every turn so it can be rolled back.") {
                     SSwitch(isOn: store.serverBinding(\.autoCaptureCheckpoints, fallback: true), label: "Automatic checkpoints")
                 }
-                SRow("Permission ceiling", "Highest permission any thread may use, whatever the project or thread asks for.") {
+                SRow("Permission ceiling", info: "Highest permission any chat may use, whatever the project or chat asks for.") {
                     SPicker(value: Binding(
                         get: { store.settings?.maxRuntimeModeCeiling ?? "" },
                         set: { v in store.serverBinding(\.maxRuntimeModeCeiling, fallback: nil).wrappedValue = v.isEmpty ? nil : v }
                     ), options: [("", "No ceiling")] + Self.runtimeModes, width: 200, label: "Permission ceiling")
                 }
                 // #12: the two limits of Coordinator Mode, kept by the daemon.
-                SRow("Sub-agents per chat", "In Coordinator Mode, sub-agents of one chat that run at once. The others wait to start.") {
+                SRow("Sub-agents per chat", info: "In Coordinator Mode, sub-agents of one chat that run at once. The others wait to start.") {
                     SStepper(value: limit(\.coordinatorMaxChildren, CoordinatorMode.defaultMaxChildren),
                              range: CoordinatorMode.limitRange, label: "Sub-agents per chat")
                 }
-                SRow("Turns per account", "Turns one provider account runs at once, across every chat. The others wait for a slot.") {
+                SRow("Turns per account", info: "Turns one provider account runs at once, across every chat. The others wait for a slot.") {
                     SStepper(value: limit(\.maxTurnsPerAccount, CoordinatorMode.defaultMaxTurnsPerAccount),
                              range: CoordinatorMode.limitRange, label: "Turns per account")
                 }
@@ -204,28 +198,31 @@ struct ThreadsSettingsPage: View {
         SSection("Text generation") {
             Color.clear.frame(height: 0)
                 // Réglage du démon (thread_titles.rs) : lu à l'ouverture, renvoyé à chaque changement.
-                .task { await loadTitleSetting() }
-                .task(id: "\(textGenModel)|\(titleInstructions)") {
-                    guard titleSettingLoaded else { return }
+                .task(id: store.baseURL) { await loadTitleSetting() }
+                // The connection is in the id: a change made during a cut is sent when it is back.
+                .task(id: "\(textGenModel)|\(titleInstructions)|\(store.isConnected)") {
+                    guard savedTitleSetting != nil else { return }
                     try? await Task.sleep(for: .milliseconds(400))
                     var s = TitleGenerationSetting(instructions: titleInstructions)
                     s.setSelection(textGenModel)
-                    await store.saveTitleGenerationSetting(s)
+                    guard !Task.isCancelled, s != savedTitleSetting else { return }
+                    if await store.saveTitleGenerationSetting(s) { savedTitleSetting = s }
                 }
-            SRow("Text generation model", "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.") {
+            SRow("Text generation model", info: "For chat titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.") {
                 HStack(spacing: 6) {
-                    titleModelMenu
+                    titleModelMenu.disabled(savedTitleSetting == nil)
                     SPicker(value: $textGenEffort, options: [("low", "low"), ("medium", "medium"), ("high", "high")], width: 80, label: textGenEffort)
                         .unwiredSetting("The title generation setting sent to the daemon has no effort.")
                 }
             }
             SAdvanced {
-                SStackRow(title: "Thread title instructions", detail: "Appended to the prompt for new and regenerated thread titles.", accessory: {
-                    SResetIcon(!titleInstructions.isEmpty, label: "Reset thread title instructions to default") { titleInstructions = "" }
+                SStackRow(title: "Chat title instructions", info: "Appended to the prompt for new and regenerated chat titles.", accessory: {
+                    SResetIcon(!titleInstructions.isEmpty, label: "Reset chat title instructions to default") { titleInstructions = "" }
                 }) {
-                    STextArea(placeholder: "Keep titles to a few words. Lead with the main subject.", text: $titleInstructions, height: 80, label: "Thread title instructions")
+                    STextArea(placeholder: "Keep titles to a few words. Lead with the main subject.", text: $titleInstructions, height: 80, label: "Chat title instructions")
+                        .disabled(savedTitleSetting == nil)
                 }
-                SRow("Response streaming", responseStreamingDetail) {
+                SRow("Response streaming") {
                     SPicker(value: $responseStreaming, options: [("live", "Show text as it arrives"), ("paragraph", "Show finished paragraphs"), ("turn", "Wait for the full response")], width: 224, label: "Response streaming")
                 }
             }
@@ -261,17 +258,18 @@ struct ThreadsSettingsPage: View {
     }
 
     private func loadTitleSetting() async {
-        let s = await store.loadTitleGenerationSetting()
+        savedTitleSetting = nil
+        guard let s = await store.waitForTitleGenerationSetting() else { return }
         textGenModel = s.selection
         titleInstructions = s.instructions
-        titleSettingLoaded = true
+        savedTitleSetting = s
     }
 
     /// « Same as the thread » (défaut), « Off », ou un modèle d'un fournisseur.
     private var titleModelMenu: some View {
         let label: String = {
             switch textGenModel {
-            case "": return "Same as the thread"
+            case "": return "Same as the chat"
             case "off": return "Off"
             default:
                 let parts = textGenModel.split(separator: "/", maxSplits: 1).map(String.init)
@@ -281,7 +279,7 @@ struct ThreadsSettingsPage: View {
             }
         }()
         return Menu {
-            Button("Same as the thread") { textGenModel = "" }
+            Button("Same as the chat") { textGenModel = "" }
             Button("Off") { textGenModel = "off" }
             ForEach(store.providers.filter { ["claude", "codex"].contains($0.driverKind) }) { p in
                 Section(p.label) {
@@ -342,7 +340,7 @@ struct ThreadsSettingsPage: View {
             } else {
                 HStack(spacing: 8) {
                     if opt.when == "today" || opt.when == "tomorrow" {
-                        Text("at").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("at").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     }
                     STimeField(minutes: Binding(
                         get: { let p = opt.time.split(separator: ":").compactMap { Int($0) }; return (p.first ?? 9) * 60 + (p.count > 1 ? p[1] : 0) },
@@ -357,7 +355,7 @@ struct ThreadsSettingsPage: View {
                     Text(snoozeTitle(opt)).foregroundStyle(SettingsColors.strong(scheme))
                     Text(snoozeTime(opt, d)).foregroundStyle(SettingsColors.muted(scheme))
                 }
-                .font(SFont.ui(12))
+                .settingsFont(12)
             }
             Button { saveSnooze(snooze.enumerated().filter { $0.offset != i }.map(\.element)) } label: {
                 LucideIcon(name: "x", size: 16).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 28, height: 28).contentShape(Rectangle())
@@ -415,13 +413,12 @@ struct BrowserSettingsPage: View {
     @Binding var scopeProject: String
     /// Réglage du démon (`settings.agentBrowserAccess`, défaut ON), lu par fondationd à chaque tour.
     @State private var agentAccess = AgentBrowserAccessSetting()
-    @AppStorage(Pref.browserProfiles) private var profilesJSON = ""
-    @AppStorage(Pref.browserDefaultProfile) private var defaultProfile = "Default"
+    @State private var browser = BrowserProfiles.shared
     @AppStorage(Pref.openLinksIn) private var openLinksIn = "system"
     @AppStorage(Pref.autoShowPreview) private var autoShowPreview = true
     @AppStorage(Pref.searchEngine) private var searchEngine = "duckduckgo"
     @AppStorage(BrowserSearch.customKey) private var searchURL = ""
-    @State private var removingProfile: String?
+    @State private var removingProfile: BrowserProfile?
     @AppStorage(Pref.browserViewport) private var viewport = "fill"
     @AppStorage(Pref.browserViewportW) private var viewportW = 1280
     @AppStorage(Pref.browserViewportH) private var viewportH = 800
@@ -432,24 +429,38 @@ struct BrowserSettingsPage: View {
     @AppStorage(Pref.recordMouse) private var recordMouse = true
     @State private var newProfile = ""
     @State private var addingProfile = false
-    @State private var renaming: String?
+    @State private var renaming: UUID?
     @State private var renameDraft = ""
+    @State private var nameRefusal: BrowserProfileName.Refusal?
     @State private var importingFrom: BrowserCookieReader.Source?
 
-    private func renameProfile(_ old: String) {
-        let n = renameDraft.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty, n == old || !profiles.contains(n) else { NSSound.beep(); return }
-        profilesJSON = PrefJSON.encode(profiles.map { $0 == old ? n : $0 })
-        if defaultProfile == old { defaultProfile = n }
-        renaming = nil
+    private func renameProfile(_ id: UUID) {
+        do throws(BrowserProfileName.Refusal) {
+            try browser.rename(id, to: renameDraft)
+            renaming = nil
+        } catch { nameRefusal = error }
     }
 
-    private var profiles: [String] { PrefJSON.decode(profilesJSON, as: [String].self) ?? ["Default"] }
+    @ViewBuilder private var nameProblem: some View {
+        if let nameRefusal {
+            Text(Self.words(nameRefusal)).settingsFont(12).foregroundStyle(FStyle.removed)
+                .accessibilityIdentifier("fd.browser.profileName.problem")
+        }
+    }
+
+    private static func words(_ refusal: BrowserProfileName.Refusal) -> String {
+        switch refusal {
+        case .empty: "Enter a name."
+        case .characters: "This name can't be used."
+        case .tooLong: "Use a shorter name."
+        case .taken: "This name is already used."
+        }
+    }
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         SSection("Agent access") {
-            SRow("Agent browser access", "Allow agents to use the shared browser. Projects can override it.") {
+            SRow("Agent browser access", info: "Allow agents to use the shared browser. Projects can override it.") {
                 SSwitch(isOn: Binding(get: { agentAccess.on }, set: { v in
                     ProjectOverrideIndex.shared.noteWrite(["agentBrowserAccess"], scopeProject)
                     agentAccess.set(store, scopeProject, v)
@@ -461,13 +472,12 @@ struct BrowserSettingsPage: View {
         // Politique gérée : « <org>'s policy does not allow importing browser cookies. »
         ManagedPolicyNote("browserCookieImport", base: store.baseURL).padding(.horizontal, 16)
         SSection("Browsing") {
-            SStackRow(title: "Browser profiles", detail: "Profiles separate cookies and logins. Incognito data is cleared when the app closes.", accessory: {
+            SStackRow(title: "Browser profiles", info: "Profiles separate cookies and logins. Incognito data is cleared when the app closes.", accessory: {
                 Menu {
-                    Button("New profile") { newProfile = ""; addingProfile = true }
+                    Button("New profile") { newProfile = ""; nameRefusal = nil; addingProfile = true }
                     Button("Blank profile") {
                         var n = 1
-                        while profiles.contains("Blank profile \(n)") { n += 1 }
-                        profilesJSON = PrefJSON.encode(profiles + ["Blank profile \(n)"])
+                        while (try? browser.add("Blank profile \(n)")) == nil { n += 1 }
                     }
                     Section("Import from") {
                         // Import de cookies (BrowserCookieImport.swift) : lu sur ce Mac, rangé dans le profil choisi.
@@ -482,7 +492,7 @@ struct BrowserSettingsPage: View {
                 } label: {
                     HStack(spacing: 4) {
                         LucideIcon(name: "plus", size: 14)
-                        Text("Add profile").font(SFont.ui(13, .medium))
+                        Text("Add profile").settingsFont(13, .medium)
                     }
                     .foregroundStyle(SettingsColors.strong(scheme))
                     .padding(.horizontal, 10).frame(height: 28).sField()
@@ -490,41 +500,47 @@ struct BrowserSettingsPage: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("Add profile")
                     .popover(isPresented: $addingProfile) {
-                        HStack {
-                            STextField(placeholder: "Profile name", text: $newProfile, width: 180) { addProfile() }
-                            SButton("Add", prominent: true) { addProfile() }
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                STextField(placeholder: "Profile name", text: $newProfile, width: 180) { addProfile() }
+                                SButton("Add", prominent: true) { addProfile() }
+                            }
+                            nameProblem
                         }
                         .padding(12)
                     }
             }) {
                 VStack(spacing: 0) {
-                    ForEach(Array(profiles.enumerated()), id: \.element) { i, p in
+                    ForEach(Array(browser.profiles.enumerated()), id: \.element.id) { i, p in
                         if i > 0 { Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1) }
                         HStack(spacing: 7) {
-                            Text(p).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme))
-                            if p == defaultProfile {
-                                Text("Default").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.switchThumbOn)
+                            Text(p.name).settingsFont(14).foregroundStyle(SettingsColors.strong(scheme))
+                            if p.id == browser.defaultId {
+                                Text("Default").settingsFont(12, .medium).foregroundStyle(SettingsColors.switchThumbOn)
                                     .padding(.horizontal, 4).frame(height: 18)
                                     .background(RoundedRectangle(cornerRadius: 4).fill(SettingsColors.switchOn))
                             }
                             Spacer()
                             Menu {
-                                Button("Rename \(p)") { renameDraft = p; renaming = p }
-                                Button("Set as default") { defaultProfile = p }.disabled(p == defaultProfile)
+                                Button("Rename \(p.name)") { renameDraft = p.name; nameRefusal = nil; renaming = p.id }
+                                Button("Set as default") { browser.setDefault(p.id) }.disabled(p.id == browser.defaultId)
                                 Button("Clear cookies and cache") { clearData(p) }
                                 Divider()
                                 Button("Remove profile and data", role: .destructive) { removingProfile = p }
-                                .disabled(profiles.count <= 1)
+                                .disabled(browser.profiles.count <= 1)
                             } label: {
                                 LucideIcon(name: "ellipsis-vertical", size: 14).foregroundStyle(SettingsColors.muted(scheme))
                                     .frame(width: 24, height: 24).contentShape(Rectangle())
                             }
                             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                            .accessibilityLabel("\(p) options")
-                            .popover(isPresented: Binding(get: { renaming == p }, set: { if !$0 { renaming = nil } })) {
-                                HStack {
-                                    STextField(placeholder: "Profile name", text: $renameDraft, width: 180) { renameProfile(p) }
-                                    SButton("Rename", prominent: true) { renameProfile(p) }
+                            .accessibilityLabel("\(p.name) options")
+                            .popover(isPresented: Binding(get: { renaming == p.id }, set: { if !$0 { renaming = nil } })) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        STextField(placeholder: "Profile name", text: $renameDraft, width: 180) { renameProfile(p.id) }
+                                        SButton("Rename", prominent: true) { renameProfile(p.id) }
+                                    }
+                                    nameProblem
                                 }
                                 .padding(12)
                             }
@@ -537,31 +553,44 @@ struct BrowserSettingsPage: View {
                 .padding(1)
                 .sBorder(scheme == .dark ? Color.white.opacity(0.048) : Color.black.opacity(0.06), radius: 8)
                 .padding(.top, -4)
+                let lost = browser.profiles.filter(\.lostSignIns).map(\.name)
+                if !lost.isEmpty {
+                    HStack(spacing: 6) {
+                        SMuted("Some sign-ins of \(lost.formatted(.list(type: .and))) could not be kept.")
+                            .accessibilityIdentifier("fd.browser.lostSignIns")
+                        Button { browser.acknowledgeLostSignIns() } label: {
+                            Image(systemName: "xmark").glyphFont(10).foregroundStyle(SettingsColors.muted(scheme))
+                                .frame(width: 24, height: 24).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Dismiss")
+                    }
+                }
             }
-            SRow("Open links in", "Where links in the chat and terminal open. Hold ⌘ while clicking a link to open it in your default browser either way.") {
+            SRow("Open links in", info: "Where links in the chat and terminal open. Hold ⌘ while clicking a link to open it in your default browser either way.") {
                 SPicker(value: $openLinksIn, options: [("system", "Your default browser"), ("app", "Fondation browser")], width: 160, label: "Open links in")
             }
             .titleExtra { SResetIcon(openLinksIn != "system", label: "Reset link target to default") { openLinksIn = "system" } }
-            SRow("Auto-show floating preview", "Show the floating preview when an agent opens a browser or device unless the agent says otherwise, and when you close the right panel.") {
+            SRow("Auto-show floating preview", info: "Show the floating preview when an agent opens a browser or device unless the agent says otherwise, and when you close the right panel.") {
                 SSwitch(isOn: $autoShowPreview, label: "Auto-show floating preview")
             }
             .unwiredSetting("The floating preview does not read this switch yet.")
-            SRow("Search engine", "What the address bar searches when you type something that isn't a URL.") {
+            SRow("Search engine", info: "What the address bar searches when you type something that isn't a URL.") {
                 SPicker(value: $searchEngine, options: [("duckduckgo", "DuckDuckGo"), ("google", "Google"), ("bing", "Bing"), ("kagi", "Kagi"), ("custom", "Custom")], width: 160, label: "Search engine")
             }
             if searchEngine == "custom" {
-                SStackRow("Custom search URL", BrowserSearch.isValidTemplate(searchURL) ? "Use %s where the search terms go." : "Enter an http or https URL containing %s. Searches use DuckDuckGo until then.") {
+                SStackRow("Custom search URL", BrowserSearch.isValidTemplate(searchURL) ? "" : "Enter an http or https URL containing %s. Searches use DuckDuckGo until then.",
+                          info: "Use %s where the search terms go.") {
                     STextField(placeholder: "https://example.com/search?q=%s", text: $searchURL, width: nil, mono: true)
                         .accessibilityLabel("Custom search URL")
                 }
             }
             // Desktop : Advanced = viewport, zoom, apparence par défaut (bannière desktop absente, app native).
             SAdvanced {
-                SRow("Default browser viewport", "Tab size for you and agents. Fill fits the panel; other sizes show the device toolbar.") {
+                SRow("Default browser viewport", info: "Tab size for you and agents. Fill fits the panel; other sizes show the device toolbar.") {
                     HStack(spacing: 4) {
                         if viewport != "fill" {
                             SStepperField(value: $viewportW, label: "Default viewport width")
-                            Text("×").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text("×").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                             SStepperField(value: $viewportH, label: "Default viewport height")
                             Button { swap(&viewportW, &viewportH); viewport = "responsive" } label: {
                                 LucideIcon(name: "rotate-cw", size: 14).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 28, height: 28).contentShape(Rectangle())
@@ -584,40 +613,34 @@ struct BrowserSettingsPage: View {
                         .accessibilityLabel("Default browser viewport")
                     }
                 }
-                SRow("Default browser zoom", "Page zoom applied to new browser tabs.") {
+                SRow("Default browser zoom") {
                     SPicker(value: $zoom, options: Self.zoomLevels.map { ($0, "\(Int((Double($0) ?? 1) * 100 + 0.5))%") }, width: 128, label: "Default browser zoom")
                 }
-                SRow("Default browser appearance", "The color scheme pages are told to prefer. System follows your OS setting.") {
+                SRow("Default browser appearance", info: "The color scheme pages are told to prefer. System follows your OS setting.") {
                     SPicker(value: $browserAppearance, options: [("system", "System"), ("light", "Light"), ("dark", "Dark")], width: 160, label: "Default browser appearance")
                 }
                 .titleExtra { SResetIcon(browserAppearance != "system", label: "Reset default browser appearance to default") { browserAppearance = "system" } }
             }
         }
         Color.clear.frame(height: 0)
-            .confirmationDialog("Remove \(removingProfile ?? "")?", isPresented: Binding(get: { removingProfile != nil }, set: { if !$0 { removingProfile = nil } }), titleVisibility: .visible) {
+            .confirmationDialog("Remove \(removingProfile?.name ?? "")?", isPresented: Binding(get: { removingProfile != nil }, set: { if !$0 { removingProfile = nil } }), titleVisibility: .visible) {
                 Button("Remove profile", role: .destructive) {
-                    if let p = removingProfile {
-                        clearData(p)
-                        profilesJSON = PrefJSON.encode(profiles.filter { $0 != p })
-                        if defaultProfile == p { defaultProfile = profiles.first { $0 != p } ?? "Default" }
-                    }
+                    if let p = removingProfile { change("Could not remove \(p.name)") { try await browser.remove(p.id) } }
                     removingProfile = nil
                 }
             } message: { Text("Its cookies and logins are deleted. Tabs already open in this profile stay open until you close them.") }
             .sheet(item: $importingFrom) { src in
-                BrowserCookieImportSheet(store: store, source: src, profiles: profiles, onCreateProfile: { name in
-                    if !profiles.contains(name) { profilesJSON = PrefJSON.encode(profiles + [name]) }
-                }, onClose: { importingFrom = nil })
+                BrowserCookieImportSheet(store: store, source: src, onClose: { importingFrom = nil })
             }
         SSection("Recordings") {
-            SRow("Browser recording frame rate", "Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.") {
+            SRow("Browser recording frame rate", info: "Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.") {
                 SPicker(value: $fps, options: [("30", "30 fps"), ("60", "60 fps")], width: 160, label: "Browser recording frame rate")
             }
             Group {
-                SRow("Show key presses in recordings", "Show pressed keys and shortcuts in new recordings. Password fields are excluded.") {
+                SRow("Show key presses in recordings", info: "Show pressed keys and shortcuts in new recordings. Password fields are excluded.") {
                     SSwitch(isOn: $recordKeys, label: "Show key presses in recordings")
                 }
-                SRow("Show mouse presses in recordings", "Highlight mouse presses and held buttons in new recordings.") {
+                SRow("Show mouse presses in recordings") {
                     SSwitch(isOn: $recordMouse, label: "Show mouse presses in recordings")
                 }
             }
@@ -642,20 +665,21 @@ struct BrowserSettingsPage: View {
     }
 
     private func addProfile() {
-        let n = newProfile.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty, !profiles.contains(n) else { return }
-        profilesJSON = PrefJSON.encode(profiles + [n])
-        addingProfile = false
+        do throws(BrowserProfileName.Refusal) {
+            try browser.add(newProfile)
+            addingProfile = false
+        } catch { nameRefusal = error }
     }
 
-    /// Supprime le dossier de données du profil (WKWebsiteDataStore persistant par profil).
-    private func clearData(_ profile: String) {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("FondationUltra/BrowserProfiles/\(profile)")
-        guard FileManager.default.fileExists(atPath: base.path) else { return }
-        do { try FileManager.default.removeItem(at: base) } catch {
-            let name = profile
-            ToastCenter.shared.show(.error, "Could not clear \(name)'s data", description: error.localizedDescription)
+    private func clearData(_ profile: BrowserProfile) {
+        change("Could not clear \(profile.name)'s data") { try await browser.clear(profile.id) }
+    }
+
+    private func change(_ failure: String, _ work: @escaping () async throws -> Void) {
+        Task {
+            do { try await work() } catch {
+                ToastCenter.shared.show(.error, failure, description: error.localizedDescription)
+            }
         }
     }
 }
@@ -684,12 +708,12 @@ struct DevicesSettingsPage: View {
             SSmallButton(checkingVersions ? "Checking…" : "Check versions") { Task { await checkVersions() } }
                 .disabled(checkingVersions)
         }) {
-            SRow("Use devices", "Open simulators and emulators in the Device panel. Hub: \(hubTool)") {
+            SRow("Use devices", "Hub: \(hubTool)", info: "Open simulators and emulators in the Device panel.") {
                 SSwitch(isOn: $hub, label: "Device hub")
                     .help("The Device panel uses xcrun simctl on this Mac. Install Xcode and its iOS runtimes to list simulators.")
             }
             .titleExtra { DeviceToolInfoButton(tool: "Device hub", state: hubTool, version: hubVersion) }
-            SRow("Agents can use devices", "New agent sessions can open and drive these devices. agent-device: \(agentTool)") {
+            SRow("Agents can use devices", "agent-device: \(agentTool)", info: "New agent sessions can open and drive these devices.") {
                 SSwitch(isOn: $agentAccess, label: "Agent device access")
                     .help("Agents drive devices through Fondation's device tools (boot, screenshot, shutdown). agent-device adds taps and typing when installed.")
             }
@@ -705,7 +729,7 @@ struct DevicesSettingsPage: View {
                     .padding(12)
                 }
         }) {
-            SRow("Local simulators", "Simulators and emulators installed on this environment's machine. \(store.devices.count) found.") {
+            SRow("Local simulators", "\(store.devices.count) found.", info: "Simulators and emulators installed on this environment's machine.") {
                 SButton("Refresh", systemImage: "arrow.clockwise") { Task { await store.refreshDevices() } }
             }
             ForEach(store.devices) { d in
@@ -718,7 +742,7 @@ struct DevicesSettingsPage: View {
                 }
             }
             ForEach(sources, id: \.self) { s in
-                SRow(s, "Remote device source, listed in the Device panel") {
+                SRow(s) {
                     SSHDeviceSourceCheck(source: s)
                     Button { sourcesJSON = PrefJSON.encode(sources.filter { $0 != s }) } label: { Image(systemName: "trash") }
                         .buttonStyle(.plain).foregroundStyle(FStyle.removed).accessibilityLabel("Remove \(s)")
@@ -785,7 +809,7 @@ struct ScheduledSettingsPage: View {
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         SSection("Scheduled tasks", accessory: {
-            SGhostButton("New task", icon: "plus") {
+            SGhostButton("New chat", icon: "plus") {
                 editing = nil
                 creating = true
             }
@@ -807,8 +831,8 @@ struct ScheduledSettingsPage: View {
                         // Lien vers le thread de destination (titre du thread, sinon « Open thread »).
                         if let tid = t.lastThreadId {
                             Button { NotificationCenter.default.post(name: Self.openThreadNotification, object: tid) } label: {
-                                Text(((store.shell?.activeThreads ?? []) + store.settledThreads).first { $0.id == tid }?.title ?? "Open thread")
-                                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).underline().lineLimit(1)
+                                Text(((store.shell?.activeThreads ?? []) + store.settledThreads).first { $0.id == tid }?.title ?? "Open chat")
+                                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).underline().lineLimit(1)
                             }
                             .buttonStyle(.plain).frame(maxWidth: 160)
                         }
@@ -947,13 +971,13 @@ struct ProjectsSettingsPage: View {
     var body: some View {
         // [ui-mode] Simple: Add project, the project list, and per project Name, Pin and Remove project.
         SSection("Import", gap: 28) {
-            SRow("Import projects and their threads", store.shell?.environment.name ?? "") {
+            SRow("Import projects and their chats", store.shell?.environment.name ?? "") {
                 SButton("Open") { importProject() }
             }
         }
         .advancedOnly()
         SSection("Projects", gap: 28) {
-            SRow("Add project", "Choose a folder on this Mac.") {
+            SRow("Add project") {
                 SButton("Choose folder") { importProject() }
             }
         }
@@ -961,13 +985,8 @@ struct ProjectsSettingsPage: View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
             .padding(.bottom, -8)
         if let p = project {
-            Text("Can't find a setting? Keep this project picked above and hop to any other settings page.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.bottom, 16)
-                .advancedOnly()
-            SSection("Project") {
-                SRow("Name", "The shared name for this project group in the sidebar and thread lists.") {
+            SSection("Project", info: uiMode == .advanced ? "Can't find a setting? Keep this project picked above and hop to any other settings page." : "") {
+                SRow("Name", info: "The shared name for this project group in the sidebar and chat lists.") {
                     SCommitField(placeholder: p.name, value: p.name, width: 240) { v in
                         let title = v.trimmingCharacters(in: .whitespaces)
                         guard title != p.name else { return }
@@ -980,7 +999,7 @@ struct ProjectsSettingsPage: View {
                     .accessibilityLabel("Project name")
                 }
                 ProjectIconRow(project: p).advancedOnly()
-                SRow("Pin", "Pinned projects come first in project pickers.") {
+                SRow("Pin", info: "Pinned projects come first in project pickers.") {
                     // Lu sans écrire la clé de la sidebar ; la bascule passe par SidebarState (notification).
                     SSwitch(isOn: Binding(get: { pinnedProjects.contains(p.id) }, set: { _ in
                         NotificationCenter.default.post(name: Self.togglePinNotification, object: p.id)
@@ -993,10 +1012,10 @@ struct ProjectsSettingsPage: View {
                             Task { await store.updateProject(p.id, defaultBranch: v) }
                         }
                     }
-                    SRow("Automatically pull", "Keeps the default branch current when the checkout has no local changes.") {
+                    SRow("Automatically pull", info: "Keeps the default branch current when the checkout has no local changes.") {
                         SSwitch(isOn: Binding(get: { p.autoPull ?? true }, set: { v in Task { await store.updateProject(p.id, autoPull: v) } }), label: "Automatically pull")
                     }
-                    SRow("Setup script", "Runs in new worktrees of this project.") {
+                    SRow("Setup script", info: "Runs in new worktrees of this project.") {
                         SCommitField(placeholder: "npm install", value: p.setupScript ?? "", width: 240, mono: true) { v in
                             Task { await store.updateProject(p.id, setupScript: v) }
                         }
@@ -1005,13 +1024,13 @@ struct ProjectsSettingsPage: View {
                 .advancedOnly()
             }
             Group {
-            SSection("New threads") {
-                SRow("Model", "Model for new threads in this project.") {
+            SSection("New chats") {
+                SRow("Model") {
                     SPicker(value: Binding(get: { p.defaultProviderInstanceId }, set: { v in Task { await store.updateProject(p.id, defaultProviderInstanceId: v) } }),
                             options: store.providers.map { pr in (pr.instanceId, pr.models.first { m in m.id == pr.defaultModel }?.label ?? pr.label) },
                             width: 176, label: "Project model")
                 }
-                SRow("Workspace", "Where new threads in this project start.") {
+                SRow("Workspace") {
                     SPicker(value: Binding(get: { UserDefaults.standard.string(forKey: "pref.project.workspace.\(p.id)") ?? UserDefaults.standard.string(forKey: Pref.defaultWorkspace) ?? "local" },
                                            set: { UserDefaults.standard.set($0, forKey: "pref.project.workspace.\(p.id)"); workspaceTick += 1 }),
                             options: [("local", "Current checkout"), ("worktree", "New worktree")], width: 160, label: "Project workspace")
@@ -1025,11 +1044,12 @@ struct ProjectsSettingsPage: View {
             }
             .advancedOnly()
             SSection("Danger") {
-                SRow("Remove checkout", "Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.") {
+                SRow("Remove checkout", "Deletes the selected machine's checkout entries and their chats.",
+                     info: "Other machines and files on disk are not touched.") {
                     SButton("Remove checkout", destructive: true) { deleting = true }
                 }
                 .advancedOnly()
-                SRow("Remove project", "Deletes the project entry and its threads. Files on disk are not touched.") {
+                SRow("Remove project", "Deletes the project entry and its chats. Files on disk are not touched.") {
                     SButton("Remove project", destructive: true) { deleting = true }
                 }
             }
@@ -1042,17 +1062,17 @@ struct ProjectsSettingsPage: View {
                         if code == 0 || code >= 400 { ToastCenter.shared.show(.error, "Failed to remove project", description: Self.failure(code)) }
                     }
                 }
-            } message: { Text("Its threads are removed from Fondation. Files on disk are kept.") }
+            } message: { Text("Its chats are removed from Fondation. Files on disk are kept.") }
         }
         Group {
-        SSection("Actions", subtitle: "Actions are project-scoped commands you can run from the top bar or keybindings.") {
+        SSection("Actions") {
             if actionsReadOnly {
                 Text("This connection cannot change project actions.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.top, 8)
             }
-            SRow("Actions", "Commands that run in this project's checkout or its worktree, with optional shortcuts.") {
+            SRow("Actions", info: "Commands you run from the top bar or with a shortcut, in the project's checkout or its worktree.") {
                 HStack(spacing: 8) {
                     let have = Set(actions.map(\.command))
                     let importable = project.flatMap { ProjectConfigActions.actions(in: $0.rootPath) }?.filter { !have.contains($0.command) } ?? []
@@ -1066,7 +1086,7 @@ struct ProjectsSettingsPage: View {
                             }
                         } label: {
                             HStack(spacing: 4) {
-                                Text("Import scripts").font(SFont.ui(12, .medium))
+                                Text("Import scripts").settingsFont(12, .medium)
                                 LucideIcon(name: "chevron-down", size: 12)
                             }
                             .foregroundStyle(SettingsColors.strong(scheme))
@@ -1083,7 +1103,7 @@ struct ProjectsSettingsPage: View {
                 }
             }
             if actions.isEmpty {
-                Text("No actions configured.").font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("No actions configured.").settingsFont(14).foregroundStyle(SettingsColors.muted(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 9)
             }
@@ -1100,7 +1120,7 @@ struct ProjectsSettingsPage: View {
                 }
                 .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, a.command.trimmingCharacters(in: .whitespaces).isEmpty ? 2 : 10)
                 if a.command.trimmingCharacters(in: .whitespaces).isEmpty && a.name != "New action" {
-                    Text("Command is required.").font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
+                    Text("Command is required.").settingsFont(12).foregroundStyle(FStyle.hex(0xF87171))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16).padding(.bottom, 8)
                 }
@@ -1116,12 +1136,13 @@ struct ProjectsSettingsPage: View {
         } message: { Text("This action cannot be undone.") }
         }
         .advancedOnly()
-        Text((store.shell?.projects ?? []).isEmpty
-             ? (uiMode == .advanced ? "Add a project from the sidebar to configure it here." : "No projects yet.")
-             : (uiMode == .advanced ? "Choose a project to manage its name, icon, checkouts and actions." : "Choose a project to rename, pin or remove it.")).font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme))
-            .frame(height: 20)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
+        if (store.shell?.projects ?? []).isEmpty {
+            Text(uiMode == .advanced ? "Add a project from the sidebar to configure it here." : "No projects yet.")
+                .settingsFont(14).foregroundStyle(SettingsColors.muted(scheme))
+                .frame(height: 20)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+        }
         VStack(spacing: 0) {
             let list = store.shell?.projects ?? []
             ForEach(Array(list.enumerated()), id: \.element.id) { i, p in
@@ -1130,8 +1151,8 @@ struct ProjectsSettingsPage: View {
                     HStack(spacing: 12) {
                         ProjectIconView(projectId: p.id, name: p.name, size: 16)
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(p.name).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).frame(height: 20)
-                            Text(p.rootPath).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1).truncationMode(.tail).frame(height: 16)
+                            Text(p.name).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme)).frame(height: 20)
+                            Text(p.rootPath).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1).truncationMode(.tail).frame(height: 16)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         LucideIcon(name: scopeProject == p.id ? "chevron-down" : "chevron-right", size: 16).foregroundStyle(SettingsColors.muted(scheme))
@@ -1144,13 +1165,15 @@ struct ProjectsSettingsPage: View {
             }
         }
         .padding(.bottom, 32)
+        .pageInfoNote("Projects", (store.shell?.projects ?? []).isEmpty ? nil
+            : uiMode == .advanced ? "Choose a project to manage its name, icon, checkouts and actions." : "Choose a project to rename, pin or remove it.")
         .task(id: scopeProject) { await loadActions() }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             let now = UserDefaults.standard.stringArray(forKey: "fondation.sidebar.pinnedProjects") ?? []
             if now != pinnedProjects { pinnedProjects = now }
         }
         SSection("Editor") {
-            SRow("Favorite editor", "Opened by Editor: Open Favorite and the Open in editor buttons.") {
+            SRow("Favorite editor", info: "Opened by Editor: Open Favorite and the Open in editor buttons.") {
                 SPicker(value: store.serverBinding(\.preferredEditor, fallback: "cursor"), options: [
                     ("cursor", "Cursor"), ("code", "VS Code"), ("zed", "Zed"), ("xed", "Xcode"), ("subl", "Sublime Text"), ("idea", "IntelliJ IDEA"),
                 ], label: "Favorite editor")

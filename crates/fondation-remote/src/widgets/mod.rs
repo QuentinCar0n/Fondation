@@ -15,6 +15,9 @@
 //! The phone pulls this list, caches it in its App Group and draws it with WidgetKit; the widget
 //! extension also pulls it at each timeline reload, so it stays fresh with the app closed.
 
+#[cfg(test)]
+mod command_tests;
+pub mod commands;
 pub mod mcp;
 pub mod resolve;
 pub mod spec;
@@ -22,7 +25,7 @@ pub mod templates;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -37,6 +40,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{FondationRuntime, now_ms};
+use commands::{Key, Use};
 use resolve::{After, FondationData};
 use spec::Widget;
 
@@ -55,23 +59,51 @@ struct Saved {
     widgets: Vec<Widget>,
 }
 
+/// Who saves a widget.
+#[derive(Debug, Clone, Copy)]
+pub enum Saver<'a> {
+    /// The person, in the app.
+    Person,
+    /// The agent of a chat. `free`: the chat is in Full access, nothing needs a yes.
+    Agent { thread_id: &'a str, free: bool },
+}
+
 /// Widgets of one data dir.
 pub struct WidgetStore {
     path: PathBuf,
     inner: Mutex<Saved>,
+    /// By chat: the commands that got a yes since the daemon started.
+    yes: Mutex<HashMap<String, HashSet<Key>>>,
 }
 
 impl WidgetStore {
     pub fn open(data_dir: &Path) -> Self {
         let path = data_dir.join("widgets.json");
-        let saved = std::fs::read(&path)
+        let mut saved = std::fs::read(&path)
             .ok()
             .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
             .unwrap_or_default();
+        saved.widgets.iter_mut().for_each(commands::adopt);
         Self {
             path,
             inner: Mutex::new(saved),
+            yes: Mutex::default(),
         }
+    }
+
+    /// The commands of `w` that an agent of this chat needs a yes for.
+    pub fn unanswered(&self, w: &Widget, thread_id: &str) -> Vec<Use> {
+        let old = self.get(&w.id);
+        let yes = self.yes.lock();
+        let yes = yes.get(thread_id);
+        commands::unanswered(w, old.as_ref(), |k| yes.is_some_and(|y| y.contains(k)))
+    }
+
+    /// The person said yes to these commands in this chat.
+    pub fn say_yes(&self, thread_id: &str, list: Vec<Use>) {
+        let mut yes = self.yes.lock();
+        let of_chat = yes.entry(thread_id.to_string()).or_default();
+        of_chat.extend(list.into_iter().map(|u| u.key));
     }
 
     fn persist(&self, saved: &Saved) {
@@ -101,8 +133,9 @@ impl WidgetStore {
             .cloned()
     }
 
-    /// Creates or replaces a widget after validation. Returns the saved copy.
-    pub fn save(&self, mut w: Widget, now: i64) -> Result<Widget, Vec<String>> {
+    /// Creates or replaces a widget after validation. Returns the saved copy. An agent's save
+    /// with a command that has no yes is refused.
+    pub fn save(&self, mut w: Widget, now: i64, saver: Saver<'_>) -> Result<Widget, Vec<String>> {
         w.name = w.name.trim().to_string();
         // Resolved data is the daemon's: never taken from the caller.
         w.resolved = spec::Resolved::default();
@@ -110,10 +143,28 @@ impl WidgetStore {
         if !errors.is_empty() {
             return Err(errors);
         }
+        let asks = matches!(saver, Saver::Agent { free: false, .. });
+        let yes = match saver {
+            Saver::Agent { thread_id, .. } => {
+                self.yes.lock().get(thread_id).cloned().unwrap_or_default()
+            }
+            Saver::Person => HashSet::new(),
+        };
         let mut saved = self.inner.lock();
         let existing = (!w.id.is_empty())
             .then(|| saved.widgets.iter().position(|x| x.id == w.id))
             .flatten();
+        let old = existing.map(|i| saved.widgets[i].clone());
+        if asks && !commands::unanswered(&w, old.as_ref(), |k| yes.contains(k)).is_empty() {
+            return Err(vec![
+                "the saved widget changed during this call: call widget_save again".into(),
+            ]);
+        }
+        let (by, thread_id) = match saver {
+            Saver::Person => (commands::PERSON, None),
+            Saver::Agent { thread_id, .. } => (commands::AGENT, Some(thread_id)),
+        };
+        commands::record(&mut w, old.as_ref(), by, thread_id, now);
         match existing {
             Some(i) => {
                 let old = saved.widgets[i].clone();
@@ -311,6 +362,9 @@ pub async fn run_action(rt: &FondationRuntime, id: &str, name: &str) -> Result<W
             cwd,
             refresh: again,
         } => {
+            if let Some(why) = commands::refusal(&updated, &command, cwd.as_deref()) {
+                return Err(why);
+            }
             resolve::run_command(&command, cwd.as_deref(), 30).await?;
             if again {
                 refresh(rt, id).await.ok_or_else(|| "no such widget".into())
@@ -322,8 +376,12 @@ pub async fn run_action(rt: &FondationRuntime, id: &str, name: &str) -> Result<W
 }
 
 /// Saves a spec and reads its sources at once (so the caller sees errors of its sources).
-pub async fn save_and_resolve(rt: &FondationRuntime, w: Widget) -> Result<Widget, Vec<String>> {
-    let saved = store_of(rt).save(w, now_ms())?;
+pub async fn save_and_resolve(
+    rt: &FondationRuntime,
+    w: Widget,
+    saver: Saver<'_>,
+) -> Result<Widget, Vec<String>> {
+    let saved = store_of(rt).save(w, now_ms(), saver)?;
     if saved.sources.is_empty() {
         return Ok(saved);
     }
@@ -335,7 +393,9 @@ pub async fn install_template(rt: &FondationRuntime, template: &str) -> Result<W
     let t = templates::find(template).ok_or_else(|| format!("no template {template}"))?;
     let mut w = t.widget;
     w.id = String::new();
-    save_and_resolve(rt, w).await.map_err(|e| e.join("; "))
+    save_and_resolve(rt, w, Saver::Person)
+        .await
+        .map_err(|e| e.join("; "))
 }
 
 /// Widgets whose sources are due, every 30 s.
@@ -390,7 +450,7 @@ async fn api_create(State(rt): State<Arc<FondationRuntime>>, Json(body): Json<Va
         Err(e) => return errors_response(vec![e]),
     };
     w.id = String::new();
-    match save_and_resolve(&rt, w).await {
+    match save_and_resolve(&rt, w, Saver::Person).await {
         Ok(w) => (StatusCode::CREATED, Json(json!(w))).into_response(),
         Err(e) => errors_response(e),
     }
@@ -423,7 +483,7 @@ async fn api_put(
     if w.thread_id.is_none() {
         w.thread_id = old.thread_id;
     }
-    match save_and_resolve(&rt, w).await {
+    match save_and_resolve(&rt, w, Saver::Person).await {
         Ok(w) => Json(json!(w)).into_response(),
         Err(e) => errors_response(e),
     }

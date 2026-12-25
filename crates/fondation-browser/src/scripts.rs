@@ -9,6 +9,7 @@ pub const INIT_SCRIPT: &str = r#"
   const emit = (o) => { try { window.__fondationEmit && window.__fondationEmit(JSON.stringify(o)); } catch (_) {} };
   let selectSeq = 0;
   const F = window.__fondation = { selects: new Map(), lastScan: "" };
+  const top = window === window.top;
   document.addEventListener('mousedown', (ev) => {
     const el = ev.target && ev.target.closest ? ev.target.closest('select') : null;
     if (!el || el.multiple || el.disabled || (el.size && el.size > 1)) return;
@@ -39,32 +40,51 @@ pub const INIT_SCRIPT: &str = r#"
   const CAPTCHA_SEL = '.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey],[id*="captcha" i],[class*="captcha" i]';
   const OTP_NAME = /otp|2fa|totp|mfa|one.?time|verification.?code|security.?code|auth.?code/i;
   const OTP_TEXT = /verification code|two.?factor|2fa|authentication code|code de v[ée]rification|double authentification/i;
+  // Fields inside open web components too. Their changes are watched from the first look.
+  const WATCHED = { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'type'] };
+  const watched = new WeakSet();
+  let observer = null;
+  const inputsIn = (root) => {
+    const out = Array.from(root.querySelectorAll('input'));
+    for (const el of root.querySelectorAll('*')) {
+      if (!el.shadowRoot) continue;
+      if (observer && !watched.has(el.shadowRoot)) { watched.add(el.shadowRoot); observer.observe(el.shadowRoot, WATCHED); }
+      out.push(...inputsIn(el.shadowRoot));
+    }
+    return out;
+  };
   F.scan = () => {
     const reasons = [];
     const frames = Array.from(document.querySelectorAll('iframe')).filter(f => CAPTCHA_SRC.test(f.src || '') || CAPTCHA_SRC.test(f.title || ''));
     const marks = Array.from(document.querySelectorAll(CAPTCHA_SEL)).filter(visible);
     if (frames.length || marks.length) reasons.push('captcha');
-    const inputs = Array.from(document.querySelectorAll('input')).filter(visible);
+    const inputs = inputsIn(document).filter(visible);
     if (inputs.some(i => i.type === 'password')) reasons.push('password');
     if (inputs.some(i => i.autocomplete === 'one-time-code' || OTP_NAME.test(i.name || '') || OTP_NAME.test(i.id || ''))
         || (inputs.length && OTP_TEXT.test((document.body && document.body.innerText || '').slice(0, 5000)))) reasons.push('two_factor');
     return reasons;
   };
-  let timer = null;
+  let timer = null, submitted = false;
   const rescan = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
       const reasons = F.scan();
       const key = reasons.join(',') + '|' + location.href;
-      if (key === F.lastScan) return;
+      if (key === F.lastScan && !submitted) return;
+      emit({ kind: 'intervention', reasons, url: location.href, title: document.title, top, loaded: F.lastScan === '', submitted });
       F.lastScan = key;
-      emit({ kind: 'intervention', reasons, url: location.href, title: document.title });
+      submitted = false;
     }, 300);
   };
   F.rescan = rescan;
+  // A site can refuse a login without leaving the page: look again once it had time to answer.
+  document.addEventListener('submit', (ev) => {
+    if (!inputsIn(ev.target).some(i => i.type === 'password')) return;
+    setTimeout(() => { submitted = true; rescan(); }, 5000);
+  }, true);
   const start = () => {
     rescan();
-    try { new MutationObserver(rescan).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'type'] }); } catch (_) {}
+    try { observer = new MutationObserver(rescan); observer.observe(document.documentElement, WATCHED); } catch (_) {}
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
@@ -140,11 +160,17 @@ pub const SNAPSHOT_SCRIPT: &str = r#"
 })()
 "#;
 
+/// The locator as a JavaScript string. A snapshot ref is `e12` or `aria-ref=e12`.
+fn literal(locator: &str) -> String {
+    let locator = locator.strip_prefix("aria-ref=").unwrap_or(locator);
+    serde_json::Value::from(locator).to_string()
+}
+
 /// Resolves a locator to a point in the viewport after scrolling the element into view.
-/// `locator`: a snapshot ref (`e12`), `text=...`, or a CSS selector. Errors start with `stale:` or
-/// `missing:` so the caller can return messages.
+/// `locator`: a snapshot ref (`e12`, `aria-ref=e12`), `text=...`, or a CSS selector. Errors start
+/// with `stale:` or `missing:` so the caller can return messages.
 pub fn locate_script(locator: &str) -> String {
-    let lit = serde_json::to_string(locator).unwrap_or_else(|_| "\"\"".into());
+    let lit = literal(locator);
     format!(
         r#"(() => {{
   const loc = {lit};
@@ -168,9 +194,24 @@ pub fn locate_script(locator: &str) -> String {
     )
 }
 
+/// Runs `body` with `e` bound to the element that has the focus, also in a frame of the same origin
+/// or in an open web component.
+pub fn with_focused(body: &str) -> String {
+    format!(
+        r#"(() => {{
+  let e = document.activeElement;
+  for (let inner = e; inner; ) {{
+    e = inner;
+    try {{ inner = (e.shadowRoot || (e.tagName === 'IFRAME' && e.contentDocument) || {{}}).activeElement; }} catch (_) {{ inner = null; }}
+  }}
+  {body}
+}})()"#
+    )
+}
+
 /// Runs `body` with `el` bound to the located element (`return` a JSON value).
 pub fn with_element_script(locator: &str, body: &str) -> String {
-    let lit = serde_json::to_string(locator).unwrap_or_else(|_| "\"\"".into());
+    let lit = literal(locator);
     format!(
         r#"(() => {{
   const loc = {lit};
@@ -182,4 +223,20 @@ pub fn with_element_script(locator: &str, body: &str) -> String {
   {body}
 }})()"#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tools tell the agent to write `aria-ref=e12`.
+    #[test]
+    fn a_ref_reads_with_and_without_its_prefix() {
+        assert_eq!(locate_script("aria-ref=e12"), locate_script("e12"));
+        assert_eq!(
+            with_element_script("aria-ref=e12", "return el;"),
+            with_element_script("e12", "return el;")
+        );
+        assert!(locate_script("[data-x='aria-ref=e1']").contains("aria-ref=e1"));
+    }
 }

@@ -1,0 +1,85 @@
+id: MD6
+title: Mac media that arrives in an open chat
+persona: P2
+lane: [nightly]
+devices: [mac]
+# Issue #29, the Mac side of the first half of MD4: the card has its height before its bytes. It needs --direct.
+# Nothing is saved here: the save panel opens on a folder of the person who owns this Mac. MediaExportTests compares
+# the bytes of a saved file.
+steps:
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "wide", "${root}/media-wide-${uid}", "30"]
+  - daemon: { settings: { theme: "light" } }
+  - daemon: { create_thread: { title: "MD6 picture" } }
+  - daemon: { send: "/echo A picture comes." }
+  - daemon: { settle: true }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DAEMON_URL: "${proxy}" } }
+  - mac: { visible: "fd.message.assistant", timeout_ms: 20000 }
+  - sleep: 1500
+  - net: { rate: 40000 }
+  - daemon:
+      post: "/mcp"
+      as: picture
+      body:
+        jsonrpc: "2.0"
+        id: 1
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${thread}", path: "${root}/media-wide-${uid}/fd-bench-picture.png", caption: "The wide picture" }
+  - let: { refused: "vars.picture.json && vars.picture.json.error ? vars.picture.json.error.message : ''" }
+  - check: { daemon: "vars.refused === ''", blocking: true }
+  - mac: { visible: "fd.media.image", timeout_ms: 20000 }
+  - sleep: 700
+  - mac: { place: "Ran 1 command", as: above }
+  - mac: { place: "Actions for The wide picture", as: below }
+  - mac: { screenshot: "MD6-picture-coming" }
+  - net: { rate: 0 }
+  - sleep: 5000
+  - mac: { same_place: above }
+  - mac: { same_place: below }
+  - mac: { screenshot: "MD6-picture-here" }
+  - daemon: { create_thread: { title: "MD6 film" } }
+  - daemon: { send: "/echo A film comes." }
+  - daemon: { settle: true }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DAEMON_URL: "${proxy}" } }
+  - mac: { visible: "fd.message.assistant", timeout_ms: 20000 }
+  - sleep: 1500
+  - net: { rate: 40000 }
+  - daemon:
+      post: "/mcp"
+      as: film
+      body:
+        jsonrpc: "2.0"
+        id: 2
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${thread}", path: "${root}/media-wide-${uid}/fd-bench-film.mp4", caption: "The wide film" }
+  - let: { refused: "vars.film.json && vars.film.json.error ? vars.film.json.error.message : ''" }
+  - check: { daemon: "vars.refused === ''", blocking: true }
+  - mac: { visible: "fd.media.video.play", timeout_ms: 20000 }
+  - sleep: 700
+  - mac: { place: "Ran 1 command", as: above }
+  - mac: { place: "Actions for The wide film", as: below }
+  - mac: { screenshot: "MD6-film-coming" }
+  - net: { rate: 0 }
+  - sleep: 5000
+  - mac: { same_place: above }
+  - mac: { same_place: below }
+  - mac: { screenshot: "MD6-film-here" }
+  # A wide film has the full screen button of the system, on hover. The film is still running at the click, which can
+  # come eight seconds after the press on a busy Mac.
+  - mac: { press: "fd.media.video.play" }
+  - mac: { gone: "fd.media.video.play", timeout_ms: 8000 }
+  # The system draws its controls once the pointer is over the film.
+  - mac: { hover: "fd.message.media" }
+  - mac: { hover: "play/pause" }
+  - mac: { tap: "toggle full screen" }
+  - mac: { full_screen: "MD6-film-full-screen", timeout_ms: 6000 }
+  - mac: { esc: true }
+  # It plays on in its card, and the still picture is back at the end.
+  - mac: { visible: "fd.media.video.play", timeout_ms: 45000 }
+teardown:
+  - net: { rate: 0 }
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { launch: true, env: {} }

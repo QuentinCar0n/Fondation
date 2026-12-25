@@ -1,0 +1,32 @@
+id: CO7
+title: The list of the Mac says "Needs you" while a sub-agent of the chat waits
+persona: P4
+lane: [nightly]
+devices: [mac]
+# Issue #12. The row under the pointer shows Archive in place of the status, so the pointer goes to the message field first.
+# The counts are compared with the chat of the bench before its sub-agent asks: two seeded chats already say "Needs you".
+steps:
+  - daemon: { create_thread: { title: "CO7 waits" } }
+  - daemon: { dispatch: { type: set_thread_mode, thread_id: "${thread}", mode: coordinator } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "CO7 waits", timeout_ms: 20000 }
+  - mac: { hover: "fd.composer.field" }
+  - sleep: 1500
+  - mac: { count: "Needs you", equals: 2 }
+  - daemon: { send: "Split this up\n/coordinate\nPick the transport /question" }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='waiting_for_input') == 1", timeout_ms: 20000 }
+  - let: { kid: "items.find((i) => i.kind.type === 'subagent').kind.child_thread_id" }
+  - mac: { visible: "Pick the transport asks", timeout_ms: 8000 }
+  - sleep: 1000
+  - mac: { screenshot: "CO7-list-waits" }
+  - mac: { count: "Needs you", equals: 3 }
+  - mac: { press: "WebSocket binaire zstd" }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='completed') == 1", timeout_ms: 10000 }
+  - mac: { gone: "Pick the transport asks", timeout_ms: 5000 }
+  # The option had the pointer: back over the message field.
+  - mac: { hover: "fd.composer.field" }
+  - sleep: 1500
+  - mac: { screenshot: "CO7-list-after" }
+  - mac: { count: "Needs you", equals: 2 }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kid}", reason: "bench" } }

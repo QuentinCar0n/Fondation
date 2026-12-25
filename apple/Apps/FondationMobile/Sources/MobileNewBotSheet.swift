@@ -3,7 +3,7 @@ import SwiftUI
 
 /// [bots] "New bot" sheet on iPhone and iPad ([BOT-8], docs/bots/SPEC.md 8.1 and 8.2), the same
 /// steps as the Mac in a `NavigationStack`: 1 Choose a starting point, 2 Make it yours (name,
-/// emoji, engine, autonomy, apps, checks in, persona), then 3 Reach it from (Telegram, iMessage;
+/// emoji, engine, permissions, apps, checks in, persona), then 3 Reach it from (Telegram, iMessage;
 /// optional). A template prefills persona, mode, allowed apps and proactive settings on the
 /// daemon; what changed here is saved right after `POST /api/bots`. The helper's permissions are
 /// granted on the Mac, so there is no permissions step here.
@@ -14,6 +14,7 @@ struct MobileNewBotSheet: View {
 
     enum Step: Hashable { case personalize, channels }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var path: [Step] = []
     @State private var created: Bot?
     @State private var template: BotTemplate = .assistant
@@ -81,8 +82,8 @@ struct MobileNewBotSheet: View {
             // The same drawn mark as the empty Bots page, smaller: one calm header for the flow.
             VStack(spacing: 10) {
                 BotsHeroMark(size: 92).tint(MStyle.primary)
-                Text("A bot works on your Mac with its own thread, memory and journal.")
-                    .font(MSType.footnote).foregroundStyle(MStyle.muted)
+                Text("A bot works on your Mac with its own chat, memory and journal.")
+                    .textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -98,8 +99,7 @@ struct MobileNewBotSheet: View {
                 .accessibilityAddTraits(t == template ? [.isButton, .isSelected] : .isButton)
             }
         }
-        .navigationTitle(BotCreationText.startTitle)
-        .navigationBarTitleDisplayMode(.inline)
+        .sheetTitle(BotCreationText.startTitle)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
@@ -113,37 +113,47 @@ struct MobileNewBotSheet: View {
 
     private func templateCard(_ t: BotTemplate) -> some View {
         let selected = t == template
-        return HStack(alignment: .top, spacing: 14) {
+        let large = typeSize.isAccessibilitySize
+        // Accessibility text sizes: the words take the width of the card, under the face.
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+        return layout {
             BotTemplateFace(t, size: 46)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(t.title).font(MSType.headline.weight(.semibold)).foregroundStyle(MStyle.fg)
+                    Text(t.title).textFont(MSType.headline).fontWeight(.semibold).foregroundStyle(MStyle.fg)
                     if BotProactiveSettings.template(t) != nil {
-                        Text("✦").font(MSType.footnote).foregroundStyle(MStyle.primary)
+                        Text("✦").textFont(MSType.footnote).foregroundStyle(MStyle.primary)
                             .accessibilityLabel("Proactive")
                     }
                 }
-                Text(BotCreationText.sentence(t)).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                Text(BotCreationText.sentence(t)).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 if !t.presetApps.isEmpty {
                     Text(t.presetApps.map(BotAppName.displayName).joined(separator: " · "))
-                        .font(MSType.caption).foregroundStyle(MStyle.muted)
-                        .lineLimit(1)
+                        .textFont(MSType.caption).foregroundStyle(MStyle.muted)
+                        .textLines(1)
                 }
             }
-            Spacer(minLength: 0)
-            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                .font(.scaled(20))
-                .foregroundStyle(selected ? MStyle.primary : MStyle.chevron)
-                .accessibilityHidden(true)
+            if !large {
+                Spacer(minLength: 0)
+                templateMark(selected)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .topTrailing) { if large { templateMark(selected).padding(14) } }
         .background(MobileBotSurface.card, in: RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous)
             .strokeBorder(selected ? MStyle.primary : MStyle.borderSubtle, lineWidth: selected ? 2 : 0.5))
         .contentShape(RoundedRectangle(cornerRadius: DataMetrics.cardRadius, style: .continuous))
         .animation(MobileMotion.snappy, value: selected)
+    }
+
+    private func templateMark(_ selected: Bool) -> some View {
+        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+            .glyphFont(20)
+            .foregroundStyle(selected ? MStyle.primary : MStyle.chevron)
+            .accessibilityHidden(true)
     }
 
     // MARK: 2 Make it yours
@@ -153,7 +163,7 @@ struct MobileNewBotSheet: View {
             BotCreationStepDots(count: 3, current: 1).frame(maxWidth: .infinity)
             MSSection("Bot") {
                 HStack(spacing: 12) {
-                    Text("Name").font(MSType.body).foregroundStyle(MStyle.fg)
+                    Text("Name").textFont(MSType.body).foregroundStyle(MStyle.fg)
                     Spacer(minLength: 8)
                     TextField(BotCreationText.suggestedName(template), text: $name)
                         .focused($nameFocused)
@@ -165,8 +175,8 @@ struct MobileNewBotSheet: View {
                 MSSeparator()
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Emoji").font(MSType.body).foregroundStyle(MStyle.fg)
-                        Text("Shown on its face").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text("Emoji").textFont(MSType.body).foregroundStyle(MStyle.fg)
+                        Text("Shown on its face").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     }
                     Spacer(minLength: 8)
                     TextField("🙂", text: $avatar)
@@ -177,7 +187,7 @@ struct MobileNewBotSheet: View {
                 .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 58)
             }
             engineSection
-            MSSection("Autonomy", footer: Self.modeDetail(mode)) {
+            MSSection("Permissions", footer: Self.modeDetail(mode)) {
                 ForEach(Array(BotMode.allCases.enumerated()), id: \.offset) { i, m in
                     MSChoice(label: MobileBotSettingsTab.modeSentence(m), description: m.title, selected: mode == m, separated: i > 0) {
                         mode = m
@@ -191,20 +201,21 @@ struct MobileNewBotSheet: View {
             }
             personaSection
             if let failure {
-                Text(failure).font(MSType.footnote).foregroundStyle(FondationPalette.diffRed)
+                Text(failure).textFont(MSType.footnote).foregroundStyle(FondationPalette.diffRed)
                     .padding(.horizontal, 16)
                     .accessibilityLabel("Could not create the bot: \(failure)")
             }
         }
-        .navigationTitle(BotCreationText.personalizeTitle)
-        .navigationBarTitleDisplayMode(.inline)
+        .sheetTitle(BotCreationText.personalizeTitle)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if creating {
                     ProgressView()
                 } else {
-                    Button(BotCreationText.createTitle(name: finalName)) { create() }
+                    // One word: with the name of the bot, the bar has no room left for the title of the step.
+                    Button("Create") { create() }
                         .fontWeight(.semibold)
+                        .accessibilityLabel(BotCreationText.createTitle(name: finalName))
                         .disabled(!Self.engineIsComplete(engine))
                 }
             }
@@ -239,17 +250,17 @@ struct MobileNewBotSheet: View {
     private var appsSection: some View {
         MSSection("Can use", footer: "Apps on your Mac the bot may act in. Add one by its bundle ID, like com.apple.Notes.") {
             if apps.isEmpty {
-                Text("No apps yet").font(MSType.body).foregroundStyle(MStyle.muted)
+                Text("No apps yet").textFont(MSType.body).foregroundStyle(MStyle.muted)
                     .padding(.horizontal, 16).frame(minHeight: 48)
             }
             ForEach(Array(apps.enumerated()), id: \.element) { i, id in
                 VStack(spacing: 0) {
                     if i > 0 { MSSeparator() }
                     HStack {
-                        Text(BotAppName.displayName(id)).font(MSType.body).foregroundStyle(MStyle.fg)
+                        Text(BotAppName.displayName(id)).textFont(MSType.body).foregroundStyle(MStyle.fg)
                         Spacer()
                         Button { withAnimation(MobileMotion.snappy) { apps.removeAll { $0 == id } } } label: {
-                            Image(systemName: "minus.circle.fill").font(.scaled(18)).foregroundStyle(FondationPalette.diffRed)
+                            Image(systemName: "minus.circle.fill").glyphFont(18).foregroundStyle(FondationPalette.diffRed)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Remove \(BotAppName.displayName(id))")
@@ -265,7 +276,7 @@ struct MobileNewBotSheet: View {
                     .submitLabel(.done)
                     .onSubmit(addApp)
                     .accessibilityLabel("App bundle ID")
-                Button(action: addApp) { Image(systemName: "plus.circle.fill").font(.scaled(20)) }
+                Button(action: addApp) { Image(systemName: "plus.circle.fill").glyphFont(20) }
                     .buttonStyle(.plain).foregroundStyle(MStyle.primary)
                     .disabled(newApp.trimmingCharacters(in: .whitespaces).isEmpty)
                     .accessibilityLabel("Add app")
@@ -280,12 +291,12 @@ struct MobileNewBotSheet: View {
                 withAnimation(MobileMotion.snappy) { showsPersona.toggle() }
             } label: {
                 HStack {
-                    Text("Customize persona").font(MSType.body).foregroundStyle(MStyle.fg)
+                    Text("Customize persona").textFont(MSType.body).foregroundStyle(MStyle.fg)
                     if persona != template.presetPersona {
-                        Text("Edited").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text("Edited").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     }
                     Spacer()
-                    Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                    Image(systemName: "chevron.right").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.chevron)
                         .rotationEffect(.degrees(showsPersona ? 90 : 0))
                 }
                 .padding(.horizontal, 16).frame(minHeight: 48)
@@ -296,7 +307,7 @@ struct MobileNewBotSheet: View {
             if showsPersona {
                 MSSeparator()
                 TextEditor(text: $persona)
-                    .font(MSType.body)
+                    .textFont(MSType.body)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 120)
                     .padding(.horizontal, 12).padding(.vertical, 6)
@@ -315,7 +326,7 @@ struct MobileNewBotSheet: View {
                     VStack(spacing: 8) {
                         BotCreationStepDots(count: 3, current: 2)
                         Text("\(bot.name) is ready. " + BotCreationText.channelsSubtitle)
-                            .font(MSType.footnote).foregroundStyle(MStyle.muted)
+                            .textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -323,7 +334,7 @@ struct MobileNewBotSheet: View {
                     .frame(maxWidth: .infinity)
                     .background(MobileBotSurface.page)
                 }
-                .navigationTitle(BotCreationText.channelsTitle)
+                .sheetTitle(BotCreationText.channelsTitle)
                 .navigationBarBackButtonHidden(true)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {

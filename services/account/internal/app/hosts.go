@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"fondation-ultra/services/account/internal/certs"
@@ -67,6 +68,7 @@ func (s *Server) createHostRequest(w http.ResponseWriter, r *http.Request) {
 		"request_id": id,
 		"host_token": token,
 		"code":       certs.ApprovalCode(sign, noise),
+		"code_v2":    certs.ApprovalCodeV2(sign, noise),
 		"expires_at": s.now().Add(hostRequestTTL),
 		"status":     "pending",
 	}
@@ -161,7 +163,8 @@ type hostView struct {
 	SignPub     string     `json:"sign_pub"`
 	Issuer      string     `json:"issuer,omitempty"`
 	CertSig     string     `json:"cert_sig,omitempty"`
-	Code        string     `json:"code"`
+	Code        string     `json:"code"`    // 8 characters, read by apps before CodeV2
+	CodeV2      string     `json:"code_v2"` // 13 characters; the apps compute it from the keys
 	Online      bool       `json:"online"`
 	RequestedIP string     `json:"requested_ip,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
@@ -184,7 +187,7 @@ func (s *Server) hostsWhere(ctx context.Context, accountID, where string, args .
 			return nil, err
 		}
 		h.NoisePub, h.SignPub, h.CertSig = b64(noise), b64(sign), b64(sig)
-		h.Code = certs.ApprovalCode(sign, noise)
+		h.Code, h.CodeV2 = certs.ApprovalCode(sign, noise), certs.ApprovalCodeV2(sign, noise)
 		h.Online = s.relay.HostOnline(h.ID)
 		out = append(out, h)
 	}
@@ -359,14 +362,20 @@ func (a relayAuth) AuthDevice(ctx context.Context, token string, nonce, sig []by
 	}
 	var status string
 	var pub []byte
-	var revoked *time.Time
-	err = a.s.db.QueryRow(ctx, `SELECT d.status, d.sign_pub, s.revoked_at FROM sessions s JOIN devices d ON d.id = s.device_id WHERE s.id = $1 AND s.account_id = $2`,
-		c.SessionID, c.Subject).Scan(&status, &pub, &revoked)
+	var revoked, used *time.Time
+	var family uuid.UUID
+	err = a.s.db.QueryRow(ctx, `SELECT d.status, d.sign_pub, s.revoked_at, s.used_at, s.family_id FROM sessions s JOIN devices d ON d.id = s.device_id WHERE s.id = $1 AND s.account_id = $2`,
+		c.SessionID, c.Subject).Scan(&status, &pub, &revoked, &used, &family)
 	if err != nil || status != "approved" || revoked != nil {
 		return relay.Principal{}, errRelayAuth
 	}
 	if certs.Verify(pub, certs.ProofOfPossession("relay-device", c.DeviceID, nonce), sig) != nil {
 		return relay.Principal{}, errRelayAuth
+	}
+	if used == nil {
+		if held, err := a.s.claimSession(ctx, c, family, ""); err != nil || !held {
+			return relay.Principal{}, errRelayAuth
+		}
 	}
 	var hostStatus string
 	if err := a.s.db.QueryRow(ctx, `SELECT status FROM hosts WHERE id = $1 AND account_id = $2`, hostID, c.Subject).Scan(&hostStatus); err != nil || hostStatus != "approved" {

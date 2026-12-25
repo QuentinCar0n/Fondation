@@ -18,6 +18,11 @@
 //! (Linux) the two are independent: the daemon takes the `flock` first, as older builds did, then
 //! the POSIX lock.
 //!
+//! A program the daemon started never keeps the lock: the descriptor is close-on-exec. Only a
+//! child caught between `fork` and `exec` still has it, and there the `flock` (not the POSIX
+//! lock) outlives a daemon that ends or re-executes itself at that moment. `acquire` waits for
+//! such a child, see `FORK_WAIT`.
+//!
 //! POSIX locks have one trap: closing ANY descriptor of the file in this process drops them. The
 //! daemon therefore opens `daemon.lock` once, in `DataDirLock::acquire`, called once by
 //! `fondationd up`, keeps that descriptor until it exits, and nothing else in the process opens
@@ -37,8 +42,14 @@ pub const SIDECAR_FILE: &str = "daemon.json";
 /// (`EX_TEMPFAIL`). The macOS app reads it to adopt the running daemon instead of failing.
 pub const EXIT_DATA_DIR_LOCKED: i32 = 75;
 
-/// Lock files (device, inode) this process holds. Checked before opening, since opening and
-/// closing the file again would release this process's POSIX lock.
+/// How long `acquire` waits for a `flock` that no daemon of this build owns: a child of the
+/// daemon before, not yet at its `exec`. A daemon of an older build looks the same, so it is
+/// reported after this time. A daemon of this build also has the POSIX lock: reported at once.
+#[cfg(not(target_os = "macos"))]
+const FORK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Lock files (device, inode) this process holds or is taking. Checked before opening, since
+/// opening and closing the file again would release this process's POSIX lock.
 static HELD: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 
 #[derive(Debug)]
@@ -68,8 +79,9 @@ pub struct DataDirLock {
 }
 
 impl DataDirLock {
-    /// Takes the lock without waiting. A sidecar left by a previous daemon (crash, kill) is
-    /// removed: its pid and port describe a process that no longer owns the directory.
+    /// Takes the lock. Another daemon is reported at once; `FORK_WAIT` tells the one wait. A
+    /// sidecar left by a previous daemon (crash, kill) is removed: its pid and port describe a
+    /// process that no longer owns the directory.
     pub fn acquire(dir: &Path) -> Result<Self, LockError> {
         use std::os::unix::fs::MetadataExt;
         std::fs::create_dir_all(dir).map_err(LockError::Io)?;
@@ -94,15 +106,13 @@ impl DataDirLock {
             std::mem::forget(file);
             return Err(LockError::Held);
         }
-        #[cfg(not(target_os = "macos"))]
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(std::fs::TryLockError::WouldBlock) => return Err(LockError::Held),
-            Err(std::fs::TryLockError::Error(e)) => return Err(LockError::Io(e)),
-        }
-        set_posix_write_lock(&file)?;
+        // Named before the locks are taken: no other `acquire` opens the file while this one waits.
         held.push(key);
         drop(held);
+        if let Err(e) = take_locks(&file) {
+            close(file, key);
+            return Err(e);
+        }
         let _ = std::fs::remove_file(dir.join(SIDECAR_FILE));
         Ok(Self {
             file: Some(file),
@@ -135,6 +145,39 @@ impl DataDirLock {
     }
 }
 
+fn take_locks(file: &File) -> Result<(), LockError> {
+    #[cfg(not(target_os = "macos"))]
+    take_flock(file)?;
+    set_posix_write_lock(file)
+}
+
+/// Closes (and unlocks) the file before another `acquire` of it can run.
+fn close(file: File, key: (u64, u64)) {
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    drop(file);
+    held.retain(|k| *k != key);
+}
+
+#[cfg(not(target_os = "macos"))]
+fn take_flock(file: &File) -> Result<(), LockError> {
+    use std::fs::TryLockError;
+    let started = std::time::Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(TryLockError::Error(e)) => return Err(LockError::Io(e)),
+            Err(TryLockError::WouldBlock)
+                if started.elapsed() >= FORK_WAIT || posix_lock_holder(file).is_some() =>
+            {
+                return Err(LockError::Held);
+            }
+            Err(TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+    }
+}
+
 /// `F_SETLK` with `F_WRLCK` over the whole file (`l_start` 0, `l_len` 0), without waiting.
 fn set_posix_write_lock(file: &File) -> Result<(), LockError> {
     use std::os::fd::AsRawFd;
@@ -157,7 +200,7 @@ fn set_posix_write_lock(file: &File) -> Result<(), LockError> {
 
 /// `F_GETLK`: the pid of another process holding a POSIX lock on `file`, `None` if none. The
 /// caller's own locks never show (the kernel reports conflicting locks only).
-#[cfg(test)]
+#[cfg(any(test, not(target_os = "macos")))]
 fn posix_lock_holder(file: &File) -> Option<i32> {
     use std::os::fd::AsRawFd;
     // SAFETY: as above.
@@ -168,16 +211,17 @@ fn posix_lock_holder(file: &File) -> Option<i32> {
     if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &mut fl) } != 0 {
         return None;
     }
-    (i32::from(fl.l_type) != i32::from(libc::F_UNLCK)).then_some(fl.l_pid)
+    // The constant is a `c_short` on macOS and a `c_int` on Linux.
+    let unlocked: libc::c_short = libc::F_UNLCK as _;
+    (fl.l_type != unlocked).then_some(fl.l_pid)
 }
 
 impl Drop for DataDirLock {
     fn drop(&mut self) {
         self.remove_sidecar();
-        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-        // Close (and unlock) before another `acquire` of this file can run.
-        drop(self.file.take());
-        held.retain(|k| *k != self.key);
+        if let Some(file) = self.file.take() {
+            close(file, self.key);
+        }
     }
 }
 
@@ -200,6 +244,70 @@ mod tests {
         );
         drop(first);
         DataDirLock::acquire(tmp.path()).expect("acquire after drop");
+    }
+
+    /// A program the daemon started and that still runs after it does not keep the lock.
+    #[test]
+    fn a_running_child_does_not_keep_the_lock() {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = DataDirLock::acquire(tmp.path()).unwrap();
+        // `spawn` returns once the child is past its `exec`.
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        drop(first);
+        let again = DataDirLock::acquire(tmp.path());
+        assert!(child.try_wait().unwrap().is_none(), "the child still runs");
+        let _ = child.kill();
+        let _ = child.wait();
+        again.expect("acquire while the child runs");
+    }
+
+    /// The daemon ends, or re-executes itself, while a thread is starting a program: the child
+    /// has the descriptor until its `exec`. The next daemon waits for it instead of giving up.
+    #[test]
+    fn a_child_before_its_exec_does_not_refuse_the_next_daemon() {
+        use std::io::Read;
+        use std::os::fd::AsRawFd;
+        use std::os::unix::process::CommandExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let first = DataDirLock::acquire(tmp.path()).unwrap();
+        let (mut forked, child_side) = std::io::pipe().unwrap();
+        let mut command = std::process::Command::new("true");
+        let fd = child_side.as_raw_fd();
+        // SAFETY: only `write` and `usleep`, both async-signal-safe; `child_side` is open until
+        // the thread below ends.
+        unsafe {
+            command.pre_exec(move || {
+                libc::write(fd, b"f".as_ptr().cast(), 1);
+                libc::usleep(400_000);
+                Ok(())
+            });
+        }
+        let starting = std::thread::spawn(move || {
+            let status = command.status();
+            drop(child_side);
+            status
+        });
+        forked.read_exact(&mut [0]).unwrap();
+        drop(first);
+        let again = DataDirLock::acquire(tmp.path());
+        assert!(starting.join().unwrap().unwrap().success());
+        again.expect("acquire after the child's exec");
+    }
+
+    /// Another daemon of this build is reported at once: the app adopts it.
+    #[test]
+    fn a_running_daemon_is_reported_without_a_wait() {
+        let tmp = tempfile::tempdir().unwrap();
+        let child = hold_in_child(tmp.path(), "both");
+        let started = std::time::Instant::now();
+        let refused = DataDirLock::acquire(tmp.path());
+        let waited = started.elapsed();
+        release(child);
+        assert!(matches!(refused, Err(LockError::Held)));
+        assert!(waited < std::time::Duration::from_secs(1), "{waited:?}");
     }
 
     #[test]
@@ -249,7 +357,8 @@ mod tests {
     }
 
     const HOLD_ENV: &str = "FONDATIOND_TEST_POSIX_LOCK_HOLD";
-    /// `flock`: the hold child takes a `flock` instead, like a daemon of an older build.
+    /// `flock`: the hold child takes a `flock` instead, like a daemon of an older build. `both`:
+    /// the locks of a daemon of this build.
     const HOLD_KIND_ENV: &str = "FONDATIOND_TEST_LOCK_HOLD_KIND";
 
     /// Not a test on its own: a child that holds a POSIX write lock on the file
@@ -266,9 +375,12 @@ mod tests {
             .truncate(false)
             .open(path)
             .unwrap();
-        if std::env::var(HOLD_KIND_ENV).is_ok_and(|k| k == "flock") {
+        let kind = std::env::var(HOLD_KIND_ENV).unwrap_or_default();
+        // On macOS the two conflict, and the daemon takes only the POSIX lock.
+        if kind == "flock" || (kind == "both" && cfg!(not(target_os = "macos"))) {
             file.try_lock().expect("hold flock");
-        } else {
+        }
+        if kind != "flock" {
             set_posix_write_lock(&file).expect("hold");
         }
         println!("lock_ready");

@@ -62,16 +62,17 @@ struct MobileAppearanceSettings: View {
                     }
                 }
             }
-            MSSection("Text", footer: "Size of the agent's replies in threads.") {
+            MSSection("Text") {
                 Text("The quick brown fox jumps over the lazy dog.")
-                    .font(.scaled(16 * MobilePref.replyScale(baseFontSize: baseFontSize)))
+                    .textFont(MobilePref.messagePoints(baseFontSize: baseFontSize))
                     .foregroundStyle(MStyle.fg)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 14)
                     .accessibilityElement(children: .combine)
                 MSSeparator()
-                MSSliderRow(icon: "textformat.size", label: "Text size", value: $baseFontSize, range: MobilePref.baseFontSizeRange,
-                            step: 1, valueLabel: "\(Int(baseFontSize)) pt")
+                MSSliderRow(icon: "textformat.size", label: "Message text size", value: $baseFontSize, range: MobilePref.baseFontSizeRange,
+                            step: 1, valueLabel: "\(Int(MobilePref.messagePoints(baseFontSize: baseFontSize).rounded())) pt")
+                    .pageInfoNote(PageInfoText.localized("Message text size"), PageInfoText.localized("Size of the agent's replies in chats."))
                 if uiMode == .advanced {
                     MSSeparator(icon: true)
                     MSMenuRow(icon: "textformat", label: "Font", options: MobilePref.fonts.map { ($0.id, $0.label, $0.detail) },
@@ -85,14 +86,15 @@ struct MobileAppearanceSettings: View {
                 }
             }
             if uiMode == .advanced {
-                MSSection("Terminal", footer: "Pinch the terminal to change it there too.") {
+                MSSection("Terminal") {
                     MSCodePreview(lines: ["$ fondation --version", "fondation 1.0.0"], size: terminalSize)
                     MSSeparator()
                     MSSliderRow(icon: "textformat.size", label: "Font size", value: $terminalSize,
                                 range: MobileTerminalPrefs.minSize...MobileTerminalPrefs.maxSize, step: MobileTerminalPrefs.step,
                                 valueLabel: String(format: "%.1f pt", terminalSize))
+                        .pageInfoNote(PageInfoText.localized("Font size"), PageInfoText.localized("Pinch the terminal to change it there too."))
                 }
-                MSSection("Code & Diffs", footer: "Code blocks in replies and diffs.") {
+                MSSection("Code & Diffs") {
                     MSCodePreview(lines: ["function formatUser(user) {", "  return user.name.trim();", "}"],
                                   size: codeCustom ? codeSize : MobilePref.defaultCodeFontSize, numbered: true)
                     MSSeparator()
@@ -106,13 +108,13 @@ struct MobileAppearanceSettings: View {
                     MSSwitch(icon: "text.word.spacing", label: "Word break", hint: "Wrap long lines in diffs by default.",
                              isOn: $wordWrap, separated: true)
                 }
-                MSSection("Tool calls in chat", footer: "Approvals, questions and errors always show.",
+                MSSection("Tool calls in chat",
                           info: "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.") {
                     MSChoiceGroup(options: MobileToolCalls.options.map { ($0.id, $0.label, nil) }, selection: toolCalls) { toolCalls = $0 }
                 }
                 MSSection {
                     MSSwitch(icon: "chart.bar", label: "Show usage consumed", hint: "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.", isOn: $showUsed)
-                    MSLinkRow(icon: "text.alignleft", label: "Thread rows", separated: true) { MobileThreadRowsSettings().navigationTitle("Thread rows").navigationBarTitleDisplayMode(.inline) }
+                    MSLinkRow(icon: "text.alignleft", label: "Chat rows", separated: true) { MobileThreadRowsSettings().navigationTitle("Chat rows").navigationBarTitleDisplayMode(.inline) }
                 }
             }
         }
@@ -138,13 +140,13 @@ struct MSThemeCard: View {
                 HStack(spacing: 6) {
                     Circle().fill(FStyle.hex(palette.light)).frame(width: 10, height: 10)
                     Circle().fill(FStyle.hex(palette.dark)).frame(width: 10, height: 10)
-                    Text(palette.name).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                    Text(palette.name).textFont(15, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1)
                     if selected || lightSelected || darkSelected, lightSelected != darkSelected {
-                        Text(lightSelected ? "Light" : "Dark").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                        Text(lightSelected ? "Light" : "Dark").textFont(12).foregroundStyle(MStyle.muted)
                     }
                     Spacer(minLength: 0)
                     if selected || lightSelected || darkSelected {
-                        Image(systemName: "checkmark.circle.fill").font(.scaled(16, weight: .semibold))
+                        Image(systemName: "checkmark.circle.fill").glyphFont(16, weight: .semibold)
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(FStyle.hex(AccentMath.bestOn(palette.dark)), FStyle.hex(palette.dark))
                     }
@@ -177,15 +179,15 @@ struct MSSliderRow: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: MSMetrics.rowIconGap) {
-                Image(systemName: icon).font(.scaled(17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
-                Text(label).font(MSType.body)
+                Image(systemName: icon).glyphFont(17).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                Text(label).textFont(MSType.body)
                 Spacer()
-                Text(valueLabel).font(MSType.footnote).foregroundStyle(MStyle.muted).monospacedDigit()
+                Text(valueLabel).textFont(MSType.footnote).foregroundStyle(MStyle.muted).monospacedDigit()
             }
             HStack(spacing: 10) {
-                Image(systemName: "textformat.size.smaller").font(.scaled(13)).foregroundStyle(MStyle.muted)
+                Image(systemName: "textformat.size.smaller").glyphFont(13).foregroundStyle(MStyle.muted)
                 Slider(value: $value, in: range, step: step).accessibilityLabel(label).accessibilityValue(valueLabel)
-                Image(systemName: "textformat.size.larger").font(.scaled(17)).foregroundStyle(MStyle.muted)
+                Image(systemName: "textformat.size.larger").glyphFont(17).foregroundStyle(MStyle.muted)
             }
         }
         .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad)
@@ -229,7 +231,7 @@ struct MSCodePreview: View {
                 }
             }
         }
-        .font(.scaled(size, design: .monospaced))
+        .textFont(size, design: .monospaced)
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityHidden(true)

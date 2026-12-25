@@ -1,0 +1,51 @@
+id: KB3
+title: iPhone new chat, the message field goes up and down with the keyboard without a leap (for the film)
+persona: P1
+lane: [nightly]
+devices: [ios]
+simulators: [iPhone]
+# Issue #24. HB1 and KB2 look at the page once it stands still. On 2026-12-25 the field leapt 294 pt over its place on the keyboard for
+# 100 ms at each way down, and no step said so. After a run with a film of this scenario alone:
+#   python3 lib/keyboard-film.py <out>/video/ios-run.mp4 --rect 20,784,200,40 --from <first second of the page>
+steps:
+  # The Mac's keyboard counts as a hardware one, which hides the on-screen keyboard: keep it shown.
+  - sh: "xcrun simctl spawn iPhone defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO"
+  - simulator: { appearance: "dark", content_size: "large" }
+  - daemon: { create_thread: { title: "Weekend plans" } }
+  - daemon: { seed_turns: 12 }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.recents", timeout_ms: 15000 }
+  - sleep: 2500
+  # The first keyboard after a launch, then a touch on the page.
+  - ios: { tap: "fd.composer.field" }
+  - ios: { visible: "#space", timeout_ms: 5000 }
+  - sleep: 2000
+  - ios: { tap: "fd.home.greeting" }
+  - ios: { visible: "fd.home.recents", timeout_ms: 5000 }
+  - sleep: 2000
+  # A drag down.
+  - ios: { tap: "fd.composer.field" }
+  - ios: { visible: "#space", timeout_ms: 5000 }
+  - sleep: 2000
+  - ios: { swipe: "down", on: "fd.home.greeting" }
+  - ios: { visible: "fd.home.recents", timeout_ms: 5000 }
+  - sleep: 2000
+  # Back from a chat that has its keyboard up.
+  - ios: { tap: "fd.home.recent.${thread}" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { tap: "fd.composer.field" }
+  - ios: { visible: "#space", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.home.recents", timeout_ms: 5000 }
+  - sleep: 2000
+  - ios: { tap: "fd.composer.field" }
+  - ios: { visible: "#space", timeout_ms: 5000 }
+  - sleep: 2000
+  - ios: { tap: "fd.home.greeting" }
+  - ios: { visible: "fd.home.recents", timeout_ms: 5000 }
+  - sleep: 2000
+  - ios: { bottom_gap: "fd.composer.send", max: 48 }
+teardown:
+  - sh: "xcrun simctl spawn iPhone defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool YES"

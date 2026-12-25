@@ -82,28 +82,30 @@ struct WidgetsSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let baseURL: URL
     @State private var model = MacWidgetsModel()
+    @State private var infoNotes = PageInfoNotes()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Widgets").font(FStyle.heading(20, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text("Home Screen widgets for your iPhone and iPad. Ask any agent to make one, or add a template.")
-                        .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Widgets").textFont(FStyle.heading(20, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                    PageNote("Home Screen widgets for your iPhone and iPad. Ask any agent to make one, or add a template.")
+                        .settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 Spacer()
-                Menu("Add template") {
+                PageInfoNotesButton(pageTitle: "Widgets", notes: infoNotes)
+                Menu {
                     ForEach(model.templates, id: \.id) { t in
                         Button(t.name) { Task { await model.install(baseURL, t.id) } }
                     }
-                }
+                } label: { ControlTitle("Add template") }
                 .fixedSize()
                 .disabled(model.templates.isEmpty)
             }
             SettingsNavCard {
                 if model.widgets.isEmpty {
                     Text(model.loaded ? "No widgets yet." : "Loading...")
-                        .font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                        .settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                 }
                 ForEach(Array(model.widgets.enumerated()), id: \.element.id) { i, w in
@@ -111,7 +113,7 @@ struct WidgetsSettingsSheet: View {
                     row(w)
                 }
             }
-            if let e = model.error { Text(e).font(SFont.ui(12)).foregroundStyle(.red) }
+            if let e = model.error { Text(e).settingsFont(12).foregroundStyle(.red) }
             HStack {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
@@ -120,23 +122,24 @@ struct WidgetsSettingsSheet: View {
         .padding(20)
         .frame(width: 560)
         .frame(minHeight: 320, alignment: .top)
+        .pageInfoHost(infoNotes)
         .task { await model.load(baseURL) }
     }
 
     private func row(_ w: MacCustomWidget) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "square.grid.2x2.fill").font(.system(size: 15)).foregroundStyle(FStyle.accent(scheme))
+            Image(systemName: "square.grid.2x2.fill").glyphFont(15).foregroundStyle(FStyle.accent(scheme))
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 3) {
-                Text(w.name).font(SFont.ui(13.5, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                Text(w.name).settingsFont(13.5, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                 if !w.description.isEmpty {
-                    Text(w.description).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(w.description).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 Text(([w.families.joined(separator: ", ")] + (w.sources.isEmpty ? [] : ["sources: " + w.sources.joined(separator: ", ")]))
                     .joined(separator: "  ·  "))
-                    .font(FStyle.status(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    .textFont(FStyle.status(11)).foregroundStyle(SettingsColors.muted(scheme))
                 ForEach(w.errors, id: \.self) { e in
-                    Label(e, systemImage: "exclamationmark.triangle.fill").font(SFont.ui(11.5)).foregroundStyle(.orange).lineLimit(2)
+                    Label(e, systemImage: "exclamationmark.triangle.fill").settingsFont(11.5).foregroundStyle(.orange).lineLimit(2)
                 }
             }
             Spacer(minLength: 8)

@@ -84,7 +84,7 @@ struct MobileDraftContextRow: View {
                 if ctx.worktree && store.gitStatus?.isRepo == false {
                     // [w4] Dossier à plusieurs dépôts, chaque worktree part de sa branche par défaut.
                     Text("Each repository starts from its own default branch")
-                        .font(.scaled(14)).foregroundStyle(MStyle.muted).lineLimit(1)
+                        .textFont(14).foregroundStyle(MStyle.muted).lineLimit(1)
                         .padding(.horizontal, 8).frame(minHeight: 32)
                 } else {
                 Button { showBranches = true } label: {
@@ -108,9 +108,9 @@ struct MobileDraftContextRow: View {
 
     private func chip(_ icon: String, _ title: String, chevron: Bool = false) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: icon).font(.scaled(12))
-            Text(title).font(.scaled(13, weight: .medium)).lineLimit(1).fixedSize()
-            if chevron { Image(systemName: "chevron.right").font(.scaled(9, weight: .semibold)) }
+            Image(systemName: icon).glyphFont(12)
+            Text(title).textFont(13, weight: .medium).lineLimit(1).fixedSize()
+            if chevron { Image(systemName: "chevron.right").glyphFont(9, weight: .semibold) }
         }
         // fg at 70 % and a height that follows the text: muted nearly failed the contrast audit and
         // the fixed 30 pt height clipped the scaled text (XCUITest audit, E2E G3).
@@ -203,7 +203,7 @@ struct MobileDraftBranchSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            FGroupedList {
                 // Workspace choice (it left the iPhone home row): current checkout or a new worktree.
                 Section {
                     Toggle("New worktree", isOn: $ctx.worktree)
@@ -223,7 +223,7 @@ struct MobileDraftBranchSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(b.name).foregroundStyle(MStyle.fg)
                                     if let badge = badge(b) {
-                                        Text(badge).font(.scaled(11, weight: .medium)).textCase(.uppercase).foregroundStyle(MStyle.muted)
+                                        Text(badge).textFont(11, weight: .medium).textCase(.uppercase).foregroundStyle(MStyle.muted)
                                     }
                                 }
                                 Spacer()
@@ -258,7 +258,7 @@ struct MobileDraftBranchSheet: View {
                     .accessibilityLabel("Clear branch search")
             }
         }
-        .padding(.horizontal, 10).frame(height: 36)
+        .padding(.horizontal, 10).frame(minHeight: 36)
         .background(MStyle.chip, in: Capsule())
         .padding(.horizontal, 16).padding(.top, 6)
     }

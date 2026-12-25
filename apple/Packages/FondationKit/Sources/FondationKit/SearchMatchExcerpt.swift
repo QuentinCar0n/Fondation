@@ -33,7 +33,7 @@ public struct SearchMatchExcerpt: View {
     let snippet: String
     let source: String?
     let query: String
-    var size: CGFloat
+    @TextSize private var size: CGFloat
     var lineLimit: Int
     @Environment(\.colorScheme) private var scheme
 
@@ -41,7 +41,7 @@ public struct SearchMatchExcerpt: View {
         self.snippet = snippet
         self.source = source
         self.query = query
-        self.size = size
+        _size = TextSize(wrappedValue: size)
         self.lineLimit = lineLimit
     }
 

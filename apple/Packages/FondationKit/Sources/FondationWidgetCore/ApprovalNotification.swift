@@ -9,6 +9,8 @@ import Foundation
 public enum ApprovalNotificationPayload {
     /// Command of a thread approval, shown in monospace.
     public static let commandKey = "approvalCommand"
+    /// The title of a saved password card (#2), shown as text.
+    public static let secretKey = "approvalSecret"
     /// Project name or bot name, left of the context line.
     public static let sourceKey = "approvalSource"
     /// Machine name ("MacBook Pro").
@@ -19,11 +21,14 @@ public enum ApprovalNotificationPayload {
     public static let previewFileKey = "approvalPreviewFile"
     /// Target ring of the capture, "x,y,w,h" in fractions of the image.
     public static let previewTargetKey = "approvalPreviewTarget"
+    /// Set when the body is the whole request: the notification offers Allow. Else it offers Open.
+    public static let wholeKey = "approvalWhole"
     /// Marks a result notification (confirmation, queued, refused): passive, no actions.
     public static let resultKey = "approvalResult"
 
     public struct Content: Equatable, Sendable {
         public var command: String?
+        public var secret: String?
         public var source: String?
         public var machine: String?
         public var botName: String?
@@ -37,7 +42,7 @@ public enum ApprovalNotificationPayload {
             let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
             return t.isEmpty ? nil : t
         }
-        return Content(command: s(commandKey), source: s(sourceKey), machine: s(machineKey), botName: s(botNameKey),
+        return Content(command: s(commandKey), secret: s(secretKey), source: s(sourceKey), machine: s(machineKey), botName: s(botNameKey),
                        previewFile: s(previewFileKey), previewTarget: s(previewTargetKey).flatMap(decodeTarget))
     }
 
@@ -193,11 +198,17 @@ public struct ApprovalAnswerQueue: Codable, Equatable, Sendable {
 /// Words of the notification that replaces the asking one once something is known.
 public enum ApprovalResultText {
     public static func confirmed(_ a: PendingApprovalAnswer) -> (title: String, body: String) {
-        (ApprovalWords.trace(a.choice, action: a.summary), "Sent to \(a.machine).")
+        (answer(a), "Sent to \(a.machine).")
     }
 
     public static func queued(_ a: PendingApprovalAnswer) -> (title: String, body: String) {
-        (ApprovalWords.trace(a.choice, action: a.summary), "Answer will be sent when \(a.machine) is back.")
+        (answer(a), "Answer will be sent when \(a.machine) is back.")
+    }
+
+    /// A yes to a locked password manager allows nothing: the Mac shows its unlock prompt.
+    private static func answer(_ a: PendingApprovalAnswer) -> String {
+        a.choice.approves && SecretApprovalID.isUnlock(a.requestId) ? join(ApprovalWords.unlockRequested, a.summary)
+            : ApprovalWords.trace(a.choice, action: a.summary)
     }
 
     public static func alreadyAnswered(_ a: PendingApprovalAnswer) -> (title: String, body: String) {

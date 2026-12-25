@@ -34,16 +34,18 @@ struct MobileConnectorRowLabel: View {
         let status = service.status(for: kind)
         HStack(spacing: MSMetrics.iconGap) {
             DeviceConnectorIcon(kind: kind, size: MSMetrics.appIcon)
-            Text(kind.title).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
-            Spacer(minLength: 8)
-            Text(status.label)
-                .font(FStyle.status(16))
-                .foregroundStyle(status.isAction ? MStyle.primary : MStyle.muted)
-                .lineLimit(1)
+            TextStack(spacing: 4) {
+                Text(kind.title).textFont(17).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(status.label)
+                    .textFont(FStyle.status(16))
+                    .foregroundStyle(status.isAction ? MStyle.primary : MStyle.muted)
+                    .lineLimit(1)
+            }
             MSChevron()
         }
         .padding(.horizontal, m.hPad)
-        .frame(minHeight: MSMetrics.iconRow)
+        .textRow(height: MSMetrics.iconRow)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(kind.title), \(status.label)")
@@ -57,8 +59,7 @@ struct MobileConnectorsScreen: View {
 
     var body: some View {
         MSPage(spacing: 18) {
-            MSSection(footer: "Contacts, Health, precise Location and secrets ask you first.",
-                      info: "Agents use connectors through the fondation-device tools, only while Fondation is open on this iPhone. Contacts, Health, precise Location and secrets ask you first. Nothing is sent to any other service.") {
+            MSSection(info: "Agents use connectors through the fondation-device tools, only while Fondation is open on this iPhone. Contacts, Health, precise Location and secrets ask you first. Nothing is sent to any other service.") {
                 ForEach(Array(DeviceConnectorKind.allCases.enumerated()), id: \.element) { i, kind in
                     if i > 0 { MSSeparator(inset: MSMetrics.hig.appIconTextInset) }
                     MobileConnectorRow(kind: kind)
@@ -132,7 +133,7 @@ struct MobileConnectorDetail: View {
         .confirmationDialog("Disconnect \(kind.title)?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) { Task { await service.disconnect(kind) } }
         } message: {
-            Text("Agents lose access and every \"Always for this thread\" is forgotten. To remove the system permission too, open the Settings app.")
+            Text("Agents lose access and every \"Always for this chat\" is forgotten. To remove the system permission too, open the Settings app.")
         }
         .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -149,13 +150,14 @@ struct MobileConnectorDetail: View {
     @ViewBuilder
     private func gated(title: String, why: String) -> some View {
         MSSection {
-            MSEmptyState(symbol: title == "Coming soon" ? "clock" : "nosign", title: title, message: why)
+            FEmptyState(title, systemImage: title == "Coming soon" ? "clock" : "nosign", message: why)
         }
-        readsSection
+        readsSection()
     }
 
-    private var readsSection: some View {
-        MSSection("What agents can read") {
+    /// `tools`: the names of the agent tools, behind the page's info button.
+    private func readsSection(tools: String? = nil) -> some View {
+        MSSection("What agents can read", info: tools) {
             ForEach(Array(kind.agentReads.enumerated()), id: \.offset) { i, line in
                 if i > 0 { MSSeparator(inset: MSInfoRow.textInset) }
                 MSInfoRow(text: line, included: MSInfoRow.isIncluded(line))
@@ -170,7 +172,7 @@ struct MobileConnectorDetail: View {
     @ViewBuilder
     private var appleMailSections: some View {
         let mail = AppleMailConnector.shared
-        MSSection(footer: "Set it up and change it on the Mac, in Settings > Connectors > Apple Mail. Chats started on this iPhone use it through the Mac, and each email to send asks you in the chat.") {
+        MSSection(info: "Set it up and change it on the Mac, in Settings > Connectors > Apple Mail. Chats started on this iPhone use it through the Mac, and each email to send asks you in the chat.") {
             MSRowLayout(label: "On the Mac",
                         description: mail.state.map { $0.enabled ? $0.permissionLine : "Off" } ?? (mail.lastError ?? "Checking…"),
                         detail: status.label)
@@ -182,8 +184,7 @@ struct MobileConnectorDetail: View {
             }
         }
         .task { await mail.refresh() }
-        readsSection
-        MSNote("Agent tools on the Mac (fondation-mail): \(kind.tools.joined(separator: ", ")).")
+        readsSection(tools: "Agent tools on the Mac (fondation-mail): \(kind.tools.joined(separator: ", ")).")
     }
 
     // MARK: Connecteurs système
@@ -201,7 +202,7 @@ struct MobileConnectorDetail: View {
                 }
             }
         }
-        readsSection
+        readsSection(tools: "Agent tools: \(kind.tools.joined(separator: ", ")).")
         if settings.enabled, status == .connected {
             scopeSection
             testSection
@@ -212,7 +213,6 @@ struct MobileConnectorDetail: View {
                 MSActionRow(label: "Disconnect", danger: true, chevron: false) { confirmDisconnect = true }
             }
         }
-        MSNote("Agent tools: \(kind.tools.joined(separator: ", ")).")
     }
 
     @ViewBuilder
@@ -227,8 +227,8 @@ struct MobileConnectorDetail: View {
                 service.update(.reminders) { $0.reminderListIDs = ids }
             }
         case .location:
-            MSSection("Precision", footer: "Precise asks you each time.") {
-                MSChoiceGroup(options: [(false, "Approximate", "Rounded to about 1 km"), (true, "Precise", "Exact position. Asks you each time, unless you allow it for a thread.")],
+            MSSection("Precision") {
+                MSChoiceGroup(options: [(false, "Approximate", "Rounded to about 1 km"), (true, "Precise", "Exact position. Asks you each time, unless you allow it for a chat.")],
                               selection: settings.precise) { p in service.update(.location) { $0.precise = p } }
             }
         case .contacts:
@@ -237,7 +237,7 @@ struct MobileConnectorDetail: View {
                 MSSwitch(label: "Phone numbers", isOn: Binding(get: { settings.contactPhones }, set: { v in service.update(.contacts) { $0.contactPhones = v } }), separated: true)
             }
         case .health:
-            MSSection("Types", footer: "Each type asks Health for access.") {
+            MSSection("Types", info: "Each type asks Health for access.") {
                 ForEach(Array(HealthType.allCases.enumerated()), id: \.element) { i, t in
                     MSSwitch(label: t.title, isOn: Binding(get: { settings.healthTypes.contains(t.rawValue) }, set: { v in
                         service.update(.health) { s in
@@ -258,7 +258,7 @@ struct MobileConnectorDetail: View {
     /// actifs, au style standard. Jamais de rangée d'interrupteurs grisés sans effet.
     private func sourcesSection(title: String, sources: [DeviceConnectorProviders.NamedSource], selected: [String]?, apply: @escaping ([String]?) -> Void) -> some View {
         let noun = title.lowercased()
-        return MSSection(title, footer: selected == nil
+        return MSSection(title, info: selected == nil
                          ? "Agents can read all your \(noun), including new ones. Turn this off to choose."
                          : "Only the \(noun) turned on here are shared.") {
             MSSwitch(label: "All \(noun)", isOn: Binding(get: { selected == nil }, set: { all in
@@ -280,7 +280,7 @@ struct MobileConnectorDetail: View {
     }
 
     private var testSection: some View {
-        MSSection("Test", footer: "Shows what an agent would get. Nothing is sent.") {
+        MSSection("Test", info: "Shows what an agent would get. Nothing is sent.") {
             MSActionRow(label: testing ? "Testing…" : "Test", disabled: testing, chevron: false) {
                 testing = true
                 Task {
@@ -292,7 +292,7 @@ struct MobileConnectorDetail: View {
                 MSSeparator()
                 ScrollView(.horizontal) {
                     Text(preview.count > 4000 ? String(preview.prefix(4000)) + "\n…" : preview)
-                        .font(.scaled(12, design: .monospaced))
+                        .textFont(12, design: .monospaced)
                         .foregroundStyle(MStyle.fg)
                         .textSelection(.enabled)
                         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -319,8 +319,8 @@ struct MobileConnectorDetail: View {
 
     @ViewBuilder
     private var vaultSections: some View {
-        MSSection("Sources", footer: "Every value asks you first.",
-                  info: "Each source has its own switch. Lists show names only; every value asks you first, in Fondation or in OnePass. OnePass and 1Password run on the Mac.") {
+        MSSection("Sources",
+                  info: "Each source has its own switch. Lists show names only; every value asks you first, in Fondation or in OnePass, unless you always allow it. OnePass and 1Password run on the Mac.") {
             ForEach(Array(service.passwordSources.enumerated()), id: \.element.id) { i, src in
                 if i > 0 { MSSeparator() }
                 if src.id == "vault" {
@@ -339,9 +339,10 @@ struct MobileConnectorDetail: View {
             if service.passwordSources.isEmpty { MSRowLayout(label: "Loading sources…") }
         }
         .task { await service.refreshPasswordSources() }
+        MobileAlwaysAllowedSecrets()
         MSSection("Fondation vault", footer: "Stored in the Mac's Keychain, never on this iPhone.",
                   info: "Values live in the macOS Keychain of the Mac running Fondation, never on this iPhone and never in a chat. An agent asks for a secret by name and gets it only after you approve that use.", trailing: {
-            Button { addingSecret = true } label: { Image(systemName: "plus").font(.scaled(15, weight: .semibold)) }
+            Button { addingSecret = true } label: { Image(systemName: "plus").glyphFont(15, weight: .semibold) }
                 .accessibilityLabel("Add secret")
                 .padding(.trailing, MSMetrics.hig.textInset)
         }) {
@@ -358,9 +359,8 @@ struct MobileConnectorDetail: View {
                 }
             }
         }
-        readsSection
+        readsSection(tools: "Agent tools: secret_list, secret_get, onepassword_list, onepassword_get.")
         logSection
-        MSNote("Agent tools: secret_list, secret_get, onepassword_list, onepassword_get.")
     }
 
     static func secretLine(_ s: VaultSecretInfo) -> String {
@@ -390,20 +390,23 @@ struct MobileAddSecretSheet: View {
             MSPage(spacing: 18) {
                 MSSection(footer: "Letters, digits and _, like GITHUB_TOKEN.") {
                     TextField("Name", text: $name)
+                        .accessibilityLabel("Secret name")
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
-                        .font(MSType.body)
+                        .textFont(MSType.body)
                         .padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
                 }
                 MSSection {
                     SecureField("Value", text: $value)
+                        .accessibilityLabel("Secret value")
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .font(MSType.body)
+                        .textFont(MSType.body)
                         .padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
                     MSSeparator()
                     TextField("Description (optional)", text: $note)
-                        .font(MSType.body)
+                        .accessibilityLabel("Description (optional)")
+                        .textFont(MSType.body)
                         .padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
                 }
                 if let error { MSNote(error).foregroundStyle(MStyle.danger) }
@@ -450,14 +453,22 @@ struct MobilePasswordSourceDetail: View {
             if let s = source {
                 MSConnectorHeader(title: s.title, explanation: Self.explanation(id), tracker: titleTracker) {
                     Image(systemName: id == "onepass" ? "lock.shield.fill" : "key.horizontal.fill")
-                        .font(.scaled(30, weight: .semibold))
+                        .glyphFont(30, weight: .semibold)
                         .foregroundStyle(.white)
                         .frame(width: 64, height: 64)
                         .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(id == "onepass" ? FStyle.hex(0x30B05A) : FStyle.hex(0x1A73E8)))
                 }
-                MSSection(footer: s.message) {
-                    MSSwitch(label: "Let agents use \(s.title)", subtitle: s.statusLabel,
-                             isOn: Binding(get: { s.enabled }, set: { v in Task { error = await service.setPasswordSourceEnabled(id, v) } }))
+                VStack(alignment: .leading, spacing: FMetrics.headerSpacing + 1) {
+                    MSSection(info: "Agent tools: \(s.agentTools).") {
+                        MSSwitch(label: "Let agents use \(s.title)", subtitle: s.statusLabel,
+                                 isOn: Binding(get: { s.enabled }, set: { v in Task { error = await service.setPasswordSourceEnabled(id, v) } }))
+                        if s.isConnected, let vaults = s.vaultsLabel {
+                            MSSeparator()
+                            MSRowLayout(label: vaults, description: s.hidesVaults ? "Share more vaults in \(s.title) on your Mac." : nil)
+                        }
+                    }
+                    // State or error from the Mac: a long footer would move behind the info button.
+                    if let message = s.message, !message.isEmpty { MSNote(message) }
                 }
                 if !s.steps.isEmpty {
                     MSSection("On your Mac") {
@@ -465,12 +476,18 @@ struct MobilePasswordSourceDetail: View {
                             if i > 0 { MSSeparator() }
                             MSRowLayout(label: "\(i + 1). \(step)")
                         }
+                        if id == "onepassword", s.isLocked {
+                            MSActionRow(label: testing ? "Unlocking…" : "Unlock on the Mac", separated: true, disabled: testing, chevron: false) {
+                                testing = true
+                                Task { result = await service.testPasswordSource(id); testing = false }
+                            }
+                        }
                         if id == "onepassword", s.status == "cli_missing", s.brewInstalled == true {
                             MSActionRow(label: "Install 1Password CLI on the Mac", separated: true, chevron: false) { confirmInstall = true }
                         }
                     }
                 }
-                MSSection("Test", footer: "Counts items. Names and values are never shown.") {
+                MSSection("Test", info: "Counts items. Names and values are never shown.") {
                     MSActionRow(label: testing ? "Testing…" : "Test", disabled: testing || s.status == "not_installed" || s.status == "cli_missing" || s.status == "installing", chevron: false) {
                         testing = true
                         Task { result = await service.testPasswordSource(id); testing = false }
@@ -489,7 +506,6 @@ struct MobilePasswordSourceDetail: View {
                     }
                 }
                 if let error { MSNote(error).foregroundStyle(MStyle.danger) }
-                MSNote("Agent tools: \(s.agentTools).")
             } else {
                 MSSection { MSRowLayout(label: "Loading…") }
             }
@@ -525,7 +541,7 @@ struct MobilePasswordSourceDetail: View {
     static func explanation(_ id: String) -> String {
         switch id {
         case "onepass": "OnePass on your Mac. Agents get OnePass's own tools; OnePass asks you to pair each agent and approves every secret use with Touch ID or Face ID."
-        case "onepassword": "1Password on your Mac through the official 1Password CLI. Agents list item names; each value asks you first, and 1Password asks you to unlock."
+        case "onepassword": "1Password on your Mac through the official 1Password CLI. Agents list item names; each value asks you first, unless you always allow it, and 1Password asks you to unlock."
         default: ""
         }
     }
@@ -543,7 +559,8 @@ final class MSLargeHeaderTitle {
     var showsInline = false
 }
 
-/// En-tête centré d'une page de connecteur : icône 64 pt, grand titre, explication.
+/// En-tête centré d'une page de connecteur : icône 64 pt et grand titre. L'explication passe derrière
+/// le bouton (i) de la page.
 struct MSConnectorHeader<Icon: View>: View {
     let title: String
     let explanation: String
@@ -555,20 +572,16 @@ struct MSConnectorHeader<Icon: View>: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            VStack(spacing: 10) {
-                icon.accessibilityHidden(true)
-                Text(title).font(.scaled(22, weight: .semibold)).foregroundStyle(MStyle.fg)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                tracker.threshold = Self.topInset + h
-            }
-            Text(explanation).font(MSType.footnote).foregroundStyle(MStyle.muted)
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
+            icon.accessibilityHidden(true)
+            Text(title).textFont(22, weight: .semibold).foregroundStyle(MStyle.fg)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+            tracker.threshold = Self.topInset + h
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
+        .pageInfoNote(PageInfoText.localized(title), PageInfoText.localized(explanation))
     }
 }
 
@@ -590,7 +603,7 @@ struct MSLargeHeaderNavTitle: ViewModifier {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                    Text(title).textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                         .lineLimit(1)
                         .opacity(tracker.showsInline ? 1 : 0)
                         .accessibilityHidden(!tracker.showsInline)
@@ -633,10 +646,10 @@ struct MSInfoRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Self.glyphGap) {
             Image(systemName: included ? "checkmark" : "minus")
-                .font(.scaled(14, weight: .semibold))
+                .glyphFont(14, weight: .semibold)
                 .foregroundStyle(included ? MStyle.fg.opacity(0.7) : MStyle.tertiary)
                 .frame(width: Self.glyphWidth)
-            Text(text).font(.scaled(15)).foregroundStyle(MStyle.muted)
+            Text(text).textFont(15).foregroundStyle(MStyle.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -645,31 +658,5 @@ struct MSInfoRow: View {
         .frame(minHeight: m.minRow)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(included ? "Reads: \(text)" : text)
-    }
-}
-
-/// État vide informatif dans une carte (« Coming soon », « Unavailable ») : symbole, titre, raison.
-struct MSEmptyState: View {
-    let symbol: String
-    let title: String
-    let message: String
-    @Environment(\.msMetrics) private var m
-
-    var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.scaled(26, weight: .regular))
-                .foregroundStyle(MStyle.tertiary)
-                .padding(.bottom, 2)
-                .accessibilityHidden(true)
-            Text(title).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
-            Text(message).font(MSType.footnote).foregroundStyle(MStyle.muted)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, m.hPad + 4)
-        .padding(.vertical, 24)
-        .accessibilityElement(children: .combine)
     }
 }

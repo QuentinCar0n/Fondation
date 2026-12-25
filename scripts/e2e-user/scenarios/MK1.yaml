@@ -1,0 +1,49 @@
+id: MK1
+title: iPhone small marks over the conversation take the touch in a square of 44 pt
+persona: P3
+lane: [nightly]
+devices: [ios]
+# Issue #16. A thin mark left the touch to the scroll view under it. Each mark is touched 2 pt inside the top or
+# the bottom of its square, never on the mark: the cross of a note, Cancel on a waiting message, the cross of a file.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { create_thread: { title: "MK1 marks ${uid}" } }
+  - daemon: { send: "/echo The first message." }
+  - daemon: { settle: true }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-FONDATION_FRESH_SESSION", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  # The note over the field.
+  - ios: { visible: "Keep the current session", timeout_ms: 20000 }
+  - ios: { min_size: "Keep the current session", size: 44 }
+  - ios: { screenshot: "MK1-fresh-session" }
+  - ios: { tap: "Keep the current session", edge: top }
+  - ios: { gone: "Keep the current session", timeout_ms: 3000 }
+  # A message that waits for the link.
+  - net: { cut_ms: 30000 }
+  - ios: { type: "fd.composer.field", text: "Never send this ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { visible: "Cancel pending message", timeout_ms: 15000 }
+  - ios: { min_size: "Cancel pending message", size: 44 }
+  - ios: { screenshot: "MK1-waiting" }
+  - ios: { tap: "Cancel pending message", edge: bottom }
+  - ios: { gone: "fd.message.outbox", timeout_ms: 3000 }
+  - ios: { screenshot: "MK1-cancelled" }
+  - sleep: 40000
+  - check: { daemon: "count(items where kind=='user_message' && text.includes('Never send this')) == 0", blocking: true }
+  # The file of a queued message, while it is edited.
+  - daemon: { send: "please run /longturn 120" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 5000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-FONDATION_TEST_ATTACHMENT", "1", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Photo1.png", timeout_ms: 20000 }
+  - ios: { type: "fd.composer.field", text: "With a file ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { tap: "fd.queue.open", timeout_ms: 10000 }
+  - ios: { tap: "Actions for queued message 1", timeout_ms: 5000 }
+  - ios: { visible: "Editing queued message", timeout_ms: 5000 }
+  - sleep: 1000
+  - ios: { min_size: "Remove Photo1.png", size: 44 }
+  - ios: { screenshot: "MK1-queued-file" }
+  - ios: { tap: "Remove Photo1.png", edge: top }
+  - ios: { gone: "Remove Photo1.png", timeout_ms: 3000 }
+  - ios: { screenshot: "MK1-file-gone" }
+teardown:
+  - simulator: { appearance: "dark" }

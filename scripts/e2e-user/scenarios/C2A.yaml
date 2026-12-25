@@ -29,7 +29,7 @@ steps:
   - ios: { swipe: "up", on: "fd.thread.view" }
   - sleep: 800
   - ios: { screenshot: "C2A-xxxl-submit" }
-  - ios: { tap: "Submit answers" }
+  - ios: { tap: "fd.question.submit" }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
   - ios: { screenshot: "C2A-xxxl-answered" }
   - ios: { launch: ["-FONDATION_TAB", "usage"] }

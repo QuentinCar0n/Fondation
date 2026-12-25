@@ -31,6 +31,7 @@ extension FondationStoreViewModel {
 /// already says the turn is busy (maintainer, 2026-12-16).
 public struct ThreadWorkingIndicator: View {
     @UIModeSetting private var mode
+    @Environment(\.liveLineLook) private var look
     let store: FondationStoreViewModel
     let page: TimelinePage
     let palette: AgentThinkingIndicator.Palette
@@ -43,20 +44,17 @@ public struct ThreadWorkingIndicator: View {
         self.fontSize = fontSize
     }
 
-    /// The open page as the store has it now: the timeline may hold a copy of an older page.
-    private var livePage: TimelinePage {
-        if let current = store.currentPage, current.thread.id == page.thread.id { return current }
-        return page
-    }
-
+    /// Draws the page it is given and no other: a line that fades out keeps its words (`LiveTurnRow`). With the
+    /// words of the newest page, "Working" turned into "Writing" on its way out, and both were on screen.
     public var body: some View {
-        let page = livePage
         if !store.isConnected {
             // The only Working signal of the thread (issue #5): offline it says "last seen".
-            InlineLastSeenWorking(color: palette.muted, fontSize: fontSize)
+            FStepsToggle(page: page, shownItems: TimelineToolCallFilter.shownNow(page)) {
+                InlineLastSeenWorking(color: palette.muted, fontSize: fontSize)
+            }
         } else if FActivity.usesActivityRow(mode) {
             // Simple mode, "Auto" indicator: "Running a command 29s" (FondationTimelineStyle.swift).
-            FPageActivityRow(page: page, fontSize: fontSize - 1)
+            FPageActivityRow(page: page, shownItems: TimelineToolCallFilter.shownNow(page), fontSize: fontSize - 1)
         } else {
             HStack(spacing: 6) {
                 AgentThinkingIndicator(providerInstanceId: page.thread.providerInstanceId,
@@ -66,7 +64,7 @@ public struct ThreadWorkingIndicator: View {
                                        fontSize: fontSize)
                     .layoutPriority(1)
                 // The step the floating pill used to show ("Running tests"), issue #5.
-                if let detail = InlineWorking.detail(thread: page.thread, items: page.items) {
+                if look != .textStopped, let detail = InlineWorking.detail(thread: page.thread, items: page.items) {
                     InlineWorkingDetail(text: detail, color: palette.tertiary, fontSize: fontSize)
                 }
             }

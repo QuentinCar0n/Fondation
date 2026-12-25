@@ -82,7 +82,7 @@ public extension NoticeCenter {
         answering.remove(id)
         if ok {
             resolve(notice: id, outcome: actionId)
-        } else if appBook.notice(id)?.state == .pending, actionId != AppNoticeAction.retry.id {
+        } else if appBook.notice(id)?.state == .pending, actionId != AppNoticeAction.retry.id, answerErrors[id] == nil {
             // Retry keeps the notice open until the condition clears: not a failure.
             answerErrors[id] = "That did not go through. Try again."
         }
@@ -247,8 +247,7 @@ public final class SystemAppNoticeDelivery: AppNoticeDelivery {
         let options: UNNotificationActionOptions
         switch a.role {
         // Answering from the lock screen needs the device unlocked.
-        case .primary: options = [.authenticationRequired]
-        case .destructive: options = [.destructive, .authenticationRequired]
+        case .primary, .destructive: options = [.authenticationRequired]
         case .secondary: options = [.foreground, .authenticationRequired]
         }
         return UNNotificationAction(identifier: NoticeCenter.systemActionIdentifier(a.id), title: a.title, options: options)

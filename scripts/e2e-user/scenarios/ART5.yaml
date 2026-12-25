@@ -1,0 +1,60 @@
+id: ART5
+title: An artifact saved as a PDF and shared is a real file (iPhone and Mac)
+persona: P2
+lane: [nightly]
+optional_devices: [mac]
+# Issue #31. iPhone: Save as PDF through the Files sheet, the file is found on the simulator, then the share sheet
+# opens on a file. Mac: the menu of the viewer, up to "Save as PDF".
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { create_thread: { title: "ART5 files ${uid}" } }
+  - daemon: { send: "/echo The chart of the week." }
+  - daemon: { settle: true }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${thread}", "chart"]
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2500
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.viewer", timeout_ms: 8000 }
+  - sleep: 1500
+  - sh: "touch '${out}/art5-start'"
+  - ios: { tap: "fd.artifact.share" }
+  - ios: { screenshot: "ART5-menu" }
+  - ios: { tap: "Save as PDF" }
+  - sleep: 4000
+  - ios: { screenshot: "ART5-files-sheet" }
+  # The button of the Files sheet is "Save" or "Move", with the language of the simulator in English.
+  - ios: { tap: "Save" }
+  # A file of an earlier run is still on this simulator. A tap during the opening of the question does nothing,
+  # and three texts of the question hold the word too.
+  - sleep: 2000
+  - ios: { tap: { label: "Replace", index: 3 }, optional: true }
+  - sleep: 2500
+  - ios: { screenshot: "ART5-saved" }
+  - sh: "for d in $(xcrun simctl list devices booted | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}'); do find ~/Library/Developer/CoreSimulator/Devices/$d/data/Containers -path '*File Provider Storage*' -name 'Focus time this week*.pdf' -newer '${out}/art5-start' 2>/dev/null; done | head -1 > '${out}/art5-path'; f=$(cat '${out}/art5-path'); test -n \"$f\" && head -c 5 \"$f\" | grep -q '%PDF-' && cp \"$f\" '${out}/ART5-ios.pdf'"
+  - ios: { tap: "fd.artifact.share" }
+  - sleep: 800
+  - ios: { dump: "ART5-menu" }
+  # The button of the bar and its image are called "Share" too: the item of the menu comes after them.
+  - ios: { tap: { label: "Share", index: 2 } }
+  - sleep: 5000
+  - ios: { dump: "ART5-share-sheet" }
+  - ios: { screenshot: "ART5-share-sheet" }
+  - ios: { gone: "Save as PDF", timeout_ms: 1000 }
+  - ios: { visible: "Save to Files" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  # The capture takes the largest window: the viewer, not the chat.
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 500
+  - mac: { resize: [1120, 700] }
+  - mac: { press: "fd.artifact.card", then: { visible: "fd.artifact.share" }, timeout_ms: 8000 }
+  - mac: { resize: [860, 1000] }
+  - sleep: 1500
+  - mac: { press: "fd.artifact.share", then: { visible: "Save as PDF" } }
+  - mac: { visible: "Copy as Image" }
+  # Not further: the save panel shows the folders of the person at this Mac. ArtifactSavedFileTests writes the file.
+  - mac: { key: "esc" }
+  - mac: { screenshot: "ART5-viewer" }
+teardown:
+  - mac: { launch: true, env: {} }
+  - simulator: { appearance: "dark" }

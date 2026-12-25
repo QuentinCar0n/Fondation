@@ -6,13 +6,18 @@
 //! `POST /api/extensions/{id}/approvals/{request_id}` `{"approved": bool}`. The answer goes to
 //! the extension (`Extension::on_approval`) and a notice `approval_resolved` lets the other
 //! devices withdraw theirs. Kept in RAM: a daemon restart drops pending approvals.
+//!
+//! The use of a saved secret for an extension ([`crate::secrets`]) takes the same path with a
+//! `secapr_...` id. Its answer may carry `decision` (`approve_once`, `approve_session`,
+//! `approve_always`, `deny`) and goes to the secret request, not to the extension.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use fondation_protocol::DomainEvent;
+use fondation_protocol::{ApprovalDecision, DomainEvent};
 use parking_lot::Mutex;
 use serde::Serialize;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, oneshot};
 
 use crate::sys::now_ms;
 
@@ -32,6 +37,8 @@ pub struct PendingApproval {
 pub struct ExtensionApprovals {
     live: Option<broadcast::Sender<(u64, DomainEvent)>>,
     pending: Mutex<Vec<PendingApproval>>,
+    /// Secret requests waiting for their answer, by request id.
+    waiting: Mutex<HashMap<String, oneshot::Sender<ApprovalDecision>>>,
     next: AtomicU64,
 }
 
@@ -41,6 +48,7 @@ impl ExtensionApprovals {
         Self {
             live,
             pending: Mutex::new(Vec::new()),
+            waiting: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
         }
     }
@@ -67,13 +75,50 @@ impl ExtensionApprovals {
     /// Records an approval and tells the apps. Returns its request id.
     pub fn request(&self, ext_id: &str, title: &str, detail: &str) -> String {
         let request_id = format!("extreq_{}", self.next.fetch_add(1, Ordering::SeqCst));
+        self.open(ext_id, &request_id, title, detail);
+        request_id
+    }
+
+    /// Asks with a given id and hands the answer to the caller instead of the extension.
+    pub(crate) fn ask(
+        &self,
+        ext_id: &str,
+        request_id: &str,
+        title: &str,
+        detail: &str,
+    ) -> oneshot::Receiver<ApprovalDecision> {
+        let (tx, rx) = oneshot::channel();
+        self.waiting.lock().insert(request_id.to_string(), tx);
+        self.open(ext_id, request_id, title, detail);
+        rx
+    }
+
+    /// Nobody answered [`Self::ask`] in time.
+    pub(crate) fn withdraw(&self, ext_id: &str, request_id: &str) {
+        self.waiting.lock().remove(request_id);
+        self.resolve(ext_id, request_id, false);
+    }
+
+    /// Hands `decision` to the secret request that waits for it. False when none does.
+    pub(crate) fn answer_waiting(&self, request_id: &str, decision: ApprovalDecision) -> bool {
+        match self.waiting.lock().remove(request_id) {
+            Some(tx) => {
+                let _ = tx.send(decision);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn open(&self, ext_id: &str, request_id: &str, title: &str, detail: &str) {
         {
             let mut p = self.pending.lock();
             if p.len() >= MAX_PENDING {
-                p.remove(0);
+                let dropped = p.remove(0);
+                self.waiting.lock().remove(&dropped.request_id);
             }
             p.push(PendingApproval {
-                request_id: request_id.clone(),
+                request_id: request_id.into(),
                 extension_id: ext_id.into(),
                 title: title.into(),
                 detail: detail.into(),
@@ -85,10 +130,9 @@ impl ExtensionApprovals {
             extension_id: ext_id.into(),
             source: "approval_request".into(),
             message: title.into(),
-            request_id: Some(request_id.clone()),
+            request_id: Some(request_id.into()),
             detail: Some(detail.into()),
         });
-        request_id
     }
 
     pub fn pending(&self) -> Vec<PendingApproval> {

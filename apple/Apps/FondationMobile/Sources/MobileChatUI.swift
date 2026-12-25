@@ -18,26 +18,42 @@ extension EnvironmentValues {
     }
 }
 
+/// Ce que `bottom` prend au bas du fil.
+struct MobileFloatingInset: Equatable, Sendable {
+    var height: CGFloat = 0
+    /// La bande de pièces jointes est ouverte.
+    var files = false
+
+    /// La bande s'ouvre ou se ferme : le fil suit le ressort du composer (#25). Une autre hauteur (ligne tapée,
+    /// bannière, première mise en page) se pose d'un coup, celle-ci aussi avec Réduire les animations.
+    func motion(after old: Self, reduceMotion: Bool) -> Animation? {
+        files != old.files && old.height > 0 && !reduceMotion ? MobileMotion.spring : nil
+    }
+}
+
 /// Remplace la pile verticale du fil : `main` (le fil) prend toute la hauteur, `bottom` (pilules, bannières,
 /// composer) est empilé en bas, par-dessus. Sa hauteur est transmise au fil (`mobileFloatingBottomInset`).
 /// `floating: false` garde l'ancienne pile verticale (fil SwiftUI de secours).
 struct MobileFloatingComposerStack<Main: View, Bottom: View>: View {
     var floating = true
+    var files = false
     @ViewBuilder var main: Main
     @ViewBuilder var bottom: Bottom
-    @State private var inset: CGFloat = 0
+    @State private var inset = MobileFloatingInset()
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if floating {
             ZStack(alignment: .bottom) {
                 main
-                    .environment(\.mobileFloatingBottomInset, inset)
+                    .environment(\.mobileFloatingBottomInset, inset.height)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 VStack(spacing: 0) { bottom }
                     .frame(maxWidth: .infinity)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                        if abs(h - inset) > 0.5 { inset = h }
+                    .onGeometryChange(for: MobileFloatingInset.self) { [files] in MobileFloatingInset(height: $0.size.height, files: files) } action: { new in
+                        guard abs(new.height - inset.height) > 0.5 else { inset.files = new.files; return }
+                        withAnimation(new.motion(after: inset, reduceMotion: reduceMotion)) { inset = new }
                     }
             }
         } else {
@@ -97,7 +113,7 @@ enum MobileTimelineDay {
         switch block {
         case .item(let i): return i.createdAtMs
         case .work(_, let items, _, _): return items.first?.createdAtMs
-        case .agents(_, let items): return items.first?.createdAtMs
+        case .agents(_, let items), .artifacts(let items): return items.first?.createdAtMs
         }
     }
 
@@ -130,12 +146,36 @@ struct MobileTimelineDayDivider: View {
 // MARK: - Dernière réponse
 
 enum MobileTimelineLatest {
-    /// Dernière réponse assistant terminée du fil (hors tour en cours) : seule elle garde sa barre d'actions.
-    static func assistantId(_ page: TimelinePage) -> String? {
+    /// No answer has its bar. Not nil: without an id every row shows one.
+    static let none = ""
+
+    /// The only answer with its bar: the last one, also while its turn runs (the bar then keeps its place unseen, for the
+    /// live line). `last`: the last row that is drawn, an answer keeps its place over steps that are hidden.
+    /// The bar leaves when a row comes under the answer, never later: a row is drawn again only when this id gives it or
+    /// takes it away, so a bar that stayed until some other change moved the chat long after the end of a turn (#23).
+    static func assistantId(_ page: TimelinePage, last: TurnItem? = nil) -> String {
         let working = page.thread.runState.isWorking ? page.thread.runState.runId : nil
-        guard let last = page.items.last(where: { $0.kind.type == "assistant_message" }) else { return nil }
-        if last.kind.streaming == true || (working != nil && last.runId == working) { return nil }
-        return last.id
+        if let last, working != nil, AgentThinkingIndicator.standsInBar(last: last, page) { return last.id }
+        var covered = false
+        for item in page.items.reversed() {
+            switch item.kind.type {
+            case "assistant_message":
+                if isQuietCheck(item, in: page.items) { continue }
+                return covered ? none : item.id
+            case "user_message":
+                if !BotProactiveText.isProactivePrompt(item.kind.text ?? "") { return none }
+            default:
+                // Steps after the answer. At the end of the turn they fold away above it.
+                if item.runId == working { covered = true }
+            }
+        }
+        return none
+    }
+
+    /// The `NOTHING` of a bot's own check, which the chat does not show (`BotProactiveTimeline.fold`).
+    private static func isQuietCheck(_ item: TurnItem, in items: [TurnItem]) -> Bool {
+        item.kind.streaming != true && BotProactiveText.isNothing(item.kind.text ?? item.kind.markdown ?? "")
+            && items.contains { $0.runId == item.runId && $0.kind.type == "user_message" && BotProactiveText.isProactivePrompt($0.kind.text ?? "") }
     }
 }
 
@@ -161,14 +201,14 @@ struct MobileEmptyThreadState: View {
     private var genericBody: some View {
         VStack(spacing: 10) {
             Image(systemName: working ? "sparkles" : "bubble.left.and.text.bubble.right")
-                .font(.scaled(28, weight: .light))
+                .glyphFont(28, weight: .light)
                 .foregroundStyle(.tertiary)
                 .symbolEffect(.pulse, isActive: working)
             Text(working ? "Starting…" : "No messages yet")
                 .font(.headline)
                 .foregroundStyle(.secondary)
             Text(working ? "The agent is getting ready. Its first reply will appear here."
-                         : "Send a message below to start this thread.")
+                         : "Send a message below to start this chat.")
                 .font(.subheadline)
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)

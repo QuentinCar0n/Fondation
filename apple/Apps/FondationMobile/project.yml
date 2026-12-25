@@ -17,6 +17,8 @@ targets:
       - path: AppIcon.icon
       # Boutons de la Live Activity de dictée (App Intents), compilés aussi dans l'extension.
       - path: Shared
+      # App Intents shared with the Mac app (#3).
+      - path: ../Shared/Intents
     dependencies:
       - package: FondationKit
       # Jumpspace, a bundled extension (plan 2026-12-19, phase 5).
@@ -53,7 +55,7 @@ targets:
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
         INFOPLIST_KEY_NSCameraUsageDescription: "Scanner le QR code d'appairage Fondation sur votre Mac."
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Dicter un message dans le composer."
-        INFOPLIST_KEY_NSFaceIDUsageDescription: "Fondation uses Face ID to confirm it is you before connecting to your Mac."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Fondation uses Face ID to check that it is you before it connects to your Mac or always allows the use of a saved password."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Transcrire la dictée du composer."
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Se connecter au daemon fondationd sur votre réseau local."
         # Image dans l'image (AVKit) : mode arrière-plan audio, fusionné au plist généré.
@@ -150,6 +152,10 @@ targets:
             UNNotificationExtensionCategory:
               - fondation.approval
               - fondation.approval.bot
+              - fondation.approval.open
+              - fondation.approval.whole
+              - fondation.approval.botwhole
+              - fondation.approval.secret
             UNNotificationExtensionInitialContentSizeRatio: 0.5
             UNNotificationExtensionDefaultContentHidden: false
     settings:
@@ -193,5 +199,9 @@ schemes:
       config: Debug
       targets:
         - FondationMobileUITests
+      # Xcode films every run into the simulator (tmp/Attachments, up to 400 MB) and only cleans up after a run that
+      # ends by itself: the bench stops its runner, so nothing ever went. The bench takes its own pictures and films.
+      captureScreenshotsAutomatically: false
+      preferredScreenCaptureFormat: screenshots
     archive:
       config: Release

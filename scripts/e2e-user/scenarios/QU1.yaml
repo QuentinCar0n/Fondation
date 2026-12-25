@@ -23,7 +23,7 @@ steps:
   - sleep: 800
   - ios: { screenshot: "QU1-single-open" }
   - ios: { tap: "QUIC 0-RTT (Recommandé)" }
-  - ios: { double_tap: "Submit answers" }
+  - ios: { double_tap: "fd.question.submit" }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
   - ios: { gone: "fd.question.card", timeout_ms: 8000 }
   - check: { daemon: "count(items where kind=='user_input_request' && answer != null) == 1", blocking: true }
@@ -41,7 +41,7 @@ steps:
   - ios: { tap: "iOS" }
   - ios: { tap: "Web" }
   - ios: { value: "Web", equals: "checked" }
-  - ios: { tap: "Submit answers" }
+  - ios: { tap: "fd.question.submit" }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
   - check: { daemon: "question.answer.indexOf('iOS') >= 0 && question.answer.indexOf('Web') >= 0 && question.answer.indexOf('macOS') < 0", blocking: true }
   - ios: { gone: "fd.question.card", timeout_ms: 8000 }
@@ -52,8 +52,8 @@ steps:
   - wait: { daemon: "thread.pending_request_kind == 'user_input'", timeout_ms: 10000 }
   - ios: { openURL: "fondation://thread/${text}" }
   - ios: { visible: "fd.question.card", timeout_ms: 10000 }
-  - ios: { type: "Or type a custom answer", text: "Plain HTTP3 ${uid}" }
-  - ios: { tap: "Submit answers" }
+  - ios: { type: "Other…", text: "Plain HTTP3 ${uid}" }
+  - ios: { tap: "fd.question.submit" }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
   - check: { daemon: "question.answer.indexOf('Plain HTTP3') >= 0", blocking: true }
   # ── Several questions in one card (form).
@@ -72,6 +72,29 @@ steps:
   - ios: { gone: "fd.question.card", timeout_ms: 8000 }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
   - ios: { screenshot: "QU1-form-answered-elsewhere" }
+  # ── The same form, one question at a time: Next, Back keeps the answers, then Submit.
+  - daemon: { create_thread: { title: "QU1 steps ${uid}", mode: supervised }, as: steps }
+  - set: { thread: "${steps}" }
+  - daemon: { send: "/question form QU1 steps" }
+  - wait: { daemon: "thread.pending_request_kind == 'user_input'", timeout_ms: 10000 }
+  - ios: { openURL: "fondation://thread/${steps}" }
+  - ios: { visible: "fd.question.card", timeout_ms: 10000 }
+  - ios: { visible: "Question 1 of 2" }
+  - ios: { count: "TestFlight (Recommandé)", equals: 0 }
+  - ios: { tap: "iOS" }
+  - ios: { tap: "Web" }
+  - ios: { tap: "fd.question.next" }
+  - ios: { visible: "Question 2 of 2", timeout_ms: 3000 }
+  - ios: { screenshot: "QU1-steps-second" }
+  - ios: { tap: "fd.question.back" }
+  - ios: { visible: "Question 1 of 2", timeout_ms: 3000 }
+  - ios: { value: "Web", equals: "checked" }
+  - ios: { tap: "fd.question.next" }
+  - ios: { tap: "TestFlight (Recommandé)", timeout_ms: 3000 }
+  - ios: { tap: "fd.question.submit" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - check: { daemon: "count(items where kind=='user_input_request' && answer != null) == 1", blocking: true }
+  - ios: { gone: "fd.question.card", timeout_ms: 8000 }
   # ── The turn stopped while the question is open: the card goes, the composer comes back.
   - daemon: { create_thread: { title: "QU1 stop ${uid}", mode: supervised }, as: stop }
   - set: { thread: "${stop}" }
@@ -81,7 +104,7 @@ steps:
   - ios: { visible: "fd.question.card", timeout_ms: 10000 }
   - daemon: { dispatch: { type: "cancel_run", thread_id: "${stop}", reason: "QU1" } }
   - wait: { daemon: "run.state != 'running' && run.state != 'awaiting_input'", timeout_ms: 10000 }
-  - ios: { gone: "Submit answers", timeout_ms: 8000 }
+  - ios: { gone: "fd.question.submit", timeout_ms: 8000 }
   # The thread's own composer is back (the card had taken its place).
   - ios: { visible: "Message QU1 stop ${uid}", timeout_ms: 8000 }
   - sleep: 800
@@ -95,7 +118,7 @@ steps:
   - ios: { openURL: "fondation://thread/${relaunch}" }
   - ios: { visible: "fd.question.card", timeout_ms: 10000 }
   - ios: { tap: "WebSocket binaire zstd" }
-  - ios: { tap: "Submit answers" }
+  - ios: { tap: "fd.question.submit" }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
   - check: { daemon: "count(items where kind=='user_input_request' && answer != null) == 1 && question.answer.indexOf('WebSocket') >= 0", blocking: true }
   # ── Two questions at once on two chats, the phone on a third: each answers on its own.
@@ -114,7 +137,7 @@ steps:
   - ios: { openURL: "fondation://thread/${first}" }
   - ios: { visible: "fd.question.card", timeout_ms: 10000 }
   - ios: { tap: "QUIC 0-RTT (Recommandé)" }
-  - ios: { tap: "Submit answers" }
+  - ios: { tap: "fd.question.submit" }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
   # The other one still waits, untouched.
   - set: { thread: "${second}" }

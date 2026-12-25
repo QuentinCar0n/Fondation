@@ -1,0 +1,62 @@
+id: TT2
+title: A name given by hand stays after the first answer and the generated title (Mac and iPhone)
+persona: P1
+lane: [nightly]
+devices: [mac, ios]
+# Issue #22, as TT1. The fake title model takes 15 s here: the chat is renamed in the app while the
+# model still works, then its title comes. The file `.ran` proves that it did come, and the name stays.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - sh: "sed 's|^sleep 3$|sleep 15; touch \"$0.ran\"|' scripts/e2e-user/fixtures/title-cli.sh > '${root}/title-cli-slow' && chmod 755 '${root}/title-cli-slow' && grep -q 'sleep 15' '${root}/title-cli-slow'"
+  - sh: "rm -f '${root}/title-cli-slow.ran'"
+  - daemon: { post: "/api/providers", body: { instance_id: "bench-titles-slow", label: "Bench titles", driver_kind: "claude", binary_path: "${root}/title-cli-slow", args: [], default_model: null, enabled: true } }
+  - daemon: { put: "/api/kv/text_generation_model", body: { instance_id: "bench-titles-slow" } }
+  # Mac: renamed in the header.
+  - mac: { launch: true, env: { FONDATION_NEWTHREAD: "1" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - mac: { type: "fd.composer.field", text: "/echo TT2 mac ${uid}" }
+  - mac: { key: "return" }
+  - daemon: { find_thread: { title: "TT2" }, as: mac_chat }
+  - set: { thread: "${mac_chat}" }
+  - mac: { visible: "fd.thread.title", timeout_ms: 5000 }
+  - mac: { menu: "fd.thread.menu", choose: "Rename…" }
+  - mac: { visible: "Rename chat", timeout_ms: 3000 }
+  - mac: { key: "cmd+a" }
+  - mac: { type: "Rename chat", text: "Trip notes" }
+  - mac: { key: "return" }
+  - wait: { daemon: "thread.title.includes('Trip notes')", timeout_ms: 5000 }
+  - let: { mac_name: "thread.title" }
+  - daemon: { settle: true }
+  - sh: "test ! -e '${root}/title-cli-slow.ran' && for i in $(seq 60); do test -e '${root}/title-cli-slow.ran' && exit 0; sleep 0.5; done; exit 1"
+  - sleep: 2500
+  - check: { daemon: "thread.title == vars.mac_name && !thread.title.includes('Weekend')" }
+  - mac: { visible: "Trip notes" }
+  - mac: { count: "Weekend hiking plan", equals: 0 }
+  - mac: { screenshot: "TT2-name-stays" }
+  # iPhone: renamed in the menu of the chat. The field opens on the first name, the words go after it.
+  - sh: "rm -f '${root}/title-cli-slow.ran'"
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - ios: { type: "fd.composer.field", text: "/echo TT2 phone" }
+  - ios: { tap: "fd.composer.send" }
+  - daemon: { find_thread: { title: "TT2 phone" }, as: ios_chat }
+  - set: { thread: "${ios_chat}" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 5000 }
+  - ios: { tap: "fd.thread.menu" }
+  - ios: { tap: "Rename" }
+  - ios: { visible: "Cancel", timeout_ms: 3000 }
+  - ios: { type: "Rename Chat", text: " garden" }
+  - ios: { tap: { label: "Rename", exact: true } }
+  - wait: { daemon: "thread.title.includes('garden')", timeout_ms: 5000 }
+  - let: { ios_name: "thread.title" }
+  - daemon: { settle: true }
+  - sh: "test ! -e '${root}/title-cli-slow.ran' && for i in $(seq 60); do test -e '${root}/title-cli-slow.ran' && exit 0; sleep 0.5; done; exit 1"
+  - sleep: 2500
+  - check: { daemon: "thread.title == vars.ios_name && !thread.title.includes('Weekend')" }
+  - ios: { visible: "garden" }
+  - ios: { count: "Weekend hiking plan", equals: 0 }
+  - ios: { screenshot: "TT2-name-stays" }
+teardown:
+  - daemon: { delete: "/api/kv/text_generation_model", optional: true }
+  - daemon: { delete: "/api/providers/bench-titles-slow", optional: true }
+  - simulator: { appearance: "dark", content_size: "large" }

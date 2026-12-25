@@ -107,9 +107,9 @@ public struct ForceStopOutcome: Sendable, Equatable {
         case "releasing": return ("Turn stopped; the agent is still shutting down", nil)
         case "shared":
             let n = sharedWithThreadIds.count
-            let msg = n == 0 ? "It is shared with other working threads. Stop those to free it."
-                : n == 1 ? "It is shared with 1 working thread. Stop that thread to free it."
-                : "It is shared with \(n) working threads. Stop those to free it."
+            let msg = n == 0 ? "It is shared with other working chats. Stop those to free it."
+                : n == 1 ? "It is shared with 1 working chat. Stop that chat to free it."
+                : "It is shared with \(n) working chats. Stop those to free it."
             return ("Turn stopped; the agent process kept running", msg)
         default: return nil
         }

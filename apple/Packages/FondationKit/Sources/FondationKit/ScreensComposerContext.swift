@@ -78,7 +78,7 @@ public struct ComposerContextRecord: Codable, Equatable, Identifiable, Sendable 
             if let a = lineStart, let b = lineEnd { return "\(base) \(a)–\(b)" }
             return base
         case "review-comment": return path.map { ($0 as NSString).lastPathComponent } ?? (prNumber.map { "#\($0)" } ?? "Review comment")
-        case "thread": return title ?? "Thread"
+        case "thread": return title ?? "Chat"
         case "skill": return "$" + (name ?? "skill")
         case "mention": return path.map { ($0 as NSString).lastPathComponent } ?? "File"
         case "environment": return label ?? "Machine"
@@ -98,7 +98,7 @@ public struct ComposerContextRecord: Codable, Equatable, Identifiable, Sendable 
         add("Kind", kind)
         add("Terminal", terminalLabel)
         if let a = lineStart, let b = lineEnd { lines.append("Lines: \(a)-\(b)") }
-        add("Thread", title)
+        add("Chat", title)
         add("Skill", kind == "skill" ? name : nil)
         add("Description", skillDescription)
         add("Path", path)
@@ -222,11 +222,11 @@ public struct ComposerContextChip: View {
             if let onTap { onTap() } else { NotificationCenter.default.post(name: .fondationOpenComposerContext, object: reference) }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: unavailable ? "exclamationmark.triangle" : Self.icon(r?.kind)).font(.system(size: 11, weight: .semibold))
-                Text(label).font(.system(size: 12)).lineLimit(1)
+                Image(systemName: unavailable ? "exclamationmark.triangle" : Self.icon(r?.kind)).glyphFont(11, weight: .semibold)
+                Text(label).textFont(12).lineLimit(1)
             }
             .foregroundStyle(unavailable ? Color.orange : Color.secondary)
-            .padding(.horizontal, 8).frame(height: 24)
+            .padding(.horizontal, 8).frame(minHeight: 24)
             .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)

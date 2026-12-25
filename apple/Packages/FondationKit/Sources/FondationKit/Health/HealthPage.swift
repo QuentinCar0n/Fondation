@@ -65,6 +65,7 @@ public struct HealthPage: View {
     private let still: HealthStill?
     @State private var asking: String?
     @State private var confirmDelete = false
+    @State private var infoNotes = PageInfoNotes()
     @Environment(\.colorScheme) private var scheme
 
     /// iPhone and iPad (not a still): system navigation bar, metric pages pushed on the stack.
@@ -97,16 +98,21 @@ public struct HealthPage: View {
                 .frame(maxWidth: .infinity)
             } else if !model.snapshot.enabled {
                 HealthOptInView(model: model, platform: platform, still: still != nil)
+                    // The Mac shows no header here; the iPhone has the button in its navigation bar.
+                    .overlay(alignment: .topTrailing) {
+                        if !phoneNav { PageInfoNotesButton(pageTitle: "Health", notes: infoNotes).padding(16) }
+                    }
             } else if let m = detail, !phoneNav {
                 metricDetail(m, showsHeader: true)
             } else {
                 main
             }
         }
+        .pageInfoHost(infoNotes)
         .background(DataSurface.page(scheme).ignoresSafeArea())
         .environment(\.dataStill, still != nil)
         .modifier(HealthNavChrome(active: phoneNav, title: "Health",
-                                  showsMenu: model.loaded && model.snapshot.enabled) { menuItems })
+                                  showsMenu: model.loaded && model.snapshot.enabled, notes: infoNotes) { menuItems })
         .modifier(HealthDetailPush(active: phoneNav, detail: $detail) { m in
             metricDetail(m, showsHeader: false)
         })
@@ -154,7 +160,7 @@ public struct HealthPage: View {
                     HealthTabs(tab: $tab, platform: platform)
                     if phoneNav && model.demo {
                         Label("Showing sample data", systemImage: "info.circle")
-                            .font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                            .textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                     }
                     if model.macUnreachable {
                         // Mac away: this iPhone's data and the last synced state, one quiet line.
@@ -182,14 +188,14 @@ public struct HealthPage: View {
     private var header: some View {
         HStack(spacing: 10) {
             if let onClose {
-                Button(action: onClose) { Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)) }
+                Button(action: onClose) { Image(systemName: "chevron.left").glyphFont(14, weight: .semibold) }
                     .buttonStyle(.plain).foregroundStyle(DataSurface.secondary(scheme)).accessibilityLabel("Back")
             }
-            Text("Health").font(platform == .mac ? .system(size: 28, weight: .bold) : DataType.pageTitle)
+            Text("Health").textFont(platform == .mac ? .scaled(28, weight: .bold) : DataType.pageTitle)
                 .foregroundStyle(DataSurface.primary(scheme))
                 .accessibilityAddTraits(.isHeader)
             if model.demo {
-                Text("Sample data").font(.system(.caption, weight: .semibold))
+                Text("Sample data").textFont(.style(.caption, weight: .semibold))
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(Capsule().fill(DataSurface.inset(scheme)))
                     .foregroundStyle(DataSurface.secondary(scheme))
@@ -197,10 +203,11 @@ public struct HealthPage: View {
             }
             Spacer()
             if model.syncing { ProgressView().controlSize(.small) }
+            PageInfoNotesButton(pageTitle: "Health", notes: infoNotes)
             Menu {
                 menuItems
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold))
+                Image(systemName: "ellipsis").glyphFont(15, weight: .semibold)
                     .frame(width: 32, height: 32)
                     .background(Circle().fill(DataSurface.card(scheme)))
                     .overlay(Circle().strokeBorder(DataSurface.hairline(scheme), lineWidth: 0.5))
@@ -241,12 +248,9 @@ struct HealthTabs: View {
     let platform: HealthPlatform
 
     var body: some View {
-        // Native segmented control: Liquid Glass on iOS 26 and macOS 26.
-        Picker("Section", selection: $tab) {
+        FSegmentedPicker("Section", selection: $tab) {
             ForEach(HealthTab.allCases) { t in Text(t.rawValue).tag(t) }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
         .frame(maxWidth: platform == .mac ? 360 : .infinity, alignment: .leading)
     }
 }
@@ -292,7 +296,7 @@ struct HealthDelta: View {
         let up = percent > 0.05, down = percent < -0.05
         HStack(spacing: 2) {
             Image(systemName: up ? "arrow.up.right" : down ? "arrow.down.right" : "arrow.right")
-                .font(.system(size: 9, weight: .bold))
+                .glyphFont(9, weight: .bold)
             Text(HealthFormat.percent(percent)).monospacedDigit()
         }
     }
@@ -303,12 +307,12 @@ struct HealthFootnote: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "lock.fill").font(.system(.caption2))
+            Image(systemName: "lock.fill").textFont(.style(.caption2))
             Text(snapshot.lastSyncMs > 0
                  ? "From Apple Health\(snapshot.device.map { " on \($0)" } ?? ""), synced \(Date(timeIntervalSince1970: Double(snapshot.lastSyncMs) / 1000).formatted(.relative(presentation: .named))). Stored on this Mac only."
                  : "Stored on your Mac only. Nothing goes to any cloud.")
         }
-        .font(DataType.caption)
+        .textFont(DataType.caption)
         .foregroundStyle(DataSurface.secondary(scheme))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -332,7 +336,7 @@ struct HealthUpdatedNote: View {
 
     var body: some View {
         Label(text, systemImage: "clock.arrow.circlepath")
-            .font(DataType.caption)
+            .textFont(DataType.caption)
             .foregroundStyle(DataSurface.secondary(scheme))
             .accessibilityIdentifier("fd.health.updated")
     }

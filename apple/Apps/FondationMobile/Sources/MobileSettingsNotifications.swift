@@ -33,10 +33,13 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
     private var lastRegistration: Data?
 
     private enum Category {
-        static let approval = "fondation.approval"
-        /// [bots] A bot's card: "Allow" (the rest of the task) and "Not now" ([CORE-1]).
-        static let botApproval = "fondation.approval.bot"
         static let question = "fondation.question"
+        /// Which saved item to use (#2): its card takes no text, so no Reply.
+        static let secretQuestion = "fondation.question.secret"
+        /// The use of a saved password (#2): once or not now, never more from a notification.
+        static let secretApproval = "fondation.approval.secret"
+        /// A locked password manager (#2): "Not now" only, the unlock needs the person at the Mac.
+        static let unlockApproval = "fondation.approval.unlock"
         static let finished = "fondation.finished"
         static let failed = "fondation.failed"
         static let host = "fondation.host"
@@ -46,8 +49,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
     private enum Action {
         static let approve = "fondation.approve"
         static let deny = "fondation.deny"
-        /// [IOS-3] Third button of a thread approval: approve_session.
-        static let approveSession = "fondation.approveSession"
+        /// Opens the chat with the request.
+        static let open = "fondation.open"
         /// [NOT-2] Failed turn: the daemon runs it again.
         static let retry = "fondation.retryTurn"
         static let reply = "fondation.reply"
@@ -66,6 +69,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         configureNoticeCenter(store)
         MobileApprovalOutbox.shared.start(store) // [IOS-3] answers from notifications waiting for the Mac
         NoticePresenceSync.shared.start(platform: "ios") { [weak store] in store?.isConnected == true ? store?.baseURL : nil }
+        MobileMainChat.start(store) // #28
         MSPush.shared.start()
         if let tap = pendingTap {
             pendingTap = nil
@@ -91,10 +95,14 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         deliverer.categoryIdentifier = { r in
             switch r.category {
             case .approval:
-                return r.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) == true ? Category.botApproval : Category.approval
-            case .question: return Category.question
-            case .turnFinished: return Category.finished
-            case .failed, .error: return Category.failed
+                let request = MSNotificationActions.requestId(occurrence: r.occurrence)
+                if SecretApprovalID.isUnlock(request) { return Category.unlockApproval }
+                if SecretApprovalID.matches(request) { return Category.secretApproval }
+                return ApprovalNotificationCategory.local(isBot: r.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) == true,
+                                                          isWhole: MobileApprovalRichInfo.userInfo(r)[ApprovalNotificationPayload.wholeKey] != nil).rawValue
+            case .question: return MSNotificationActions.isSecretQuestion(occurrence: r.occurrence) ? Category.secretQuestion : Category.question
+            case .turnFinished, .expired: return Category.finished
+            case .failed, .limit, .error: return Category.failed
             case .hostHealth: return Category.host
             case .pullRequest, .info: return Category.info
             }
@@ -124,10 +132,12 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
     private static var categories: Set<UNNotificationCategory> {
         // [IOS-3] [CORE-1] One verb set: "Allow" is once for a thread command and the rest of the
         // task for a bot (as "Go" was); "Not now" declines. Same action ids as before.
-        func verb(_ id: String, _ v: ApprovalVerb, destructive: Bool = false) -> UNNotificationAction {
-            UNNotificationAction(identifier: id, title: v.title(), options: destructive ? [.authenticationRequired, .destructive] : [.authenticationRequired],
+        func verb(_ id: String, _ v: ApprovalVerb) -> UNNotificationAction {
+            UNNotificationAction(identifier: id, title: v.title(), options: [.authenticationRequired],
                                  icon: UNNotificationActionIcon(systemImageName: v.systemImage))
         }
+        let openChat = UNNotificationAction(identifier: Action.open, title: "Open", options: [.foreground],
+                                            icon: UNNotificationActionIcon(systemImageName: "arrow.up.forward.app"))
         let reply = UNTextInputNotificationAction(identifier: Action.reply, title: "Reply", options: [.authenticationRequired],
                                                   icon: UNNotificationActionIcon(systemImageName: "arrowshape.turn.up.left"),
                                                   textInputButtonTitle: "Send", textInputPlaceholder: "Message")
@@ -136,17 +146,25 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         // [NOT-2] A failed turn can run again from the notification.
         let retry = UNNotificationAction(identifier: Action.retry, title: "Retry", options: [.authenticationRequired],
                                          icon: UNNotificationActionIcon(systemImageName: "arrow.clockwise"))
-        return [
-            UNNotificationCategory(identifier: Category.approval,
-                                   actions: [verb(Action.approve, .allow), verb(Action.approveSession, .allowSession), verb(Action.deny, .notNow, destructive: true)],
-                                   intentIdentifiers: []),
-            UNNotificationCategory(identifier: Category.botApproval, actions: [verb(Action.approve, .allow), verb(Action.deny, .notNow)], intentIdentifiers: []),
+        let approvals = ApprovalNotificationCategory.allCases.map { category in
+            UNNotificationCategory(identifier: category.rawValue, actions: category.buttons.map {
+                switch $0 {
+                case .allow: verb(Action.approve, .allow)
+                case .open: openChat
+                case .notNow: verb(Action.deny, .notNow)
+                }
+            }, intentIdentifiers: [])
+        }
+        return Set(approvals + [
+            UNNotificationCategory(identifier: Category.secretApproval, actions: [verb(Action.approve, .allowOnce), verb(Action.deny, .notNow)], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Category.unlockApproval, actions: [verb(Action.deny, .notNow)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.question, actions: [reply], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Category.secretQuestion, actions: [], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.finished, actions: [reply, read], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.failed, actions: [retry, reply, read], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.host, actions: [read], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.info, actions: [read], intentIdentifiers: []),
-        ]
+        ])
     }
 
     private func check(_ store: FondationStoreViewModel) async {
@@ -156,9 +174,9 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         if watcher.kinds != before { UserDefaults.standard.set(watcher.kinds, forKey: Self.lastKey) }
         let nc = NoticeCenter.shared
         for key in change.resolved { nc.resolve(key: key) }
-        nc.reconcileAttention(threads.map(NoticeThreadState.init))
+        nc.reconcile(threads.map(NoticeThreadState.init), archived: store.archivedThreadIds)
         // The thread on screen is read: clear its notices here and on the other devices.
-        if UIApplication.shared.applicationState == .active, let open = store.selectedThreadId {
+        if UIApplication.shared.applicationState == .active, let open = nc.threadOnScreen {
             nc.markThreadReadLocally(open)
         }
         if !change.drafts.isEmpty {
@@ -172,7 +190,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                 var n = shaped != d ? shaped : await MobileBotActivity.notice(for: d, store: store)
                 // Allow / Not now on the notification answer the request it was posted for, never a
                 // later one. [IOS-3] The same read keeps the rich preview (command, capture).
-                if n.category == .approval {
+                if n.category == .approval || n.category == .question {
                     n = await MobileApprovalRichInfo.prepare(n, store: store)
                 }
                 let decision = nc.submit(n)
@@ -189,8 +207,14 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         lastPRCheck = Date()
         guard store.isConnected,
               let (list, _) = try? await store.fetchMobilePullRequestsCached(state: "open", limit: 30, fresh: false) else { return }
-        for d in prWatcher.update(list.items.map { NoticePullRequestState($0, viewer: list.viewer) }) {
-            NoticeCenter.shared.submit(d)
+        let states = list.items.map { NoticePullRequestState($0, viewer: list.viewer) }
+        for d in prWatcher.update(states) { NoticeCenter.shared.submit(d) }
+        // The notices of a closed pull request leave the badge. Apart from this pass: it asks the
+        // daemon about each one, and the next check of the threads must not wait for that.
+        Task { [weak store] in
+            await NoticeCenter.shared.clearClosedPullRequests(open: states) { project, number in
+                try? await store?.fetchMobilePullRequestDetail(projectId: project, number: number).state
+            }
         }
     }
 
@@ -274,6 +298,9 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         body["push"] = MSPush.shared.reachable
         if let d = MSPush.shared.accountDeviceID { body["accountDeviceId"] = d }
         body["pushTitles"] = MSPush.shared.showTitles
+        // The times in a pushed text ("Usage limit until 9:03 PM") are written the way this phone reads them.
+        body["utcOffsetMinutes"] = TimeZone.current.secondsFromGMT() / 60
+        body["hour24"] = !(DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? "").contains("a")
         body["liveActivities"] = MSTurnActivity.enabled && MSTurnActivity.available
         let data = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data()
         let ok = await store.putKV("notifications.devices.\(id)", json: data)
@@ -305,7 +332,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         guard info["noticeKey"] != nil else { return [.banner, .sound, .list] }
         let thread = info["threadId"] as? String
         let onScreen = await MainActor.run {
-            thread != nil && UIApplication.shared.applicationState == .active && self.store?.selectedThreadId == thread
+            thread != nil && UIApplication.shared.applicationState == .active && NoticeCenter.shared.threadOnScreen == thread
         }
         return onScreen ? [] : [.list]
     }
@@ -336,7 +363,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         // the machine carries the bot category and the card id in `occurrence` (`card:<request id>`).
         let pushedCard = FondationBotNotice.cardRequestId(occurrence: info["occurrence"] as? String)
         let isBotCard = info["botCard"] != nil || pushedCard != nil
-            || response.notification.request.content.categoryIdentifier == Category.botApproval
+            || response.notification.request.content.categoryIdentifier == ApprovalNotificationCategory.bot.rawValue
         // The approval request the notification was posted for: `requestId` on a local notice,
         // `occurrence` (`approval:<request id>`) on a push from the Mac.
         let requestId = ((info[MSNotificationActions.requestIdKey] as? String).flatMap { $0.isEmpty ? nil : $0 })
@@ -348,13 +375,16 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                 return
             }
             let content = response.notification.request.content
-            let summary = ApprovalNotificationPayload.summary(command: info[ApprovalNotificationPayload.commandKey] as? String,
+            let asked = info[ApprovalNotificationPayload.secretKey] ?? info[ApprovalNotificationPayload.commandKey]
+            let summary = ApprovalNotificationPayload.summary(command: asked as? String,
                                                               fallback: content.body.isEmpty ? content.title : content.body)
             let notificationId = response.notification.request.identifier
             var machine = info[ApprovalNotificationPayload.machineKey] as? String
             if machine == nil { machine = await MainActor.run { self.store?.shell?.environment.name } }
             let machineName = machine ?? "your Mac"
-            let answer = PendingApprovalAnswer(threadId: threadId, requestId: requestId, choice: scope, isBot: isBotCard,
+            let answer = PendingApprovalAnswer(threadId: threadId, requestId: requestId,
+                                               // An older daemon still sends the session button: a saved password is allowed once from here.
+                                               choice: SecretApprovalID.narrowed(scope, requestId: requestId), isBot: isBotCard,
                                                notificationId: notificationId, noticeKey: key, summary: summary, machine: machineName)
             await MainActor.run { MobileApprovalOutbox.shared.answer(answer) }
             return
@@ -367,7 +397,6 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         let subject: ApprovalSubject = bot ? .bot : .command
         switch action {
         case Action.approve: return ApprovalVerb.allow.scope(for: subject)
-        case Action.approveSession: return ApprovalVerb.allowSession.scope(for: subject)
         case Action.deny: return ApprovalVerb.notNow.scope(for: subject)
         default: return nil
         }
@@ -384,7 +413,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             return
         }
         switch action {
-        case UNNotificationDefaultActionIdentifier:
+        case UNNotificationDefaultActionIdentifier, Action.open:
             // #12: a coordinator's sub-agent opens the coordinator chat, where its card and question are.
             let target = CoordinatorMode.openTarget(threadId, threads: store.shell?.activeThreads ?? [])
             NotificationCenter.default.post(name: .mobileB2PushThread, object: target)
@@ -397,16 +426,28 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             }
         case Action.reply:
             guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            let working = store.shell?.activeThreads.first { $0.id == threadId }?.runState.isWorking == true
-            let sent: Bool
-            switch await MSNotificationActions.answerQuestion(base: store.baseURL, threadId: threadId, text: text) {
-            case .some(let ok): sent = ok
-            case .none:
-                if working { await store.queueTurn(threadId: threadId, text: text); sent = true } else {
-                    sent = await MSNotificationActions.sendTurn(base: store.baseURL, threadId: threadId, text: text)
+            let waits = store.shell?.activeThreads.first { $0.id == threadId }?.runState.isAwaitingInput == true
+            let page = await MSNotificationActions.page(base: store.baseURL, threadId: threadId)
+            switch NotificationReply.of(page: page, awaitsInput: waits) {
+            case .message:
+                // Written on this device first (#16): what does not leave now leaves when the app is back.
+                markRead(key: key, threadId: threadId)
+                await store.sendThroughOutbox(text, to: threadId)?.value
+                await store.refreshShell() // a phone that slept counts as offline until the Mac answers
+                await MessageOutbox.shared.run(threadId, host: store)
+                if MessageOutbox.shared.holdsUnsent(threadId) { MSNotificationActions.postWaiting() }
+            case .answer(let rid):
+                if await MSNotificationActions.answer(base: store.baseURL, threadId: threadId, requestId: rid, text: text) {
+                    markRead(key: key, threadId: threadId)
+                } else {
+                    MessageOutbox.shared.reject(threadId, RejectedMessage(text: text, reason: ""))
+                    MSNotificationActions.postFailure()
                 }
+            case .draft:
+                MessageOutbox.shared.reject(threadId, RejectedMessage(text: text, reason: ""))
+                MSNotificationActions.postFailure()
+            case .refused: MSNotificationActions.postFailure()
             }
-            if sent { markRead(key: key, threadId: threadId) } else { MSNotificationActions.postFailure() }
         default: break
         }
         await store.refreshShell()
@@ -427,11 +468,25 @@ enum MSNotificationActions {
     /// Occurrence of a thread approval notice bound to its request (MobileApprovalRichInfo.prepare).
     nonisolated static func approvalOccurrence(_ requestId: String) -> String { approvalPrefix + requestId }
 
+    /// The request a notice is about: a thread's (`approval:<id>`) or a bot's card (`card:<id>`).
+    nonisolated static func requestId(occurrence: String?) -> String? {
+        FondationBotNotice.cardRequestId(occurrence: occurrence) ?? approvalRequestId(occurrence: occurrence)
+    }
+
     /// Demande d'une occurrence `approval:<request id>` (push du Mac), sinon nil.
     nonisolated static func approvalRequestId(occurrence: String?) -> String? {
         guard let o = occurrence, o.hasPrefix(approvalPrefix) else { return nil }
         let rid = String(o.dropFirst(approvalPrefix.count))
         return rid.isEmpty ? nil : rid
+    }
+
+    private nonisolated static let questionPrefix = "question:"
+
+    nonisolated static func questionOccurrence(_ requestId: String) -> String { questionPrefix + requestId }
+
+    nonisolated static func isSecretQuestion(occurrence: String?) -> Bool {
+        guard let o = occurrence, o.hasPrefix(questionPrefix) else { return false }
+        return SecretApprovalID.matches(String(o.dropFirst(questionPrefix.count)))
     }
 
     /// `userInfo` d'une notice d'approbation liée : la demande qu'Approve / Deny peuvent viser.
@@ -441,16 +496,7 @@ enum MSNotificationActions {
         return rid.isEmpty ? [:] : [requestIdKey: rid]
     }
 
-    /// Dernière demande ouverte d'un type (`approval_request`, `user_input_request`) dans la page du fil.
-    static func openRequest(base: URL, threadId: String, type: String) async -> TurnItem? {
-        guard let page = await page(base: base, threadId: threadId) else { return nil }
-        return page.items.last { item in
-            guard item.kind.type == type, item.kind.requestId != nil else { return false }
-            return type == "approval_request" ? item.kind.decision == nil : (item.kind.answer == nil && item.kind.answers == nil)
-        }
-    }
-
-    private static func page(base: URL, threadId: String) async -> TimelinePage? {
+    static func page(base: URL, threadId: String) async -> TimelinePage? {
         guard let (data, resp) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)")),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONDecoder().decode(TimelinePage.self, from: data)
@@ -461,22 +507,9 @@ enum MSNotificationActions {
         postFeedback("Open Fondation to answer", "This notification is not tied to one \(bot ? "card" : "request"), so nothing was sent.")
     }
 
-    /// Réponse à une question simple (une seule question, sans choix multiples) : nil s'il n'y en a pas,
-    /// sinon si la réponse est partie.
-    static func answerQuestion(base: URL, threadId: String, text: String) async -> Bool? {
-        guard let item = await openRequest(base: base, threadId: threadId, type: "user_input_request"),
-              let rid = item.kind.requestId, (item.kind.questions ?? []).count <= 1, item.kind.multiSelect != true else { return nil }
-        return await dispatch(base: base, ["type": "respond_user_input", "thread_id": threadId, "request_id": rid, "answer": text])
-    }
-
-    static func sendTurn(base: URL, threadId: String, text: String) async -> Bool {
-        await dispatch(base: base, [
-            "type": "send_turn", "thread_id": threadId,
-            "run_id": "run_\(UUID().uuidString.prefix(8).lowercased())",
-            "text": text, "attachments": [] as [Any],
-            "model_id": NSNull(), "provider_instance_id": NSNull(), "runtime_mode": NSNull(),
-            "interaction_mode": NSNull(), "model_options": NSNull(),
-        ])
+    /// The answer to one open question (NotificationReply): true when the Mac took it.
+    static func answer(base: URL, threadId: String, requestId: String, text: String) async -> Bool {
+        await dispatch(base: base, ["type": "respond_user_input", "thread_id": threadId, "request_id": requestId, "answer": text])
     }
 
     /// Vrai seulement sur une réponse 2xx du démon.
@@ -502,6 +535,11 @@ enum MSNotificationActions {
     /// L'action n'a pas abouti : une notification le dit, au lieu de faire comme si c'était fait.
     static func postFailure() {
         postFeedback("Action failed, open the app", "Your answer was not sent. Open Fondation to answer.")
+    }
+
+    /// The reply waits on this device: it leaves when the app is open and connected.
+    static func postWaiting() {
+        postFeedback("Reply not sent yet", "Open Fondation to send it.")
     }
 
     private static func postFeedback(_ title: String, _ body: String) {
@@ -540,18 +578,18 @@ struct MobileSettingsNotifications: View {
     var body: some View {
         MSPage(spacing: 21) {
             MSSection {
-                MSRowLayout(icon: statusIcon, label: "System permission", description: statusDetail) {
-                    Text(statusLabel).font(MSType.footnote).foregroundStyle(statusTint)
+                MSRowLayout(icon: statusIcon, label: "System permission", description: statusDetail, wideAccessory: true) {
+                    Text(statusLabel).textFont(MSType.footnote).foregroundStyle(statusTint)
                 }
                 .accessibilityElement(children: .combine)
                 MSActionRow(icon: "gearshape", label: "Open Settings", hint: "Opens Fondation's notification settings in the Settings app.",
                             separated: true, chevron: false) { openSettings() }
             }
-            MSSection("Agent activity", footer: "While you use Fondation on another device, this device stays quiet. Reading a thread anywhere clears its notifications here. Repeats of the same event are grouped into one notification.") {
+            MSSection("Agent activity", info: "While you use Fondation on another device, this device stays quiet. Reading a chat anywhere clears its notifications here. Repeats of the same event are grouped into one notification.") {
                 MSSwitch(icon: "bell.badge", label: "Device Notifications", subtitle: subtitle, hint: "Agent activity updates for eligible environments.",
                          isOn: Binding(get: { device && status == .authorized }, set: { v in Task { await change(v) } }),
                          disabled: status == nil)
-                MSSwitch(icon: "person.badge.clock", label: "Only when a thread needs you", hint: "Approvals, questions and failures. Finished turns stay quiet.",
+                MSSwitch(icon: "person.badge.clock", label: "Only when a chat needs you", hint: "Approvals, questions and failures. Finished turns stay quiet.",
                          isOn: Binding(get: { onlyNeeded }, set: { v in onlyNeeded = v; Task { await updateRegistration() } }), separated: true, disabled: status == nil)
                 MSSwitch(icon: "bolt.circle", label: "Live Activity Updates", subtitle: liveSubtitle, hint: "The running turn on the Lock Screen and in the Dynamic Island.",
                          isOn: Binding(get: { live && MSTurnActivity.available }, set: { v in live = v; MSTurnActivity.shared.sync(store) }),
@@ -563,19 +601,19 @@ struct MobileSettingsNotifications: View {
                 eventSwitch("xmark.octagon", "Failures", $failed)
                 eventSwitch("checkmark.circle", "Finished runs",
                             Binding(get: { !onlyNeeded }, set: { onlyNeeded = !$0 }))
-                eventSwitch("exclamationmark.triangle", "Machine health", $hostHealth)
+                eventSwitch("exclamationmark.triangle", "Computer health", $hostHealth)
                 eventSwitch("arrow.triangle.pull", "Pull request and CI updates", $pullRequest)
             }
-            MSSection("Delivery", footer: "In-app banners show above the composer for other threads while Fondation is open. The thread on screen never notifies. When the machine is linked to your Fondation account, alerts also reach this iPhone by push while the app is closed.") {
+            MSSection("Delivery", info: "In-app banners show above the composer for other chats while Fondation is open. The chat on screen never notifies. When the machine is linked to your Fondation account, alerts also reach this iPhone by push while the app is closed.") {
                 MSSwitch(icon: "speaker.wave.2", label: "Sound", isOn: $sound)
                 MSSwitch(icon: "rectangle.topthird.inset.filled", label: "In-app banners", isOn: $inApp, separated: true)
                 // [push] Privacy of notifications that reach this iPhone by push through Fondation Connect.
-                MSSwitch(icon: "text.bubble", label: "Show thread titles",
-                         hint: "Notifications sent while Fondation is closed show the thread title. Off: \"Turn finished in <project>\".",
+                MSSwitch(icon: "text.bubble", label: "Show chat titles",
+                         hint: "Notifications sent while Fondation is closed show the chat title. Off: \"Turn finished in <project>\".",
                          isOn: Binding(get: { pushTitles }, set: { v in pushTitles = v; Task { await updateRegistration() } }),
                          separated: true)
             }
-            MSSection("Quiet hours", footer: "During quiet hours notifications arrive silently in Notification Center.") {
+            MSSection("Quiet hours", info: "During quiet hours notifications arrive silently in Notification Center.") {
                 MSSwitch(icon: "moon", label: "Quiet hours", isOn: Binding(get: { quiet }, set: { quiet = $0; Task { await updateRegistration() } }))
                 if quiet {
                     timeRow("From", minutes: $quietStart)
@@ -583,7 +621,7 @@ struct MobileSettingsNotifications: View {
                 }
             }
             if let projects = store.shell?.projects, !projects.isEmpty {
-                MSSection("Projects", footer: "Muted projects stay in the notification history without alerts.") {
+                MSSection("Projects", info: "Muted projects stay in the notification history without alerts.") {
                     ForEach(Array(projects.enumerated()), id: \.element.id) { i, p in
                         MSSwitch(icon: "folder", label: p.name,
                                  isOn: Binding(get: { !mutedProjects.contains(p.id) },
@@ -602,7 +640,7 @@ struct MobileSettingsNotifications: View {
                     MobileNotificationInbox()
                 }
                 if !center.mutedThreads.isEmpty {
-                    MSActionRow(icon: "bell.slash", label: "Unmute all threads", value: "\(center.mutedThreads.count)",
+                    MSActionRow(icon: "bell.slash", label: "Unmute all chats", value: "\(center.mutedThreads.count)",
                                 separated: true, chevron: false) {
                         for t in center.mutedThreads { center.setMuted(thread: t, false) }
                     }

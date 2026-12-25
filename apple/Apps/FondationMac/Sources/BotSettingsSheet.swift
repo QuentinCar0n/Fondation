@@ -20,7 +20,7 @@ enum BotSheetDest: Hashable {
         case .access: "Can use"
         case .proactive: "Checks in"
         case .engine: "Engine"
-        case .approvals: "Autonomy"
+        case .approvals: "Permissions"
         case .workspace: "Workspace"
         case .channels: "Channels"
         case .limits: "Limits"
@@ -73,6 +73,7 @@ struct BotSettingsSheet: View {
     @State private var rootHeight: CGFloat = 560
     @FocusState private var naming: Bool
     @State private var renaming = false
+    @State private var infoNotes = PageInfoNotes()
     @Environment(\.colorScheme) private var scheme
 
     static let maxHeight: CGFloat = 720
@@ -82,7 +83,7 @@ struct BotSettingsSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Rectangle().fill(FStyle.fg(scheme).opacity(0.08)).frame(height: 0.5)
+            Rectangle().fill(FStyle.fg(scheme).opacity(0.08)).hairlineHeight()
             Group {
                 if let bot {
                     if let top = path.last {
@@ -91,10 +92,11 @@ struct BotSettingsSheet: View {
                         root(bot).transition(.opacity)
                     }
                 } else {
-                    Text("This bot no longer exists").font(.system(size: 14, weight: .semibold)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("This bot no longer exists").textFont(14, weight: .semibold).foregroundStyle(FStyle.textMuted(scheme))
                         .frame(maxWidth: .infinity, minHeight: 160)
                 }
             }
+            .pageInfoHost(infoNotes)
             .frame(maxWidth: .infinity, maxHeight: path.isEmpty ? nil : .infinity, alignment: .top)
         }
         .frame(width: 560, height: path.isEmpty ? min(rootHeight + 49, Self.maxHeight) : Self.maxHeight)
@@ -139,15 +141,15 @@ struct BotSettingsSheet: View {
     private var header: some View {
         ZStack {
             Text(path.last?.title ?? "Settings")
-                .font(.system(size: 13, weight: .semibold))
+                .textFont(13, weight: .semibold)
                 .foregroundStyle(FStyle.fg(scheme))
                 .accessibilityAddTraits(.isHeader)
             HStack {
                 if !path.isEmpty {
                     Button { back() } label: {
                         HStack(spacing: 3) {
-                            Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
-                            Text(path.count >= 2 ? path[path.count - 2].title : "Settings").font(.system(size: 13))
+                            Image(systemName: "chevron.left").glyphFont(12, weight: .semibold)
+                            Text(path.count >= 2 ? path[path.count - 2].title : "Settings").textFont(13)
                         }
                         .foregroundStyle(FStyle.fg(scheme))
                         .frame(minHeight: 28)
@@ -158,6 +160,7 @@ struct BotSettingsSheet: View {
                     .accessibilityLabel("Back")
                 }
                 Spacer()
+                PageInfoNotesButton(pageTitle: path.last?.title ?? "Settings", notes: infoNotes)
                 Button("Done") { close() }
                     .buttonStyle(BotCapsuleButtonStyle(prominent: true))
                     .accessibilityIdentifier("fd.bot.settings.done")
@@ -180,7 +183,7 @@ struct BotSettingsSheet: View {
                         if renaming {
                             TextField("Name", text: $name)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 19, weight: .bold))
+                                .textFont(19, weight: .bold)
                                 .foregroundStyle(FStyle.fg(scheme))
                                 .focused($naming)
                                 .onSubmit { naming = false }
@@ -189,7 +192,7 @@ struct BotSettingsSheet: View {
                         } else {
                             Button { renaming = true } label: {
                                 Text(name.isEmpty ? bot.name : name)
-                                    .font(.system(size: 19, weight: .bold))
+                                    .textFont(19, weight: .bold)
                                     .foregroundStyle(FStyle.fg(scheme))
                                     .lineLimit(1)
                             }
@@ -198,7 +201,7 @@ struct BotSettingsSheet: View {
                             .accessibilityHint("Renames the bot")
                             .help("Click to rename")
                         }
-                        Text(Self.engineLabel(bot, store: store)).font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
+                        Text(Self.engineLabel(bot, store: store)).textFont(12.5).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 2)
@@ -294,7 +297,7 @@ struct BotTeamPage: View {
         BotFormPage {
             BotTeamSettingsSection(store: store, bot: bot)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Team room").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                Text("Team room").textFont(13, weight: .semibold).foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .accessibilityAddTraits(.isHeader)
                 BotRowGroup {
@@ -307,7 +310,7 @@ struct BotTeamPage: View {
                     }
                 }
                 Text("Bots post their reports in the team room. It is read-only for you.")
-                    .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme)).padding(.horizontal, 12)
+                    .textFont(11.5).foregroundStyle(FStyle.textMuted(scheme)).padding(.horizontal, 12)
             }
             .padding(.top, 18)
         }
@@ -339,16 +342,16 @@ struct BotSheetRow: View {
             HStack(spacing: 10) {
                 if let glyph { BotSettingsGlyph(glyph) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 13.5)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                    Text(title).textFont(13.5).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     if let subtitle {
-                        Text(subtitle).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(2)
+                        Text(subtitle).textFont(12).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(2)
                     }
                 }
                 Spacer(minLength: 8)
                 if let value {
-                    Text(value).font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
+                    Text(value).textFont(13).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
                 }
-                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").glyphFont(11, weight: .semibold).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, subtitle == nil ? 0 : 7)
@@ -375,7 +378,7 @@ struct BotSheetAction: View {
     var body: some View {
         Button(action: action) {
             HStack {
-                Text(title).font(.system(size: 13.5)).foregroundStyle(destructive ? Color.red : FStyle.fg(scheme))
+                Text(title).textFont(13.5).foregroundStyle(destructive ? Color.red : FStyle.fg(scheme))
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
             }
@@ -411,7 +414,7 @@ struct BotCapsuleButtonStyle: ButtonStyle {
         var body: some View {
             let dark = scheme == .dark
             configuration.label
-                .font(.system(size: 12.5, weight: .semibold))
+                .textFont(12.5, weight: .semibold)
                 .foregroundStyle(prominent ? (dark ? Color.black : Color.white) : FStyle.fg(scheme))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 26)

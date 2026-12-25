@@ -2,7 +2,7 @@ import Foundation
 
 // One notification model for every surface of the Mac and iOS apps (design/notifications/inventory.md).
 //
-// A source (thread watcher, PR watcher, machine health, an error in the app) builds a `NoticeDraft`
+// A source (thread watcher, PR watcher, computer health, an error in the app) builds a `NoticeDraft`
 // and submits it. `NoticeEngine` decides which surfaces it reaches: the history, an in-app banner,
 // a system notification, a sound, a haptic, the badge. The engine is a pure value type, so every
 // rule below is covered by unit tests:
@@ -21,15 +21,15 @@ import Foundation
 
 /// What a notice is about. Each category belongs to one user-facing setting.
 public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiable {
-    case turnFinished, approval, question, failed, error, pullRequest, hostHealth, info
+    case turnFinished, approval, question, expired, failed, limit, error, pullRequest, hostHealth, info
 
     public var id: String { rawValue }
 
     public var setting: NoticeSetting? {
         switch self {
         case .turnFinished: return .turnFinished
-        case .approval, .question: return .needsApproval
-        case .failed, .error: return .errors
+        case .approval, .question, .expired: return .needsApproval
+        case .failed, .limit, .error: return .errors
         case .pullRequest: return .pullRequests
         case .hostHealth: return .hostHealth
         case .info: return nil
@@ -40,7 +40,7 @@ public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiabl
         switch self {
         case .approval, .question: return .high
         case .failed: return .high
-        case .turnFinished, .error, .pullRequest, .hostHealth: return .normal
+        case .turnFinished, .expired, .limit, .error, .pullRequest, .hostHealth: return .normal
         case .info: return .low
         }
     }
@@ -50,6 +50,7 @@ public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiabl
         case .turnFinished: return "checkmark.circle.fill"
         case .approval: return "hand.raised.fill"
         case .question: return "questionmark.bubble.fill"
+        case .expired, .limit: return "clock.fill"
         case .failed: return "xmark.octagon.fill"
         case .error: return "exclamationmark.circle.fill"
         case .pullRequest: return "arrow.triangle.pull"
@@ -64,10 +65,12 @@ public enum NoticeCategory: String, Codable, CaseIterable, Sendable, Identifiabl
         case .turnFinished: return "Turn finished"
         case .approval: return "Approval needed"
         case .question: return "Question"
+        case .expired: return "Request expired"
         case .failed: return "Turn failed"
+        case .limit: return "Usage limit"
         case .error: return "Error"
         case .pullRequest: return "Pull request"
-        case .hostHealth: return "Machine health"
+        case .hostHealth: return "Computer health"
         case .info: return "Information"
         }
     }
@@ -88,17 +91,17 @@ public enum NoticeSetting: String, Codable, CaseIterable, Sendable, Identifiable
         case .needsApproval: return "Needs approval or an answer"
         case .errors: return "Errors and failed turns"
         case .pullRequests: return "Pull request and CI updates"
-        case .hostHealth: return "Machine health"
+        case .hostHealth: return "Computer health"
         }
     }
 
     public var detail: String {
         switch self {
-        case .turnFinished: return "A thread finished its turn."
-        case .needsApproval: return "A thread waits for an approval or for your answer."
+        case .turnFinished: return "A chat finished its turn."
+        case .needsApproval: return "A chat waits for an approval or for your answer."
         case .errors: return "A turn failed, or a usage limit paused it."
         case .pullRequests: return "Checks failed or passed, or a review came in on your pull requests."
-        case .hostHealth: return "The machine is low on memory or disk."
+        case .hostHealth: return "The computer is low on memory or disk."
         }
     }
 
@@ -140,9 +143,13 @@ public struct NoticeDraft: Equatable, Sendable {
     public var body: String
     public var threadId: String?
     public var projectId: String?
+    /// The chat a sub-agent works for: that chat shows the request itself.
+    public var parentThreadId: String?
 
     public init(key: String, occurrence: String? = nil, category: NoticeCategory, priority: NoticePriority? = nil,
-                title: String, body: String = "", threadId: String? = nil, projectId: String? = nil) {
+                title: String, body: String = "", threadId: String? = nil, projectId: String? = nil,
+                parentThreadId: String? = nil) {
+        self.parentThreadId = parentThreadId
         self.key = key
         self.occurrence = occurrence
         self.category = category
@@ -266,14 +273,18 @@ public struct NoticeContext: Equatable, Sendable {
     public var appActive: Bool
     /// The thread on screen in this app.
     public var viewingThreadId: String?
+    /// The thread on screen is the main chat (#28), which itself says what happens in the others.
+    public var viewingMainChat: Bool
     /// Other devices of the user.
     public var peers: [NoticePeer]
     /// Quiet hours: system notifications arrive without sound.
     public var quiet: Bool
 
-    public init(appActive: Bool, viewingThreadId: String? = nil, peers: [NoticePeer] = [], quiet: Bool = false) {
+    public init(appActive: Bool, viewingThreadId: String? = nil, viewingMainChat: Bool = false, peers: [NoticePeer] = [],
+                quiet: Bool = false) {
         self.appActive = appActive
         self.viewingThreadId = viewingThreadId
+        self.viewingMainChat = viewingMainChat
         self.peers = peers
         self.quiet = quiet
     }
@@ -331,10 +342,10 @@ public struct NoticePolicy: Equatable, Sendable {
     /// A repeat of the same key inside this window coalesces into the existing notice.
     public func coalesceWindow(_ c: NoticeCategory) -> TimeInterval {
         switch c {
-        case .turnFinished: return 60
+        case .turnFinished, .expired: return 60
         case .approval, .question: return 0 // coalesces while open instead
         case .failed: return 10 * 60
-        case .error: return 5 * 60
+        case .limit, .error: return 5 * 60
         case .pullRequest: return 5 * 60
         case .hostHealth: return 60 * 60
         case .info: return 30
@@ -346,7 +357,7 @@ public struct NoticePolicy: Equatable, Sendable {
         switch c {
         case .approval, .question: return nil
         case .failed: return 20
-        case .error: return 12
+        case .limit, .error, .expired: return 12
         case .hostHealth: return 12
         case .turnFinished, .pullRequest: return 8
         case .info: return 4
@@ -372,7 +383,12 @@ public struct NoticeEngine: Equatable, Sendable {
 
     public init(policy: NoticePolicy = NoticePolicy(), history: [NoticeRecord] = [], dismissals: [NoticeDismissal] = []) {
         self.policy = policy
-        self.history = history
+        // Histories saved before `resolve` marked its notice read: same rule, once.
+        self.history = history.map { r in
+            var r = r
+            if r.resolved { r.read = true }
+            return r
+        }
         self.banners = []
         self.dismissals = dismissals
         self.systemLog = []
@@ -465,7 +481,8 @@ public struct NoticeEngine: Equatable, Sendable {
         if c.appActive {
             insertHistory(record)
             var surfaces: Set<NoticeSurface> = [.history, .badge]
-            if p.inApp {
+            let shownInChat = d.parentThreadId != nil && d.parentThreadId == c.viewingThreadId
+            if p.inApp, !shownInChat, !(c.viewingMainChat && d.threadId != nil) {
                 showBanner(record, now: now)
                 surfaces.insert(.banner)
                 if record.priority >= .high { surfaces.insert(.haptic) }
@@ -542,12 +559,14 @@ public struct NoticeEngine: Equatable, Sendable {
     /// Next banner expiry, to schedule the next `expire`.
     public var nextExpiry: Date? { banners.compactMap(\.expiresAt).min() }
 
-    /// The condition behind the notice cleared. Returns true when something changed.
+    /// The condition behind the notice cleared: it is read too, there is nothing left to look at
+    /// (the badge counted every answered request for good). Returns true when something changed.
     @discardableResult
     public mutating func resolve(key: String) -> Bool {
         var changed = false
         if let i = history.firstIndex(where: { $0.key == key }), !history[i].resolved {
             history[i].resolved = true
+            history[i].read = true
             changed = true
         }
         let before = banners.count
@@ -585,6 +604,9 @@ public struct NoticeEngine: Equatable, Sendable {
         banners.removeAll { bannerKeys.contains($0.record.key) }
         return Array(Set(keys + bannerKeys))
     }
+
+    /// The main chat came on screen: it says what the banners of the other chats say. They stay unread.
+    public mutating func mainChatOpened() { banners.removeAll { $0.record.threadId != nil } }
 
     public mutating func setRead(key: String, _ read: Bool) {
         guard let i = history.firstIndex(where: { $0.key == key }) else { return }

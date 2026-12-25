@@ -55,6 +55,9 @@ public struct AppFonts: Hashable, Sendable {
         MarkdownTextStyle(monoName: monoFamily.isEmpty ? nil : monoFamily, codeSize: codeSize, renderMath: renderMath)
     }
 
+    /// Chat titles of the sidebar take two lines: at a large Text size one line holds two words.
+    public var wrapsListTitles: Bool { textSize >= 18 }
+
     /// Factor of message and reply text.
     public var textScale: CGFloat { min(max(textSize, 10), 24) / 16 }
 

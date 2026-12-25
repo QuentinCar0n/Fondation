@@ -93,6 +93,44 @@ struct NoticeEngineTests {
         #expect(e.history.isEmpty)
     }
 
+    /// The main chat on screen already says it, with the request to answer (#28).
+    @Test func mainChatOnScreenShowsNoBannerForAnotherChat() {
+        var e = NoticeEngine()
+        let ctx = NoticeContext(appActive: true, viewingThreadId: "main", viewingMainChat: true)
+        let d = e.submit(finished(), preferences: .default, context: ctx, now: t0)
+        #expect(d.surfaces == [.history, .badge])
+        #expect(e.orderedBanners.isEmpty)
+        let machine = NoticeDraft(key: "host", category: .hostHealth, title: "Mac", body: "Disk almost full")
+        #expect(e.submit(machine, preferences: .default, context: ctx, now: t0).surfaces.contains(.banner))
+    }
+
+    /// A banner that came before the main chat was open leaves with it on screen (#28): nothing is read by that.
+    @Test func openingTheMainChatTakesTheBannersOfTheChatsAway() {
+        var e = NoticeEngine()
+        let list = NoticeContext(appActive: true)
+        #expect(e.submit(finished(), preferences: .default, context: list, now: t0).surfaces.contains(.banner))
+        e.submit(NoticeDraft(key: "host", category: .hostHealth, title: "Mac", body: "Disk almost full"), preferences: .default, context: list, now: t0)
+        let unread = e.unreadCount
+        e.mainChatOpened()
+        #expect(e.orderedBanners.map(\.record.key) == ["host"])
+        #expect(e.unreadCount == unread)
+    }
+
+    /// The chat of a coordinator shows the question of its sub-agent with its answers (#12): no banner over it,
+    /// and the inbox keeps it for the person who leaves without an answer.
+    @Test func aSubAgentsQuestionShowsNoBannerOverItsOwnChat() throws {
+        let asks = NoticeThreadState(id: "child", title: "Prepare the release", kind: "awaiting_input", runId: "r",
+                                     pendingApprovals: 1, pendingRequestKind: "user_input", isChild: true, parentThreadId: "t1")
+        let draft = try #require(NoticeThreadWatcher.draft(before: "running", after: asks))
+        var e = NoticeEngine()
+        let d = e.submit(draft, preferences: .default, context: NoticeContext(appActive: true, viewingThreadId: "t1"), now: t0)
+        #expect(d.surfaces == [.history, .badge])
+        #expect(e.orderedBanners.isEmpty)
+        var other = NoticeEngine()
+        let shown = other.submit(draft, preferences: .default, context: NoticeContext(appActive: true, viewingThreadId: "t2"), now: t0)
+        #expect(shown.surfaces.contains(.banner))
+    }
+
     @Test func viewingThreadInBackgroundStillNotifies() {
         var e = NoticeEngine()
         let ctx = NoticeContext(appActive: false, viewingThreadId: "t1")
@@ -241,6 +279,15 @@ struct NoticeSourceTests {
                           pendingApprovals: approvals, pendingRequestKind: req, durationMs: 65_000, isChild: child)
     }
 
+    @Test func aRequestNobodyAnsweredIsNotCalledFinished() {
+        var after = st("a", "completed")
+        #expect(NoticeThreadWatcher.draft(before: "awaiting_input", after: after)?.category == .turnFinished)
+        after.requestExpired = true
+        let draft = NoticeThreadWatcher.draft(before: "awaiting_input", after: after)
+        #expect(draft?.category == .expired)
+        #expect(draft?.body == "Request expired")
+    }
+
     @Test func firstListIsBaseline() {
         var w = NoticeThreadWatcher()
         let v9 = w.update([st("a", "failed")])
@@ -288,7 +335,8 @@ struct NoticeSourceTests {
         var w = NoticeThreadWatcher()
         _ = w.update([st("a", "running"), st("b", "running"), st("c", "running")])
         let c = w.update([st("a", "awaiting_input", req: "user_input"), st("b", "failed"), st("c", "paused_usage_limit")])
-        #expect(c.drafts.map(\.category) == [.question, .failed, .error])
+        #expect(c.drafts.map(\.category) == [.question, .failed, .limit])
+        #expect(c.drafts.last?.body == "Usage limit reached")
     }
 
     @Test func childOnlyWhenWaiting() {
@@ -383,6 +431,115 @@ struct NoticeCenterTests {
         // A new center on the same storage sees the history.
         let again = NoticeCenter(defaults: d, storageKey: "n")
         #expect(again.history.map(\.key) == ["finished:t1"])
+    }
+
+    /// A chat that ends behind Settings or another page is told, and read once it is on screen (#28).
+    @Test func aChatBehindAPageIsNotOnScreen() {
+        let (c, r, d) = makeCenter()
+        defer { d.removePersistentDomain(forName: Self.suite) }
+        c.appActive = { true }
+        c.viewingThreadId = { "t1" }
+        #expect(c.context().viewingThreadId == "t1")
+        c.coverChat(true)
+        #expect(c.threadOnScreen == nil)
+        #expect(c.context().viewingThreadId == nil)
+        c.submit(NoticeDraft(key: "finished:t1", occurrence: "1", category: .turnFinished, title: "T", threadId: "t1"))
+        #expect(c.unreadCount == 1)
+        c.coverChat(false)
+        #expect(c.threadOnScreen == "t1")
+        #expect(c.unreadCount == 0)
+        #expect(r.withdrawn == ["finished:t1"])
+    }
+
+    /// The Dock badge counted every request answered elsewhere, for good: "answered" left them unread.
+    @Test func anAnsweredRequestLeavesTheBadge() {
+        let (c, r, d) = makeCenter()
+        defer { d.removePersistentDomain(forName: Self.suite) }
+        c.submit(NoticeDraft(key: "attention:t1", category: .question, title: "T", threadId: "t1"))
+        #expect(r.badge == 1)
+        c.resolve(key: "attention:t1")
+        #expect(r.badge == 0)
+        #expect(c.history.first?.read == true)
+        // The same thread asks again: it counts again.
+        c.submit(NoticeDraft(key: "attention:t1", occurrence: "2", category: .question, title: "T", threadId: "t1"))
+        #expect(r.badge == 1)
+    }
+
+    @Test func requestsAnsweredBeforeThisVersionLoadAsRead() throws {
+        let (_, _, d) = makeCenter()
+        defer { d.removePersistentDomain(forName: Self.suite) }
+        let at = Date(timeIntervalSince1970: 1_000_000)
+        let saved = [
+            NoticeRecord(key: "attention:t1", occurrence: nil, category: .approval, priority: .high, title: "T", body: "",
+                         threadId: "t1", projectId: nil, firstAt: at, lastAt: at, resolved: true),
+            NoticeRecord(key: "attention:t2", occurrence: nil, category: .approval, priority: .high, title: "T", body: "",
+                         threadId: "t2", projectId: nil, firstAt: at, lastAt: at),
+        ]
+        d.set(try JSONEncoder().encode(saved), forKey: "n.history")
+        #expect(NoticeCenter(defaults: d, storageKey: "n").unreadCount == 1)
+    }
+
+    /// An archived chat has no row to open: its "Turn finished" stayed on the badge for good.
+    @Test func archivedThreadsLeaveTheBadge() {
+        let (c, r, d) = makeCenter()
+        defer { d.removePersistentDomain(forName: Self.suite) }
+        for t in ["t1", "t2", "t3"] {
+            c.submit(NoticeDraft(key: "finished:\(t)", category: .turnFinished, title: t, threadId: t))
+        }
+        // t3 is archived in a list read before it came back: it is live, so its notice stays.
+        c.reconcile([NoticeThreadState(id: "t2", title: "b", kind: "idle"), NoticeThreadState(id: "t3", title: "c", kind: "idle")],
+                    archived: ["t1", "t3"])
+        #expect(c.history.filter { !$0.read }.map(\.key) == ["finished:t3", "finished:t2"])
+        #expect(r.badge == 2)
+        #expect(r.withdrawn == ["finished:t1"])
+    }
+
+    /// A list that lacks a thread proves nothing (another computer, a list cut short): it stays.
+    @Test func aThreadMissingFromTheListKeepsItsNotice() {
+        let (c, r, d) = makeCenter()
+        defer { d.removePersistentDomain(forName: Self.suite) }
+        c.submit(NoticeDraft(key: "finished:t1", category: .turnFinished, title: "T", threadId: "t1"))
+        c.reconcile([], archived: [])
+        #expect(r.badge == 1)
+    }
+
+    /// "Checks passed" on a merged pull request counted until it was opened.
+    @Test func closedPullRequestsLeaveTheBadge() async {
+        let (c, r, d) = makeCenter()
+        defer { d.removePersistentDomain(forName: Self.suite) }
+        for n in 1...6 {
+            c.submit(NoticeDraft(key: NoticeKeys.pullRequest("o/r", UInt64(n)), category: .pullRequest, title: "#\(n)", projectId: "p"))
+        }
+        c.submit(NoticeDraft(key: NoticeKeys.pullRequest("o/r", 7), category: .pullRequest, title: "#7"))
+        c.submit(NoticeDraft(key: "finished:t1", category: .turnFinished, title: "T", threadId: "t1", projectId: "p"))
+        c.setRead(NoticeKeys.pullRequest("o/r", 6), true)
+        #expect(r.badge == 7)
+        let open = [NoticePullRequestState(repository: "o/r", number: 1, title: "", state: "open", checksState: nil,
+                                           reviewDecision: nil, mine: true, reviewRequested: false)]
+        var asked: [UInt64] = []
+        await c.clearClosedPullRequests(open: open) { project, number in
+            #expect(project == "p")
+            asked.append(number)
+            // 4 is open but past the end of the list; 5 could not be read.
+            return [2: "MERGED", 3: "closed", 4: "OPEN"][number]
+        }
+        // Listed (1), read (6) and without a project (7): nothing to ask.
+        #expect(asked.sorted() == [2, 3, 4, 5])
+        #expect(Set(c.history.filter { !$0.read }.map(\.key)) == ["pr:o/r#1", "pr:o/r#4", "pr:o/r#5", "pr:o/r#7", "finished:t1"])
+        #expect(r.badge == 5)
+        #expect(Set(r.withdrawn) == ["pr:o/r#6", "pr:o/r#2", "pr:o/r#3"])
+    }
+
+    @Test func aDeletedThreadLeavesTheBadge() async {
+        let c = NoticeCenter.shared
+        let id = "thr_deleted_\(UUID().uuidString)"
+        let key = NoticeKeys.finished(id)
+        defer { c.remove(key) }
+        let store = FondationStoreViewModel(baseURL: URL(string: "http://127.0.0.1:7483")!)
+        c.submit(NoticeDraft(key: key, category: .turnFinished, title: "T", threadId: id), banner: false)
+        #expect(c.history.first { $0.key == key }?.read == false)
+        await store.noteArchiveEvent("thread_deleted", ["type": "thread_deleted", "thread_id": id])
+        #expect(c.history.first { $0.key == key }?.read == true)
     }
 
     @Test func remoteReadWithdraws() {

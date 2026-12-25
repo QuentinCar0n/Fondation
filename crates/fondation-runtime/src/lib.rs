@@ -10,6 +10,7 @@ mod command_ring;
 pub mod core;
 pub mod dispatch;
 pub mod ext_host;
+pub mod secrets;
 pub mod server;
 pub mod sys;
 pub mod thread;

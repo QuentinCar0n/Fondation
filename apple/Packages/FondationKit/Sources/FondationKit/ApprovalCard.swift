@@ -2,9 +2,9 @@ import SwiftUI
 import FondationWidgetCore
 
 // [CORE-1] The one approval card, Mac and iOS, thread and bot.
-// Header: a quiet symbol tile (or the bot's face) and one line of plain words ("Run a command",
-// "Edit 3 files", from ApprovalSummary), the source on the right. Body: the target in a monospace
-// inset that expands, and an amber risk line only when the request is destructive or reaches
+// Header: a quiet symbol tile (or the bot's face) and what is asked, in the words of the request
+// (ApprovalSummary), the source on the right. Body: the target in a monospace inset that expands, a
+// long title in another one, and an amber risk line only when the request is destructive or reaches
 // outside the project. Actions (ApprovalActions.swift): one primary "Allow", "Not now", and the
 // rarer verbs in the "..." menu. The surface is solid with one hairline (ApprovalCardParts.swift).
 // Once answered, surfaces draw ApprovalTraceLine instead. Today rows use ApprovalActions compact.
@@ -32,6 +32,7 @@ public extension ApprovalDecisionValue {
         switch self {
         case .approveOnce: .once
         case .approveSession: .session
+        case .approveAlways: .always
         case .deny: .decline
         }
     }
@@ -67,9 +68,12 @@ public extension ApprovalDecisionValue {
 
 public struct ApprovalCard: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.requestCardPlace) private var place
     let subject: ApprovalSubject
     let source: String?
     let bot: Bot?
+    let requestId: String?
     let message: String
     let command: String?
     let details: [String]
@@ -86,8 +90,10 @@ public struct ApprovalCard: View {
     /// - subject: `.command` (a thread request) or `.bot` (a bot acting on the Mac).
     /// - source: right of the header ("Ops", "notes-app", a subagent), or nil.
     /// - bot: the bot asking, drawn as its face in place of the symbol tile.
-    /// - message: the request title (thread) or the bot's sentence. A thread card turns it into
-    ///   plain words with ApprovalSummary and keeps it under the headline only when it says more.
+    /// - requestId: the request answered. One of a saved password (`secapr_`, #2) draws `command` as
+    ///   plain lines and offers the answers of that request (SecretApprovalCard.swift).
+    /// - message: the request title (thread) or the bot's sentence. ApprovalSummary says where a
+    ///   thread card shows it: the headline, or a box when it is long.
     /// - command: the target in monospace (a command, a path), or nil.
     /// - details: small gray lines under it (reason, hook).
     /// - newAppLine: "TextEdit is new for Ops", or nil.
@@ -95,7 +101,7 @@ public struct ApprovalCard: View {
     /// - notice: a gray sentence above the buttons ("no longer available").
     /// - footnote: a gray line under the buttons ("This connection cannot respond to approvals.").
     /// - allowsNote: false where the endpoint takes no note.
-    public init(subject: ApprovalSubject, source: String? = nil, bot: Bot? = nil, message: String,
+    public init(subject: ApprovalSubject, source: String? = nil, bot: Bot? = nil, requestId: String? = nil, message: String,
                 command: String? = nil, details: [String] = [], newAppLine: String? = nil, appName: String? = nil,
                 previewPath: String? = nil, previewTarget: [Double]? = nil, notice: String? = nil,
                 disabled: Bool, footnote: String? = nil, allowsNote: Bool = true,
@@ -103,6 +109,7 @@ public struct ApprovalCard: View {
         self.subject = subject
         self.source = source.flatMap { $0.isEmpty ? nil : $0 }
         self.bot = bot
+        self.requestId = requestId
         self.message = message
         self.command = command.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         self.details = details.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -121,15 +128,29 @@ public struct ApprovalCard: View {
     var summary: ApprovalSummary {
         let s = ApprovalSummary.of(title: message, command: command)
         guard subject == .bot else { return s }
-        return ApprovalSummary(kind: s.kind, headline: message, systemImage: s.systemImage, subtitle: nil, risk: s.risk)
+        return ApprovalSummary(kind: s.kind, headline: message, systemImage: s.systemImage, risk: s.risk)
     }
 
-    public var body: some View {
+    @ViewBuilder public var body: some View {
+        if let requestId, SecretApprovalID.matches(requestId) {
+            SecretApprovalContent(requestId: requestId, subject: subject, bot: bot, title: message, detail: command,
+                                  notice: notice, footnote: footnote, disabled: disabled, onAnswer: onAnswer)
+        } else {
+            standard
+        }
+    }
+
+    private var standard: some View {
         let s = summary
-        VStack(alignment: .leading, spacing: 12) {
-            ApprovalCardHeader(bot: bot, systemImage: s.systemImage, headline: s.headline, subtitle: s.subtitle, source: source)
-            if let command {
-                ApprovalCommandBox(text: command)
+        // On a panel at the largest text sizes the command comes first: there may be room for one line.
+        let commandLeads = place != nil && typeSize.isAccessibilitySize
+        return RequestCardStack {
+            if commandLeads { boxes(s) }
+            ApprovalCardHeader(bot: bot, systemImage: s.systemImage, headline: s.headline, source: source)
+            if !commandLeads { boxes(s) }
+            if s.givesNoDetail {
+                Text(ApprovalSummary.noDetail).textFont(ApprovalMetrics.subtitle).foregroundStyle(FStyle.fgMuted(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let risk = s.risk {
                 ApprovalRiskLine(risk: risk)
@@ -141,7 +162,7 @@ public struct ApprovalCard: View {
                     }
                     if let newAppLine { Text(newAppLine).fixedSize(horizontal: false, vertical: true) }
                 }
-                .font(ApprovalMetrics.small)
+                .textFont(ApprovalMetrics.small)
                 .foregroundStyle(FStyle.fgMuted(scheme))
             }
             if let previewPath {
@@ -150,19 +171,33 @@ public struct ApprovalCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             if let notice {
-                Text(notice).font(ApprovalMetrics.subtitle).lineSpacing(2).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(notice).textFont(ApprovalMetrics.subtitle).lineSpacing(2).foregroundStyle(FStyle.fgMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if place != nil { footnoteLine }
+        } actions: {
             ApprovalActions(subject: subject, appName: appName, allowsNote: allowsNote, disabled: disabled, onAnswer: onAnswer)
+                .id(requestId) // a note belongs to its request
                 .padding(.top, 2)
-            if let footnote {
-                Text(footnote).font(ApprovalMetrics.small).foregroundStyle(FStyle.fgMuted(scheme))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            if place == nil { footnoteLine }
         }
         .modifier(ApprovalCardSurface())
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(ApprovalWords.header): \(s.headline)")
+    }
+
+    /// What runs or changes, then a title too long for the header.
+    @ViewBuilder private func boxes(_ s: ApprovalSummary) -> some View {
+        if let command { ApprovalCommandBox(text: command) }
+        if let request = s.request { ApprovalCommandBox(text: request) }
+    }
+
+    /// Under the buttons, or with what scrolls on a panel.
+    @ViewBuilder private var footnoteLine: some View {
+        if let footnote {
+            Text(footnote).textFont(ApprovalMetrics.small).foregroundStyle(FStyle.fgMuted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -173,16 +208,28 @@ public struct ApprovalTraceLine: View {
     let decision: ApprovalDecisionValue?
     let action: String
     let detail: String?
-    let fontSize: CGFloat
+    /// The detail of a saved password card: plain lines, never a command.
+    let secret: SecretApprovalDetail?
+    let requestId: String?
+    @TextSize private var fontSize: CGFloat
     @State private var expanded = false
     @Environment(\.colorScheme) private var scheme
 
-    public init(decision: ApprovalDecisionValue?, action: String, detail: String? = nil, fontSize: CGFloat = 12) {
+    public init(decision: ApprovalDecisionValue?, action: String, detail: String? = nil, secret: SecretApprovalDetail? = nil,
+                requestId: String? = nil, fontSize: CGFloat = 12) {
+        self.secret = secret
+        self.requestId = requestId
         self.decision = decision
         self.action = action
         let d = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.detail = d?.isEmpty == false ? d : nil
-        self.fontSize = fontSize
+        _fontSize = TextSize(wrappedValue: fontSize)
+    }
+
+    /// The word of the line. "Allowed" would be wrong on an unlock card: it allows nothing.
+    var word: String {
+        guard let decision else { return ApprovalWords.expired }
+        return decision.scope.approves && SecretApprovalID.isUnlock(requestId) ? ApprovalWords.unlockRequested : decision.outcomeWord
     }
 
     /// One quiet glyph per outcome, same grey for all: allowed, declined, expired, stopped.
@@ -192,7 +239,7 @@ public struct ApprovalTraceLine: View {
 
     static func symbol(_ scope: ApprovalScope?) -> String {
         switch scope {
-        case .once, .session: "checkmark"
+        case .once, .session, .always: "checkmark"
         case .decline: "xmark"
         case nil: "clock"
         }
@@ -209,7 +256,7 @@ public struct ApprovalTraceLine: View {
                 // Theme muted grey, not .secondary: in light mode .secondary is 3.4:1 on white and
                 // .secondary at 75 % is under 3:1 (E2E G2 light audit, 12 pt text). fgMuted is
                 // 4.5:1 or more on every theme background.
-                Text(decision?.outcomeWord ?? ApprovalWords.expired).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(word).foregroundStyle(FStyle.fgMuted(scheme))
                 if !action.isEmpty {
                     Text("· \(action)")
                         .foregroundStyle(FStyle.fgMuted(scheme))
@@ -230,7 +277,9 @@ public struct ApprovalTraceLine: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(detail != nil ? .isButton : [])
             .e2eMarker("fd.approval.decision", value: decision?.scope.decision ?? "")
-            if expanded, let detail {
+            if expanded, let secret {
+                SecretApprovalLines(detail: secret).padding(.leading, fontSize + 6).transition(.opacity)
+            } else if expanded, let detail {
                 ApprovalCommandBox(text: detail).transition(.opacity)
             }
         }

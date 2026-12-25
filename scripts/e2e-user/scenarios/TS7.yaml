@@ -1,0 +1,36 @@
+id: TS7
+title: Titles of the sheets, in full at the normal iPhone text size
+persona: P1
+lane: [nightly]
+devices: [ios]
+# The sheets of TS3 whose bar is the fullest: a title may take two lines, none ends in "…".
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:handoff", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Continue on another machine", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS7-handoff-large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:link-several", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Link several environments", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS7-link-several-large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:new-vm", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "New virtual machine", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS7-new-vm-large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:review-comment", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Edit review comment", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS7-review-comment-large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:claude-account", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Add Claude account", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS7-claude-account-large" }
+  - ios: { launch: ["-FONDATION_SCREEN", "sheet:mcp-sign-in", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Sign in to Google Calendar", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "TS7-mcp-sign-in-large" }
+teardown:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "dark" } }

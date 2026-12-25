@@ -36,14 +36,14 @@ struct PrDiffFileView: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { collapsed.toggle() } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.system(size: 9, weight: .semibold))
-                    Text(file.path).font(.system(size: 12, weight: .medium, design: .monospaced)).lineLimit(1)
-                    Text(file.status).font(.system(size: 10.5)).foregroundStyle(FStyle.textDim(scheme))
+                    Image(systemName: collapsed ? "chevron.right" : "chevron.down").glyphFont(9, weight: .semibold)
+                    Text(file.path).textFont(12, weight: .medium, design: .monospaced).lineLimit(1)
+                    Text(file.status).textFont(10.5).foregroundStyle(FStyle.textDim(scheme))
                     Spacer()
                     Text("+\(file.added)").foregroundStyle(FStyle.diffAdded)
                     Text("-\(file.removed)").foregroundStyle(FStyle.diffRemoved)
                 }
-                .font(.system(size: 11, design: .monospaced))
+                .textFont(11, design: .monospaced)
                 .foregroundStyle(AU.fg(scheme))
                 .padding(.horizontal, 10).padding(.vertical, 7)
                 .background(FStyle.pill(scheme).opacity(0.6))
@@ -55,12 +55,12 @@ struct PrDiffFileView: View {
                 ForEach(Array(hunks.enumerated()), id: \.offset) { _, h in
                     let range = prHunkRange(h)
                     HStack(spacing: 6) {
-                        Text(h.header).font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.working)
+                        Text(h.header).textFont(11, design: .monospaced).foregroundStyle(FStyle.working)
                         Spacer(minLength: 4)
                         if let range, let onAddToAgent {
                             // Un bloc se cite comme « fichier L{start} to L{end} » (ou « (before) » côté supprimé).
                             Button { onAddToAgent("\(file.path) \(range)", prHunkText(h)) } label: {
-                                Text(range).font(.system(size: 10.5, design: .monospaced))
+                                Text(range).textFont(10.5, design: .monospaced)
                             }
                             .buttonStyle(.plain).foregroundStyle(FStyle.textDim(scheme))
                             .help("Add \(range) to chat").accessibilityLabel("Add \(file.path) \(range) to chat")
@@ -78,7 +78,7 @@ struct PrDiffFileView: View {
                 if file.hunks.isEmpty {
                     // L'hôte compte les lignes mais ne rend pas de patch : fichier trop gros (ou binaire).
                     Text(file.added + file.removed > 0 ? "This file is too large to show in full. Counts include all changes." : "No text diff for this file.")
-                        .font(FStyle.small).foregroundStyle(FStyle.textDim(scheme)).padding(10)
+                        .textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme)).padding(10)
                 }
                 if let footer { footer }
             }
@@ -147,7 +147,7 @@ struct PrDiffFileView: View {
                 Text(l.content).foregroundStyle(AU.fg(scheme))
                 Spacer(minLength: 0)
             }
-            .font(.system(size: 11.5, design: .monospaced))
+            .textFont(11.5, design: .monospaced)
             .foregroundStyle(FStyle.textDim(scheme))
             .lineLimit(wrap ? nil : 1)
             .padding(.vertical, 0.5)
@@ -167,7 +167,7 @@ struct PrDiffFileView: View {
         let ref = "\(file.path):\(l.newLine ?? l.oldLine ?? 0)"
         if let onAddToReview { Button("Add to review") { onAddToReview(ref, l) } }
         if let onAddToAgent { Button("Add to agent") { onAddToAgent(ref, l.content) } }
-        if let onFixInThread { Button("Fix in a thread") { onFixInThread(ref, l.content) } }
+        if let onFixInThread { Button("Fix in a chat") { onFixInThread(ref, l.content) } }
         Button("Copy line") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(l.content, forType: .string) }
     }
 
@@ -181,7 +181,7 @@ struct PrDiffFileView: View {
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
-        .font(.system(size: 11.5, design: .monospaced))
+        .textFont(11.5, design: .monospaced)
         .foregroundStyle(FStyle.textDim(scheme))
         .lineLimit(wrap ? nil : 1)
         .padding(.vertical, 0.5)

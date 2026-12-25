@@ -8,14 +8,18 @@ use axum::Json;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use fondation_protocol::RuntimeMode;
 use fondation_providers::{SessionMcp, SessionMcpServer};
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::spec::{self, Widget};
-use super::{save_and_resolve, store_of, templates};
+use super::{Saver, commands, save_and_resolve, store_of, templates};
 use crate::FondationRuntime;
+use crate::daemon_cards::{self, APPROVAL_WAIT, Answer};
+use crate::mcp_wait::reply_when_ready;
 
-pub const SERVER_NAME: &str = "fondation-widgets";
+pub const SERVER_NAME: &str = fondation_providers::WIDGETS_SERVER_NAME;
 pub const NOTE: &str = "Fondation widgets: when the user asks for a Home Screen widget (iPhone or iPad), use the `fondation-widgets` MCP tools. Read widget_spec first, start from widget_templates when one is close, check with widget_preview, save with widget_save, then tell the user to add the Fondation \"Custom widget\" on the Home Screen and pick it. A widget is declarative JSON; its data comes from sources the daemon reads on the Mac (static values, public HTTP APIs, shell commands such as `gh`, or Fondation threads). Never put a secret in a widget.";
 
 pub fn endpoint(http_port: u16, thread_id: &str) -> String {
@@ -55,7 +59,7 @@ pub fn tool_list() -> Value {
         },
         "required": ["name", "layouts"]
     });
-    json!([
+    let mut list = json!([
         {
             "name": "widget_spec",
             "description": "The Fondation widget format (JSON nodes, bindings, sources, actions, sizes). Read it before writing a widget.",
@@ -78,12 +82,12 @@ pub fn tool_list() -> Value {
         },
         {
             "name": "widget_preview",
-            "description": "Validates a widget and reads its sources without saving. Returns errors to fix and the data each source returned.",
+            "description": "Validates a widget and reads its sources without saving. Returns errors to fix and the data each source returned. Outside Full access, a widget with new commands first shows the user one card with all of them.",
             "inputSchema": { "type": "object", "properties": { "widget": widget_schema }, "required": ["widget"] }
         },
         {
             "name": "widget_save",
-            "description": "Saves a widget (with `id`: replaces that widget; without: creates one). It appears on the user's phone within a minute. Returns the saved widget, its data, and source errors.",
+            "description": "Saves a widget (with `id`: replaces that widget; without: creates one). It appears on the user's phone within a minute. Returns the saved widget, its data, and source errors. Outside Full access, new or changed commands first show the user one card with all of them; a yes to widget_preview counts here too.",
             "inputSchema": { "type": "object", "properties": { "widget": widget_schema }, "required": ["widget"] }
         },
         {
@@ -91,7 +95,17 @@ pub fn tool_list() -> Value {
             "description": "Deletes a saved widget. Only when the user asks.",
             "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }
         }
-    ])
+    ]);
+    fondation_providers::session_mcp::declare_reads(
+        &mut list,
+        &[
+            "widget_spec",
+            "widget_templates",
+            "widget_list",
+            "widget_get",
+        ],
+    );
+    list
 }
 
 fn text_result(v: &Value, is_error: bool) -> Value {
@@ -127,8 +141,59 @@ fn parse_widget(args: &Value) -> Result<Widget, String> {
     Widget::from_value(raw)
 }
 
+/// Asks for the commands of `w` that need a yes: one card in the calling chat. In Full access
+/// nothing asks, and the answer is `true`. The error is what the agent reads.
+async fn ask(rt: &Arc<FondationRuntime>, thread_id: &str, w: &Widget) -> Result<bool, Vec<String>> {
+    let full = rt
+        .store
+        .get_thread_page(thread_id, None, 1)
+        .is_ok_and(|p| p.thread.runtime_mode == RuntimeMode::FullAccess);
+    if full {
+        return Ok(true);
+    }
+    let list = store_of(rt).unanswered(w, thread_id);
+    if list.is_empty() {
+        return Ok(false);
+    }
+    let problems = commands::folder_problems(&list);
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    let card = commands::card(w, &list);
+    // In its own task: a call that ends closes its card, and a yes given at that moment counts
+    // for the next call.
+    let gone = CancellationToken::new();
+    let _ended = gone.clone().drop_guard();
+    let (rt, chat) = (Arc::clone(rt), thread_id.to_string());
+    let answer = tokio::spawn(async move {
+        let answer = daemon_cards::ask(&rt, &chat, card, APPROVAL_WAIT, &gone).await;
+        if answer == Answer::Allowed {
+            store_of(&rt).say_yes(&chat, list);
+        }
+        answer
+    })
+    .await
+    .unwrap_or(Answer::NoCard);
+    let why = match answer {
+        Answer::Allowed => return Ok(false),
+        Answer::Declined => {
+            "The user chose Not now for the commands of this widget: nothing ran and nothing was saved. Do not run them another way; ask what to change."
+        }
+        Answer::TimedOut => {
+            "The user did not answer the card about the commands of this widget: nothing ran and nothing was saved. Say so, and try again when they are back."
+        }
+        Answer::NoCard => {
+            "The commands of this widget need the user's yes, and no card could open in this chat: nothing ran and nothing was saved."
+        }
+    };
+    Err(vec![why.into()])
+}
+
 /// One tool call. The thread comes from the URL, never from the agent.
 pub async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, name: &str, args: &Value) -> Value {
+    if let Some(why) = crate::main_chat::tools::tool_refusal(rt, thread_id, name) {
+        return text_result(&json!(why), true);
+    }
     let store = store_of(rt);
     match name {
         "widget_spec" => text_result(&json!(spec::SPEC_TEXT), false),
@@ -166,6 +231,16 @@ pub async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, name: &str, args:
             if !errors.is_empty() {
                 return text_result(&json!({ "valid": false, "errors": errors }), true);
             }
+            if let Err(errors) = ask(rt, thread_id, &w).await {
+                return text_result(&json!({ "valid": true, "errors": errors }), true);
+            }
+            commands::record(
+                &mut w,
+                None,
+                commands::AGENT,
+                Some(thread_id),
+                crate::now_ms(),
+            );
             let data = super::fondation_data(rt);
             super::resolve::resolve_all(&mut w, &data, crate::now_ms()).await;
             text_result(
@@ -184,8 +259,18 @@ pub async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, name: &str, args:
                     true,
                 );
             }
+            let errors = spec::validate(&w);
+            if !errors.is_empty() {
+                return text_result(&json!({ "saved": false, "errors": errors }), true);
+            }
+            let free = match ask(rt, thread_id, &w).await {
+                Ok(free) => free,
+                Err(errors) => {
+                    return text_result(&json!({ "saved": false, "errors": errors }), true);
+                }
+            };
             w.thread_id = Some(thread_id.to_string());
-            match save_and_resolve(rt, w).await {
+            match save_and_resolve(rt, w, Saver::Agent { thread_id, free }).await {
                 Ok(w) => text_result(
                     &json!({
                         "saved": true,
@@ -270,8 +355,10 @@ pub async fn handle(
             Json(Value::Array(out)).into_response()
         };
     }
-    match rpc(&rt, &thread_id, body).await {
-        Some(r) => Json(r).into_response(),
-        None => StatusCode::ACCEPTED.into_response(),
+    if body.get("id").is_none() {
+        return StatusCode::ACCEPTED.into_response();
     }
+    let call = body.clone();
+    let answer = async move { rpc(&rt, &thread_id, body).await.unwrap_or_default() };
+    reply_when_ready(&headers, &call, answer).await
 }

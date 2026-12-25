@@ -11,6 +11,22 @@ struct DaemonIdentityTests {
         #expect(FondationStoreViewModel.shellCacheURL(for: a) == FondationStoreViewModel.shellCacheURL(for: URL(string: "http://127.0.0.1:61022")!))
         #expect(ThreadPageCache.directory(for: a) == ThreadPageCache.directory(for: URL(string: "http://127.0.0.1:1")!))
     }
+
+    /// Every cache that is named after its daemon. A new one belongs in this list.
+    static let caches: [(name: String, installed: String, url: @Sendable (URL, String?) -> URL)] = [
+        ("chat list", "fondation-shell-cache-v3-http___127_0_0_1.json", { FondationStoreViewModel.shellCacheURL(for: $0, bundleId: $1) }),
+        ("providers", "fondation-providers-cache-v1-http___127_0_0_1.json", { FondationStoreViewModel.providersCacheURL(for: $0, bundleId: $1) }),
+        ("chats", "http___127_0_0_1", { ThreadPageCache.directory(for: $0, bundleId: $1) }),
+    ]
+
+    @Test func eachBuildOfTheMacAppKeepsItsOwnCache() {
+        let daemon = URL(string: "http://127.0.0.1:50338")!
+        for cache in Self.caches {
+            let builds = ["com.ultra.fondation.mac", "com.ultra.fondation.mac.e2e", nil].map { cache.url(daemon, $0) }
+            #expect(builds[0].lastPathComponent == cache.installed, "\(cache.name): an update still opens on the chats")
+            #expect(Set(builds).count == builds.count, "\(cache.name)")
+        }
+    }
     #else
     @Test func eachFondationConnectMachineKeepsItsLoopbackPort() {
         #expect(!DaemonIdentity.same(URL(string: "http://127.0.0.1:50338")!, URL(string: "http://127.0.0.1:61022")!))

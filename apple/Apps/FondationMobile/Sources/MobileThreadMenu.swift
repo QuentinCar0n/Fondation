@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 // [menus] Design review NAV-6: the thread's "…" menu on iPhone. Top: a row of three actions
-// (Rename, Pin, Share), Model and Autonomy. Middle: Files, Terminal, Git (MobileEmbeddedChrome).
+// (Rename, Pin, Share), Model and Permissions. Middle: Files, Terminal, Git (MobileEmbeddedChrome).
 // Bottom: Copy Link, Archive, Delete. Every entry calls a path that already exists: the store's
 // thread update, archive and delete calls, the guest share sheet, the composer's model sheet and
 // permission mode.
@@ -18,7 +18,7 @@ final class MobileThreadMenuModel {
     private init() {}
 }
 
-/// Top of the menu: the action row, Model and Autonomy.
+/// Top of the menu: the action row, Model and Permissions.
 struct MobileThreadMenuTop: View {
     var store: FondationStoreViewModel
     let threadId: String
@@ -36,9 +36,11 @@ struct MobileThreadMenuTop: View {
                     MobileThreadMenuModel.shared.renameText = t.title
                     MobileThreadMenuModel.shared.renaming = t
                 } label: { Label("Rename", systemImage: "pencil") }
-                Button {
-                    Task { await store.updateThread(threadId: t.id, pinned: t.pinned != true) }
-                } label: { Label(t.pinned == true ? "Unpin" : "Pin", systemImage: t.pinned == true ? "pin.slash" : "pin") }
+                if !MainChatCenter.shared.owns(t) { // #28: always first, once
+                    Button {
+                        Task { await store.updateThread(threadId: t.id, pinned: t.pinned != true) }
+                    } label: { Label(t.pinned == true ? "Unpin" : "Pin", systemImage: t.pinned == true ? "pin.slash" : "pin") }
+                }
                 Button { MobileScreens.push(.guestShare(threadId: t.id)) } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
@@ -54,15 +56,19 @@ struct MobileThreadMenuTop: View {
                 Label(m.title, systemImage: m.symbol).tag(m.raw)
             }
         } label: {
-            Label("Autonomy", systemImage: "checkmark.shield")
+            Label("Permissions", systemImage: "checkmark.shield")
             Text(Self.modes.first { $0.raw == permission }?.title ?? "Auto")
         }
         .pickerStyle(.menu)
         // #12: the per-chat coordinator switch (off by default).
         if let t = thread, CoordinatorMode.canSwitch(t) {
-            let reason = CoordinatorMode.unavailableReason(t, providers: store.providers)
+            let state = store.coordinatorSwitch(t)
             Toggle(isOn: Binding(get: { t.isCoordinator }, set: { on in
                 Task {
+                    // The daemon asks an agent it does not know yet: up to 10 seconds.
+                    if on, let agent = CoordinatorMode.agentToAsk(t, providers: store.providers) {
+                        MobileToastCenter.shared.show(MobileToast(kind: .info, title: CoordinatorMode.checking(agent), duration: .seconds(15)))
+                    }
                     if await store.setCoordinatorMode(threadId: t.id, on: on) {
                         MobileToastCenter.shared.success(CoordinatorMode.confirmation(on))
                     }
@@ -71,8 +77,8 @@ struct MobileThreadMenuTop: View {
                 Label(CoordinatorMode.title, systemImage: CoordinatorMode.symbol)
             }
             .accessibilityIdentifier("fd.thread.menu.coordinator")
-            .disabled(reason != nil)
-            if let reason { Text(reason) }
+            .disabled(!state.isEnabled)
+            if let line = state.line { Text(line) }
         }
     }
 
@@ -103,14 +109,19 @@ struct MobileThreadMenuBottom: View {
             Button { MobileCopy.copy("fondation://thread/\(t.id)", confirmation: "Link copied") } label: {
                 Label("Copy Link", systemImage: "link")
             }
+            if !MainChatCenter.shared.owns(t) { leaving(t) } // #28: the daemon refuses both while it is on
+        }
+    }
+
+    @ViewBuilder private func leaving(_ t: ThreadSummary) -> some View {
             Button {
                 Task {
                     let r = await store.archiveThreads([t.id])
                     if r.failures.isEmpty {
                         MobileToastCenter.shared.success("Chat archived")
                     } else {
-                        MobileChatsListScreen.reportFailures(r, single: "Could not archive thread",
-                                                             plural: { n in "Could not archive \(n) threads" })
+                        MobileChatsListScreen.reportFailures(r, single: "Could not archive chat",
+                                                             plural: { n in "Could not archive \(n) chats" })
                     }
                 }
             } label: { Label("Archive", systemImage: "archivebox") }
@@ -118,7 +129,6 @@ struct MobileThreadMenuBottom: View {
             Button(role: .destructive) { MobileThreadMenuModel.shared.deleting = t } label: {
                 Label("Delete", systemImage: "trash")
             }
-        }
     }
 }
 
@@ -158,7 +168,7 @@ struct MobileThreadMenuDialogs: ViewModifier {
     private func delete(_ id: String) {
         Task {
             if let e = await store.deleteThreadPermanently(id) {
-                MobileThreadPRLinks.alert("Could not delete thread", e, retry: { delete(id) })
+                MobileThreadPRLinks.alert("Could not delete chat", e, retry: { delete(id) })
                 return
             }
             if store.selectedThreadId == id {

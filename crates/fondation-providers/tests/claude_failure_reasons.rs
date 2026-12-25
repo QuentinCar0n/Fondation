@@ -9,6 +9,10 @@ use std::time::Duration;
 use fondation_protocol::{InteractionMode, RuntimeMode, TurnItemKind};
 use fondation_providers::{ClaudeCliAdapter, ProviderAdapter, ProviderEvent, TurnRequest};
 
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 /// Fake `claude` replaying what 2.1.347 prints for an empty `CLAUDE_CONFIG_DIR`.
 const FAKE_CLI: &str = r#"#!/usr/bin/env python3
 import json, sys
@@ -33,9 +37,7 @@ impl Drop for TempDir {
 
 fn fake(dir: &Path) -> PathBuf {
     let p = dir.join("claude");
-    std::fs::write(&p, FAKE_CLI).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&p, FAKE_CLI);
     p
 }
 

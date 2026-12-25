@@ -31,7 +31,7 @@ struct MacConnectorsPage: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SSection("Connectors", subtitle: "Data on this Mac that agents can use through the fondation-device tools. Contacts, precise Location and secrets ask you first. Nothing is sent to any other service.") {
+            SSection("Connectors", info: "Data on this Mac that agents can use through the fondation-device tools. Contacts, precise Location and secrets ask you first. Nothing is sent to any other service.") {
                 ForEach(DeviceConnectorKind.allCases) { kind in
                     MacConnectorRow(kind: kind) { selected = kind }
                 }
@@ -40,7 +40,7 @@ struct MacConnectorsPage: View {
                 SSection("On your other devices") {
                     ForEach(service.otherDevices) { d in
                         SRow(d.name, Self.summary(d)) {
-                            Text(d.online ? "Online" : "Offline").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text(d.online ? "Online" : "Offline").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
                         }
                     }
                 }
@@ -68,11 +68,11 @@ struct MacConnectorRow: View {
         Button(action: open) {
             HStack(spacing: 12) {
                 DeviceConnectorIcon(kind: kind, size: 28)
-                Text(kind.title).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                Text(kind.title).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer(minLength: 8)
-                Text(status.label).font(SFont.ui(13, status.isAction ? .medium : .regular))
+                Text(status.label).settingsFont(13, status.isAction ? .medium : .regular)
                     .foregroundStyle(status.isAction ? FStyle.accent(scheme) : SettingsColors.muted(scheme))
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                Image(systemName: "chevron.right").glyphFont(10, weight: .semibold)
                     .foregroundStyle(SettingsColors.muted(scheme).opacity(0.6))
             }
             .padding(.horizontal, 16)
@@ -138,7 +138,7 @@ struct MacConnectorDetail: View {
         .confirmationDialog("Disconnect \(kind.title)?", isPresented: $confirmDisconnect) {
             Button("Disconnect", role: .destructive) { Task { await service.disconnect(kind) } }
         } message: {
-            Text("Agents lose access and every \"Always for this thread\" is forgotten. To remove the system permission too, open System Settings > Privacy & Security.")
+            Text("Agents lose access and every \"Always for this chat\" is forgotten. To remove the system permission too, open System Settings > Privacy & Security.")
         }
         .confirmationDialog("Delete \(deleting?.name ?? "")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("Delete", role: .destructive) {
@@ -151,17 +151,14 @@ struct MacConnectorDetail: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .center, spacing: 14) {
             DeviceConnectorIcon(kind: kind, size: 48)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(kind.title).font(SFont.ui(18, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                Text(kind.explanation).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 620, alignment: .leading)
-            }
+            Text(kind.title).settingsFont(18, .semibold).foregroundStyle(SettingsColors.strong(scheme))
+                .accessibilityHint(kind.explanation)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 24)
+        .pageInfoNote(kind.title, kind.explanation)
     }
 
     private var reads: some View {
@@ -175,7 +172,8 @@ struct MacConnectorDetail: View {
     @ViewBuilder
     private var connector: some View {
         SSection("Access") {
-            SRow("Let agents use \(kind.title)", status == .notAllowed ? "Access is off in System Settings > Privacy & Security. Turn it on there, then come back." : status.label) {
+            SRow("Let agents use \(kind.title)", status == .notAllowed ? "Access is off in System Settings > Privacy & Security. Turn it on there, then come back." : status.label,
+                 info: "Agent tools: \(kind.tools.joined(separator: ", "))") {
                 SSwitch(isOn: Binding(get: { settings.enabled && status == .connected }, set: { on in
                     Task { on ? await service.connect(kind) : await service.disconnect(kind) }
                 }), label: "Let agents use \(kind.title)")
@@ -199,8 +197,6 @@ struct MacConnectorDetail: View {
                 }
             }
         }
-        Text("Agent tools: \(kind.tools.joined(separator: ", "))").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
-            .padding(.horizontal, 16)
     }
 
     static func privacyURL(_ kind: DeviceConnectorKind) -> URL {
@@ -223,7 +219,7 @@ struct MacConnectorDetail: View {
             sources("Lists", service.providers.reminderLists(), settings.reminderListIDs) { ids in service.update(.reminders) { $0.reminderListIDs = ids } }
         case .location:
             SSection("Precision") {
-                SRow("Precise location", "Off: rounded to about 1 km. On: exact position, and each read asks you first unless you allow it for a thread.") {
+                SRow("Precise location", settings.precise ? "" : "Off: rounded to about 1 km.", info: "On: exact position, and each read asks you first unless you allow it for a chat.") {
                     SSwitch(isOn: Binding(get: { settings.precise }, set: { v in service.update(.location) { $0.precise = v } }), label: "Precise location")
                 }
             }
@@ -242,7 +238,7 @@ struct MacConnectorDetail: View {
     }
 
     private func sources(_ title: String, _ list: [DeviceConnectorProviders.NamedSource], _ selected: [String]?, apply: @escaping ([String]?) -> Void) -> some View {
-        SSection(title, subtitle: "Only the \(title.lowercased()) turned on here are shared.") {
+        SSection(title, info: "Only the \(title.lowercased()) turned on here are shared.") {
             SRow("All \(title.lowercased())") {
                 SSwitch(isOn: Binding(get: { selected == nil }, set: { all in apply(all ? nil : list.map(\.id)) }), label: "All \(title.lowercased())")
             }
@@ -261,7 +257,7 @@ struct MacConnectorDetail: View {
     }
 
     private var test: some View {
-        SSection("Test", subtitle: "Runs the tool on this Mac with default arguments and shows what an agent would get. Nothing is sent.", accessory: {
+        SSection("Test", info: "Runs the tool on this Mac with default arguments and shows what an agent would get. Nothing is sent.", accessory: {
             SSmallButton(testing ? "Testing…" : "Test") {
                 testing = true
                 Task { preview = await service.testPreview(kind); testing = false }
@@ -271,7 +267,7 @@ struct MacConnectorDetail: View {
             if let preview {
                 ScrollView {
                     Text(preview.count > 6000 ? String(preview.prefix(6000)) + "\n…" : preview)
-                        .font(.system(size: 12, design: .monospaced))
+                        .textFont(12, design: .monospaced)
                         .foregroundStyle(SettingsColors.strong(scheme))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -298,7 +294,8 @@ struct MacConnectorDetail: View {
 
     @ViewBuilder
     private var vault: some View {
-        SSection("Sources", subtitle: "Each source has its own switch. Lists show names only; every value asks you first, in Fondation or in OnePass.") {
+        SSection("Sources", subtitle: "Lists show names only; every value asks you first, unless you always allow it.",
+                 info: "Each source has its own switch.") {
             ForEach(service.passwordSources) { src in
                 MacPasswordSourceRow(source: src, open: src.id == "vault" ? nil : { source = src.id })
             }
@@ -307,7 +304,9 @@ struct MacConnectorDetail: View {
             }
         }
         .task { await service.refreshPasswordSources() }
-        SSection("Fondation vault", subtitle: "Values live in this Mac's Keychain, never in a chat. An agent asks for a secret by name and gets it only after you approve that use, as a private file or a one-use reference.") {
+        MacAlwaysAllowedSecrets()
+        SSection("Fondation vault", subtitle: "Values live in this Mac's Keychain, never in a chat.",
+                 info: "An agent asks for a secret by name and gets it only after you approve that use, as a private file or a one-use reference.") {
             ForEach(service.vault) { s in
                 SRow(s.name, MacConnectorDetail.secretLine(s)) {
                     SIconButton(icon: "trash", label: "Delete \(s.name)") { deleting = s }
@@ -315,11 +314,11 @@ struct MacConnectorDetail: View {
             }
             SStackRow("Add a secret", "Letters, digits and _, like an environment variable: GITHUB_TOKEN.") {
                 HStack(spacing: 8) {
-                    STextField(placeholder: "NAME", text: $newName, width: 180, mono: true)
+                    STextField(placeholder: "NAME", text: $newName, width: 180, mono: true).accessibilityLabel("Secret name")
                     SecureField("", text: $newValue, prompt: Text("Value"))
-                        .textFieldStyle(.plain).font(SFont.ui(14))
-                        .padding(.horizontal, 11).frame(width: 200, height: 28).sField()
-                    STextField(placeholder: "Description (optional)", text: $newNote, width: 200)
+                        .textFieldStyle(.plain).settingsFont(14)
+                        .padding(.horizontal, 11).frame(width: 200, height: 28).sField().accessibilityLabel("Secret value")
+                    STextField(placeholder: "Description (optional)", text: $newNote, width: 200).accessibilityLabel("Description (optional)")
                     SButton("Add", prominent: true) {
                         Task {
                             vaultError = await service.saveSecret(name: newName.trimmingCharacters(in: .whitespaces), value: newValue, description: newNote)
@@ -328,7 +327,7 @@ struct MacConnectorDetail: View {
                     }
                     .disabled(newName.isEmpty || newValue.isEmpty)
                 }
-                if let vaultError { Text(vaultError).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)) }
+                if let vaultError { Text(vaultError).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)) }
             }
         }
         reads
@@ -356,15 +355,16 @@ struct MacPasswordSourceRow: View {
         HStack(spacing: 12) {
             MacPasswordSourceIcon(id: source.id, size: 28)
             VStack(alignment: .leading, spacing: 2) {
-                Text(source.title).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                Text(source.line).font(SFont.ui(12)).foregroundStyle(source.isConnected || !source.enabled ? SettingsColors.muted(scheme) : FStyle.accent(scheme))
+                Text(source.title).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme))
+                Text(source.line).settingsFont(12).foregroundStyle(source.isConnected || !source.enabled ? SettingsColors.muted(scheme) : FStyle.accent(scheme))
             }
             Spacer(minLength: 8)
+            MacPasswordSourceAction(source: source)
             SSwitch(isOn: Binding(get: { source.enabled }, set: { v in Task { await service.setPasswordSourceEnabled(source.id, v) } }), label: "Let agents use \(source.title)")
                 .disabled(source.id == "vault" && source.status == "setup")
             if let open {
                 Button(action: open) {
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                    Image(systemName: "chevron.right").glyphFont(10, weight: .semibold)
                         .foregroundStyle(SettingsColors.muted(scheme).opacity(0.6))
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
@@ -414,28 +414,27 @@ struct MacPasswordSourceDetail: View {
         VStack(alignment: .leading, spacing: 0) {
             SGhostButton("Passwords", icon: "chevron.left", action: back).padding(.horizontal, 10).padding(.bottom, 12)
             if let s = source {
-                HStack(alignment: .top, spacing: 14) {
+                HStack(alignment: .center, spacing: 14) {
                     MacPasswordSourceIcon(id: id, size: 48)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(s.title).font(SFont.ui(18, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                        Text(Self.explanation(id)).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: 620, alignment: .leading)
-                    }
+                    Text(s.title).settingsFont(18, .semibold).foregroundStyle(SettingsColors.strong(scheme))
+                        .accessibilityHint(Self.explanation(id))
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
+                .pageInfoNote(s.title, Self.explanation(id))
                 SSection("Access") {
                     SRow("Let agents use \(s.title)", s.statusLabel) {
                         SSwitch(isOn: Binding(get: { s.enabled }, set: { v in Task { error = await service.setPasswordSourceEnabled(id, v) } }), label: "Let agents use \(s.title)")
                     }
                     if let m = s.message, !m.isEmpty { SRow("Status", m) }
+                    if s.isConnected, let vaults = s.vaultsLabel { SRow(vaults) { MacPasswordSourceAction(source: s) } }
                 }
                 if !s.steps.isEmpty {
                     SSection("What to do") {
                         ForEach(Array(s.steps.enumerated()), id: \.offset) { i, step in SRow("\(i + 1). \(step)") }
                         if id == "onepassword", s.status == "cli_missing" {
-                            SRow("Install with Homebrew", s.brewInstalled == true ? "Runs brew install --cask 1password-cli on this Mac." : "Homebrew is not installed. Use the 1Password website instead.") {
+                            SRow("Install with Homebrew", s.brewInstalled == true ? "" : "Homebrew is not installed. Use the 1Password website instead.",
+                                 info: s.brewInstalled == true ? "Runs brew install --cask 1password-cli on this Mac." : "") {
                                 if s.brewInstalled == true {
                                     SButton("Install 1Password CLI", prominent: true) { confirmInstall = true }
                                 } else {
@@ -455,7 +454,7 @@ struct MacPasswordSourceDetail: View {
                         }
                     }
                 }
-                SSection("Test", subtitle: "Connects like an agent and counts items. Names and values are never shown.", accessory: {
+                SSection("Test", info: "Connects like an agent and counts items. Names and values are never shown.", accessory: {
                     SSmallButton(testing ? "Testing…" : "Test") {
                         testing = true
                         Task { result = await service.testPasswordSource(id); testing = false }
@@ -478,7 +477,7 @@ struct MacPasswordSourceDetail: View {
                         }
                     }
                 }
-                if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)).padding(.horizontal, 16) }
+                if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)).padding(.horizontal, 16) }
             } else {
                 SSection("Status") { SRow("Loading…") }
             }
@@ -514,7 +513,7 @@ struct MacPasswordSourceDetail: View {
     static func explanation(_ id: String) -> String {
         switch id {
         case "onepass": "Your OnePass app on this Mac. Agents get OnePass's own MCP server; OnePass asks you to pair each agent and approves every secret use with Touch ID or Face ID."
-        case "onepassword": "1Password through the official 1Password CLI (op) and the 1Password app. Agents list item names; each value asks you first in Fondation, and 1Password asks you to unlock."
+        case "onepassword": "1Password through the official 1Password CLI (op) and the 1Password app. Agents list item names; each value asks you first in Fondation, unless you always allow it, and 1Password asks you to unlock."
         default: ""
         }
     }
@@ -631,7 +630,6 @@ struct MacAppleMailSection: View {
 
 /// The Apple Mail page's sections from plain values (also rendered by the debug snapshots).
 struct MacAppleMailRows: View {
-    @Environment(\.colorScheme) private var scheme
     let state: AppleMailState?
     let loading: Bool
     let error: String?
@@ -651,15 +649,13 @@ struct MacAppleMailRows: View {
             SSection("What agents can read and do") {
                 ForEach(Array(AppleMailConnector.agentReads.enumerated()), id: \.offset) { _, line in SRow(line) }
             }
-            Text("Agent tools (fondation-mail): \(AppleMailConnector.tools.joined(separator: ", "))")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
-                .padding(.horizontal, 16)
         }
     }
 
     private var access: some View {
         SSection("Access") {
-            SRow("Let agents use Apple Mail", accessLine) {
+            SRow("Let agents use Apple Mail", accessLine,
+                 info: "Agent tools (fondation-mail): \(AppleMailConnector.tools.joined(separator: ", "))") {
                 SSwitch(isOn: Binding(get: { state?.enabled ?? false }, set: { onEnable($0) }),
                         label: "Let agents use Apple Mail")
                 .disabled(state == nil)
@@ -690,14 +686,12 @@ struct MacAppleMailRows: View {
                     }
                 }
             }
-            if state.readable {
-                SRow("Sending", "Mail asks once to let Fondation Computer Helper control it. Every message waits for Allow on its card in the chat.")
-            }
+            .pageInfoNote("Sending", state.readable ? "Mail asks once to let Fondation Computer Helper control it. Every message waits for Allow on its card in the chat." : nil)
         }
     }
 
     private func accounts(_ state: AppleMailState) -> some View {
-        SSection("Accounts", subtitle: "Agents see and send from these accounts only.") {
+        SSection("Accounts", info: "Agents see and send from these accounts only.") {
             SRow("All accounts") {
                 SSwitch(isOn: Binding(get: { state.allAccounts }, set: { onAllAccounts($0) }), label: "All accounts")
             }
@@ -760,10 +754,10 @@ struct AppleMailSetupSheetContent: View {
     private var steps: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Set up Apple Mail").font(.system(size: 16, weight: .semibold))
+                Text("Set up Apple Mail").textFont(16, weight: .semibold)
                     .foregroundStyle(SettingsColors.strong(scheme))
                 Text(subtitle)
-                    .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
@@ -771,17 +765,17 @@ struct AppleMailSetupSheetContent: View {
                 HStack(spacing: 12) {
                     badge
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Full Disk Access").font(SFont.ui(13.5, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                        Text("Full Disk Access").settingsFont(13.5, .medium).foregroundStyle(SettingsColors.strong(scheme))
                         Text("Lets Fondation Computer Helper read Mail's messages on this Mac.")
-                            .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     }
                     Spacer(minLength: 8)
-                    Text(status == nil ? "Checking" : "Off").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(status == nil ? "Checking" : "Off").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 .accessibilityElement(children: .combine)
                 VStack(alignment: .leading, spacing: 10) {
                     Text(Self.instruction(asked: asked, relaunched: relaunched))
-                        .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.strong(scheme))
+                        .settingsFont(12.5).foregroundStyle(SettingsColors.strong(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                     HStack {
                         SButton("Open System Settings", prominent: true) { onOpenSettings() }
@@ -794,13 +788,13 @@ struct AppleMailSetupSheetContent: View {
                 .padding(.leading, 34)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(Color.accentColor.opacity(0.06))
+            .background(FStyle.accentAuto.opacity(0.06))
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(SettingsColors.card(scheme)))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(SettingsColors.cardBorder(scheme), lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             HStack {
                 Text("You can finish later from Settings > Connectors > Apple Mail.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 Spacer()
                 if status == "helper_unavailable", helperBundled { SButton("Try again") { onRetry() } }
                 SButton("Close") { onClose() }.keyboardShortcut(.cancelAction)
@@ -831,8 +825,8 @@ struct AppleMailSetupSheetContent: View {
             if status == nil {
                 ProgressView().controlSize(.small)
             } else {
-                Circle().strokeBorder(Color.accentColor, lineWidth: 1.5)
-                Text("1").font(SFont.ui(11.5, .semibold)).foregroundStyle(Color.accentColor)
+                Circle().strokeBorder(FStyle.accentAuto, lineWidth: 1.5)
+                Text("1").settingsFont(11.5, .semibold).foregroundStyle(FStyle.accentAuto)
             }
         }
         .frame(width: 22, height: 22)
@@ -848,7 +842,7 @@ struct AppleMailSetupSheetContent: View {
                     .help("Drag into the list in System Settings")
                     .accessibilityLabel("Fondation Computer Helper icon, drag it into the list in System Settings")
                 Text("Not in the list? Drag this icon into it, or click + and choose it.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 SSmallButton("Show in Finder", icon: "folder") { onReveal() }
@@ -856,19 +850,19 @@ struct AppleMailSetupSheetContent: View {
             }
         } else {
             Text("Not in the list? Drag Fondation Computer Helper into it from Finder, or click + and choose it.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var done: some View {
         VStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 44)).foregroundStyle(FStyle.done)
+            Image(systemName: "checkmark.circle.fill").glyphFont(44).foregroundStyle(FStyle.done)
                 .accessibilityHidden(true)
-            Text("Apple Mail is ready").font(.system(size: 16, weight: .semibold))
+            Text("Apple Mail is ready").textFont(16, weight: .semibold)
                 .foregroundStyle(SettingsColors.strong(scheme))
             Text("Agents can search and read your mail. Each message they want to send waits for your Allow in the chat.")
-                .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             SButton("Done", prominent: true) { onClose() }

@@ -7,7 +7,7 @@
 #   Rust files            -> cargo check --workspace
 #   FondationKit Swift    -> swift build in apple/Packages/FondationKit
 #   Any source file       -> scripts/check-file-size.sh
-#   Any Swift file        -> scripts/check-accent-buttons.sh
+#   Any Swift file        -> scripts/check-accent-buttons.sh, scripts/check-text-sizes.sh
 #   VERSION, release notes -> scripts/check-release-notes.sh (warning)
 # The iOS and Mac apps are left to CI: an xcodebuild per commit takes minutes.
 set -euo pipefail
@@ -88,8 +88,10 @@ fi
 if printf '%s\n' "$staged" | grep -qE '\.swift$'; then
   if [ "$src" = "$root" ]; then
     "$root/scripts/check-accent-buttons.sh"
+    "$root/scripts/check-text-sizes.sh"
   else
     "$root/scripts/check-accent-buttons.sh" --tree "$src"
+    "$root/scripts/check-text-sizes.sh" --tree "$src"
   fi
 fi
 if printf '%s\n' "$staged" | grep -qE '\.(rs|swift)$'; then

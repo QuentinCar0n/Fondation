@@ -12,7 +12,7 @@ pub mod manifest;
 pub mod slots;
 
 pub use breaker::{Breaker, Trip};
-pub use extension::{Extension, HostHandle, HostServices};
+pub use extension::{Extension, HostFuture, HostHandle, HostServices};
 pub use hooks::{
     CommandGuard, EventListener, GuardDecision, Hooks, Intercept, KvGuard, MessageInterceptor,
     Namespaces, SessionMcpProvider, TurnCtx, TurnDecoration, TurnDecorator,

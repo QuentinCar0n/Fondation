@@ -44,30 +44,30 @@ struct SourceControlSettingsPage: View {
         .init(id: "forgejo", name: "Forgejo / Gitea", probe: "fj --version || tea --version", hint: "Install `fj` 0.6 or later from https://codeberg.org/forgejo-contrib/forgejo-cli and run `fj --host <server-url> auth add-token`.", issues: false),
         .init(id: "bitbucket", name: "Bitbucket", probe: "bb --version", hint: "Install a Bitbucket CLI and sign in, or set an app password on the server.", issues: false),
         .init(id: "azure", name: "Azure DevOps", probe: "az --version | head -1", hint: "Install the Azure CLI (`brew install azure-cli`) and the azure-devops extension, then run `az login`.", issues: false),
-        .init(id: "linear", name: "Linear", probe: nil, hint: "Link Linear issues to threads by pasting an issue URL in a thread. An API key on the server enables search.", issues: true),
-        .init(id: "jira", name: "Jira", probe: nil, hint: "Link Jira issues to threads by pasting an issue URL in a thread. A Jira API token on the server enables search.", issues: true),
+        .init(id: "linear", name: "Linear", probe: nil, hint: "Link Linear issues to chats by pasting an issue URL in a chat. An API key on the server enables search.", issues: true),
+        .init(id: "jira", name: "Jira", probe: nil, hint: "Link Jira issues to chats by pasting an issue URL in a chat. A Jira API token on the server enables search.", issues: true),
     ]
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         // [ui-mode] Simple: the GitHub account only (shown under Projects). The rest is advanced, under Git.
-        SSection(uiMode == .advanced ? "GitHub App" : "GitHub account", subtitle: "Fondation's own GitHub App: device sign-in, higher rate limit where it is installed.") {
+        SSection(uiMode == .advanced ? "GitHub App" : "GitHub account", info: "Fondation's own GitHub App, signed in with a device code.") {
             GitHubAppSignInCard(model: githubApp, baseURL: store.baseURL)
                 .padding(12)
         }
         Group {
         SSection("Repositories") {
-            SRow("Automatically pull", "Keeps the default branch current when the checkout has no local changes or commits. Projects can override it.") {
+            SRow("Automatically pull", info: "Keeps the default branch current when the checkout has no local changes or commits. Projects can override it.") {
                 SSwitch(isOn: $autoPull, label: "Default automatic pull")
             }
             .titleExtra { SResetTip(!autoPull, label: "Reset default automatic pull to default", tooltip: "Reset automatic pull to on") { autoPull = true } }
             .unwiredSetting("Each project's own Automatically pull switch applies; no default is read yet.")
-            SRow("Remove agent credits when merging", "Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.") {
+            SRow("Remove agent credits when merging", info: "Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.") {
                 SSwitch(isOn: $removeCredits, label: "Remove agent credits when merging")
             }
             .titleExtra { SResetTip(removeCredits, label: "Reset agent credit removal to default", tooltip: "Keep agent credits") { removeCredits = false } }
             .unwiredSetting("Merges do not edit commit messages yet.")
-            SRow("Default merge method", "Pull requests start with this method. Last selected reuses whatever you chose most recently on this device.") {
+            SRow("Default merge method", info: "Pull requests start with this method. Last selected reuses whatever you chose most recently on this device.") {
                 SPicker(value: $mergeMethod, options: [("last", "Last selected"), ("squash", "Squash and merge"), ("merge", "Create a merge commit"), ("rebase", "Rebase and merge")], width: 160, label: "Default pull request merge method")
             }
             .titleExtra { SResetTip(mergeMethod != "last", label: "Reset default merge method to default", tooltip: "Reset to last selected") { mergeMethod = "last" } }
@@ -83,9 +83,9 @@ struct SourceControlSettingsPage: View {
                         .unwiredSetting("Git features do not read this switch yet.")
                 }
             }
-            SRow("Jujutsu", "Support for Jujutsu is coming soon.") { SMuted("Coming Soon") }
+            SRow("Jujutsu") { SMuted("Coming Soon") }
             if gitVersion != "Checking…", !gitVersion.hasPrefix("git version"), !probes.isEmpty, probes.values.allSatisfy(\.isEmpty) {
-                SRow("Nothing detected yet", "Install Git on the server, add optional hosting integrations or credentials your workspace needs, then rescan.")
+                SRow("Nothing detected yet", "Install Git on the server, then rescan.", info: "Add the hosting integrations or credentials your workspace needs before you rescan.")
             }
         }
         SSection("Source control providers", accessory: {
@@ -95,11 +95,11 @@ struct SourceControlSettingsPage: View {
         }) {
             ForEach(Self.hosts.filter { !$0.issues }) { h in hostRow(h) }
         }
-        SSection("Issue trackers") {
+        SSection("Issue trackers", info: "Links issues to chats.") {
             ForEach(Self.hosts.filter(\.issues)) { h in hostRow(h) }
         }
         SSection("Commits & pull requests") {
-            SRow("Commit and pull request writing", commitWriting == "custom" ? "Your instructions shape commit messages and pull request titles and descriptions." : "Commit messages and pull request titles and descriptions match each project's history.") {
+            SRow("Commit and pull request writing", info: commitWriting == "custom" ? "Your instructions shape commit messages and pull request titles and descriptions." : "Commit messages and pull request titles and descriptions match each project's history.") {
                 SPicker(value: Binding(get: { commitWriting == "custom" ? "custom" : "repo_conventions" }, set: { commitWriting = $0 }),
                         options: [("repo_conventions", "Repository conventions"), ("custom", "Custom instructions")], width: 200, label: "Commit and pull request writing")
             }
@@ -108,26 +108,26 @@ struct SourceControlSettingsPage: View {
                 SBlock { STextArea(placeholder: "Keep commit subjects under 60 characters. Keep pull request descriptions short and plain.", text: $commitInstructions, label: "Custom commit and pull request instructions") }
                     .unwiredSetting("Commit and pull request text generation does not read these choices yet.")
             }
-            SRow("Review guides (beta)", "Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.") {
+            SRow("Review guides (beta)", info: "Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.") {
                 SSwitch(isOn: $reviewGuides, label: "Review guides")
             }
             SAdvanced {
-                SRow("Follow pull request templates", "Use the repository's pull request template when it has one.") {
+                SRow("Follow pull request templates") {
                     SSwitch(isOn: $followTemplates, label: "Follow pull request templates")
                 }
                 .unwiredSetting("Pull request text generation does not read this switch yet.")
-                SStackRow(title: "Source control writer model", detail: "Model for commit messages, pull request text, and branch or bookmark names. When disabled, use the text generation model configured for this environment.", accessory: {
+                SStackRow(title: "Source control writer model", info: "Model for commit messages, pull request text, and branch or bookmark names. When disabled, use the text generation model configured for this environment.", accessory: {
                     SSwitch(isOn: $writerModelOn, label: "Use a separate source control writer model")
                 }) {
                     if writerModelOn { SModelPicker(store: store, value: $writerModel, width: 280, label: "Source control writer model") }
                 }
                 if reviewGuides {
-                    SStackRow(title: "Review guide model", detail: "Must be a coding agent: it reads the pull request over many steps. Off uses the writer model, or Codex or Claude if that model is a text generator.", accessory: {
+                    SStackRow(title: "Review guide model", info: "Must be a coding agent: it reads the pull request over many steps. Off uses the writer model, or Codex or Claude if that model is a text generator.", accessory: {
                         SSwitch(isOn: $reviewModelOn, label: "Use a separate review guide model")
                     }) {
                         if reviewModelOn { SModelPicker(store: store, value: $reviewModel, width: 280, label: "Review guide model") }
                     }
-                    SStackRow("Review guide instructions", "Your preferences for review guides: what to show first, dwell on, or skip. The guide's format and coverage stay the same.") {
+                    SStackRow("Review guide instructions", info: "Your preferences for review guides: what to show first, dwell on, or skip. The guide's format and coverage stay the same.") {
                         STextArea(placeholder: "Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences.", text: $reviewInstructions, height: 80, label: "Review guide instructions")
                     }
                 }
@@ -149,16 +149,17 @@ struct SourceControlSettingsPage: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(h.name).font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
-                    if h.issues {
-                        SMuted("Links issues to threads.")
-                    } else if let status, !status.isEmpty, h.id == "github", !status.lowercased().contains("logged in") {
-                        let tool = "gh"
-                        SMuted("\(h.name) is not authenticated on this server. Sign in or configure credentials using the \(tool) tool on the server host to enable change request features.")
-                    } else if let status, !status.isEmpty {
-                        SMuted(hideAccounts ? status.components(separatedBy: "\n").first ?? status : status)
-                    } else {
-                        SMuted(status == nil ? "Checking…" : "Not available on this server: \(h.hint)")
+                    Text(h.name).textFont(14, weight: .medium).foregroundStyle(FStyle.textStrong(scheme))
+                    if !h.issues {
+                        if let status, !status.isEmpty, h.id == "github", !status.lowercased().contains("logged in") {
+                            let tool = "gh"
+                            SNote(h.name, "\(h.name) is not authenticated on this server. Sign in or configure credentials using the \(tool) tool on the server host to enable change request features.")
+                        } else if let status, !status.isEmpty {
+                            SMuted(hideAccounts ? status.components(separatedBy: "\n").first ?? status : status)
+                        } else {
+                            // How to install it is in the row's details (SourceHostDetails).
+                            SMuted(status == nil ? "Checking…" : "Not available on this server")
+                        }
                     }
                 }
                 Spacer()
@@ -230,7 +231,7 @@ struct WorktreesSettingsPage: View {
         // Politique gérée : « <org>'s policy does not allow project worktree layout commands. »
         ManagedPolicyNote("worktreeLayoutCommands", base: store.baseURL).padding(.horizontal, 16)
         SSection("Creation") {
-            SRow("Worktree location", "Folder where new worktrees are created, on any drive, such as ~/worktrees. Existing worktrees stay where they are. Leave empty to use Fondation's worktrees folder, outside the repository. Applies to all projects.") {
+            SRow("Worktree location", info: "Folder where new worktrees are created, on any drive, such as ~/worktrees. Existing worktrees stay where they are. Leave empty to use Fondation's worktrees folder, outside the repository. Applies to all projects.") {
                 STextField(placeholder: "Default", text: $location, width: 176)
                     .accessibilityLabel("Worktree location")
                     .onChange(of: location) { _, v in sendToDaemon(MacWorktreePrefs.location, v) }
@@ -245,7 +246,7 @@ struct WorktreesSettingsPage: View {
                         }
                     }
             }
-            SRow("Start from remote", "Uses the latest commit of the base branch's tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.") {
+            SRow("Start from remote", info: "Uses the latest commit of the base branch's tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.") {
                 SSwitch(isOn: $fromRemote, label: "Start new worktrees from remote by default")
                     .onChange(of: fromRemote) { _, v in sendToDaemon(MacWorktreePrefs.fromRemote, v) }
             }
@@ -255,7 +256,7 @@ struct WorktreesSettingsPage: View {
                 }
             }
             SAdvanced {
-                SRow("Submodules", "How new worktrees populate git submodules. Projects and their fondation.json can override it.") {
+                SRow("Submodules", info: "How new worktrees populate git submodules. Projects and their fondation.json can override it.") {
                     SPicker(value: $submodules, options: [("recursive", "Recursive"), ("top-level", "Top level only"), ("none", "Skip")], width: 160, label: "Submodules")
                         // Le daemon lit settings.project.<id>.worktreeSubmodules, puis settings.worktreeSubmodules,
                         // puis le fondation.json du dépôt quand il crée un worktree.
@@ -280,18 +281,18 @@ struct WorktreesSettingsPage: View {
         // worktree (MacWorktreePrefs in MacSettingsSync.swift).
         .task(id: scopeProject) { await loadDaemonValues() }
         SSection("Branches") {
-            SRow("Worktree branch naming", "Choose how new worktree branches are named from your first message.") {
+            SRow("Worktree branch naming", info: "Choose how new worktree branches are named from your first message.") {
                 SPicker(value: Binding(get: { naming == "generated" ? "semantic" : naming }, set: { naming = $0 }),
                         options: [("static", "Static prefix"), ("semantic", "Semantic prefix"), ("custom", "Custom instructions")], width: 176, label: "Worktree branch naming")
             }
-            .unwiredSetting("The daemon names new branches with the prefix and the thread id; it generates no name from the first message.")
+            .unwiredSetting("The daemon names new branches with the prefix and the chat id; it generates no name from the first message.")
             if naming == "custom" {
-                SStackRow("Branch naming instructions", "Appended to the naming prompt. The model returns the complete branch name; no prefix or suffix is added.") {
+                SStackRow("Branch naming instructions", info: "Appended to the naming prompt. The model returns the complete branch name; no prefix or suffix is added.") {
                     STextArea(placeholder: "Use julius/ followed by the issue ID and a short description.", text: $branchInstructions, height: 88, label: "Branch naming instructions")
                 }
-                .unwiredSetting("The daemon names new branches with the prefix and the thread id; it generates no name from the first message.")
+                .unwiredSetting("The daemon names new branches with the prefix and the chat id; it generates no name from the first message.")
             }
-            SRow("Branch prefix", "For example, fd or fd/ produces fd/add-search. Leave empty for no prefix.") {
+            SRow("Branch prefix", info: "For example, fd or fd/ produces fd/add-search. Leave empty for no prefix.") {
                 STextField(placeholder: "No prefix", text: $prefix, width: 176).accessibilityLabel("Branch prefix")
                     .onChange(of: prefix) { _, v in sendToDaemon(MacWorktreePrefs.branchPrefix, v) }
             }
@@ -306,47 +307,47 @@ struct WorktreesSettingsPage: View {
         }
         SSection("Cleanup") {
             if !scopeProject.isEmpty {
-                SRow("Automatic worktree cleanup", cleanupMode == "off" ? "Keep this project's worktrees until you delete them manually." : cleanupMode == "custom" ? "Use these rules for this project." : "Use each machine's worktree cleanup settings.") {
+                SRow("Automatic worktree cleanup", info: cleanupMode == "off" ? "Keep this project's worktrees until you delete them manually." : cleanupMode == "custom" ? "Use these rules for this project." : "Use each machine's worktree cleanup settings.") {
                     SPicker(value: cleanupModeBinding, options: [("inherit", "Inherit"), ("custom", "Custom"), ("off", "Off")], width: 120, label: "Automatic worktree cleanup")
                 }
                 .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
             }
             if scopeProject.isEmpty || cleanupMode == "custom" {
-            SRow("Delete worktrees with deleted threads", "Remove unused worktrees when active or archived threads are deleted. Worktrees with local changes are kept.") {
-                SSwitch(isOn: $deleteWithThreads, label: "Delete worktrees with deleted threads")
+            SRow("Delete worktrees with deleted chats", info: "Remove unused worktrees when active or archived chats are deleted. Worktrees with local changes are kept.") {
+                SSwitch(isOn: $deleteWithThreads, label: "Delete worktrees with deleted chats")
             }
             .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
-            SRow("Delete merged worktrees", "Remove worktrees whose pull request is merged and whose commits are included in the default branch.") {
+            SRow("Delete merged worktrees", info: "Remove worktrees whose pull request is merged and whose commits are included in the default branch.") {
                 SSwitch(isOn: $deleteMerged, label: "Delete merged worktrees")
             }
             .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
-            SRow("Delete inactive worktrees", "Remove worktrees after their threads have been inactive for this many days. Branches and thread history are kept.") {
+            SRow("Delete inactive worktrees", info: "Remove worktrees after their chats have been inactive for this many days. Branches and chat history are kept.") {
                 HStack(spacing: 8) {
                     if days.wrappedValue > 0 {
                         SStepper(value: Binding(get: { Int(days.wrappedValue) }, set: { days.wrappedValue = UInt32(max(1, $0)) }), range: 1...365, label: "days")
                     } else {
-                        Text("Off").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("Off").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     }
                     SSwitch(isOn: Binding(get: { days.wrappedValue > 0 }, set: { days.wrappedValue = $0 ? 14 : 0 }), label: "Delete inactive worktrees")
                 }
             }
             SAdvanced {
-                SRow("Delete settled worktrees", "Remove worktrees this many days after their thread settles. Set 0 days to remove them at the next cleanup. Branches and thread history are kept.") {
+                SRow("Delete settled worktrees", info: "Remove worktrees this many days after their chat settles. Set 0 days to remove them at the next cleanup. Branches and chat history are kept.") {
                     HStack(spacing: 8) {
                         if settledDays >= 0 {
                             SStepper(value: $settledDays, range: 0...365, label: "Delete settled worktrees", unit: "days")
                         } else {
-                            Text("Off").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text("Off").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                         }
                         SSwitch(isOn: Binding(get: { settledDays >= 0 }, set: { settledDays = $0 ? 7 : -1 }), label: "Delete settled worktrees")
                     }
                 }
                 .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
-                SRow("Delete unchanged worktrees", "Remove worktrees with no commits beyond the default branch.") {
+                SRow("Delete unchanged worktrees", info: "Remove worktrees with no commits beyond the default branch.") {
                     SSwitch(isOn: $deleteUnchanged, label: "Delete unchanged worktrees")
                 }
                 .unwiredSetting("The daemon creates and cleans worktrees with its own defaults; it reads no such setting yet.")
-                SRow("Keep worktrees with local changes", "Keeps edits and untracked files. Deletes ignored files, including .env.") {
+                SRow("Keep worktrees with local changes", "Deletes ignored files, including .env.", info: "Keeps edits and untracked files.") {
                     SPicker(value: Binding(get: { keepDirty ? keepWhen : "uncommitted-changes" }, set: { keepWhen = $0; keepDirty = true }),
                             options: [("any-local-files", "Any local files"), ("uncommitted-changes", "Uncommitted changes"), ("tracked-changes", "Edited tracked files")], width: 192, label: "Keep worktrees with local changes")
                 }
@@ -491,7 +492,7 @@ struct EnvironmentsSettingsPage: View {
         VStack(spacing: 0) {
             Group {
                 if !linkedEnvironments {
-                    SRow("Linked environments is off", "Turn it on in Labs so agents can work across machines.") {
+                    SRow("Linked environments is off", info: "Turn it on in Labs so agents can work across machines.") {
                         SButton("Turn on") { linkedEnvironments = true }
                     }
                     Rectangle().fill(SettingsColors.divider(scheme)).frame(height: 1)
@@ -512,8 +513,8 @@ struct EnvironmentsSettingsPage: View {
             Circle().fill(m.status == "In use" ? FStyle.added : m.status == "Standby" ? FondationPalette.amber : SettingsColors.muted(scheme))
                 .frame(width: 7, height: 7)
             VStack(alignment: .leading, spacing: 1) {
-                Text(m.name).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
-                Text("\(label) · \(via)").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
+                Text(m.name).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+                Text("\(label) · \(via)").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
             }
             Spacer(minLength: 8)
             if m.peer != nil {
@@ -545,7 +546,7 @@ struct EnvironmentsSettingsPage: View {
 
     private func segment(_ title: String, _ value: String) -> some View {
         Button { view = value } label: {
-            Text(title).font(SFont.ui(14, .medium))
+            Text(title).settingsFont(14, .medium)
                 .foregroundStyle(view == value ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme))
                 .padding(.horizontal, 10)
                 .frame(height: 24)
@@ -566,7 +567,7 @@ struct EnvironmentsSettingsPage: View {
                 HStack(spacing: 0) {
                     LucideIcon(name: "search", size: 16).foregroundStyle(SettingsColors.strong(scheme)).padding(.leading, 9)
                     TextField("", text: $find, prompt: Text("Find a machine").foregroundColor(SettingsColors.muted(scheme)))
-                        .textFieldStyle(.plain).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme))
+                        .textFieldStyle(.plain).settingsFont(14).foregroundStyle(SettingsColors.strong(scheme))
                         .accessibilityLabel("Find a machine on the map")
                         .padding(.leading, 6)
                 }
@@ -579,7 +580,7 @@ struct EnvironmentsSettingsPage: View {
                             Text("Drag a plus onto a machine to link them.")
                             Text("Arrow keys move between machines. Enter opens a machine's details, with its routes and links. Space selects a machine for linking several at once. Tab from an environment reaches its link button. Plus and minus zoom, zero fits the map.")
                         }
-                        .font(SFont.ui(12)).padding(12).frame(width: 300).fixedSize(horizontal: false, vertical: true)
+                        .settingsFont(12).padding(12).frame(width: 300).fixedSize(horizontal: false, vertical: true)
                     }
             }
             .padding(.horizontal, 12)
@@ -614,8 +615,8 @@ struct EnvironmentsSettingsPage: View {
             .background(band)
             Rectangle().fill(hairline).frame(height: 1)
             HStack {
-                Text("This app").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 240, alignment: .leading)
-                Text("Computers").font(SFont.ui(11, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("This app").settingsFont(11, .medium).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 240, alignment: .leading)
+                Text("Computers").settingsFont(11, .medium).foregroundStyle(SettingsColors.muted(scheme))
                 Spacer()
             }
             .padding(.horizontal, 36).padding(.top, 8)
@@ -661,10 +662,9 @@ struct EnvironmentsSettingsPage: View {
 
     private var loadBalancingSection: some View {
         SSection("Load balancing") {
-            SRow("Automatically balance load", loadSummary) {
+            SRow("Automatically balance load", loadSummary, info: "New chats start on the machine with the most free resources.") {
                 SSwitch(isOn: $loadBalancing, label: "Automatically balance load")
             }
-            SRow("", "New threads start on the machine with the most free resources.")
             ForEach(machines, id: \.id) { m in
                 SRow(m.name) {
                     SPicker(value: Binding(get: { String(bucket(loadWeights[m.id])) },
@@ -677,8 +677,7 @@ struct EnvironmentsSettingsPage: View {
     }
 
     private var prSharingSection: some View {
-        SSection("Pull request sharing", subtitle: prSummary) {
-            SRow("", "Let trusted machines read pull requests through each other. This device only.")
+        SSection("Pull request sharing", subtitle: prSummary, info: "Let trusted machines read pull requests through each other. This device only.") {
             ForEach(machines, id: \.id) { m in
                 SRow(m.name) {
                     SPicker(value: Binding(get: { prRouting[m.id] ?? "off" },
@@ -692,15 +691,14 @@ struct EnvironmentsSettingsPage: View {
     private func legend<S: View>(_ title: String, @ViewBuilder sample: () -> S) -> some View {
         HStack(spacing: 6) {
             sample()
-            Text(title).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+            Text(title).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
         }
     }
 
     private var addSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add computer").font(.system(size: 16, weight: .semibold))
-            Text("Paste the pairing link of another machine (Settings > Sharing & access > Create link on that machine).")
-                .font(.system(size: 12.5)).foregroundStyle(.secondary)
+            Text("Add computer").textFont(16, weight: .semibold)
+            SNote("Paste the pairing link of another machine. To get it, open Settings > Sharing & access > Create link on that machine.")
             STextField(placeholder: "fondation://pair?env=…&endpoint=…&pk=…", text: $pairURI, width: 440, mono: true)
             HStack {
                 Spacer()
@@ -714,6 +712,7 @@ struct EnvironmentsSettingsPage: View {
             }
         }
         .padding(20)
+        .pageInfoHost("Add computer")
     }
 
     private func parse(_ uri: String) -> (env: String, endpoint: String, pk: String, name: String, secret: String?)? {
@@ -756,16 +755,16 @@ struct SharingSettingsPage: View {
                 SMuted(store.isConnected ? "Up to date" : "Offline")
             }
             SharingAccessRows(store: store)
-            SRow("MCP URL", "Give this URL to an agent running on this machine: \(mcpURL)") {
+            SRow("MCP URL", mcpURL, info: "Give this URL to an agent running on this machine.") {
                 SButton(copied == "mcp" ? "Copied" : "Copy") { SettingsShell.copy(mcpURL); copied = "mcp" }
             }
-            SRow("Preview tunnel", ManagedPolicyModel.shared.denial("previewTunnel") ?? "Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.") {
+            SRow("Preview tunnel", ManagedPolicyModel.shared.denial("previewTunnel") ?? "Lets other devices open this machine's local servers.", info: "On: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.") {
                 SSwitch(isOn: $previewTunnel, label: "Allow the preview tunnel")
                     .disabled(ManagedPolicyModel.shared.denial("previewTunnel") != nil)
             }
             // Liens d'appairage. Un appareil vérifié et approuvé sur le compte Fondation Connect se
             // connecte sans clic ici (spec 2026-12-17-trusted-device-biometric-design.md).
-            SRow("Approve new devices", "A device that opens a pairing link waits until you approve it on this Mac. Both screens show the same 4-digit code.") {
+            SRow("Approve new devices", info: "A device that opens a pairing link waits until you approve it on this Mac. Both screens show the same 4-digit code.") {
                 SPicker(value: store.serverBinding(\.deviceApprovalMode, fallback: "always"),
                         options: [("always", "Always"), ("outside_local_network", "Outside the local network"), ("never", "Never")],
                         width: 240, label: "Approve new devices",
@@ -779,8 +778,8 @@ struct SharingSettingsPage: View {
                 HStack(spacing: 8) {
                     LucideIcon(name: "chevron-right", size: 16).foregroundStyle(SettingsColors.muted(scheme))
                         .rotationEffect(.degrees(showClients ? 90 : 0))
-                    Text("Authorized clients").font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text(clientsSummary).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Authorized clients").settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme))
+                    Text(clientsSummary).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     Spacer(minLength: 0)
                 }
                 .frame(height: 44)
@@ -813,10 +812,10 @@ struct SharingSettingsPage: View {
         .task { await store.refreshAdminData() }
         if showClients {
             VStack(alignment: .leading, spacing: 6) {
-                if store.peers.isEmpty { Text("No paired clients.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
+                if store.peers.isEmpty { Text("No paired clients.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)) }
                 ForEach(store.peers) { p in
                     HStack {
-                        Text(p.name).font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
+                        Text(p.name).settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
                         Spacer()
                         SConfirmSmall(title: "Revoke", confirmTitle: "Revoke \(p.name)?", message: "This device loses access and must pair again.", confirmLabel: "Revoke") {
                             Task { await store.deletePeer(p.environmentId) }
@@ -830,14 +829,14 @@ struct SharingSettingsPage: View {
 
     private var pairingSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Pair a device").font(.system(size: 16, weight: .semibold))
+            Text("Pair a device").textFont(16, weight: .semibold)
             if let pair = store.pairingInfo {
                 HStack(alignment: .top, spacing: 20) {
                     QRCodeView(payload: pair.uri).frame(width: 180, height: 180)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Scan with Fondation on iPhone or iPad, or paste the link in Add environment on another Mac.")
-                            .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
-                        Text("Fingerprint \(pair.fingerprint)").font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
+                        Text("Scan with Fondation on iPhone or iPad, or paste the link on another Mac.")
+                            .textFont(13).fixedSize(horizontal: false, vertical: true)
+                        Text("Fingerprint \(pair.fingerprint)").textFont(12, design: .monospaced).foregroundStyle(.secondary)
                         SButton("Copy pairing link") { SettingsShell.copy(pair.uri) }
                     }
                 }
@@ -867,15 +866,16 @@ struct MaintenanceSettingsPage: View {
     @AppStorage("pref.storage.lastCleanupReport") private var reportJSON = ""
     @State private var cleaning = false
     @State private var diagnostics = ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SHEET"] == "diagnostics"
+    @State private var diagnosticsNotes = PageInfoNotes()
 
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         SSection("Updates") {
-            SRow("Provider update checks", "Check installed provider CLIs for newer available versions and fetch model catalog updates. When off, new models may not appear.") {
+            SRow("Provider update checks", info: "Check installed provider CLIs for newer available versions and fetch model catalog updates. When off, new models may not appear.") {
                 SSwitch(isOn: $updateChecks, label: "Check provider versions")
             }
             .unwiredSetting("Provider update checks do not read this switch yet.")
-            SRow("Resume interrupted turns after restart", "When Fondation restarts during a turn (update, crash, machine restart), continue the agent's session where it stopped. Off: the turn shows Retry instead.") {
+            SRow("Resume interrupted turns after restart", info: "When Fondation restarts during a turn (update, crash, machine restart), continue the agent's session where it stopped. Off: the turn shows Retry instead.") {
                 SSwitch(isOn: Binding(get: { restartResume.on }, set: { v in
                     ProjectOverrideIndex.shared.noteWrite([RestartResume.settingKey], scopeProject)
                     restartResume.set(store, scopeProject, v)
@@ -886,13 +886,13 @@ struct MaintenanceSettingsPage: View {
         .task(id: "\(store.baseURL.absoluteString)|\(scopeProject)") { await restartResume.load(store, scopeProject) }
         SSection("Background activity") {
             BackgroundActivityRow(scopeProject: scopeProject)
-            SRow("Keep awake while agents work", "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.") {
+            SRow("Keep awake while agents work", info: "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.") {
                 SSwitch(isOn: store.serverBinding(\.keepAwakeWhileWorking, fallback: true), label: "Keep awake while agents work")
             }
         }
         SSection("Artifacts and logs") {
-            daysRow("Delete old browser artifacts", "Delete saved browser captures after this many days. Older capture links will no longer open.", $artifactDays)
-            daysRow("Delete old rotated logs", "Delete inactive rotated log files after this many days. Current logs are kept.", $logDays)
+            daysRow("Delete old browser artifacts", "Links to deleted captures stop opening.", info: "Delete saved browser captures after this many days.", $artifactDays)
+            daysRow("Delete old rotated logs", info: "Delete inactive rotated log files after this many days. Current logs are kept.", $logDays)
         }
         SSection("Cleanup") {
             SRow("Delete now", artifactDays == 0 && logDays == 0 ? "Turn on a cleanup rule to use this." : (report.map(lastRunText) ?? "Cleanup hasn't run yet.")) {
@@ -909,7 +909,7 @@ struct MaintenanceSettingsPage: View {
                     ForEach(r.entries, id: \.kind) { e in
                         let name = e.kind == "logs" ? "Rotated logs" : "Browser artifacts"
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(name).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                            Text(name).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                             SMuted("\(e.removed) removed, \(e.kept) kept, \(e.failed) failed · \(ByteCountFormatter.string(fromByteCount: e.bytes, countStyle: .file))")
                         }
                     }
@@ -917,7 +917,7 @@ struct MaintenanceSettingsPage: View {
             }
         }
         SSection("Diagnostics") {
-            SRow("Diagnostics", "Inspect processes, resource use, and logs on this environment.") {
+            SRow("Diagnostics", info: "Inspect processes, resource use, and logs on this environment.") {
                 SButton("View diagnostics") { diagnostics = true }
             }
         }
@@ -925,8 +925,8 @@ struct MaintenanceSettingsPage: View {
         SettingsImportSection(store: store)
     }
 
-    private func daysRow(_ title: String, _ detail: String, _ days: Binding<Int>) -> some View {
-        SRow(title, detail) {
+    private func daysRow(_ title: String, _ detail: String = "", info: String, _ days: Binding<Int>) -> some View {
+        SRow(title, detail, info: info) {
             HStack(spacing: 8) {
                 if days.wrappedValue > 0 {
                     SStepper(value: days, range: 1...365, label: "days")
@@ -941,18 +941,24 @@ struct MaintenanceSettingsPage: View {
 
     private var diagnosticsSheet: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Diagnostics").font(.system(size: 16, weight: .semibold))
+            HStack {
+                Text("Diagnostics").textFont(16, weight: .semibold)
+                Spacer()
+                // The explanations of the sheet's tabs (issue #14).
+                PageInfoNotesButton(pageTitle: "Diagnostics", notes: diagnosticsNotes)
+            }
+            .frame(minHeight: PageInfoButton.diameter)
             if let d = store.diagnostics {
                 Group {
                     LabeledContent("Environment", value: d.environmentId)
                     LabeledContent("Memory", value: String(format: "%.1f MiB resident", Double(d.rssKb) / 1024))
                     LabeledContent("Database", value: String(format: "%.1f KiB · %d events", Double(d.dbSizeBytes) / 1024, d.totalEvents))
-                    LabeledContent("Threads", value: "\(d.activeThreads) active · \(d.settledThreads) settled")
+                    LabeledContent("Chats", value: "\(d.activeThreads) active · \(d.settledThreads) settled")
                     LabeledContent("Terminals", value: "\(d.openTerminals)")
                     LabeledContent("Schedules", value: "\(d.activeSchedules)")
                     LabeledContent("Uptime", value: "\(d.uptimeSecs / 60) min")
                 }
-                .font(.system(size: 13))
+                .textFont(13)
             } else {
                 ProgressView()
             }
@@ -965,6 +971,8 @@ struct MaintenanceSettingsPage: View {
                 SButton("Done") { diagnostics = false }
             }
         }
+        .environment(\.pageInfoHosted, true)
+        .onPreferenceChange(PageInfoNotesKey.self) { [diagnosticsNotes] notes in diagnosticsNotes.set(notes) }
         .padding(20)
         .frame(width: 720)
         .task { await store.refreshAdminData() }
@@ -973,7 +981,6 @@ struct MaintenanceSettingsPage: View {
     /// Dossiers nettoyés : captures du navigateur intégré et logs tournés de Fondation.
     private func cleanup() async {
         let fm = FileManager.default
-        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.appendingPathComponent("FondationUltra")
         let logs = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs")
         cleaning = true
         defer { cleaning = false }
@@ -989,7 +996,7 @@ struct MaintenanceSettingsPage: View {
             }
             entries.append(e)
         }
-        sweep("browser-artifacts", support.appendingPathComponent("BrowserArtifacts"), days: artifactDays) { _ in true }
+        sweep("browser-artifacts", AppFile.browserCaptures.url(), days: artifactDays) { _ in true }
         sweep("logs", logs, days: logDays) { u in
             let n = u.lastPathComponent.lowercased()
             return n.contains("fondation") && (n.hasSuffix(".1") || n.hasSuffix(".gz") || n.range(of: #"\.\d+(\.log)?$"#, options: .regularExpression) != nil)
@@ -1040,45 +1047,44 @@ struct LabsSettingsPage: View {
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         SSection("Beta") {
-            SRow("Boring sidebar (group by project)", "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.") {
+            SRow("Boring sidebar (group by project)", info: "Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Settled stay below the folders.") {
                 SSwitch(isOn: $boringSidebar, label: "Boring sidebar (group by project)")
             }
             if boringSidebar { BoringSidebarMultilineRow().disabled(!scopeProject.isEmpty) }
-            SRow("Guest links", "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs Fondation Connect: sign in and link this machine in Sharing & access. Turning it off stops every guest link.") {
+            SRow("Guest links", "Turning it off stops every guest link.", info: "Share a chat with a guest who watches it live in a browser and sends messages you approve. Needs Fondation Connect: sign in and link this machine in Sharing & access.") {
                 SSwitch(isOn: Binding(get: { guestLinks }, set: { setGuestLinks($0) }), label: "Guest links")
             }
             // Le démon fait foi (guest_share.rs) : couper le réglage met fin à tous les liens invités.
             // Reading the daemon's value never writes it back; a refused change puts the switch back.
             .task { if let st = try? await store.guestShareSettings(), st.enabled != guestLinks { guestLinks = st.enabled } }
-            SRow("Linked environments", "Let agents here work on your other machines, and theirs here. Turn it on for each machine, then link them in Environments. While off, nothing new starts over a link; running tasks finish.") {
+            SRow("Linked environments", info: "Let agents here work on your other machines, and theirs here. Turn it on for each machine, then link them in Environments. While off, nothing new starts over a link; running tasks finish.") {
                 SSwitch(isOn: $linkedEnvironments, label: "Linked environments")
             }
             .unwiredSetting("Links between machines do not read this switch yet.")
-            SRow("Workflows", "Run multi-step workflows from files in the workflows folder of this server's home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.") {
+            SRow("Workflows", info: "Run multi-step workflows from files in the workflows folder of this server's home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.") {
                 SSwitch(isOn: $workflows, label: "Workflows")
             }
             if workflows { SkippedRunsKeptRow(store: store).disabled(!scopeProject.isEmpty) }
-            SRow("Suggest next prompt", "Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan.") {
+            SRow("Suggest next prompt", "Each is an extra cached request on your plan.", info: "Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it.") {
                 SSwitch(isOn: $suggestNextPrompt, label: "Suggest next prompt")
             }
-            SRow("MCP gateway", "Agents reach HTTP MCP servers through Fondation, which signs them in and keeps the sign-in out of the agent's config. Manage servers in Providers > MCP servers.") {
+            SRow("MCP gateway", info: "Agents reach HTTP MCP servers through Fondation, which signs them in and keeps the sign-in out of the agent's config. Manage servers in Providers > MCP servers.") {
                 SSwitch(isOn: $mcpGateway, label: "MCP gateway")
             }
             .unwiredSetting("MCP servers do not go through a Fondation gateway yet.")
-            SRow("Simlock device hosts (alpha)", "Let the Device panel lease simulators and emulators from your own Simlock pool, added in Devices. An alpha that may change or break. Fondation never installs Simlock.") {
+            SRow("Simlock device hosts (alpha)", info: "Let the Device panel lease simulators and emulators from your own Simlock pool, added in Devices. An alpha that may change or break. Fondation never installs Simlock.") {
                 SSwitch(isOn: $simlock, label: "Simlock device hosts")
             }
-            SRow("Fast worktree checkout", "On a Mac, clone new worktrees from a checkout cached in the home folder instead of writing every file. Uses Git's normal checkout when it can't. Turning it off deletes the cache.") {
+            SRow("Fast worktree checkout", info: "On a Mac, clone new worktrees from a checkout cached in the home folder instead of writing every file. Uses Git's normal checkout when it can't. Turning it off deletes the cache.") {
                 SSwitch(isOn: $fastCheckout, label: "Fast worktree checkout")
             }
             .unwiredSetting("Worktree creation has no cached checkout yet.")
             .onChange(of: fastCheckout) { _, on in
                 if !on {
-                    let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!.appendingPathComponent("FondationUltra/worktree-cache")
-                    try? FileManager.default.removeItem(at: cache)
+                    try? FileManager.default.removeItem(at: AppFile.worktrees.url())
                 }
             }
-            SRow("Agent feedback", "Let agents report problems they hit with Fondation's tools.") {
+            SRow("Agent feedback", info: "Let agents report problems they hit with Fondation's tools.") {
                 SPicker(value: $agentFeedback, options: [("off", "Off"), ("ask", "When I ask"), ("always", "Automatic")], width: 160, label: "Agent feedback")
             }
             .unwiredSetting("Agents have no feedback tool yet.")
@@ -1125,24 +1131,24 @@ struct AboutSettingsPage: View {
     var body: some View {
         SSection("App") {
             ManagedOrganizationRow()
-            SRow("Version", "Current version of the application.")
+            SRow("Version")
                 .titleExtra {
                     // [ui-mode] Simple: the version as plain text; copy and daemon details are advanced.
                     if uiMode == .advanced {
                         Button { SettingsShell.copy(version); copied = true } label: {
-                            Text(copied ? "Copied" : version).font(.system(size: 11, design: .monospaced))
+                            Text(copied ? "Copied" : version).textFont(11, design: .monospaced)
                                 .foregroundStyle(SettingsColors.muted(scheme)).frame(height: 16)
                         }
                         .buttonStyle(.plain)
                         .help("Daemon \(store.shell?.environment.daemonVersion ?? "?") · protocol \(store.shell?.environment.protocolVersion ?? 0). Click to copy.")
                         .accessibilityLabel("Copy version")
                     } else {
-                        Text(version).font(.system(size: 11, design: .monospaced))
+                        Text(version).textFont(11, design: .monospaced)
                             .foregroundStyle(SettingsColors.muted(scheme)).frame(height: 16)
                     }
                 }
             WhatsNewAboutRow() // reopens the release notes (MacWhatsNew.swift)
-            SRow("Mobile app", "Connect to your server from your phone or tablet.") {
+            SRow("Mobile app") {
                 HStack(spacing: 8) {
                     // Vrais logos : Apple (SF Symbol) et robot Android (AndroidMark, vectoriel template).
                     SButton("iPhone and iPad", systemImage: "apple.logo") { showPairing = true }
@@ -1151,22 +1157,22 @@ struct AboutSettingsPage: View {
                     }
                 }
             }
-            SRow("Welcome page", "See your agents, import projects, and set up your phone.") {
+            SRow("Welcome page", info: "See your agents, import projects, and set up your phone.") {
                 SButton("Open") { onOpenWelcome() }
             }
             .advancedOnly()
             // [ui-mode] Simple by default; on: the full interface (FondationKit UIMode).
-            SRow(UIMode.toggleTitle, UIMode.toggleDetail) {
+            SRow(UIMode.toggleTitle, info: UIMode.toggleDetail) {
                 SSwitch(isOn: $uiMode, label: UIMode.toggleTitle)
             }
             CliCommandRow().advancedOnly()
             AppUpdateSettingsRows()
         }
         SSection("Legal") {
-            SRow("Privacy policy", "What stays on your machines, what Fondation Connect can see, and what is never collected.") {
+            SRow("Privacy policy") {
                 SButton("View policy") { showPrivacy = true }
             }
-            SRow("Open source licenses", "Notices for dependencies, assets, and optional tools used by Fondation.") {
+            SRow("Open source licenses") {
                 SButton("View licenses") { showLicenses = true }
             }
         }
@@ -1183,7 +1189,7 @@ struct AboutSettingsPage: View {
                         .accessibilityRepresentation { Text(pair.uri) }
                         .accessibilityHint("Pairing QR code")
                         .accessibilityIdentifier("fd.settings.pairing.uri")
-                    Text("Scan with your phone camera.").font(.system(size: 13))
+                    Text("Scan with your phone camera.").textFont(13)
                 } else { ProgressView() }
                 SButton("Done") { showPairing = false }
             }
@@ -1192,8 +1198,8 @@ struct AboutSettingsPage: View {
         }
         .sheet(isPresented: Binding(get: { sheetText != nil }, set: { if !$0 { sheetText = nil } })) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(sheetText?.0 ?? "").font(.system(size: 16, weight: .semibold))
-                Text(sheetText?.1 ?? "").font(.system(size: 13)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                Text(sheetText?.0 ?? "").textFont(16, weight: .semibold)
+                Text(sheetText?.1 ?? "").textFont(13).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 HStack { Spacer(); SButton("Done") { sheetText = nil } }
             }
             .padding(20)
@@ -1236,8 +1242,8 @@ struct ArchiveSettingsPage: View {
     var body: some View {
         SScopeBar(projectId: $scopeProject, projects: store.shell?.projects ?? [], environmentName: "All environments")
         HStack(spacing: 8) {
-            STextField(placeholder: "Search archived threads", text: $query, width: nil)
-                .accessibilityLabel("Search archived threads")
+            STextField(placeholder: "Search archived chats", text: $query, width: nil)
+                .accessibilityLabel("Search archived chats")
             // A bot's threads stay archived: their bot is gone or owns them (Task 23). Delete only.
             let restorable = threads.filter { !isBotProject($0.projectId) }
             if !restorable.isEmpty {
@@ -1249,13 +1255,13 @@ struct ArchiveSettingsPage: View {
         if groups.isEmpty {
             SSection("Archived chats") {
                 if loading {
-                    SRow("Loading archived threads", "Checking connected environments.")
+                    SRow("Loading archived chats")
                         .titleIcon("archive")
                 } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    SRow("No matching archived threads", "Try another title or project name.")
+                    SRow("No matching archived chats", "Try another title or project name.")
                         .titleIcon("archive")
                 } else {
-                    SRow("No archived threads", "Archived threads will appear here.")
+                    SRow("No archived chats")
                         .titleIcon("archive")
                 }
             }
@@ -1271,7 +1277,7 @@ struct ArchiveSettingsPage: View {
                     if let t = toDelete { delete(t) }
                     toDelete = nil
                 }
-            } message: { Text("The thread and its chat history are deleted. This cannot be undone.") }
+            } message: { Text("The chat and its history are deleted. This cannot be undone.") }
             .task { await store.refreshArchivedThreads(); loading = false }
             // Archivé ou restauré ailleurs (barre latérale, iOS) : la liste suit.
             .task(id: store.archivedThreadIds) { await store.refreshArchivedThreads() }
@@ -1318,9 +1324,9 @@ struct ArchiveSettingsPage: View {
             busy.subtract(ids)
             await store.refreshArchivedThreads()
             if let first = r.failures.values.first {
-                ToastCenter.shared.show(.error, "Could not unarchive \(r.failures.count == 1 ? "thread" : "\(r.failures.count) threads")", description: first)
+                ToastCenter.shared.show(.error, "Could not unarchive \(r.failures.count == 1 ? "chat" : "\(r.failures.count) chats")", description: first)
             } else if !r.done.isEmpty {
-                ToastCenter.shared.show(.success, r.done.count == 1 ? "Thread unarchived" : "Unarchived \(r.done.count) threads")
+                ToastCenter.shared.show(.success, r.done.count == 1 ? "Chat unarchived" : "Unarchived \(r.done.count) chats")
             }
         }
     }
@@ -1331,7 +1337,7 @@ struct ArchiveSettingsPage: View {
             let err = await store.deleteThreadPermanently(t.id)
             busy.remove(t.id)
             await store.refreshArchivedThreads()
-            if let err { ToastCenter.shared.show(.error, "Archived thread action failed", description: err) }
+            if let err { ToastCenter.shared.show(.error, "Archived chat action failed", description: err) }
         }
     }
 }
@@ -1349,11 +1355,11 @@ struct ArchiveShelfButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 11))
-                Text(title).font(FStyle.small)
+                Image(systemName: icon).glyphFont(11)
+                Text(title).textFont(FStyle.small)
                 Spacer()
-                if let count { Text("\(count)").font(FStyle.small) }
-                if count != nil { Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .semibold)) }
+                if let count { Text("\(count)").textFont(FStyle.small) }
+                if count != nil { Image(systemName: "chevron.right").glyphFont(9.5, weight: .semibold) }
             }
             .foregroundStyle(hover ? FStyle.text(scheme) : FStyle.textMuted(scheme))
             .padding(.horizontal, 18)
@@ -1362,7 +1368,7 @@ struct ArchiveShelfButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-        .accessibilityLabel(count.map { "\(title), \($0) threads" } ?? title)
+        .accessibilityLabel(count.map { "\(title), \($0) chats" } ?? title)
     }
 }
 
@@ -1373,8 +1379,8 @@ enum ArchiveFeedback {
         guard let first = r.failures.values.first else { return }
         let n = r.failures.count
         let title = r.done.isEmpty && n == total
-            ? (n == 1 ? "Could not archive thread" : "Could not archive threads")
-            : "Could not archive \(n) \(n == 1 ? "thread" : "threads")"
+            ? (n == 1 ? "Could not archive chat" : "Could not archive chats")
+            : "Could not archive \(n) \(n == 1 ? "chat" : "chats")"
         ToastCenter.shared.show(.error, title, description: first)
     }
 }

@@ -142,7 +142,7 @@ struct AcpSupportBadge: View {
     @State private var cache = AcpSupportCache.shared
     var body: some View {
         if let l = cache.labels[instanceId], !l.isEmpty {
-            Text(l).font(SFont.ui(11, .medium))
+            Text(l).settingsFont(11, .medium)
                 .foregroundStyle(l == "Incompatible" ? FStyle.removed : SettingsColors.muted(scheme))
                 .padding(.horizontal, 6).frame(height: 18)
                 .background(Capsule().fill(SettingsColors.muted(scheme).opacity(0.12)))
@@ -174,7 +174,7 @@ struct AcpNativeSessionsSection: View {
     private var isLocal: Bool { ["localhost", "127.0.0.1", "::1"].contains(store.baseURL.host ?? "") }
 
     var body: some View {
-        SSection("Native sessions", subtitle: "Resume agent-owned conversations as Fondation threads.", gap: 24, accessory: {
+        SSection("Native sessions", info: "Resume agent-owned conversations as Fondation chats.", gap: 24, accessory: {
             HStack(spacing: 6) {
                 if projects.count > 1 {
                     SPicker(value: Binding(get: { project?.id ?? "" }, set: { projectId = $0; sessions = []; cursor = nil; loaded = false }),

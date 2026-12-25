@@ -14,8 +14,10 @@ steps:
   - mac: { visible: "fd.panel.newTab", timeout_ms: 3000 }
   - mac: { key: "esc" }
   - mac: { gone: "Run context", timeout_ms: 2000 }
-  - mac: { tap: "Toggle thread details panel" }
+  - mac: { tap: "Toggle chat details panel" }
   - mac: { visible: "Run context", timeout_ms: 3000 }
+  # The pin comes back with the window: a run stopped halfway leaves the card pinned.
+  - mac: { press: "Unpin chat details", optional: true }
   - mac: { screenshot: "EC1-open" }
   # Inner rows act in place: the card stays.
   - mac: { tap: "fd.diff.open" }
@@ -31,7 +33,7 @@ steps:
   - mac: { key: "esc" }
   - mac: { gone: "Run context", timeout_ms: 2000 }
   # Pinned, it stays open across a click outside, until unpinned.
-  - mac: { tap: "Toggle thread details panel" }
+  - mac: { tap: "Toggle chat details panel" }
   - mac: { visible: "Run context", timeout_ms: 3000 }
   - mac: { tap: "fd.envcard.pin" }
   - mac: { tap: "fd.message.assistant" }

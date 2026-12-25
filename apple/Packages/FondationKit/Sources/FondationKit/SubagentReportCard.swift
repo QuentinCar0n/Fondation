@@ -15,7 +15,9 @@ public enum SubagentCardState {
     /// A card opened as a chat ("Open as Chat") no longer follows it: its thread is read instead.
     public static func isLive(_ kind: TurnItemKindDTO) -> Bool {
         if kind.status == promoted { return false }
-        return kind.startedAtMs != nil || kind.endedAtMs != nil || kind.status == "waiting_to_start"
+        // Only the daemon that keeps cards in step writes these three.
+        if ["waiting_to_start", "waiting_for_slot", "paused"].contains(kind.status) { return true }
+        return kind.startedAtMs != nil || kind.endedAtMs != nil
     }
 
     /// Card status of a sub-agent opened as a chat of its own.
@@ -51,12 +53,14 @@ struct SubagentReportCard: View {
     let item: TurnItem
     let onOpen: (String) -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @TextSize private var glyphWidth: CGFloat = 18
     #if os(iOS)
-    @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
-    @ScaledMetric(relativeTo: .subheadline) private var bodySize: CGFloat = 15
+    @TextSize private var titleSize: CGFloat = 16
+    @TextSize private var bodySize: CGFloat = 15
     #else
-    private let titleSize: CGFloat = 14
-    private let bodySize: CGFloat = 13.5
+    @TextSize private var titleSize: CGFloat = 14
+    @TextSize private var bodySize: CGFloat = 13.5
     #endif
 
     private var title: String { AgentRunText.cleanTitle(item.kind.title, role: nil) }
@@ -70,24 +74,28 @@ struct SubagentReportCard: View {
     private var failed: Bool { item.kind.outcome == "failed" }
 
     var body: some View {
-        Button {
+        // The accessibility text sizes leave no room beside the title: the ending goes under it, and
+        // the summary takes the whole width.
+        let large = typeSize.isAccessibilitySize
+        return Button {
             if let cid = item.kind.childThreadId { onOpen(cid) }
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    glyph
-                    Text(title)
-                        .font(.system(size: titleSize, weight: .medium))
-                        .foregroundStyle(FStyle.fg(scheme))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
+                    glyph.frame(width: glyphWidth)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .font(.system(size: titleSize, weight: .medium))
+                            .foregroundStyle(FStyle.fg(scheme))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        if large { ending }
+                    }
                     Spacer(minLength: 8)
-                    Text(outcome)
-                        .font(.system(size: bodySize - 1.5))
-                        .foregroundStyle(failed ? FStyle.stop : FStyle.textMuted(scheme))
+                    if !large { ending }
                     if item.kind.childThreadId != nil {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .semibold))
+                            .glyphFont(11, weight: .semibold)
                             .foregroundStyle(FStyle.textDim(scheme))
                     }
                 }
@@ -98,7 +106,7 @@ struct SubagentReportCard: View {
                         .lineLimit(5)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 28)
+                        .padding(.leading, large ? 0 : glyphWidth + 10)
                 }
             }
             .padding(.horizontal, 14)
@@ -110,24 +118,30 @@ struct SubagentReportCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Agent result, \(title), \(outcome). \(summary)")
-        .accessibilityHint(item.kind.childThreadId != nil ? "Opens this agent's thread." : "")
+        .accessibilityHint(item.kind.childThreadId != nil ? "Opens this agent's chat." : "")
         .e2eMarker("fd.subagent.report", value: item.kind.outcome ?? "")
         .contextMenu {
             Button("Copy Result") { copy("\(title) · \(outcome)\n\(summary)") }
         }
     }
 
+    private var ending: some View {
+        Text(outcome)
+            .font(.system(size: bodySize - 1.5))
+            .foregroundStyle(failed ? FStyle.stop : FStyle.textMuted(scheme))
+    }
+
     @ViewBuilder private var glyph: some View {
         switch item.kind.outcome {
         case "failed":
             Image(systemName: "exclamationmark.circle").foregroundStyle(FStyle.stop)
-                .font(.system(size: titleSize - 2, weight: .medium)).frame(width: 18)
+                .font(.system(size: titleSize - 2, weight: .medium))
         case "cancelled":
             Image(systemName: "stop.circle").foregroundStyle(FStyle.textDim(scheme))
-                .font(.system(size: titleSize - 2)).frame(width: 18)
+                .font(.system(size: titleSize - 2))
         default:
             Image(systemName: "checkmark.circle").foregroundStyle(FStyle.textMuted(scheme))
-                .font(.system(size: titleSize - 2)).frame(width: 18)
+                .font(.system(size: titleSize - 2))
         }
     }
 

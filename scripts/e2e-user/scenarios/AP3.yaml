@@ -1,0 +1,38 @@
+id: AP3
+title: With previews off for Fondation, a notification keeps the words of the request and offers Open
+persona: P3
+lane: [nightly]
+simulators: [iPhone]
+# "Show Previews: Never" in the settings of the simulator, for this app only, and back at the end.
+steps:
+  - sh: "install -m 755 scripts/e2e-user/fixtures/request-agent.mjs '${root}/request-agent.mjs'"
+  - daemon: { post: "/api/providers", body: { instance_id: "bench-requests", label: "Bench requests", driver_kind: "acp", binary_path: "${root}/request-agent.mjs", args: [], default_model: null, enabled: true } }
+  - simulator: { appearance: "light", content_size: "large" }
+  - ios: { allow_notifications: true }
+  - ios: { previews: "Never" }
+  - daemon: { create_thread: { title: "AP3 other" }, as: other }
+  - daemon: { create_thread: { title: "AP3 previews off", provider: "bench-requests", mode: "supervised" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${other}", "-fondation.mobile.liveActivities", "<false/>"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - mac: { key: "cmd+h" }
+  - daemon: { send: "/ask short ap3-${uid} after 5" }
+  - sleep: 2000
+  - ios: { background: true }
+  - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
+  - ios: { notification: "", hold: true, timeout_ms: 12000 }
+  - sleep: 1500
+  - ios: { screenshot: "AP3-previews-off" }
+  - ios: { system_gone: "echo ap3-${uid}", timeout_ms: 1000 }
+  - ios: { system_visible: "Open", exact: true }
+  - ios: { system_visible: "Not now", exact: true }
+  - ios: { system_gone: "Allow", exact: true, timeout_ms: 1000 }
+  - ios: { system_tap: "Open" }
+  - ios: { value: "fd.thread.view", equals: "${thread}", timeout_ms: 10000 }
+  - ios: { visible: "fd.approval.card", timeout_ms: 5000 }
+  - check: { daemon: "thread.pending_approval != null", blocking: true }
+  - daemon: { respond_approval: { deny: { feedback: "bench" } } }
+  - daemon: { settle: true }
+teardown:
+  - ios: { previews: "When Unlocked", optional: true }
+  - daemon: { delete: "/api/providers/bench-requests", optional: true }
+  - simulator: { appearance: "dark", content_size: "large" }

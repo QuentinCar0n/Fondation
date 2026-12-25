@@ -25,6 +25,7 @@ extension FondationStoreViewModel {
         live.retain(threads: shownLiveThreads)
         // Another thread: nothing shown changes (its row in the sidebar follows `thread_upserted`).
         guard onMain || onSide else { return threadId != selectedThreadId && threadId != sideChatThreadId }
+        if firstMessageFlies(threadId) { return false } // the page that follows waits for its landing (#26)
         // A newer snapshot of a reply that is still streaming: only its row changes (`TimelineLiveStream`),
         // the page and every other row stay as they are. Read straight from the event: no JSON round trip
         // of the whole reply per chunk.
@@ -48,7 +49,7 @@ extension FondationStoreViewModel {
         if live.absorb(item, current: onMain ? currentPage : sideChatPage) { return true }
         if onMain {
             guard let page = currentPage, let next = Self.applying(item, to: page) else { return false }
-            currentPage = next
+            currentPage = settlingFirstMessage(next)
         }
         if onSide {
             guard let page = sideChatPage, let next = Self.applying(item, to: page) else { return false }
@@ -111,14 +112,15 @@ extension FondationStoreViewModel {
             TimelineLiveStream.shared.flush()
         }
         guard !ChatPerfFlags.legacy, let id = event["id"] as? String,
-              currentPage?.thread.id == id || sideChatPage?.thread.id == id,
+              currentPage?.thread.id == id || sideChatPage?.thread.id == id, !firstMessageFlies(id),
               let data = try? JSONSerialization.data(withJSONObject: event),
               let thread = try? JSONDecoder().decode(ThreadSummary.self, from: data) else { return }
-        if let p = currentPage, p.thread.id == id, p.thread != thread {
+        // An event that comes after a newer page never brings an ended turn back (issue #23).
+        if let p = currentPage, p.thread.id == id, p.thread != thread, thread.updatedAtMs >= p.thread.updatedAtMs {
             currentPage = TimelinePage(thread: thread, items: p.items, hasEarlier: p.hasEarlier,
                                        gapBeforeOrdinal: p.gapBeforeOrdinal, totalItems: p.totalItems)
         }
-        if let p = sideChatPage, p.thread.id == id, p.thread != thread {
+        if let p = sideChatPage, p.thread.id == id, p.thread != thread, thread.updatedAtMs >= p.thread.updatedAtMs {
             sideChatPage = TimelinePage(thread: thread, items: p.items, hasEarlier: p.hasEarlier,
                                         gapBeforeOrdinal: p.gapBeforeOrdinal, totalItems: p.totalItems)
         }
@@ -171,7 +173,7 @@ extension FondationStoreViewModel {
 
     /// A fetched page can be older than items the stream already applied: keep the newer snapshot,
     /// and keep the items the stream appended after the page was read (above its last ordinal), which a
-    /// page that lands late used to drop.
+    /// page that lands late used to drop. The same for the thread itself: its newer run state stays.
     nonisolated static func keepingNewerItems(_ fetched: TimelinePage, over existing: TimelinePage?) -> TimelinePage {
         guard !ChatPerfFlags.legacy, let existing, existing.thread.id == fetched.thread.id, !existing.items.isEmpty else { return fetched }
         let tail = existing.items.suffix(fetched.items.count + 8)
@@ -188,9 +190,10 @@ extension FondationStoreViewModel {
             let above = existing.items.filter { $0.ordinal > last && !fetchedIds.contains($0.id) }
             if !above.isEmpty { items.append(contentsOf: above.sorted { $0.ordinal < $1.ordinal }); changed = true }
         }
-        guard changed else { return fetched }
+        let thread = existing.thread.updatedAtMs > fetched.thread.updatedAtMs ? existing.thread : fetched.thread
+        guard changed || thread != fetched.thread else { return fetched }
         let top = items.last?.ordinal ?? 0
-        return TimelinePage(thread: fetched.thread, items: items, hasEarlier: fetched.hasEarlier,
+        return TimelinePage(thread: thread, items: items, hasEarlier: fetched.hasEarlier,
                             gapBeforeOrdinal: fetched.gapBeforeOrdinal, totalItems: max(fetched.totalItems, top))
     }
 
@@ -258,6 +261,9 @@ public final class TimelineLiveStream {
     private(set) var entries: [String: Entry] = [:] {
         didSet { liveTexts = entries.values.map(\.text) }
     }
+    /// Last text of the replies that ended here. The page takes it in the same update, but a row can be laid out
+    /// between the two: without it, the row went back to the first words of its reply, one line high (#7).
+    private var ended: [String: Entry] = [:]
     /// Newest snapshot per item not shown yet.
     @ObservationIgnored private(set) var pending: [String: Entry] = [:]
     @ObservationIgnored private var flushTask: Task<Void, Never>?
@@ -268,14 +274,14 @@ public final class TimelineLiveStream {
 
     /// The text to show for `item`: the newest of the streamed snapshot and the item itself.
     public func text(for item: TurnItem) -> String {
-        if let e = entries[item.id], e.updatedAtMs >= item.updatedAtMs { return e.text }
+        if let e = entries[item.id] ?? ended[item.id], e.updatedAtMs >= item.updatedAtMs { return e.text }
         return item.kind.text ?? ""
     }
 
     /// The newest text held for streaming reply `id` shown as `shown`: pending, then shown, then the page's.
     func latestText(id: String, shown: TurnItem) -> String {
         if let p = pending[id], p.updatedAtMs >= shown.updatedAtMs { return p.text }
-        if let e = entries[id], e.updatedAtMs >= shown.updatedAtMs { return e.text }
+        if let e = entries[id] ?? ended[id], e.updatedAtMs >= shown.updatedAtMs { return e.text }
         return shown.kind.text ?? ""
     }
 
@@ -300,7 +306,13 @@ public final class TimelineLiveStream {
               shown.kind.type == "assistant_message", shown.kind.streaming == true else {
             // The page changes now: what is pending lands first, so nothing shows out of order.
             flush()
-            if entries[id] != nil { entries[id] = nil }
+            if entries[id] != nil {
+                if type == "assistant_message", streaming != true, let text {
+                    if ended.count >= Self.maxEntries { ended.removeAll() }
+                    ended[id] = Entry(text: text, updatedAtMs: updatedAtMs, threadId: threadId)
+                }
+                entries[id] = nil
+            }
             return false
         }
         let previous = pending[id]?.updatedAtMs ?? entries[id]?.updatedAtMs ?? shown.updatedAtMs
@@ -333,6 +345,9 @@ public final class TimelineLiveStream {
         if pending.isEmpty, flushTask != nil { flushTask?.cancel(); flushTask = nil }
         if entries.contains(where: { !threads.contains($0.value.threadId) }) {
             entries = entries.filter { threads.contains($0.value.threadId) }
+        }
+        if ended.contains(where: { !threads.contains($0.value.threadId) }) {
+            ended = ended.filter { threads.contains($0.value.threadId) }
         }
     }
 

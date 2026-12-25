@@ -1,0 +1,75 @@
+id: MD5
+title: iPhone film of 200 MB through a slow connection that is cut once
+persona: P2
+lane: [nightly]
+devices: [ios]
+# Issue #29. The proxy sends 6 MB a second and the film needs 2: it is 220 MB, so about 40 s. As near to a remote
+# connection as the bench comes: no relay, no tunnel, no lost packets. It needs --direct.
+# "Share" asks for the whole file. The sheet opens when it is here, and nothing is sent.
+steps:
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "large", "${root}/media-large-${uid}"]
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { create_thread: { title: "MD5 long film" } }
+  - daemon: { send: "/echo The long film." }
+  - daemon: { settle: true }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.message.assistant", timeout_ms: 15000 }
+  - net: { rate: 6000000 }
+  - daemon:
+      post: "/mcp"
+      as: film
+      body:
+        jsonrpc: "2.0"
+        id: 1
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${thread}", path: "${root}/media-large-${uid}/large.mp4", caption: "The long film" }
+  - let: { refused: "vars.film.json && vars.film.json.error ? vars.film.json.error.message : ''" }
+  - check: { daemon: "vars.refused === ''", blocking: true }
+  - ios: { visible: "fd.media.video.play", timeout_ms: 30000 }
+  - sleep: 1500
+  - ios: { footprint: before }
+  - net: { sent: s0 }
+  # It plays long before its end is here.
+  - ios: { tap: "fd.media.video.play" }
+  - ios: { gone: "fd.media.video.play", timeout_ms: 15000 }
+  - net: { sent: s1 }
+  - check: { daemon: "vars.s1 - vars.s0 < 60000000" }
+  - sleep: 6000
+  - ios: { screenshot: "MD5-plays-while-it-comes" }
+  - ios: { footprint: playing }
+  - ios: { tap: "Actions for The long film" }
+  - ios: { tap: { label: "Share", exact: true } }
+  - sleep: 6000
+  - ios: { footprint: coming }
+  - ios: { screenshot: "MD5-coming" }
+  # The cut, in the middle of the download.
+  - net: { sent: s2 }
+  - check: { daemon: "vars.s2 - vars.s0 < 180000000" }
+  - net: { cut_ms: 4000 }
+  - sleep: 6000
+  - ios: { count: "fd.media.retry", equals: 0 }
+  - ios: { screenshot: "MD5-after-the-cut" }
+  - ios: { footprint: after }
+  - ios: { visible: "#ActivityListView", timeout_ms: 90000 }
+  - net: { sent: s3 }
+  - ios: { footprint: here }
+  - sleep: 1500
+  - ios: { dump: "MD5-share" }
+  - ios: { screenshot: "MD5-share-sheet" }
+  - ios: { visible: "large" }
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-saved.sh", "cache", "${root}/media-large-${uid}/large.mp4"]
+  # It went on where it stopped: a second start would give far more bytes.
+  - check: { daemon: "vars.s3 > vars.s2 && vars.s3 - vars.s0 < 250000000" }
+  # Memory, in MB: the player takes some, the 220 MB of the file never add to it.
+  - check: { daemon: "Math.max(vars.playing, vars.coming, vars.after, vars.here) - vars.before < 150" }
+  - check: { daemon: "Math.max(vars.coming, vars.after, vars.here) - vars.playing < 60" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.message.assistant", timeout_ms: 15000 }
+teardown:
+  - net: { rate: 0 }
+  # Its 220 MB leave the Mac, the daemon and the phone.
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "drop-large", "${root}", "${root}/media-large-${uid}"]
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-saved.sh", "drop-large"]
+  - simulator: { appearance: "dark", content_size: "large" }

@@ -78,7 +78,7 @@ struct HealthSolidButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let large = size == .large || size == .extraLarge
         configuration.label
-            .font(.system(large ? .body : .subheadline, weight: .semibold))
+            .textFont(.style(large ? .body : .subheadline, weight: .semibold))
             .padding(.horizontal, large ? 20 : 14)
             .frame(minHeight: Self.height(large))
             .foregroundStyle(prominent ? FStyle.onAccent(scheme) : DataSurface.primary(scheme))
@@ -99,6 +99,7 @@ struct HealthNavChrome<Menu: View>: ViewModifier {
     let active: Bool
     let title: String
     let showsMenu: Bool
+    let notes: PageInfoNotes
     @ViewBuilder let menu: () -> Menu
     @Environment(\.colorScheme) private var scheme
 
@@ -109,6 +110,9 @@ struct HealthNavChrome<Menu: View>: ViewModifier {
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.large)
                 .toolbar {
+                    if !notes.notes.isEmpty {
+                        PageInfoToolbarItem(pageTitle: title, notes: notes)
+                    }
                     if showsMenu {
                         ToolbarItem(placement: .topBarTrailing) {
                             SwiftUI.Menu { menu() } label: { Label("More", systemImage: "ellipsis") }

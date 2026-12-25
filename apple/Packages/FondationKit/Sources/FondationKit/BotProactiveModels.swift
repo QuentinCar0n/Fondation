@@ -16,7 +16,7 @@ public enum BotProactiveSource: String, Codable, CaseIterable, Sendable, Identif
         switch self {
         case .mailCalendar: "Mail & Calendar"
         case .channels: "Unanswered messages"
-        case .fondationThreads: "Fondation threads"
+        case .fondationThreads: "Fondation chats"
         case .web: "Web"
         }
     }
@@ -25,7 +25,7 @@ public enum BotProactiveSource: String, Codable, CaseIterable, Sendable, Identif
         switch self {
         case .mailCalendar: "Reads Apple Mail, Calendar and Reminders on this Mac: mail to answer, events, conflicts."
         case .channels: "iMessage and Telegram messages nobody answered."
-        case .fondationThreads: "Threads stuck, waiting for approval, or finished."
+        case .fondationThreads: "Chats stuck, waiting for approval, or finished."
         case .web: "News on the topics you care about."
         }
     }

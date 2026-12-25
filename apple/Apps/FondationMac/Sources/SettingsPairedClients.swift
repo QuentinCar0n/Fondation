@@ -12,7 +12,7 @@ struct PairedClientsSettingsSection: View {
     @State private var revokeFailed = false
 
     var body: some View {
-        SSection("Paired devices", subtitle: "Devices that joined with a pairing link. Each one only has the permissions of its link.", accessory: {
+        SSection("Paired devices", info: "Devices that joined with a pairing link. Each one only has the permissions of its link.", accessory: {
             SSmallButton("Refresh", icon: "refresh-cw") { Task { await load() } }
         }) {
             if let clients, !clients.isEmpty {

@@ -38,6 +38,13 @@ import { Daemon, evalOracle, oracleContext, sleep, uid, waitFor } from "./lib/da
 import { MacDriver, appExecutable, findApp } from "./lib/mac.mjs";
 import { IOSDriver, SIMULATOR, SIMULATORS, simulatorState } from "./lib/ios.mjs";
 import { CutProxy } from "./lib/proxy.mjs";
+import { linesOnScreen } from "./lib/lines.mjs";
+import { appInFront, rowsApart, screenFrame } from "./lib/rows.mjs";
+import { place, samePlace } from "./lib/place.mjs";
+import { menuShot } from "./lib/menu-shot.mjs";
+import { scrollRounds } from "./lib/scroll-rounds.mjs";
+import { pressThen } from "./lib/press.mjs";
+import { exitCode, notRun } from "./lib/verdict.mjs";
 import { SEED_THREADS, seed } from "./fixtures/seed.mjs";
 import { acquireDirLock, agentsLockDirs, describeOwner, aggregateScores, buildFreshness, crashBelongs, crashOwner, LEGACY_E2E_LOCK, lanePort, lastDurations, mergeLaneResults, releaseDirLock, scoreDrops, settledCapture, shardScenarios, slug } from "./lib/bench.mjs";
 
@@ -110,7 +117,8 @@ const IOS_PROJECT = path.join(REPO, "apple/Apps/FondationMobile/FondationMobile.
 const IOS_SCHEME = process.env.E2E_IOS_SCHEME ?? "FondationMobile";
 const MAC_PROJECT = path.join(REPO, "apple/Apps/FondationMac/FondationMac.xcodeproj");
 const DAEMON_BIN = process.env.E2E_DAEMON_BIN ?? path.join(REPO, "target/debug/fondationd");
-const AX_BIN = path.join(BUILD, "mac-ax");
+// E2E_AX_BIN: a mac-ax of one's own, compiled there when it is missing. A shared build keeps the one it was made with.
+const AX_BIN = process.env.E2E_AX_BIN ?? path.join(BUILD, "mac-ax");
 // One lock per driven resource, under /tmp so every session sees the same files.
 // The agents locks around simulator and Mac test app use (lib/bench.mjs agentsLockDirs: the
 // legacy one for the Mac app or "iPhone", one for the Mac app, one per simulator), and the one
@@ -209,7 +217,7 @@ function buildUnlocked() {
     const macStarted = Date.now();
     run("xcodegen", ["generate"], { cwd: path.join(REPO, "apple/Apps/FondationMac") });
     run("xcodebuild", ["build", "-project", MAC_PROJECT, "-scheme", "FondationMac", "-configuration", "Debug",
-      "-derivedDataPath", MAC_DD, "PRODUCT_BUNDLE_IDENTIFIER=com.ultra.fondation.mac.e2e", "CODE_SIGNING_ALLOWED=NO", "-quiet"]);
+      "-derivedDataPath", MAC_DD, "E2E_BUNDLE_SUFFIX=.e2e", "CODE_SIGNING_ALLOWED=NO", "-quiet"]);
     writeStamp("mac", macStarted);
   }
   if (!O.noIos) {
@@ -322,7 +330,7 @@ function drivers(target) {
 }
 
 class StepError extends Error {
-  constructor(msg, { blocked = false, blocking = false } = {}) { super(msg); this.blocked = blocked; this.blocking = blocking; }
+  constructor(msg, { blocked = false, blocking = false, leftOut = false } = {}) { super(msg); this.blocked = blocked; this.blocking = blocking; this.leftOut = leftOut; }
 }
 
 // One UI action on one device. `a` is the step body: { press: x } | { tap: x } | { type: x, text } ...
@@ -331,8 +339,16 @@ async function uiAction(name, drv, a, vars, mark) {
   const sla = a.sla_ms ?? null;
   const timeout = a.timeout_ms ?? sla ?? 5000;
   let r, seenAt = null;
-  if (a.press !== undefined) r = a.choose ? await drv.choose(a.press, a.choose) : await drv.press(a.press);
-  else if (a.tap !== undefined) r = await drv.tap(a.tap);
+  // `press: <target>, then: { value | visible | gone }`: the press and what it must do (lib/press.mjs).
+  if (a.press !== undefined && a.then) r = await pressThen(drv, a.press, a.then, { timeoutMs: a.timeout_ms, sleep });
+  else if (a.press !== undefined) r = a.choose ? await drv.choose(a.press, a.choose) : await drv.press(a.press);
+  // `menu: <target>, choose: <item>`: the context menu, by a right click on the Mac and a long press on the iPhone.
+  else if (a.menu !== undefined) r = await drv.menu(a.menu, a.choose);
+  else if (a.tap !== undefined) {
+    // `tap: <target>, edge: top | bottom`: the last points that belong to the element, not its middle (WK3).
+    if (a.edge && name !== "ios") r = { ok: false, error: "tap at an edge: iOS only" };
+    else r = a.edge ? await drv.tap(a.tap, 5000, a.edge) : await drv.tap(a.tap);
+  }
   else if (a.hover !== undefined) r = await drv.hover?.(a.hover) ?? { ok: false, error: "hover: Mac only" };
   else if (a.double_tap !== undefined) r = await drv.doubleTap?.(a.double_tap) ?? { ok: false, error: "double_tap: iOS only" };
   else if (a.min_size !== undefined) {
@@ -341,12 +357,28 @@ async function uiAction(name, drv, a, vars, mark) {
     const f = q?.value?.frame, want = a.size ?? 44;
     r = { ok: !!f && f.width >= want - 0.5 && f.height >= want - 0.5, value: f, error: `${a.min_size}: ${f ? `${Math.round(f.width)}x${Math.round(f.height)}` : "not found"}, wanted ${want}x${want}` };
   }
+  else if (a.inside !== undefined) {
+    // `inside: <target>, of: <target>`: the first one is not cut by the top or the bottom of the second one (MC1),
+    // or of the screen with `of: "screen"` (MEM1). `sides: true`: nor by its left or right edge (ART2).
+    const frame = async (t) => t === "screen" ? screenFrame((await drv.tree())?.value)
+      : (await drv.cmd({ op: "query", ...(t.startsWith("fd.") ? { id: t } : t.startsWith("#") ? { id: t.slice(1) } : { label: t }) }))?.value?.frame;
+    const f = name === "ios" ? await frame(a.inside) : null, o = name === "ios" ? await frame(a.of) : null;
+    const read = (x) => (x ? `${Math.round(x.y)} to ${Math.round(x.y + x.height)}${a.sides ? `, sides ${Math.round(x.x)} to ${Math.round(x.x + x.width)}` : ""}` : "not found");
+    const wide = !a.sides || (!!f && !!o && f.x >= o.x - 1 && f.x + f.width <= o.x + o.width + 1);
+    r = { ok: !!f && !!o && wide && f.y >= o.y - 1 && f.y + f.height <= o.y + o.height + 1, value: { f, o }, error: name === "ios" ? `${a.inside} is at ${read(f)}, ${a.of} at ${read(o)}` : "inside: iOS only" };
+  }
   else if (a.above !== undefined) {
     // `above: <target>, below: <target>`: the first one ends before the second one starts (rows drawn over each other, PL1).
     const frame = async (t) => (await drv.cmd({ op: "query", ...(t.startsWith("fd.") ? { id: t } : t.startsWith("#") ? { id: t.slice(1) } : { label: t }) }))?.value?.frame;
     const up = name === "ios" ? await frame(a.above) : null, down = name === "ios" ? await frame(a.below) : null;
     const end = up ? Math.round(up.y + up.height) : null, start = down ? Math.round(down.y) : null;
-    r = { ok: end !== null && start !== null && end <= start + 1, value: { end, start }, error: name === "ios" ? `${a.above} ends at ${end ?? "?"}, ${a.below} starts at ${start ?? "?"}` : "above: iOS only" };
+    r = { ok: end !== null && start !== null && end + (a.by ?? 0) <= start + 1, value: { end, start }, error: name === "ios" ? `${a.above} ends at ${end ?? "?"}, ${a.below} starts at ${start ?? "?"}${a.by ? `, ${a.by} pt wanted between them` : ""}` : "above: iOS only" };
+  }
+  else if (a.bottom_gap !== undefined) {
+    // `bottom_gap: <target>, max: <pt>`: the target ends at most that far from the bottom of the screen (HB1).
+    const v = name === "ios" ? (await drv.cmd({ op: "query", ...(a.bottom_gap.startsWith("fd.") ? { id: a.bottom_gap } : { label: a.bottom_gap }) }))?.value : null;
+    const gap = v?.frame && v.screenHeight ? Math.round(v.screenHeight - v.frame.y - v.frame.height) : null;
+    r = { ok: gap !== null && gap <= a.max, value: gap, error: name === "ios" ? `${a.bottom_gap}: ${gap ?? "?"} pt from the bottom, at most ${a.max} wanted` : "bottom_gap: iOS only" };
   }
   else if (a.type !== undefined) r = await drv.type(a.type, String(a.text ?? ""));
   else if (a.key !== undefined) r = await drv.key(a.key);
@@ -369,12 +401,34 @@ async function uiAction(name, drv, a, vars, mark) {
   else if (a.swipe !== undefined) r = await drv.swipe?.(a.on ?? null, a.swipe) ?? { ok: false, error: "swipe: iOS only" };
   else if (a.scroll_probe !== undefined) {
     const p = a.scroll_probe;
-    r = await drv.scrollProbe?.(p.target ?? "fd.thread.view", p.steps ?? 10, p.dy ?? 160, p.max_jump ?? 24) ?? { ok: false, error: "scroll_probe: Mac only" };
+    r = await drv.scrollProbe?.(p.target ?? "fd.thread.view", p.steps ?? 10, p.dy ?? 160, p.max_jump ?? 24, p.every_step) ?? { ok: false, error: "scroll_probe: Mac only" };
   }
+  // `wheel: <target>, by: <points>, events: <n>`: the wheel over an element, over 0 goes up (DA1). `scroll_probe` is for a chat.
+  else if (a.wheel !== undefined) r = name === "mac" ? await drv.cmd("wheel", a.wheel, a.events ?? 10, a.by) : { ok: false, error: "wheel: Mac only" };
+  // `scroll_rounds`: two chats scrolled in turn, and the frames lost in each (lib/scroll-rounds.mjs, ART6).
+  else if (a.scroll_rounds !== undefined) r = name === "mac" ? await scrollRounds(drv, a.scroll_rounds, { out: path.join(OUT, "scroll-rounds.json"), sleep }) : { ok: false, error: "scroll_rounds: Mac only" };
+  // `place: <targets>, as: <name>`, then `same_place: <name>, within: <pt>`: the page did not move (lib/place.mjs).
+  else if (a.place !== undefined) { r = await place(name, drv, a.place); vars[a.as ?? "place"] = r.value; }
+  else if (a.same_place !== undefined) r = await samePlace(name, drv, vars[a.same_place], a.within);
+  // `menu_shot: <target>, item: <row>, name: <picture>`: an open menu, the value is the height of the row (lib/menu-shot.mjs).
+  else if (a.menu_shot !== undefined) {
+    r = name === "mac" ? await menuShot(drv, { target: a.menu_shot, item: a.item, file: a.name ? path.join(SHOTS, `mac-${a.name}.png`) : null, tallerThan: a.taller_than }) : { ok: false, error: "menu_shot: Mac only" };
+    if (a.as) vars[a.as] = r.value;
+  }
+  // `lines: "line 001", at_least | at_most | exactly: <n>`: the numbered lines of an output, none missing or doubled (lib/lines.mjs).
+  else if (a.lines !== undefined) r = await linesOnScreen(name, drv, a, { timeoutMs: timeout, sleep });
+  // `rows: "apart"`: no row of the chat is drawn over the next one (lib/rows.mjs).
+  else if (a.rows !== undefined) r = name === "ios" ? await rowsApart(() => drv.tree(), { timeoutMs: timeout, sleep }) : { ok: false, error: "rows: iOS only" };
+  // `full_screen: <picture>`: a window of the app covers a display (MD2).
+  else if (a.full_screen !== undefined) r = name === "mac" ? await drv.fullScreen(path.join(SHOTS, `mac-${a.full_screen}.png`), timeout) : { ok: false, error: "full_screen: Mac only" };
+  // `footprint: <name>`: the memory of the app, in MB (MD5).
+  else if (a.footprint !== undefined) { r = name === "ios" ? await drv.footprint() : { ok: false, error: "footprint: iOS only" }; vars[a.footprint] = r.value; }
   else if (a.background) r = await drv.background?.() ?? { ok: false, error: "background: iOS only" };
   else if (a.foreground) r = await drv.foreground?.() ?? { ok: false, error: "foreground: iOS only" };
   else if (a.terminate) r = name === "ios" ? await drv.terminate() : (await drv.quit(), { ok: true });
   else if (a.launch !== undefined) {
+    // `fresh: true` (iPhone): nothing kept of the Mac, as on a first launch. The Mac app: `E2E_FRESH_CACHE: "1"` in its env.
+    if (a.fresh && name === "ios") { const f = await drv.forgetCaches(); if (!f.ok) throw new StepError(f.error, { blocked: true }); }
     if (name === "ios") r = await drv.launch(Array.isArray(a.launch) ? a.launch : [], a.env ?? {});
     else {
       // The run's film follows the relaunched window: one more file per relaunch (mac-run-<n>.mov).
@@ -394,9 +448,18 @@ async function uiAction(name, drv, a, vars, mark) {
   }
   else if (a.rotate !== undefined) r = name === "ios" ? await drv.cmd({ op: "rotate", orientation: a.rotate }) : { ok: false, error: "rotate: iOS only" };
   else if (a.allow_notifications) r = name === "ios" ? await drv.cmd({ op: "allowNotifications" }) : { ok: false, error: "allow_notifications: iOS only" };
-  else if (a.notification !== undefined) r = name === "ios" ? await drv.cmd({ op: "notification", text: a.notification, timeout_ms: timeout }) : { ok: false, error: "notification: iOS only" };
+  else if (a.notification !== undefined) r = name === "ios" ? await drv.cmd({ op: "notification", text: a.notification, timeout_ms: timeout, ...(a.hold ? { hold: true } : {}) }) : { ok: false, error: "notification: iOS only" };
+  // What the iPhone itself shows, outside the app: its notifications and Live Activities (AP2, AP3).
+  else if (a.notification_center) r = name === "ios" ? await drv.cmd({ op: "notificationCenter" }) : { ok: false, error: "notification_center: iOS only" };
+  else if (a.system_visible !== undefined) r = name === "ios" ? await drv.cmd({ op: "system", label: a.system_visible, exact: !!a.exact, timeout_ms: timeout }) : { ok: false, error: "system_visible: iOS only" };
+  else if (a.system_gone !== undefined) r = name === "ios" ? await drv.cmd({ op: "system", label: a.system_gone, exact: !!a.exact, gone: true, timeout_ms: timeout }) : { ok: false, error: "system_gone: iOS only" };
+  else if (a.system_tap !== undefined) r = name === "ios" ? await drv.cmd({ op: "system", label: a.system_tap, tap: true, timeout_ms: timeout }) : { ok: false, error: "system_tap: iOS only" };
+  else if (a.push !== undefined) r = name === "ios" ? drv.push(a.push) : { ok: false, error: "push: iOS only" };
+  else if (a.previews !== undefined) r = name === "ios" ? await drv.cmd({ op: "previews", choice: a.previews }) : { ok: false, error: "previews: iOS only" };
   else throw new StepError(`unknown ${name} action ${JSON.stringify(a)}`);
   const ms = (seenAt ?? Date.now()) - mark;
+  // `ms_as: <name>`: the time since the last action, for a later check (`vars.mac_<name>`, `vars.ios_<name>`; CO5).
+  if (a.ms_as) vars[`${name}_${a.ms_as}`] = ms;
   if (!r?.ok && !a.optional) throw new StepError(`${name}: ${r?.error ?? "failed"} (${JSON.stringify(a)})`);
   if (sla != null) {
     ctx.perf.sla.push({ device: name, what: a.visible ?? a.gone ?? a.value, ms, sla });
@@ -492,7 +555,16 @@ async function daemonStep(a, vars) {
     ctx.frozenPid = a.freeze ? d.child.pid : null;
     return { value: a.freeze ? "frozen" : "running" };
   }
+  // `service: stop | start`: the daemon is gone, as when the person quits the service, then back on the same data.
+  if (a.service) {
+    if (a.service === "stop") await d.stop();
+    else if (!d.child) await d.start();
+    notePids();
+    return { value: a.service };
+  }
   if (a.restart) {
+    // `env: { ... }`: variables of the daemon from now on; `env: {}` takes them back.
+    if (a.env) d.env = a.env;
     await d.stop(a.restart);
     const ms = await d.start();
     notePids();
@@ -626,9 +698,20 @@ async function runStep(step, vars, state) {
       return {};
     }
     case "net": {
-      if (!ctx.proxy) throw new StepError("no proxy (Direct mode only)", { blocked: true });
-      ctx.proxy.cut(a.cut_ms);
+      if (!ctx.proxy) throw new StepError("no proxy (Direct mode only)", { blocked: true, leftOut: O.pairing });
       state.lastAction = Date.now();
+      // `refuse: <path>` (with `status`, default 500): the host answers no to every POST there. `allow: true` ends it, and
+      // fails when nothing was refused: the scenario would have proven nothing.
+      if (a.refuse) { ctx.proxy.refuse(a.refuse, { status: a.status, error: a.error }); return {}; }
+      if (a.allow) {
+        const n = ctx.proxy.allow();
+        if (!n) throw new StepError("net: no request was refused");
+        return { value: n };
+      }
+      // `rate: <bytes per second>` slows the host, 0 ends it. `sent: <name>`: bytes that came through so far.
+      if (a.rate !== undefined) { ctx.proxy.limit(a.rate); return {}; }
+      if (a.sent) { vars[a.sent] = ctx.proxy.sent; return { value: ctx.proxy.sent }; }
+      ctx.proxy.cut(a.cut_ms);
       return {};
     }
     case "sleep": {
@@ -647,7 +730,8 @@ async function runStep(step, vars, state) {
       return {};
     }
     case "simulator": {
-      if (O.device) throw new StepError("simulator setting on a real iPhone", { blocked: true });
+      if (skipOptional("ios", vars)) return { value: "skipped: no ios driver (optional_devices)" };
+      if (O.device) throw new StepError("simulator setting on a real iPhone", { blocked: true, leftOut: true });
       if (a.content_size) ctx.ios.setContentSize(a.content_size);
       if (a.appearance) ctx.ios.setAppearance(a.appearance);
       await sleep(800);
@@ -813,7 +897,7 @@ async function invariants(vars) {
 
 // ── Scenario runner ─────────────────────────────────────────────────────────────────────────
 async function runScenario(s, attempt) {
-  const vars = { scenario: s.id, attempt, uid: uid(), seed: ctx.seed.threads, repos: ctx.seed.repos, port: O.port, daemon: ctx.daemon.base, tokenFile: ctx.daemon.tokenFile, root: RUN, out: OUT, daemonBin: DAEMON_BIN, rnd: O.seed, ...(s.vars ?? {}) };
+  const vars = { scenario: s.id, attempt, uid: uid(), seed: ctx.seed.threads, repos: ctx.seed.repos, port: O.port, daemon: ctx.daemon.base, tokenFile: ctx.daemon.tokenFile, root: RUN, out: OUT, daemonBin: DAEMON_BIN, proxy: ctx.proxy?.base ?? null, rnd: O.seed, ...(s.vars ?? {}) };
   const state = { lastAction: Date.now() };
   // `optional_devices: [mac]`: without that driver its steps are skipped (A2 on a lane without
   // the Mac app pairs the iPhone and checks the daemon only).
@@ -821,15 +905,15 @@ async function runScenario(s, attempt) {
   vars.optionalDevices = optional;
   const needs = (s.devices ?? ["mac", "ios"]).filter((d) => !(optional.has(d) && !(d === "mac" ? ctx.mac : ctx.ios)));
   for (const dev of needs) {
-    if (dev === "mac" && !ctx.mac) return { status: "BLOCKED", reason: "Mac driver off (--no-mac or not started)" };
-    if (dev === "ios" && !ctx.ios) return { status: "BLOCKED", reason: "iOS driver off (--no-ios or not started)" };
+    if (dev === "mac" && !ctx.mac) return { status: "BLOCKED", reason: "Mac driver off (--no-mac or not started)", leftOut: O.noMac };
+    if (dev === "ios" && !ctx.ios) return { status: "BLOCKED", reason: "iOS driver off (--no-ios or not started)", leftOut: O.noIos };
   }
-  if (s.mode === "pairing" && !O.pairing) return { status: "BLOCKED", reason: "needs --pairing (nightly lane)" };
+  if (s.mode === "pairing" && !O.pairing) return { status: "BLOCKED", reason: "needs --pairing (nightly lane)", leftOut: true };
   // `simulators: [iPhone]`: design shots judged as the user's phone. "iPhone Duo" draws the
   // system chrome (status bar, navigation bar buttons, tab bar) on a rail along the trailing
   // edge of its wide screen, SpringBoard included, so its captures say nothing about an iPhone.
   if (needs.includes("ios") && s.simulators && !O.device && !s.simulators.includes(SIMULATOR)) {
-    return { status: "BLOCKED", reason: `runs on ${s.simulators.join(", ")} only (this lane: ${SIMULATOR})` };
+    return { status: "BLOCKED", reason: `runs on ${s.simulators.join(", ")} only (this lane: ${SIMULATOR})`, leftOut: true };
   }
   if (needs.includes("ios") && ctx.ios) {
     try {
@@ -853,6 +937,12 @@ async function runScenario(s, attempt) {
       const row = { scenario: s.id, attempt, i, step, ok: true, ms: Date.now() - t, value: short(r?.value) };
       journal(row);
       if (r?.ms !== undefined && (step.both || step.mac || step.ios)) evidence.push(`${Object.keys(step)[0]} ${JSON.stringify(Object.values(step)[0]).slice(0, 60)}: ${JSON.stringify(r.value ?? r.ms)}`);
+    }
+    // Every scenario that leaves a chat open on the iPhone: no row over the next one (issue #7).
+    if (needs.includes("ios") && !O.device && appInFront([...(s.setup ?? []), ...(s.steps ?? []), ...(s.checks ?? [])])) {
+      const t = Date.now(), rows = await rowsApart(() => ctx.ios.tree(), { sleep });
+      journal({ scenario: s.id, attempt, rows: rows.ok ? rows.value : rows.error, ms: Date.now() - t });
+      if (rows.tree) throw new StepError(`ios: ${rows.error}`);
     }
     const inv = await invariants(vars);
     journal({ scenario: s.id, attempt, invariants: inv });
@@ -884,7 +974,7 @@ async function runScenario(s, attempt) {
         shot.push(path.relative(OUT, lf));
       }
     }
-    if (e.blocked) return { status: "BLOCKED", reason: e.message };
+    if (e.blocked) return { status: "BLOCKED", reason: e.message, leftOut: e.leftOut };
     // A timeout on the welcome screen is a lost pairing, not a missing element: say so.
     if (needsPairedIos(s) && await iosOnWelcome()) {
       ctx.iosPaired = false;
@@ -896,6 +986,8 @@ async function runScenario(s, attempt) {
     // read-only, paired elsewhere or unpaired: the next iPhone scenario pairs it again.
     if (s.mode === "pairing" && ctx.ios) ctx.iosPaired = s.id === "A2" && passed;
     if (s.id === "A2") ctx.a2Pending = false;
+    ctx.proxy?.allow(); // a scenario that stopped between `refuse` and `allow`
+    ctx.proxy?.limit(0);
     for (const step of s.teardown ?? []) {
       try { await runStep(step, vars, state); } catch (e) { journal({ scenario: s.id, teardown: step, error: e.message }); }
     }
@@ -934,6 +1026,10 @@ async function ensureIosPaired(id, attempt) {
     await ctx.daemon.setSettings({ device_approval: "never" });
     const label = `e2e-iphone-auto-${uid()}`;
     const link = await ctx.daemon.pairingLink({ scopes: "all", label });
+    // The link opens the app with the arguments of its last launch. After a scenario that pointed
+    // it at this daemon (`-FONDATION_DAEMON_URL`: M1, EXT1), the pairing changed no address, so
+    // the app saved no computer and every later scenario had "Can't reach your Mac".
+    await ctx.ios.launch([]);
     const o = await ctx.ios.openURL(link.uri);
     if (!o.ok) return `auto pairing: openURL failed (${o.error})`;
     const found = await waitFor(async () => ((await ctx.daemon.get("/api/pair/clients")).json?.clients ?? []).find((c) => c.label === label), 15_000, 200);
@@ -966,6 +1062,11 @@ async function startAll() {
   // New devices need the Mac's approval by default; A2 tests that path, the others pair at once.
   await ctx.daemon.setSettings({ device_approval: "never" });
   say("seeded", Object.keys(ctx.seed.threads).length, "threads");
+  // Before the apps, and for a run without the iPhone too: a Mac app can go through it (`${proxy}`).
+  if (!O.device && !O.pairing) {
+    ctx.proxy = new CutProxy({ listenPort: O.port + 3, targetPort: O.port });
+    await ctx.proxy.start();
+  }
   if (!O.noMac) {
     const app = findApp(path.join(MAC_DD, "Build/Products/Debug"));
     if (!app) throw new Error(`Mac app not built in ${MAC_DD} (run without --no-build)`);
@@ -978,10 +1079,6 @@ async function startAll() {
     if (!O.device) {
       const sim = simulatorState();
       if (sim?.state === "Booted") say(`simulator "${SIMULATOR}" already booted: checking nobody else drives it`);
-    }
-    if (!O.device && !O.pairing) {
-      ctx.proxy = new CutProxy({ listenPort: O.port + 3, targetPort: O.port });
-      await ctx.proxy.start();
     }
     ctx.ios = new IOSDriver({ project: IOS_PROJECT, scheme: IOS_SCHEME, derivedData: IOS_DD, daemon: ctx.daemon,
       daemonUrl: ctx.proxy?.base ?? null, log: path.join(RUN, "logs/ios-runner.log"),
@@ -1500,7 +1597,7 @@ async function main() {
         }
         say(`  ${r.status} ${r.reason ?? ""}`);
         // `ms` (retry included): the next --shard-ios balances its lanes with it.
-        results.push({ id: s.id, title: s.title, rep, status: r.status, blocking: r.blocking, reason: r.reason, evidence: r.evidence, ms: Date.now() - started });
+        results.push({ id: s.id, title: s.title, rep, status: r.status, blocking: r.blocking, leftOut: r.leftOut, reason: r.reason, evidence: r.evidence, ms: Date.now() - started });
         memorySample(s.id);
       }
     }
@@ -1521,7 +1618,9 @@ async function main() {
   } catch (e) {
     say("bench error:", e.message);
     journal({ error: String(e.stack ?? e) });
-    results.push({ id: "SETUP", title: "Banc", status: "BLOCKED", reason: e.message });
+    let left = [];
+    try { if (!O.replay && LANE !== "explore") left = pickScenarios(loadScenarios()); } catch { /* the scenarios themselves are the error */ }
+    results.push(...notRun(left, results, e.message, O.repeat), { id: "SETUP", title: "Banc", status: "BLOCKED", reason: e.message });
   } finally {
     memorySample("end");
     extra.perf = perfSummary();
@@ -1530,8 +1629,7 @@ async function main() {
     writeReport(results, extra);
   }
   say(`report: ${path.relative(REPO, path.join(OUT, "report.md"))}`);
-  const bad = results.some((r) => r.status === "FAIL" || (r.explore && r.status === "BLOCKED")) || extra.ui?.drops?.length;
-  process.exit(bad ? 1 : 0);
+  process.exit(exitCode(results, { drops: extra.ui?.drops }));
 }
 
 // ── Sharded run (--shard-ios): one build, one lane per simulator, one merged report ─────────
@@ -1628,8 +1726,7 @@ async function sharded() {
   ctx.lanes = laneData.map((d) => ({ sim: d.lane, port: d.info.port, mac: !!d.extra.mac, dir: d.dir, minutes: d.extra.minutes, count: d.results.length, exit: d.exit.code }));
   writeReport(results, extra);
   say(`report: ${path.relative(REPO, path.join(OUT, "report.md"))} (${ctx.lanes.map((l) => `${l.sim} ${l.minutes?.toFixed(1) ?? "?"} min`).join(", ")}, total ${((Date.now() - t0) / 60000).toFixed(1)} min)`);
-  const bad = results.some((r) => r.status === "FAIL" || (r.explore && r.status === "BLOCKED") || r.id === "SETUP") || extra.ui?.drops?.length;
-  process.exit(bad ? 1 : 0);
+  process.exit(exitCode(results, { drops: extra.ui?.drops }));
 }
 
 main();

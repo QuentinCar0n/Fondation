@@ -119,7 +119,7 @@ struct MobileConnectionPill: View {
             // Same status mark as the capsule above the composer (StatusCapsule).
             StatusMark(tone: offline ? .failure : .progress, animated: !reduceMotion)
             Text(ConnectionPresence.shortWord(level) ?? "")
-                .font(.scaled(12, weight: .medium))
+                .textFont(12, weight: .medium)
                 .foregroundStyle(MStyle.muted)
                 .lineLimit(1)
         }

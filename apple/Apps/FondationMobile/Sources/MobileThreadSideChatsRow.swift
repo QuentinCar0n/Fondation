@@ -16,8 +16,8 @@ struct MobileThreadSideChatsRow: View {
     enum Need { case approval, input }
 
     static func need(_ t: ThreadSummary) -> Need? {
-        if t.pendingApprovals > 0 { return .approval }
-        if t.runState.isAwaitingInput { return .input }
+        if t.waitsOnApproval { return .approval }
+        if t.waitsOnAnswer { return .input }
         return nil
     }
 
@@ -33,7 +33,7 @@ struct MobileThreadSideChatsRow: View {
         let chats = Self.sideChats(store.shell?.activeThreads ?? [], parent: threadId)
         if !chats.isEmpty {
             HStack(spacing: 8) {
-                Image(systemName: "bubble.left.and.bubble.right").font(.scaled(12)).foregroundStyle(.secondary)
+                Image(systemName: "bubble.left.and.bubble.right").glyphFont(12).foregroundStyle(.secondary)
                 Text("Side chats").font(.caption).foregroundStyle(.secondary)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
@@ -43,7 +43,7 @@ struct MobileThreadSideChatsRow: View {
                 }
             }
             .padding(.leading, 16).padding(.vertical, 8)
-            .alert("Delete thread?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { t in
+            .alert("Delete chat?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }), presenting: confirmDelete) { t in
                 Button("Cancel", role: .cancel) {}
                 Button("Delete", role: .destructive) { Task { await store.deleteThread(t.id) } }
             } message: { t in Text(t.title) }
@@ -53,7 +53,7 @@ struct MobileThreadSideChatsRow: View {
     private func chip(_ chat: ThreadSummary) -> some View {
         let need = Self.need(chat)
         return Button {
-            NotificationCenter.default.post(name: .mobileOpenThreadFromIssue, object: chat.id)
+            MobileSubagents.openWaiting(chat.id)
         } label: {
             HStack(spacing: 6) {
                 if let need {

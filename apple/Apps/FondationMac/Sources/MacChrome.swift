@@ -36,7 +36,7 @@ struct ChromeIcon: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: size, weight: .regular))
+                .glyphFont(size)
                 .foregroundStyle(active ? FStyle.textStrong(scheme) : FStyle.textMuted(scheme))
                 .frame(width: 28, height: 28)
                 .background(active ? FStyle.pill(scheme) : .clear)
@@ -96,7 +96,7 @@ struct GlyphIcon: View {
         switch kind {
         case .bottom: return "Toggle terminal drawer (⌘J)"
         case .right: return "Toggle right panel (⌘⌥B)"
-        case .envList: return "Toggle thread details panel (⌘⇧B)"
+        case .envList: return "Toggle chat details panel (⌘⇧B)"
         }
     }
 }
@@ -106,12 +106,12 @@ struct SpinningDots: View {
     var color: Color
     var body: some View {
         Image(systemName: "circle.dotted")
-            .font(.system(size: 11, weight: .semibold))
+            .glyphFont(11, weight: .semibold)
             .foregroundStyle(color)
             .rotationEffect(.degrees(angle))
-            .onAppear {
-                withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) { angle = 360 }
-            }
+            // On this view alone: `withAnimation` gave its loop to every view that appears in the same update.
+            .animation(FMotion.looping(.linear(duration: 2.4).repeatForever(autoreverses: false)), value: angle)
+            .onAppear { angle = 360 }
     }
 }
 
@@ -210,17 +210,20 @@ enum TrafficLights {
 enum TimelineBlock: Identifiable {
     case item(TurnItem)
     case work(runId: String, items: [TurnItem], durationMs: Int64, running: Bool)
+    /// Artifacts of one message, drawn together (#30).
+    case artifacts([TurnItem])
 
     var id: String {
         switch self {
         case .item(let i): return i.id
-        case .work(let r, let items, _, _): return "work_\(r)_\(items.first?.id ?? "")"
+        case .artifacts(let items): return items.first?.id ?? "artifacts"
+        case .work(let r, let items, _, _): return TimelinePlanRows.foldId(r, items)
         }
     }
 
-    static func build(_ items: [TurnItem], workingRunId: String?, hideRunning: Bool = false) -> [TimelineBlock] {
+    static func build(_ items: [TurnItem], workingRunId: String?, runningWork: TimelineRunningWork = .fold, endedRunId: String? = nil) -> [TimelineBlock] {
         // Identical failures in a row show once, with a count (TimelineFailureStreaks, FondationKit).
-        let items = TimelinePlanRows.arranged(TimelineFailureStreaks.visible(items), workingRunId: workingRunId) // the plan's place
+        let planned = TimelinePlanRows.arranged(TimelineFailureStreaks.visible(items), workingRunId: workingRunId) // the plan's place
         var out: [TimelineBlock] = []
         var i = 0
         // Run start = the user message that opened it: Claude may send its whole reply at once,
@@ -230,23 +233,30 @@ enum TimelineBlock: Identifiable {
             "user_message", "approval_request", "user_input_request", "secret_request",
             // EXTRA Fondation: browser intervention card (captcha, password, 2FA), its own row.
             "browser_intervention",
-            "proposed_plan", "error", "context_compaction", "html_visual", "thread_created",
+            "proposed_plan", "error", "context_compaction", "html_visual", "media", "thread_created",
             // Cartes de demande et lignes de cycle de vie, hors du pli "Worked for".
             "feedback_request", "handoff_request", "link_request", "compaction", "fork", "run_interrupt_result",
             // `thread_created` (lifecycle row) and `workflowOpening` (opening block).
             "created_thread", "workflow_opening",
             // HandoffRow "Context handoff" and modelSwitch note, their own rows.
             "handoff",
-            // #12: a sub-agent's result card in a coordinator chat.
-            "subagent_report",
+            // #12: a sub-agent's result card in a coordinator chat. #28: news of other chats.
+            "subagent_report", "chat_updates",
         ]
         // #12: a sub-agent this chat started (it has its own thread) keeps its live card in view,
         // out of the "Worked for" fold, as on iPhone and iPad.
         let alone: (TurnItem) -> Bool = {
             standalone.contains($0.kind.type) || $0.isMcpCard || ($0.kind.type == "subagent" && $0.kind.childThreadId != nil)
         }
+        let items = ArtifactRows.arranged(planned) { alone($0) || $0.kind.type == "assistant_message" }
         while i < items.count {
             let it = items[i]
+            if ArtifactRows.isArtifact(it) {
+                let group = ArtifactRows.group(in: items, from: i)
+                out.append(.artifacts(group))
+                i += group.count
+                continue
+            }
             if alone(it) {
                 if it.kind.type != "thread_created" { out.append(.item(it)) }
                 if it.kind.type == "user_message", runStart[it.runId] == nil { runStart[it.runId] = it.createdAtMs }
@@ -261,15 +271,15 @@ enum TimelineBlock: Identifiable {
                 i += 1
             }
             let finalIdx = run.lastIndex(where: { $0.kind.type == "assistant_message" })
-            let isRunning = workingRunId == rid
+            let isRunning = TimelinePlanRows.stillRuns(rid, workingRunId: workingRunId, next: i, count: items.count, runningWork: runningWork)
             var work = run
             var final: TurnItem?
             if let f = finalIdx, !isRunning {
                 final = run[f]
                 work.remove(at: f)
             }
-            let parts = TimelinePlanRows.split(work, running: isRunning, hideRunning: hideRunning); work = parts.work // plan kept visible
-            if !work.isEmpty {
+            let parts = TimelinePlanRows.split(work, running: isRunning, runningWork: runningWork, justEnded: final != nil && rid == endedRunId); work = parts.work // plan kept visible
+            if !work.isEmpty || parts.keepsPlace && i >= items.count {
                 let itemsStart = run.map(\.createdAtMs).min() ?? 0
                 // Only the run's first fold counts from the user message; later folds keep their own span.
                 let start = min(runStart.removeValue(forKey: rid) ?? itemsStart, itemsStart)
@@ -281,67 +291,6 @@ enum TimelineBlock: Identifiable {
             out += [parts.plan, parts.live, final].compactMap { $0 }.map(TimelineBlock.item)
         }
         return out
-    }
-}
-
-struct WorkedForRow: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.timelineContext) private var context
-    @UIModeSetting private var mode
-    let items: [TurnItem]
-    let durationMs: Int64
-    let running: Bool
-    let render: (TurnItem) -> AnyView
-    /// Open or closed, kept outside the row so a rebuild while the turn streams keeps it (issue #7).
-    @State private var folds = WorkFoldExpansion.shared
-    private var expanded: Bool {
-        folds.isExpanded(runId: items.first?.runId ?? "", firstItemId: items.first?.id, running: running)
-    }
-    private func toggle() {
-        folds.set(!expanded, runId: items.first?.runId ?? "", firstItemId: items.first?.id, running: running)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(.snappy(duration: 0.28)) { toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    let stats = TimelineWorkStats(items); let simple = mode == .simple && !running && !stats.sentence.isEmpty
-                    Text(simple ? stats.sentence : context.isBotThread ? (running ? "Working" : "Worked")
-                         : TimelineWorkLabels.worked(running: running, duration: FStyle.duration(durationMs)))
-                        .font(simple ? .system(size: 13) : FStyle.theme == .codex ? TimelineWorkLabels.statusFont(13) : FStyle.body)
-                        .foregroundStyle(FStyle.textMuted(scheme)).layoutPriority(1) // [bots] no time on a bot's thread
-                    if !simple { TimelineWorkSummary(stats: stats) } // icon summary (Claude Code, Codex), as on iPhone
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(FStyle.textDim(scheme))
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
-                }
-                .lineLimit(1)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-
-            // Collapsed while running, the fold shows nothing more: the inline Working row under the
-            // thread already names the current step (issue #9), and the steps show once it is opened.
-            if expanded {
-                // La liste dépliée du groupe porte l'aria-label "Tool calls".
-                // Contenu sous un filet vertical discret plutôt qu'un trait plein sous chaque pli (même idiome qu'iOS).
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(items) { render($0) }
-                }
-                .padding(.leading, 12)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(FStyle.divider(scheme)).frame(width: 1)
-                }
-                .padding(.vertical, 4)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Tool calls")
-            }
-        }
     }
 }
 
@@ -454,7 +403,7 @@ enum FIconName: String {
     case cloudUpload, fileDiff, arrowRight, refresh, rowsStacked, columnsSplit, wrap, pilcrow, check
     case star, zap, ultracode, claude, x, grip, terminal, globe, gitCommit, gitPullRequest, link
     case openai, lock, pencilLine, shieldCheck, folderGit, bot
-    case earth, squareTerminal, files, link2, smartphone, messages
+    case earth, squareTerminal, files, link2, smartphone, messages, gauge, blocks
 }
 
 struct FIconDef {
@@ -520,7 +469,7 @@ enum FIcons {
         .squareTerminal: FIconDef(d: ["m7 11 2-2-2-2", "M11 13h4", rect(3, 3, 18, 18, 2)]),
         .files: FIconDef(d: ["M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8", "M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z", "M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"]),
         .link2: FIconDef(d: ["M9 17H7A5 5 0 0 1 7 7h2", "M15 7h2a5 5 0 1 1 0 10h-2", "M8 12h8"]),
-        .smartphone: FIconDef(d: [rect(5, 2, 14, 20, 2), "M12 18h.01"]),
+        .smartphone: FIconDef(d: [rect(5, 2, 14, 20, 2), "M12 18h.01"]), .gauge: .gauge, .blocks: .blocks,
         .messages: FIconDef(d: ["M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z", "M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1"]),
         .bot: FIconDef(d: ["M12 8V4H8", rect(4, 8, 16, 12, 2), "M2 14h2", "M20 14h2", "M15 13v2", "M9 13v2"]),
         .lock: FIconDef(d: [rect(3, 11, 18, 11, 2), "M7 11V7a5 5 0 0 1 10 0v4"]),
@@ -701,10 +650,10 @@ struct FMenuListRow<Icon: View>: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 icon().frame(width: 16, height: 16)
-                Text(title).font(.system(size: 14)).foregroundStyle(enabled ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
+                Text(title).textFont(14).foregroundStyle(enabled ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 Spacer(minLength: 8)
                 if let shortcut {
-                    Text(shortcut).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text(shortcut).textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }
             .padding(.leading, 6)
@@ -909,7 +858,7 @@ struct SidebarUndo: Identifiable {
     var action = ""
     var count = 1
 
-    private var noun: String { count == 1 ? "1 thread" : "\(count) threads" }
+    private var noun: String { count == 1 ? "1 chat" : "\(count) chats" }
     /// « Archived 2 threads », « Unpinned 1 thread ».
     var spoken: String { "\(action) \(noun)" }
     /// « Undid snooze of 2 threads », « Undid unpin of 1 thread ».
@@ -972,23 +921,13 @@ enum SidebarAPI {
         guard let (data, _) = try? await DaemonClient.shared.data(from: base.appendingPathComponent("api/threads/\(threadId)")) else { return nil }
         return try? JSONDecoder().decode(TimelinePage.self, from: data)
     }
-    /// Titre court tiré du premier message (pas de route LLM côté serveur pour "Regenerate title").
-    static func suggestedTitle(_ base: URL, _ threadId: String) async -> String? {
-        guard let page = await page(base, threadId),
-              let first = page.items.first(where: { $0.kind.type == "user_message" })?.kind.text else { return nil }
-        let line = first.split(whereSeparator: \.isNewline).first.map(String.init) ?? first
-        let words = line.split(separator: " ").prefix(7).joined(separator: " ")
-        var t = String(words.prefix(60)).trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
-        guard !t.isEmpty else { return nil }
-        t = t.prefix(1).uppercased() + t.dropFirst()
-        return t
-    }
     static func transcript(_ base: URL, _ threadId: String) async -> String {
         guard let page = await page(base, threadId) else { return "" }
         return page.items.compactMap { i -> String? in
             switch i.kind.type {
             case "user_message": return i.kind.text.map { "User: \($0)" }
             case "assistant_message", "agent_message": return (i.kind.text ?? i.kind.markdown).map { "Assistant: \($0)" }
+            case "media": return i.kind.mediaLine.map { "Assistant: [\($0)]" }
             default: return nil
             }
         }.joined(separator: "\n\n")
@@ -1084,8 +1023,8 @@ struct SidebarDialog<Content: View>: View {
             GeometryReader { geo in
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
-                        if let subtitle { Text(subtitle).font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme)) }
+                        Text(title).textFont(16, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme))
+                        if let subtitle { Text(subtitle).textFont(13).foregroundStyle(FStyle.fgMuted(scheme)) }
                     }
                     content()
                 }
@@ -1109,7 +1048,7 @@ struct SidebarDialogButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 13, weight: .medium))
+            Text(title).textFont(13, weight: .medium)
                 .foregroundStyle(destructive ? Color.white : (primary ? FStyle.onAccent(scheme) : FStyle.fg(scheme)))
                 .padding(.horizontal, 12).frame(height: 28)
                 .background(destructive ? FStyle.removed : (primary ? FStyle.accent(scheme) : FStyle.pill(scheme)))
@@ -1148,22 +1087,20 @@ struct CustomSnoozeDialog: View {
     }
 
     var body: some View {
-        SidebarDialog(title: "Custom snooze", subtitle: "Choose when snoozed threads return to your inbox.", onClose: onClose) {
-            Picker("Schedule type", selection: $mode) {
+        SidebarDialog(title: "Custom snooze", subtitle: "Choose when snoozed chats return to your inbox.", onClose: onClose) {
+            FSegmentedPicker("Schedule type", selection: $mode) {
                 Text("Date and time").tag("date")
                 Text("Duration").tag("duration")
             }
-            .pickerStyle(.segmented).labelsHidden()
-            .accessibilityLabel("Schedule type")
             .onChange(of: mode) { _, _ in error = nil }
             if mode == "date" {
                 HStack(alignment: .top, spacing: 12) {
                     field("Date") {
                         Button { showCalendar = true } label: {
                             HStack {
-                                Text(day.formatted(.dateTime.month(.abbreviated).day().year())).font(.system(size: 13))
+                                Text(day.formatted(.dateTime.month(.abbreviated).day().year())).textFont(13)
                                 Spacer()
-                                Image(systemName: "calendar").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                                Image(systemName: "calendar").glyphFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                             }
                             .padding(.horizontal, 10).frame(height: 32)
                             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(FStyle.fieldBorder(scheme)))
@@ -1191,7 +1128,7 @@ struct CustomSnoozeDialog: View {
                         HStack(spacing: 0) {
                             stepButton("minus", "Decrease duration") { adjust(-1) }
                             TextField("", text: $amount).textFieldStyle(.plain).multilineTextAlignment(.center)
-                                .font(.system(size: 13).monospacedDigit()).frame(maxWidth: .infinity)
+                                .textFont(13).monospacedDigit().frame(maxWidth: .infinity)
                                 .accessibilityLabel("Snooze for")
                                 .onChange(of: amount) { _, _ in error = nil }
                             stepButton("plus", "Increase duration") { adjust(1) }
@@ -1201,9 +1138,12 @@ struct CustomSnoozeDialog: View {
                     }
                     field("Unit") {
                         Picker("Unit", selection: $unit) {
-                            Text("Minutes").tag("minutes")
-                            Text("Hours").tag("hours")
-                            Text("Days").tag("days")
+                            Group {
+                                Text("Minutes").tag("minutes")
+                                Text("Hours").tag("hours")
+                                Text("Days").tag("days")
+                            }
+                            .controlText()
                         }
                         .labelsHidden().pickerStyle(.menu).frame(height: 32)
                         .accessibilityLabel("Unit")
@@ -1211,13 +1151,13 @@ struct CustomSnoozeDialog: View {
                 }
             }
             if let error {
-                Text(error).font(.system(size: 12)).foregroundStyle(FStyle.removed)
+                Text(error).textFont(12).foregroundStyle(FStyle.removed)
             }
             HStack {
                 Button(action: onEditOptions) {
                     HStack(spacing: 5) {
-                        Image(systemName: "gearshape").font(.system(size: 11))
-                        Text("Edit snooze options").font(.system(size: 12))
+                        Image(systemName: "gearshape").glyphFont(11)
+                        Text("Edit snooze options").textFont(12)
                     }
                     .foregroundStyle(FStyle.fgMuted(scheme))
                 }
@@ -1248,7 +1188,7 @@ struct CustomSnoozeDialog: View {
 
     private func field<C: View>(_ label: String, @ViewBuilder _ c: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+            Text(label).textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme))
             c()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1256,7 +1196,7 @@ struct CustomSnoozeDialog: View {
 
     private func stepButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
+            Image(systemName: icon).glyphFont(11, weight: .semibold).foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(width: 30, height: 32).contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(label).accessibilityLabel(label)
@@ -1274,7 +1214,7 @@ struct ThreadGroupDialog: View {
     var body: some View {
         SidebarDialog(title: renaming == nil ? "New group" : "Rename group", onClose: onClose) {
             TextField("Group name", text: $name)
-                .textFieldStyle(.plain).font(.system(size: 14))
+                .textFieldStyle(.plain).textFont(14)
                 .padding(.horizontal, 10).frame(height: 32)
                 .background(FStyle.fieldBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(focused ? FStyle.focusRing(scheme) : FStyle.fieldBorder(scheme)))
@@ -1318,7 +1258,7 @@ struct ProjectScopeMenu: View {
             HStack(spacing: 6) {
                 FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme).opacity(0.55))
                 TextField("Search projects...", text: $query)
-                    .textFieldStyle(.plain).font(.system(size: 14)).focused($focused)
+                    .textFieldStyle(.plain).textFont(14).focused($focused)
                     .accessibilityLabel("Search projects")
             }
             .frame(height: 26)
@@ -1330,7 +1270,7 @@ struct ProjectScopeMenu: View {
                 let q = query.trimmingCharacters(in: .whitespaces)
                 if q.isEmpty || "add project".contains(q.lowercased()) {
                     ScopeRow(title: "Add project", selected: false) {
-                        Image(systemName: "folder.badge.plus").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Image(systemName: "folder.badge.plus").glyphFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                     } action: { onClose(); onAddProject() }
                 }
                 if q.isEmpty || "all projects".contains(q.lowercased()) {
@@ -1338,7 +1278,7 @@ struct ProjectScopeMenu: View {
                         ZStack(alignment: .bottomTrailing) {
                             FIcon(name: .folder, size: 15, color: FStyle.fgMuted(scheme))
                             if state.scope == "all" {
-                                Image(systemName: "checkmark.circle.fill").font(.system(size: 8)).foregroundStyle(.white, FStyle.hex(0x3B82F6)).offset(x: 2, y: 2)
+                                Image(systemName: "checkmark.circle.fill").glyphFont(8).foregroundStyle(FStyle.onAccent(scheme), FStyle.accent(scheme)).offset(x: 2, y: 2)
                             }
                         }
                     } action: { state.scope = "all"; onClose() }
@@ -1357,7 +1297,7 @@ struct ProjectScopeMenu: View {
                     } action: { state.scope = "none"; onClose() }
                 }
                 if !q.isEmpty && filtered.isEmpty && !"no project".contains(q.lowercased()) {
-                    Text("No matching projects.").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme)).padding(8)
+                    Text("No matching projects.").textFont(13).foregroundStyle(FStyle.fgMuted(scheme)).padding(8)
                 }
             }
             .padding(4)
@@ -1381,16 +1321,16 @@ private struct ScopeRow<Icon: View>: View {
     var body: some View {
         HStack(spacing: 8) {
             icon().frame(width: 16, height: 16)
-            Text(title).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+            Text(title).textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
             Spacer(minLength: 6)
             if let onSettings, hover {
-                Button(action: onSettings) { Image(systemName: "gearshape").font(.system(size: 12)).frame(width: 24, height: 24).contentShape(Rectangle()) }
+                Button(action: onSettings) { Image(systemName: "gearshape").glyphFont(12).frame(width: 24, height: 24).contentShape(Rectangle()) }
                     .buttonStyle(.plain).foregroundStyle(FStyle.fgMuted(scheme)).help("Project settings for \(title)")
                     .accessibilityLabel("Project settings for \(title)")
             }
             if let onPin, hover || pinned {
                 Button(action: onPin) {
-                    Image(systemName: pinned ? "pin.fill" : "pin").font(.system(size: 11)).frame(width: 24, height: 24).contentShape(Rectangle())
+                    Image(systemName: pinned ? "pin.fill" : "pin").glyphFont(11).frame(width: 24, height: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(pinned ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 .help("\(pinned ? "Unpin" : "Pin") \(title) (⇧⌘P)")
@@ -1418,14 +1358,14 @@ struct SidebarUndoPill: View {
             HStack(spacing: 4) { Text(undo.summary).fixedSize(); undoButton }
             undoButton
         }
-        .font(.system(size: 10.5))
+        .textFont(10.5)
         .foregroundStyle(FStyle.fgMuted(scheme))
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
     private var undoButton: some View {
         Button(action: onUndo) {
             HStack(spacing: 3) {
-                Image(systemName: "checkmark.circle").font(.system(size: 9.5))
+                Image(systemName: "checkmark.circle").glyphFont(9.5)
                 Text("⌘Z to undo")
             }
             .fixedSize()
@@ -1546,7 +1486,7 @@ struct TimelineMinimapOverlay: View {
                         driverKind: (String) -> String = { $0 }) -> [TimelineMinimapEntry] {
         // Compte de chaque réponse : celui d'avant le premier relais, puis celui de chaque relais.
         var provider = items.first { $0.kind.type == "handoff" }?.kind.fromProvider ?? threadProvider
-        return TimelineBlockCache.blocks(items, workingRunId: workingRunId).map { block in
+        return TimelineBlockCache.blocks(items, workingRunId: workingRunId).compactMap { block in
             switch block {
             case .item(let it):
                 if it.kind.type == "handoff", let to = it.kind.toProvider { provider = to }
@@ -1559,17 +1499,21 @@ struct TimelineMinimapOverlay: View {
                 case "error": .error
                 default: .other
                 }
-                let text = it.kind.text ?? it.kind.title ?? it.kind.message ?? it.kind.summary ?? it.kind.markdown
+                let text = it.kind.text ?? it.kind.title ?? it.kind.message ?? it.kind.summary ?? it.kind.markdown ?? it.kind.mediaLine
                 // Message utilisateur : son texte entier sur une ligne ; le reste : la première ligne.
                 var preview = kind == .user ? TimelineMinimapEntry.collapsed(text) : TimelineMinimapEntry.firstLine(text)
                 if preview.isEmpty { preview = t.replacingOccurrences(of: "_", with: " ").capitalized }
                 return TimelineMinimapEntry(id: block.id, kind: kind, preview: preview,
                                             driverKind: kind == .assistant ? provider.map(driverKind) : nil)
+            case .work(_, let its, _, _) where its.isEmpty: return nil
             case .work(_, let its, _, let running):
                 let label = its.compactMap { $0.kind.command ?? $0.kind.path }.first.map { " · \($0)" } ?? ""
                 let n = its.count
                 return TimelineMinimapEntry(id: block.id, kind: .work,
                                             preview: (running ? "Working" : "Worked") + " · \(n) step\(n == 1 ? "" : "s")\(label)")
+            case .artifacts(let its):
+                let titles = its.compactMap { $0.kind.title }.joined(separator: ", ")
+                return TimelineMinimapEntry(id: block.id, kind: .other, preview: titles.isEmpty ? "Artifact" : titles)
             }
         }
     }
@@ -1588,12 +1532,15 @@ struct TimelineMinimapOverlay: View {
     }
 }
 
-/// Perf: the minimap entries of the last build, kept while the items, the working run, the thread's
+/// Perf: the minimap entries of the last build, kept while the timeline's blocks, the thread's
 /// provider and the provider marks used are the same (`==` on the same array storage is a pointer check).
 @MainActor
 private enum TimelineMinimapEntryCache {
     private static var items: [TurnItem] = []
     private static var workingRunId: String?
+    /// The steps opened or closed, and "Tool calls in chat": they change the rows, so the marks too (#7).
+    private static var runningWork = TimelineRunningWork.fold
+    private static var toolCalls: String?
     private static var threadProvider: String?
     /// `driverKind` of each provider the last build asked for.
     private static var drivers: [String: String] = [:]
@@ -1601,7 +1548,10 @@ private enum TimelineMinimapEntryCache {
 
     static func entries(_ items: [TurnItem], workingRunId: String?, threadProvider: String?,
                         driverKind: (String) -> String) -> [TimelineMinimapEntry] {
+        let running = TimelineRunningWork.current(runId: workingRunId)
+        let toolCalls = UserDefaults.standard.string(forKey: Pref.toolCallsInChat)
         if !ChatPerfFlags.legacy, workingRunId == Self.workingRunId, threadProvider == Self.threadProvider,
+           running == runningWork, toolCalls == Self.toolCalls,
            items == Self.items, drivers.allSatisfy({ driverKind($0.key) == $0.value }) {
             return entries
         }
@@ -1614,6 +1564,8 @@ private enum TimelineMinimapEntryCache {
         }
         Self.items = items
         Self.workingRunId = workingRunId
+        Self.runningWork = running
+        Self.toolCalls = toolCalls
         Self.threadProvider = threadProvider
         Self.drivers = used
         Self.entries = built

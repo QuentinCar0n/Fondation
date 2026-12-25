@@ -15,6 +15,8 @@ targets:
     platform: macOS
     sources:
       - path: Sources
+      # App Intents shared with the iPhone and iPad app (#3).
+      - path: ../Shared/Intents
       - path: Assets.xcassets
       # Liquid Glass icon (iOS 26 / macOS 26+), same name as the asset catalog fallback.
       - path: AppIcon.icon
@@ -26,7 +28,9 @@ targets:
       - package: Sparkle
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mac
+        # E2E bench: `E2E_BUNDLE_SUFFIX=.e2e` on the xcodebuild line gives com.ultra.fondation.mac.e2e.
+        E2E_BUNDLE_SUFFIX: ""
+        PRODUCT_BUNDLE_IDENTIFIER: com.ultra.fondation.mac$(E2E_BUNDLE_SUFFIX)
         SWIFT_VERSION: "6.0"
         # Slow type checks show as warnings locally before CI hits the solver limit (audit CI1).
         OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -warn-long-expression-type-checking=300 -Xfrontend -warn-long-function-bodies=300"
@@ -35,7 +39,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: "Fondation"
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Fondation uses the microphone for composer dictation."
-        INFOPLIST_KEY_NSFaceIDUsageDescription: "Fondation uses Face ID to confirm it is you before connecting to your Mac."
+        INFOPLIST_KEY_NSFaceIDUsageDescription: "Fondation uses Face ID to check that it is you before it connects to your Mac or always allows the use of a saved password."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Fondation transcribes your voice into the composer."
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsLocalNetworking: YES
         # Version: single source is the VERSION file at the repository root

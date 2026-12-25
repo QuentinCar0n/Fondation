@@ -53,6 +53,15 @@ struct ThreadStatusLineTests {
         #expect(ThreadStatusLine.currentStep([items[1]], runId: "r1") == "Editing New.swift")
     }
 
+    /// A media names its tool as its run (#29): the work before it still says what the agent does.
+    @Test func aMediaDoesNotHideTheStepBeforeIt() {
+        let items = [
+            Self.item("f", ordinal: 1, ["type": "file_change", "path": "/a/b/New.swift", "status": "done"]),
+            Self.item("m", run: "media_send", ordinal: 2, ["type": "media", "media": [[String: Any]]()]),
+        ]
+        #expect(ThreadStatusLine.currentStep(items, runId: "r1") == "Editing New.swift")
+    }
+
     @Test func openApprovalNeedsYouWithTarget() {
         let t = Self.thread(run: ["kind": "awaiting_input"], pending: 1, requestKind: "approval")
         let card = Self.item("c", ordinal: 4, ["type": "approval_request", "request_id": "req1",
@@ -87,8 +96,12 @@ struct ThreadStatusLineTests {
         let q = Self.thread(run: ["kind": "awaiting_input"], requestKind: "user_input")
         #expect(ThreadStatusLine.of(thread: q, items: [])?.title == "Question for you")
         #expect(ThreadStatusLine.composerPlaceholder(q) == "Type your answer")
+        let outsideATurn = Self.thread(run: ["kind": "idle"], pending: 1, requestKind: "user_input")
+        #expect(ThreadStatusLine.composerPlaceholder(outsideATurn) == nil)
         let a = Self.thread(run: ["kind": "awaiting_input"], pending: 1)
         #expect(ThreadStatusLine.composerPlaceholder(a) == "Answer above, or type to redirect")
+        #expect(ThreadStatusLine.largeTextPlaceholder("Answer above, or type to redirect") == "Answer above")
+        #expect(ThreadStatusLine.largeTextPlaceholder("Type your answer") == "Type your answer")
         #expect(ThreadStatusLine.composerPlaceholder(Self.thread(run: ["kind": "running"])) == nil)
     }
 
@@ -120,6 +133,39 @@ struct ThreadStatusLineTests {
         #expect(ThreadStatusLine.answerCard(thread: Self.thread(run: ["kind": "running", "run_id": "r1"]), items: [live]) == nil)
         let approving = Self.thread(run: ["kind": "awaiting_input", "run_id": "r1"], pending: 2, requestKind: "approval")
         #expect(ThreadStatusLine.answerCard(thread: approving, items: [approval, live]) == nil)
+    }
+
+    @Test func aChatOpensAtItsQuestionAlsoOutsideATurn() {
+        let request = ["type": "user_input_request", "request_id": "q1"]
+        let outside = Self.item("outside", run: PendingRequest.standaloneRunId, ordinal: 2, request)
+        let answered = Self.item("done", run: PendingRequest.standaloneRunId, ordinal: 3, ["type": "user_input_request", "request_id": "q2", "answer": "yes"])
+        let stale = Self.item("old", run: "r0", ordinal: 4, request)
+        let idle = Self.thread(run: ["kind": "idle"], pending: 1, requestKind: "user_input")
+        #expect(ThreadStatusLine.openingQuestion(thread: idle, items: [outside, answered, stale])?.id == "outside")
+        #expect(ThreadStatusLine.openingQuestion(thread: idle, items: [answered, stale]) == nil)
+        // The composer stays, and a turn that works is followed at its end.
+        #expect(ThreadStatusLine.answerCard(thread: idle, items: [outside]) == nil)
+        #expect(ThreadStatusLine.openingQuestion(thread: Self.thread(run: ["kind": "running", "run_id": "r1"]), items: [outside]) == nil)
+        let waiting = Self.thread(run: ["kind": "awaiting_input", "run_id": "r1"], pending: 1, requestKind: "user_input")
+        #expect(ThreadStatusLine.openingQuestion(thread: waiting, items: [Self.item("live", ordinal: 5, request), outside])?.id == "live")
+    }
+
+    @Test func aChatOpensAtTheApprovalOfASavedPassword() {
+        let request = ["type": "approval_request", "request_id": "secapr_1", "title": "1Password: Fondation would like to use \"X\" for x.test"]
+        let page = Self.item("page", run: PendingRequest.standaloneRunId, ordinal: 2, request)
+        let idle = Self.thread(run: ["kind": "idle"], pending: 1, requestKind: "approval")
+        #expect(ThreadStatusLine.openingQuestion(thread: idle, items: [page, Self.item("after", ordinal: 3, ["type": "assistant_message", "text": "ok"])])?.id == "page")
+        let waiting = Self.thread(run: ["kind": "awaiting_input", "run_id": "r1"], pending: 1, requestKind: "approval")
+        #expect(ThreadStatusLine.openingQuestion(thread: waiting, items: [Self.item("live", ordinal: 5, request), page])?.id == "live")
+        // Decided, in a turn that works, or of another turn: the chat opens at its end.
+        let decided = Self.item("done", run: PendingRequest.standaloneRunId, ordinal: 4, request.merging(["decision": "approve_once"]) { $1 })
+        #expect(ThreadStatusLine.openingQuestion(thread: idle, items: [decided]) == nil)
+        #expect(ThreadStatusLine.openingQuestion(thread: Self.thread(run: ["kind": "running", "run_id": "r1"]), items: [page]) == nil)
+        #expect(ThreadStatusLine.openingQuestion(thread: waiting, items: [Self.item("old", run: "r0", ordinal: 6, request)]) == nil)
+        // The approval of a command keeps its place at the end, and no approval takes the composer.
+        let command = Self.item("command", ordinal: 7, ["type": "approval_request", "request_id": "a1", "command": "ls"])
+        #expect(ThreadStatusLine.openingQuestion(thread: waiting, items: [command]) == nil)
+        #expect(ThreadStatusLine.answerCard(thread: waiting, items: [Self.item("live", ordinal: 5, request)]) == nil)
     }
 
     @MainActor @Test func answerWaitsForAllItsAttachmentsButNotOtherQuestions() {

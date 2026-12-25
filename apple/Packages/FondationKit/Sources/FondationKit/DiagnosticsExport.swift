@@ -94,8 +94,7 @@ public enum DiagnosticsExport {
                 .appendingPathComponent("fondation-diagnostics-\(UUID().uuidString)", isDirectory: true)
             let folder = work.appendingPathComponent(name, isDirectory: true)
             var all = attachments
-            if let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
-               let relay = tail(of: caches.appendingPathComponent("relay-tunnel.log")) {
+            if let relay = tail(of: AppFile.relayLog.url()) {
                 all.append(Attachment(name: "relay-tunnel.log", text: relay))
             }
             try writeFolder(at: folder, crashes: CrashDiagnosticsLog.allRecords(),

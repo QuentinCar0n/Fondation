@@ -59,6 +59,25 @@ import Testing
         #endif
     }
 
+    /// The vault count is the daemon's sentence, as it is: the app never adds a total of its own (#2).
+    @Test func vaultCountIsTheDaemonsLabel() throws {
+        func source(_ extra: String, status: String = "connected") throws -> PasswordSourceInfo {
+            let json = #"{"id":"onepass","title":"OnePass","enabled":true,"status":"\#(status)","status_label":"\#(status)","items":12\#(extra)}"#
+            return try JSONDecoder().decode(PasswordSourceInfo.self, from: Data(json.utf8))
+        }
+        let partial = try source(#","vaults":1,"vaults_visible":1,"vaults_total":5,"vaults_missing":4,"vaults_label":"1 of 5 vaults exposed""#)
+        #expect(partial.line == "12 items · 1 of 5 vaults exposed" && partial.hidesVaults)
+        let all = try source(#","vaults_visible":1,"vaults_total":1,"vaults_missing":0,"vaults_label":"All vaults exposed (1)""#)
+        #expect(all.line == "12 items · All vaults exposed (1)" && !all.hidesVaults)
+        let unknown = try source(#","vaults_visible":2,"vaults_total":null,"vaults_missing":null,"vaults_label":"2 vaults exposed, total unknown""#)
+        #expect(unknown.line == "12 items · 2 vaults exposed, total unknown" && !unknown.hidesVaults)
+        // An older daemon says nothing about vaults: neither does the app.
+        let old = try source("")
+        #expect(old.vaultsLabel == nil && old.line == "12 items · connected" && !old.hidesVaults)
+        let locked = try source(#","vaults_missing":4,"vaults_label":"1 of 5 vaults exposed""#, status: "locked")
+        #expect(locked.isLocked && !locked.hidesVaults && locked.line == "locked")
+    }
+
     @Test func decodesPasswordSources() throws {
         let json = #"""
         {"sources":[

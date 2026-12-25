@@ -9,17 +9,26 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
-use super::{MemoryBackup, ON_NOTE, SERVER_NAME};
+use super::{MemoryBackup, SERVER_NAME};
 
 /// Longest file `memory_get` returns (characters); the rest is cut with a marker.
 const GET_MAX_CHARS: usize = 60_000;
 
-/// Backup tools, then the central memory tools (#15).
-pub fn tool_list() -> Value {
+/// Backup tools, then the central memory tools (#15) that the settings leave open.
+fn tool_list(svc: &MemoryBackup) -> Value {
     let mut v = backup_tool_list();
     if let Value::Array(a) = &mut v {
-        a.extend(super::central::tools::tool_list());
+        a.extend(super::central::tools::tool_list(svc.runtime().as_ref()));
     }
+    fondation_providers::session_mcp::declare_reads(
+        &mut v,
+        &[
+            "memory_search",
+            "memory_get",
+            "memory_recent",
+            "memory_recall",
+        ],
+    );
     v
 }
 
@@ -62,7 +71,7 @@ fn backup_tool_list() -> Value {
         },
         {
             "name": "memory_note",
-            "description": "Save a durable note (a decision, a fact about the user's setup) in notes/ of the memory repository. Never put secrets in a note: they are masked anyway.",
+            "description": "Save the summary of a session in notes/ of the memory repository. Other agents find it with memory_search only: a fact, a decision or a preference goes to memory_remember. Never put secrets in a note: they are masked anyway.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -110,19 +119,34 @@ pub async fn call_tool(
     }
 }
 
+impl MemoryBackup {
+    fn runtime(&self) -> Option<Arc<crate::FondationRuntime>> {
+        self.rt.as_ref().and_then(std::sync::Weak::upgrade)
+    }
+}
+
 fn run_tool(
     svc: &MemoryBackup,
     thread_id: &str,
     name: &str,
     args: &Value,
 ) -> Result<String, String> {
+    let rt = svc.runtime();
+    if let Some(rt) = &rt
+        && let Some(why) = crate::main_chat::tools::tool_refusal(rt, thread_id, name)
+    {
+        return Err(why);
+    }
+    // `memory_recall` answers with the memories of the project only.
+    if name != "memory_recall"
+        && let Some(rt) = &rt
+        && super::central::audience::is_outside_turn(rt, thread_id)
+    {
+        return Err(super::central::audience::REFUSED.into());
+    }
     match name {
         n if super::central::tools::NAMES.contains(&n) => {
-            let rt = svc
-                .rt
-                .as_ref()
-                .and_then(std::sync::Weak::upgrade)
-                .ok_or("The daemon is stopping.")?;
+            let rt = rt.ok_or("The daemon is stopping.")?;
             super::central::tools::run(&rt, thread_id, n, args)
         }
         "memory_search" => {
@@ -133,7 +157,8 @@ fn run_tool(
                 thread_id,
                 name,
                 &format!(
-                    "{q}{}",
+                    "{}{}",
+                    super::central::loggable(q),
                     project
                         .map(|p| format!(" (project {p})"))
                         .unwrap_or_default()
@@ -189,6 +214,11 @@ fn run_tool(
         "memory_note" => {
             let title = arg(args, "title").ok_or("memory_note needs a title.")?;
             let text = arg(args, "text").ok_or("memory_note needs a text.")?;
+            // The note is masked when written; a password in a sentence would stay readable.
+            let masked = super::redact::redact(text, &[]).replace(super::redact::MASK, "");
+            if let Some(why) = fondation_memory::guard::refusal(title, &masked) {
+                return Err(why.into());
+            }
             let path = svc.write_note(title, text)?;
             svc.mark_dirty(thread_id);
             svc.wake();
@@ -213,11 +243,11 @@ pub async fn rpc(svc: &Arc<MemoryBackup>, thread_id: &str, msg: Value) -> Option
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": false } },
                 "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
-                "instructions": ON_NOTE,
+                "instructions": svc.runtime().map(|rt| super::central::tools::note(&rt)),
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tool_list() })),
+        "tools/list" => Ok(json!({ "tools": tool_list(svc) })),
         "tools/call" => {
             let name = params
                 .get("name")

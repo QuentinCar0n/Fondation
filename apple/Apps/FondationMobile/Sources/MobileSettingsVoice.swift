@@ -136,7 +136,7 @@ struct MobileSettingsVoiceAdvanced: View {
                     MSLinkRow(icon: "cloud", label: "Cloud provider", value: cloudChoice.isEmpty ? nil : MSCloudSpeech.providers.first { $0.id == cloudChoice }?.label) { MobileSettingsCloudVoice(store: store) }
                 }
             }
-            MSSection("Microphones", footer: "Voice input uses the first connected one.",
+            MSSection("Microphones",
                       info: "Voice input uses the first connected microphone in this list. A wired or Bluetooth microphone is added by name the first time you dictate with it connected; until then it falls under Other. Tap the minus button of a named microphone to forget it: it falls under Other again.") {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
                     VStack(spacing: 0) {
@@ -153,7 +153,7 @@ struct MobileSettingsVoiceAdvanced: View {
                                 if i > 0 { Button("Move up") { move(named.map(\.0), i, by: -1) } }
                                 if i < named.count - 1 { Button("Move down") { move(named.map(\.0), i, by: 1) } }
                             } label: {
-                                Image(systemName: "line.3.horizontal").foregroundStyle(MStyle.muted).frame(width: 48, height: 44)
+                                MobileButtonSymbol(name: "line.3.horizontal", width: 48).foregroundStyle(MStyle.muted)
                             }
                             .disabled(named.count < 2)
                             .accessibilityLabel("Reorder \(r.0)")
@@ -218,7 +218,7 @@ struct MobileSettingsVoiceModels: View {
                     empty(needle.isEmpty ? "No transcription models" : "No models match", needle.isEmpty ? "\(host) has no models to list." : "Try another name or language.")
                 } else {
                     if !voice.canManage {
-                        Text("This connection can’t change settings on \(host).").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text("This connection can’t change settings on \(host).").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, MSMetrics.hig.textInset)
                     }
                     MSSection {
@@ -238,7 +238,7 @@ struct MobileSettingsVoiceModels: View {
                         .accessibilityLabel("Clear model search")
                 }
             }
-            .padding(.horizontal, 16).frame(height: 48).mobileGlassCapsule()
+            .padding(.horizontal, 16).frame(minHeight: 48).mobileGlassCapsule()
             .padding(.horizontal, 20).padding(.bottom, 8)
         }
         .msPageChrome("Transcription models")
@@ -248,8 +248,8 @@ struct MobileSettingsVoiceModels: View {
 
     private func empty(_ title: String, _ detail: String, action: String? = nil) -> some View {
         VStack(spacing: 8) {
-            Text(title).font(.scaled(17, weight: .semibold))
-            Text(detail).font(MSType.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+            Text(title).textFont(17, weight: .semibold)
+            Text(detail).textFont(MSType.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
             if let action { MSTextButton(label: action) { Task { await voice.load(store) } } }
         }
         .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 40)
@@ -344,7 +344,7 @@ struct MobileSettingsCloudVoiceProvider: View {
     var body: some View {
         let host = msHostLabel(store)
         MSPage(spacing: 21) {
-            MSSection(label, footer: hasKey ? "The model choice applies only to this device." : "Add an API key to use this provider.") {
+            MSSection(label) {
                 if id == "openrouter" {
                     // Connexion OpenRouter puis « or paste an API key ».
                     MSOpenRouterSignIn { k in key = k; await saveKey() }
@@ -355,7 +355,7 @@ struct MobileSettingsCloudVoiceProvider: View {
                     MSSeparator()
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("API key").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
+                    Text("API key").textFont(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                     SecureField(hasKey ? "Saved key · enter a new one to replace" : "\(label) API key", text: $key)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityLabel("\(label) API key")
@@ -371,7 +371,7 @@ struct MobileSettingsCloudVoiceProvider: View {
                 }
             }
             if chosen == id {
-                MSSection("Model") {
+                MSSection("Model", info: "The model choice applies only to this device.") {
                     switch models {
                     case .loading: MSRowLayout(label: "Loading transcription models…")
                     case .unavailable, .failed: MSActionRow(label: "Could not load models · Retry", chevron: false) { Task { models = await MSSpeechModels.fetch(store) } }
@@ -387,7 +387,7 @@ struct MobileSettingsCloudVoiceProvider: View {
                         ForEach(showAll ? shown : Array(shown.prefix(6)), id: \.self) { m in
                             Button { model = m } label: {
                                 HStack {
-                                    Text(m).font(.scaled(16)).foregroundStyle(MStyle.fg)
+                                    Text(m).textFont(16).foregroundStyle(MStyle.fg)
                                     Spacer()
                                     if model == m { Image(systemName: "checkmark").foregroundStyle(MStyle.primary) }
                                 }
@@ -515,22 +515,20 @@ struct MobileSettingsReadAloudSection: View {
                     }
                     MSSwitch(icon: "speaker.wave.2", label: "Background playback", isOn: Binding(get: { background }, set: { v in
                         background = v
-                        // During a dictation the session stays the dictation's (#19); the choice applies to the next reading.
-                        if AudioSessionArbiter.shared.refusal(for: .backgroundPlayback) == nil {
-                            try? AVAudioSession.sharedInstance().setCategory(v ? .playback : .ambient, mode: .spokenAudio)
-                        }
+                        // The reading that goes on follows at once, the next ones when they start.
+                        if !MediaPlayback.active { VoiceController.setCategory() }
                     }), separated: true)
                     MSSwitch(icon: "chevron.left.forwardslash.chevron.right", label: "Skip code blocks", isOn: $skipCode, separated: true)
                     MSActionRow(icon: playing ? "stop.fill" : "play.fill", label: playing ? "Stop preview" : "Play preview", separated: true, chevron: false) { preview() }
                 }
                 if cloud && keySaved == false {
                     Text("\(host) has no \(company) API key. Add one under Speech API key.")
-                        .font(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
+                        .textFont(MSType.footnote).foregroundStyle(MStyle.danger).padding(.horizontal, MSMetrics.hig.textInset)
                         .accessibilityAddTraits(.isStaticText)
                 }
             }
             if provider == "local" && MSTest.on("tts-local") {
-                MSSection("Local model", footer: "Runs on the selected environment.") {
+                MSSection("Local model", info: "Runs on the selected environment.") {
                     if local.downloading {
                         MSActionRow(label: "Cancel \(local.name) download", value: local.state == "verifying" ? "Verifying…" : "\(local.percent)% downloaded", chevron: false) { local.cancel() }
                     } else if local.state == "installed" {
@@ -553,7 +551,7 @@ struct MobileSettingsReadAloudSection: View {
                 }
             }
             if cloud && store.isConnected {
-                MSSection("Speech API key", footer: keySaved == true ? "Leave empty to keep the saved key." : nil) {
+                MSSection("Speech API key", info: keySaved == true ? "Leave empty to keep the saved key." : nil) {
                     VStack(alignment: .leading, spacing: 12) {
                         SecureField("API key", text: $key)
                             .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.none)
@@ -566,7 +564,7 @@ struct MobileSettingsReadAloudSection: View {
                             Button("Remove shared API key") { confirmRemove = true }
                                 .buttonStyle(.bordered).controlSize(.small)
                         }
-                        if !error.isEmpty { Text(error).font(MSType.footnote).foregroundStyle(MStyle.danger).accessibilityAddTraits(.isStaticText) }
+                        if !error.isEmpty { Text(error).textFont(MSType.footnote).foregroundStyle(MStyle.danger).accessibilityAddTraits(.isStaticText) }
                     }
                     .padding(MSMetrics.innerPad)
                 }
@@ -599,6 +597,7 @@ struct MobileSettingsReadAloudSection: View {
         let u = AVSpeechUtterance(string: "This is Fondation. Your agent’s response is ready to read aloud.")
         u.rate = Float(AVSpeechUtteranceDefaultSpeechRate) * Float(speed)
         if let v = AVSpeechSynthesisVoice(identifier: voiceId) { u.voice = v }
+        MediaPlayback.pauseAll()
         speaker.speak(u)
         playing = true
         Task { try? await Task.sleep(for: .seconds(5)); playing = false }
@@ -663,7 +662,7 @@ struct MobileSettingsVoicePicker: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(MStyle.muted)
                 TextField("Search voices", text: $query).accessibilityLabel("Search voices")
             }
-            .padding(.horizontal, 16).frame(height: 48).mobileGlassCapsule()
+            .padding(.horizontal, 16).frame(minHeight: 48).mobileGlassCapsule()
             .padding(.horizontal, 20).padding(.bottom, 8)
         }
         .msPageChrome("Read-aloud voice")

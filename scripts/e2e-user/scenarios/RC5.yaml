@@ -1,0 +1,49 @@
+id: RC5
+title: An Automations page opened during a cut says that the Mac is away and fills itself when it is back (iPhone and Mac)
+persona: P3
+lane: [nightly]
+devices: [mac, ios]
+# Issue #8. RC4 has both pages open before the cut; here they open while the Mac does not answer, so they have nothing to
+# show yet. The list: the iPhone app starts on it during the cut, the only way to a list that was never read. The page of
+# the automation: opened from the list, then from the sidebar of the Mac, which has no list page of its own. After the
+# cut nothing is touched: the content must come by itself, and before the 20 s after which a page asks again anyway.
+# The automation looks at no project, as in RC4. The Mac goes through the proxy, as in RC2, and shows its advanced
+# settings: the simple mode has no Automations in the sidebar.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { post: "/api/automations", body: { template: "nightly_issue_fixer", name: "Bench nights", scope: { kind: "projects", project_ids: ["none"] } }, as: nights }
+  - let: { proxy: "vars.port + 3" }
+  - sh: "defaults write com.ultra.fondation.mac.e2e fondation.ui.mode advanced"
+  - mac: { launch: true, env: { FONDATION_DAEMON_URL: "http://127.0.0.1:${proxy}" } }
+  - mac: { visible: "Bench nights", timeout_ms: 20000 }
+  - sleep: 1500
+  # The list on the iPhone.
+  - net: { cut_ms: 24000 }
+  - ios: { launch: ["-FONDATION_SCREEN", "automations", "-fondation.mobile.colorScheme", "system", "-fondation.mobile.environments", "<5b7b226964223a22726331222c226c6162656c223a224d6163222c2275726c223a22687474703a2f2f3132372e302e302e313a31222c2270696e6e6564223a66616c73657d5d>"] }
+  - ios: { visible: "Loading automations", timeout_ms: 8000 }
+  - ios: { visible: "fd.connection.banner", timeout_ms: 8000 }
+  - ios: { count: "Bench nights", equals: 0 }
+  - ios: { screenshot: "RC5-list-cut" }
+  - ios: { gone: "fd.connection.banner", timeout_ms: 40000 }
+  - ios: { visible: "Bench nights", timeout_ms: 5000 }
+  - ios: { count: "Loading automations", equals: 0 }
+  - ios: { screenshot: "RC5-list-back" }
+  - mac: { gone: "fd.connection.banner", timeout_ms: 20000 }
+  - sleep: 1000
+  # The page of the automation, on both.
+  - net: { cut_ms: 14000 }
+  - ios: { tap: "Bench nights" }
+  - mac: { press: "Bench nights" }
+  - ios: { visible: "fd.connection.banner", timeout_ms: 8000 }
+  - mac: { visible: "fd.connection.banner", timeout_ms: 8000 }
+  - ios: { count: "Nothing to review", equals: 0 }
+  - mac: { count: "Nothing to review", equals: 0 }
+  - both: { screenshot: "RC5-page-cut" }
+  - both: { gone: "fd.connection.banner", timeout_ms: 30000 }
+  - both: { visible: "Nothing to review", timeout_ms: 5000 }
+  - both: { screenshot: "RC5-page-back" }
+teardown:
+  - sh: "defaults delete com.ultra.fondation.mac.e2e fondation.ui.mode || true"
+  - daemon: { delete: "/api/automations/${nights.json.id}" }
+  - mac: { launch: true, env: {} }
+  - simulator: { appearance: "dark", content_size: "large" }

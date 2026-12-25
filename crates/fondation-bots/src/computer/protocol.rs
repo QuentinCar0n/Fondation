@@ -363,9 +363,10 @@ mod tests {
     }
 
     /// Codex waits longer for the computer server than the daemon waits for a VM tool call,
-    /// so a silent guest reaches the bot as `guest_unavailable`.
+    /// so a silent guest reaches the bot as `guest_unavailable`, and longer than an approval
+    /// card, so the person's answer reaches it.
     #[test]
-    fn codex_outwaits_the_vm_tool_timeout() {
+    fn codex_outwaits_the_vm_and_the_card() {
         use fondation_providers::session_mcp::{
             COMPUTER_SERVER_NAME, COMPUTER_TOOL_TIMEOUT_SECS, http_tool_timeout_secs,
         };
@@ -374,6 +375,7 @@ mod tests {
             http_tool_timeout_secs(crate::computer::mcp::SERVER_NAME),
             COMPUTER_TOOL_TIMEOUT_SECS
         );
-        const { assert!(COMPUTER_TOOL_TIMEOUT_SECS > VM_TOOL_TIMEOUT_SECS) };
+        const CARD_SECS: u64 = crate::model::DEFAULT_APPROVAL_TIMEOUT_SECS;
+        const { assert!(COMPUTER_TOOL_TIMEOUT_SECS > CARD_SECS + VM_TOOL_TIMEOUT_SECS) };
     }
 }

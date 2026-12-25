@@ -63,7 +63,7 @@ enum MarkdownInlineAttributedIOS {
         )) ?? AttributedString(s)
         let out = NSMutableAttributedString()
         let para = NSMutableParagraphStyle()
-        para.lineSpacing = size * 0.43
+        para.lineSpacing = size * ReadingMetrics.lineSpacing
         let base = style.uiFont(size: size, weight: weight)
         let color: UIColor = muted ? .secondaryLabel : textColor
         for run in parsed.runs {
@@ -237,7 +237,7 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
             guard range.length > 0, let full = tv.text else { return nil }
             let selected = (full as NSString).substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !selected.isEmpty else { return nil }
-            let cite = UIAction(title: "Cite", image: UIImage(systemName: "quote.opening")) { [weak tv] _ in
+            let cite = UIKit.UIAction(title: "Cite", image: UIImage(systemName: "quote.opening")) { [weak tv] _ in
                 // T3 ThreadFeed.tsx : au-delà de ASSISTANT_CITATION_MAX_TEXT_LENGTH (8 000), alerte "Quote is too long".
                 guard selected.count <= Self.maxCitationLength else {
                     let alert = UIAlertController(title: "Quote is too long",
@@ -257,7 +257,7 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
             // paragraphe (au-delà de 8 000 caractères, Cite répond "Quote is too long").
             var extra: [UIMenuElement] = []
             if range.length < (full as NSString).length {
-                extra.append(UIAction(title: "Select All", image: UIImage(systemName: "selection.pin.in.out")) { [weak self, weak tv] _ in
+                extra.append(UIKit.UIAction(title: "Select All", image: UIImage(systemName: "selection.pin.in.out")) { [weak self, weak tv] _ in
                     guard let self, let tv else { return }
                     tv.selectedRange = NSRange(location: 0, length: (tv.text as NSString).length)
                     // Le menu système vient de se fermer : on le rouvre sur la sélection complète, après son animation.
@@ -269,7 +269,7 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
             }
             // T3 SelectableMarkdownText : "Read from here" lit la réponse depuis le début de la sélection.
             let fromHere = (full as NSString).substring(from: range.location)
-            let read = UIAction(title: "Read from here", image: UIImage(systemName: "speaker.wave.2")) { [weak tv] _ in
+            let read = UIKit.UIAction(title: "Read from here", image: UIImage(systemName: "speaker.wave.2")) { [weak tv] _ in
                 VoiceController.active?.speak(fromHere)
                 tv?.selectedRange = NSRange(location: range.location, length: 0)
             }
@@ -277,14 +277,14 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
             var copies: [UIMenuElement] = []
             if let attributed = tv.attributedText {
                 let md = MarkdownInlineAttributedIOS.markdown(of: attributed, range: range)
-                copies.append(UIAction(title: "Copy as Markdown", image: UIImage(systemName: "doc.plaintext")) { [weak tv] _ in
+                copies.append(UIKit.UIAction(title: "Copy as Markdown", image: UIImage(systemName: "doc.plaintext")) { [weak tv] _ in
                     UIPasteboard.general.string = md
                     tv?.selectedRange = NSRange(location: range.location, length: 0)
                 })
                 let images = MarkdownInlineAttributedIOS.imageURLs(in: attributed, range: range)
                 if !images.isEmpty {
                     let title = images.count == 1 ? "Copy Image URL" : "Copy \(images.count) Image URLs"
-                    copies.append(UIAction(title: title, image: UIImage(systemName: "photo")) { [weak tv] _ in
+                    copies.append(UIKit.UIAction(title: title, image: UIImage(systemName: "photo")) { [weak tv] _ in
                         UIPasteboard.general.string = images.joined(separator: "\n")
                         tv?.selectedRange = NSRange(location: range.location, length: 0)
                     })
@@ -325,18 +325,18 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
         func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
                                  suggestedActions: [UIMenuElement]) -> UIMenu? {
             guard let tv = menuTextView else { return nil }
-            let copy = UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { [weak tv] _ in
+            let copy = UIKit.UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { [weak tv] _ in
                 guard let tv, let text = tv.text else { return }
                 UIPasteboard.general.string = (text as NSString).substring(with: tv.selectedRange)
             }
             return textView(tv, editMenuForTextIn: tv.selectedRange, suggestedActions: [copy])
         }
 
-        func textView(_ tv: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
+        func textView(_ tv: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIKit.UIAction) -> UIKit.UIAction? {
             // [threads-A] T3 onLinkPress : une référence de modèle ouvre une alerte (libellé ; fournisseur, source).
             if case .link(let url) = textItem.content, let source = MarkdownModelReferences.source(of: url),
                let ref = MarkdownModelReferences.resolve(source) {
-                return UIAction { [weak tv] _ in
+                return UIKit.UIAction { [weak tv] _ in
                     let alert = UIAlertController(title: ref.label, message: MarkdownModelReferences.details(ref), preferredStyle: .alert)
                     alert.addAction(UIAlertAction(title: "OK", style: .default))
                     Self.present(alert, from: tv)
@@ -344,20 +344,20 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
             }
             // [threads-B2] Skill : appui = ses instructions ; fil : ouverture du fil (openURL de l'app).
             if case .link(let url) = textItem.content, let name = MarkdownSkillReferences.name(of: url) {
-                return UIAction { _ in
+                return UIKit.UIAction { _ in
                     if let path = MarkdownSkillReferences.instructionsPath(name) { FileLinkCommands.post(.openInFileViewer, path: path) }
                 }
             }
             if case .link(let url) = textItem.content, let tid = MarkdownThreadLinks.threadId(of: url) {
-                if let o = MarkdownThreadLinks.open { return UIAction { _ in o(tid) } }
-                if let openURL { return UIAction { _ in openURL(url) } }
+                if let o = MarkdownThreadLinks.open { return UIKit.UIAction { _ in o(tid) } }
+                if let openURL { return UIKit.UIAction { _ in openURL(url) } }
             }
             // Schéma non autorisé (fondation://auth, autre app) : l'appui n'ouvre rien.
             if case .link(let url) = textItem.content, !MarkdownView.isAllowedLink(url) { return nil }
             guard case .link(let url) = textItem.content, MarkdownView.filePath(for: url) != nil, let openURL else {
                 return defaultAction
             }
-            return UIAction { _ in openURL(url) }
+            return UIKit.UIAction { _ in openURL(url) }
         }
 
         func textView(_ tv: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
@@ -365,10 +365,10 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
             // [threads-A] T3 modelContextMenu : titre = libellé du modèle.
             if let source = MarkdownModelReferences.source(of: url) {
                 let title = MarkdownModelReferences.resolve(source)?.label ?? source
-                let copy = UIAction(title: "Copy model reference", image: UIImage(systemName: "doc.on.doc")) { _ in
+                let copy = UIKit.UIAction(title: "Copy model reference", image: UIImage(systemName: "doc.on.doc")) { _ in
                     UIPasteboard.general.string = source
                 }
-                let share = UIAction(title: "Share model reference", image: UIImage(systemName: "square.and.arrow.up")) { [weak tv] _ in
+                let share = UIKit.UIAction(title: "Share model reference", image: UIImage(systemName: "square.and.arrow.up")) { [weak tv] _ in
                     let sheet = UIActivityViewController(activityItems: [source], applicationActivities: nil)
                     sheet.popoverPresentationController?.sourceView = tv
                     Self.present(sheet, from: tv)
@@ -379,15 +379,15 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
             guard let path = MarkdownView.filePath(for: url) else {
                 // T3 EnrichedMarkdownText.tsx 352-362 : lien web, menu titré par l'adresse.
                 let openURL = self.openURL
-                let open = UIAction(title: "Open link", image: UIImage(systemName: "safari"),
+                let open = UIKit.UIAction(title: "Open link", image: UIImage(systemName: "safari"),
                                     attributes: MarkdownView.isAllowedLink(url) ? [] : .disabled) { _ in
                     guard MarkdownView.isAllowedLink(url) else { return }
                     if let openURL { openURL(url) } else { UIApplication.shared.open(url) }
                 }
-                let copy = UIAction(title: "Copy link", image: UIImage(systemName: "link")) { _ in
+                let copy = UIKit.UIAction(title: "Copy link", image: UIImage(systemName: "link")) { _ in
                     UIPasteboard.general.string = url.absoluteString
                 }
-                let share = UIAction(title: "Share link", image: UIImage(systemName: "square.and.arrow.up")) { [weak tv] _ in
+                let share = UIKit.UIAction(title: "Share link", image: UIImage(systemName: "square.and.arrow.up")) { [weak tv] _ in
                     let sheet = UIActivityViewController(activityItems: [url.absoluteString], applicationActivities: nil)
                     guard let root = tv?.window?.rootViewController else { return }
                     var top = root
@@ -399,7 +399,7 @@ struct SelectableMarkdownTextIOS: UIViewRepresentable {
             }
             let openURL = self.openURL
             let actions = FileLinkCommands.mobileFileMenu(for: path).map { entry in
-                UIAction(title: entry.title) { _ in
+                UIKit.UIAction(title: entry.title) { _ in
                     switch entry.command {
                     case .openInFileViewer:
                         if let openURL { openURL(url) } else { FileLinkCommands.post(.openInFileViewer, path: path) }

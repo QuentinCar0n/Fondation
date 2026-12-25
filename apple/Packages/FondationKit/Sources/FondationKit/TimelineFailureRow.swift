@@ -119,6 +119,9 @@ public struct TimelineFailureItemRow: View {
         let providerId = TimelineFailureStreaks.failedProvider(item, in: items, current: current)
         let provider = providerId.flatMap { id in store?.providers.first { $0.instanceId == id } }
         let count = TimelineFailureStreaks(items).counts[item.id] ?? 1
+        // Paused on this limit: UsageLimitCard, above the composer, says it and holds every action.
+        let shownByCard = item.kind.code == "usage_limit" && page?.thread.runState.isPausedLimit == true
+            && !Self.handledSince(item, in: items)
         // Retry runs the same message again on the same account, while nothing newer was sent
         // and nothing runs. A retry adds no user message: a newer run (another run id after this
         // row) also means it was already retried.
@@ -129,6 +132,7 @@ public struct TimelineFailureItemRow: View {
         let restart = item.kind.code == RestartResume.code
         let canRetry = (restart || (prompt?.kind.text?.isEmpty == false && sameAccount)) && !answeredSince
             && page?.thread.runState.isWorking != true && store != nil && canOperate
+        if !shownByCard {
         TimelineFailureRow(
             item: item,
             providerName: provider?.label ?? providerId.map(Self.fallbackName),
@@ -147,6 +151,7 @@ public struct TimelineFailureItemRow: View {
             } : nil,
             onSwitchAccount: onSwitchAccount
         )
+        }
     }
 
     /// Whether something happened after the failure `item`: a newer message, or a newer run (a
@@ -154,7 +159,7 @@ public struct TimelineFailureItemRow: View {
     nonisolated static func handledSince(_ item: TurnItem, in items: [TurnItem]) -> Bool {
         items.contains {
             $0.ordinal > item.ordinal
-                && ($0.kind.type == "user_message" || (!$0.runId.isEmpty && $0.runId != item.runId))
+                && ($0.kind.type == "user_message" || (!$0.runId.isEmpty && $0.runId != item.runId && !$0.hasToolRunId))
         }
     }
 
@@ -191,13 +196,13 @@ public struct TimelineFailureRow: View {
     }
 
     #if os(iOS)
-    @ScaledMetric(relativeTo: .subheadline) private var textSize: CGFloat = 14
-    @ScaledMetric(relativeTo: .headline) private var titleSize: CGFloat = 15
+    @TextSize private var textSize: CGFloat = 14
+    @TextSize private var titleSize: CGFloat = 15
     @Environment(\.dynamicTypeSize) private var typeSize
     private var stacked: Bool { typeSize.isAccessibilitySize }
     #else
-    private let textSize: CGFloat = 13
-    private let titleSize: CGFloat = 14
+    @TextSize private var textSize: CGFloat = 13
+    @TextSize private var titleSize: CGFloat = 14
     private let stacked = false
     #endif
 
@@ -251,7 +256,7 @@ public struct TimelineFailureRow: View {
         lines.append("Provider: \(item.kind.providerInstanceId ?? providerName ?? "unknown")")
         if let modelId, !modelId.isEmpty, item.kind.detail?.contains("Model: ") != true { lines.append("Model: \(modelId)") }
         if !code.isEmpty { lines.append("Code: \(code)") }
-        lines.append("Thread: \(item.threadId)")
+        lines.append("Chat: \(item.threadId)")
         if !item.runId.isEmpty { lines.append("Run: \(item.runId)") }
         lines.append("Time: \(date.formatted(.iso8601))")
         return lines.joined(separator: "\n")

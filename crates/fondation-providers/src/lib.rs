@@ -1,5 +1,7 @@
+pub mod acp_items;
 pub mod acp_models;
 pub mod acp_permissions;
+pub mod claude_config_file;
 pub mod claude_hooks;
 pub mod claude_permissions;
 pub mod claude_questions;
@@ -12,10 +14,14 @@ pub mod custom_models;
 pub mod line_reader;
 pub mod model_catalog;
 pub mod review_guide_replay;
+pub mod secret_arguments;
 pub mod session_mcp;
 pub mod turn_usage;
 
-pub use session_mcp::{MAIL_SERVER_NAME, SessionMcp, SessionMcpServer, SessionMcpStdio};
+pub use session_mcp::{
+    MAIL_SERVER_NAME, SessionMcp, SessionMcpServer, SessionMcpStdio, WIDGETS_SERVER_NAME,
+    notes_mark,
+};
 pub use turn_usage::TurnUsage;
 
 /// 96x54 PNG (four colour bands) used by the replay agent's `/image` answer.
@@ -264,6 +270,13 @@ pub trait ProviderAdapter: Send + Sync {
     fn session_resumable(&self, _session_id: &str, _env: &[(String, String)]) -> Option<bool> {
         None
     }
+    /// Mark ([`notes_mark`]) of the session notes `session_id` got last, for an agent that gets
+    /// them in its prompt (ACP). The daemon keeps it, and gives it back after a restart (#12, #15).
+    fn session_notes_mark(&self, _session_id: &str) -> Option<String> {
+        None
+    }
+    /// What the daemon kept of an earlier run; what this adapter already knows wins.
+    fn restore_session_notes_mark(&self, _session_id: &str, _mark: String) {}
     /// Delivers `text` into the turn running for `thread_id`. `Ok` only when the live agent
     /// received it. Adapters that cannot steer return `Unavailable`; the daemon then queues the
     /// message as the next turn instead of marking it delivered.
@@ -411,7 +424,7 @@ pub fn codex_thread_open(req: &TurnRequest, model: &str, resume: bool) -> Value 
             RuntimeMode::Supervised => "untrusted",
         }
     });
-    if let Some(cfg) = session_mcp::codex_config(&req.session_mcp) {
+    if let Some(cfg) = session_mcp::codex_config(&req.session_mcp, req.runtime_mode) {
         params["config"] = cfg;
     }
     let method = match (resume, req.provider_session_id.as_deref()) {
@@ -424,6 +437,20 @@ pub fn codex_thread_open(req: &TurnRequest, model: &str, resume: bool) -> Value 
         _ => "thread/start",
     };
     json!({ "jsonrpc": "2.0", "id": 2, "method": method, "params": params })
+}
+
+/// `turn/start.sandboxPolicy` of a Codex turn, from the answer to [`codex_thread_open`].
+///
+/// In a folder Codex does not know it starts read-only, and a command runs in that sandbox also
+/// when the person allowed it: it ended with exit code 0 and had written nothing. In Supervised
+/// every command and edit asks first, so an allowed one may write in the project (not outside it,
+/// and with no network). Any other sandbox comes from the person's Codex settings and stays.
+pub fn codex_turn_sandbox(mode: RuntimeMode, opened: &Value) -> Option<Value> {
+    let read_only = opened
+        .pointer("/result/sandbox/type")
+        .and_then(Value::as_str)
+        == Some("readOnly");
+    (mode == RuntimeMode::Supervised && read_only).then(|| json!({ "type": "workspaceWrite" }))
 }
 
 /// Why a Codex turn failed, read from one app-server message (see [`codex_turn_failure`]).

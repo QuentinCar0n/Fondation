@@ -7,6 +7,10 @@ use std::time::Duration;
 use fondation_protocol::{InteractionMode, ProviderInstanceConfig, RuntimeMode};
 use fondation_providers::{ProviderAdapter, ProviderRegistry, TurnRequest, codex_home_from_args};
 
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const FAKE_CODEX: &str = r#"#!/usr/bin/env python3
 import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
@@ -57,9 +61,7 @@ impl Drop for TempDir {
 
 fn fake(dir: &Path) -> PathBuf {
     let p = dir.join("codex");
-    std::fs::write(&p, FAKE_CODEX).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&p, FAKE_CODEX);
     p
 }
 

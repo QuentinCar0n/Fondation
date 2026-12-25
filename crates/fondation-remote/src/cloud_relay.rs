@@ -112,6 +112,7 @@ pub struct AccountDevice {
     #[serde(skip)]
     pub noise: Vec<u8>,
     pub approval_code: String,
+    pub approval_code_v2: String,
     pub status: String,
     pub verified: bool,
 }
@@ -405,6 +406,11 @@ pub(crate) fn host_id_of(rt: &FondationRuntime) -> String {
     certs::host_id(&host_sign_pub(rt))
 }
 
+/// The 8 and 13-character approval codes of this machine, from its own keys.
+pub(crate) fn own_codes(rt: &FondationRuntime, st: &CloudState) -> (String, String) {
+    certs::both_codes(&host_sign_pub(rt), &st.noise_public)
+}
+
 pub(crate) fn sign(rt: &FondationRuntime, msg: &[u8]) -> String {
     rt.identity.sign(msg)
 }
@@ -450,7 +456,7 @@ async fn api_status(State(c): State<Ctx>) -> Json<Value> {
         .as_deref()
         .and_then(certs::unb64)
         .map(|p| certs::root_fingerprint(&p));
-    let code = certs::approval_code(&host_sign_pub(&c.rt), &c.st.noise_public);
+    let (code, code_v2) = own_codes(&c.rt, &c.st);
     Json(json!({
         "enabled": cfg.enabled,
         "status": cfg.status,
@@ -462,6 +468,7 @@ async fn api_status(State(c): State<Ctx>) -> Json<Value> {
         "last_error": c.st.last_error.lock().clone(),
         "root_fingerprint": root_fpr,
         "code": code,
+        "code_v2": code_v2,
         "request_address": cfg.request_address,
         "request_expires_ms": cfg.request_expires_ms,
         "linked_ms": cfg.linked_ms,
@@ -498,6 +505,7 @@ async fn api_identity(
         return Err((StatusCode::BAD_REQUEST, "Unknown purpose.".into()));
     }
     let id = host_id_of(&c.rt);
+    let (code, code_v2) = own_codes(&c.rt, &c.st);
     let pop = sign(
         &c.rt,
         &certs::proof_of_possession(&q.purpose, &id, &certs::sha256(q.bound.as_bytes())),
@@ -511,7 +519,8 @@ async fn api_identity(
         "noise_pub": certs::b64(&c.st.noise_public),
         "sign_pub": c.rt.identity.public_key_b64(),
         "pop_sig": pop,
-        "code": certs::approval_code(&host_sign_pub(&c.rt), &c.st.noise_public),
+        "code": code,
+        "code_v2": code_v2,
     })))
 }
 
@@ -607,8 +616,9 @@ async fn api_request(
     cfg.root_sign_pub = None;
     cfg.status = "pending".into();
     c.st.save(cfg);
+    let (code, code_v2) = own_codes(&c.rt, &c.st);
     Ok(Json(
-        json!({ "status": "pending", "code": v["code"], "request_id": v["request_id"] }),
+        json!({ "status": "pending", "code": code, "code_v2": code_v2, "request_id": v["request_id"] }),
     ))
 }
 
@@ -811,7 +821,6 @@ fn verified_devices(
     for (id, d) in &chain {
         let (name, platform, status) = info.get(id).cloned().unwrap_or_default();
         let verified = certs::verify_chain(&chain, id, &root_id);
-        let approval_code = certs::approval_code(&d.sign, &d.noise);
         devices.insert(
             id.clone(),
             AccountDevice {
@@ -819,7 +828,8 @@ fn verified_devices(
                 name,
                 platform,
                 noise: d.noise.clone(),
-                approval_code,
+                approval_code: certs::approval_code(&d.sign, &d.noise),
+                approval_code_v2: certs::approval_code_v2(&d.sign, &d.noise),
                 status,
                 verified,
             },
@@ -1415,10 +1425,11 @@ impl FrameRouter {
         // proves presence with Face ID per sensitive session instead (presence.rs).
         let account_approved = device.verified && device.status == "approved";
         let allowed = account_approved || self.st.config().allowed_devices.contains(&device.id);
-        let (status, code) = if !require || allowed || self.approval_state(&device) {
-            ("ok", String::new())
+        let (status, code, code_v2) = if !require || allowed || self.approval_state(&device) {
+            ("ok", "", "")
         } else {
-            ("approval_required", device.approval_code.clone())
+            let d = &device;
+            ("approval_required", &*d.approval_code, &*d.approval_code_v2)
         };
         // Mux v2: resume the device's session when it still exists here.
         let resumable = status == "ok" && hello["mux"].as_u64().unwrap_or(1) >= 2;
@@ -1436,7 +1447,8 @@ impl FrameRouter {
         } else {
             (Some(MuxSession::new(&device.id, false)), false)
         };
-        let mut reply = json!({ "status": status, "code": code, "host": machine_name() });
+        let mut reply =
+            json!({ "status": status, "code": code, "code_v2": code_v2, "host": machine_name() });
         if let Some(s) = session.as_ref().filter(|s| s.resumable) {
             reply["mux"] = json!(MUX_VERSION);
             reply["session"] = json!(hex16(&s.id));
@@ -1515,7 +1527,8 @@ impl FrameRouter {
             }
         }
         let label = format!("{} (Fondation Connect)", device.name);
-        let r = device_approval::file_relay_request(&label, &device.approval_code, now_ms());
+        let (code, code_v2) = (&device.approval_code, &device.approval_code_v2);
+        let r = device_approval::file_relay_request(&label, code, code_v2, now_ms());
         approvals.insert(device.id.clone(), Pending { request_id: r.id });
         false
     }
@@ -1583,7 +1596,7 @@ pub(crate) mod link_guard;
 use hex::{parse_ch, unhex};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 mod resume_tests;

@@ -96,7 +96,7 @@ struct BotSettingsSections: View {
     }
 
     private func footer(_ text: String) -> some View {
-        Text(text).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme)).padding(.horizontal, 12)
+        Text(text).textFont(11.5).foregroundStyle(FStyle.textMuted(scheme)).padding(.horizontal, 12)
     }
 
     private func run(_ failure: String, _ action: @escaping () async -> String?) {
@@ -134,7 +134,7 @@ struct BotPauseButton: View {
                     if busy {
                         ProgressView().controlSize(.mini)
                     } else {
-                        Image(systemName: control.systemImage).font(.system(size: 10, weight: .semibold))
+                        Image(systemName: control.systemImage).glyphFont(10, weight: .semibold)
                     }
                     Text(control.title)
                 }

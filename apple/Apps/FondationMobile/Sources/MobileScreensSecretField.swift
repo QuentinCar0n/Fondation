@@ -1,3 +1,4 @@
+import FondationKit
 import SwiftUI
 
 // [ios-screens] iOS SecretTextInput.tsx + SecretRevealButton.tsx : champ secret avec bouton œil
@@ -27,7 +28,7 @@ struct MobileScreensSecretField: View {
             .onSubmit(onSubmit)
             Button { revealed.toggle() } label: {
                 Image(systemName: revealed ? "eye.slash" : "eye")
-                    .font(.scaled(17)).foregroundStyle(MStyle.muted)
+                    .glyphFont(17).foregroundStyle(MStyle.muted)
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
             }

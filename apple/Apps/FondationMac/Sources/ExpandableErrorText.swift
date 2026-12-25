@@ -12,7 +12,7 @@ struct ExpandableErrorText: View {
     let text: String
     var collapsedText: String? = nil
     var expandLabel: String? = nil
-    var font: Font = .system(size: 12)
+    var font: TextFont = .scaled(12)
     @State private var expanded = false
 
     var body: some View {
@@ -20,7 +20,7 @@ struct ExpandableErrorText: View {
         let canExpand = ThreadErrorMessage.canExpand(text: text, collapsed: short)
         if uiMode == .simple {
             FInlineError(short, detail: canExpand ? text : nil)
-                .font(font)
+                .textFont(font)
                 .textSelection(.enabled)
         } else {
             standardBody(short: short, canExpand: canExpand)
@@ -30,14 +30,14 @@ struct ExpandableErrorText: View {
     private func standardBody(short: String, canExpand: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(expanded ? text : short)
-                .font(font).foregroundStyle(FStyle.fgMuted(scheme))
+                .textFont(font).foregroundStyle(FStyle.fgMuted(scheme))
                 .lineLimit(!expanded && canExpand ? 3 : nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             if canExpand {
                 Button(expanded ? "Show less" : (expandLabel ?? "Show full error")) { expanded.toggle() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(FStyle.fgMuted(scheme))
                     .underline(false)
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")

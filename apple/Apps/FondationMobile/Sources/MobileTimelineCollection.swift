@@ -37,6 +37,15 @@ struct MobileTimelineToken: Equatable {
     var durationMs: Int64 = 0
     /// [chat-ui] Dernière réponse du fil (barre d'actions visible).
     var latest = false
+    /// The line under a message of the person (#11): its turn runs, the agent has not read it yet.
+    var live = false
+    var unread = false
+
+    /// Row of a message of the person. Its actions follow the turn, so it changes when one starts or ends.
+    static func message(_ item: TurnItem, context: TimelineContext, workingRunId: String?) -> MobileTimelineToken {
+        MobileTimelineToken(items: [item], running: context.running, live: item.runId == workingRunId,
+                            unread: context.unreadSteerIds.contains(item.id))
+    }
 }
 
 /// Une ligne du fil. Deux sortes :
@@ -48,17 +57,23 @@ struct MobileTimelineRowSpec {
     let id: String
     let block: Int
     let fixed: (() -> AnyView)?
-    init(id: String, content: @escaping @autoclosure () -> AnyView) {
+    /// How far the view of the row reaches up into the empty space above it. A touch there goes to the row; the row
+    /// takes no more room. At most the space between two rows (`ReadingMetrics.timelineGap`), and for the live line the
+    /// place of the action bar above it too, while that bar is not shown.
+    let lead: CGFloat
+    init(id: String, lead: CGFloat = 0, content: @escaping @autoclosure () -> AnyView) {
         self.id = id
         self.block = -1
         self.fixed = content
+        self.lead = lead
     }
-    private init(blockId: String, index: Int) {
+    private init(blockId: String, index: Int, lead: CGFloat) {
         self.id = blockId
         self.block = index
         self.fixed = nil
+        self.lead = lead
     }
-    static func block(_ id: String, index: Int) -> MobileTimelineRowSpec { .init(blockId: id, index: index) }
+    static func block(_ id: String, index: Int, lead: CGFloat = 0) -> MobileTimelineRowSpec { .init(blockId: id, index: index, lead: lead) }
 }
 
 /// Lignes du fil et fonctions partagées qui construisent la vue et le jeton d'une ligne de bloc.
@@ -121,7 +136,8 @@ struct MobileTimelineCollection: UIViewRepresentable {
     func updateUIView(_ sv: MobileTimelineScrollView, context: Context) {
         let c = context.coordinator
         c.onFarFromEnd = onFarFromEnd
-        c.setBottomInset(context.environment.mobileFloatingBottomInset) // [chat-ui] composer flottant
+        c.setBottomInset(context.environment.mobileFloatingBottomInset, // [chat-ui] composer flottant
+                         animated: context.transaction.animation != nil && !context.environment.accessibilityReduceMotion)
         c.setOpenAnchor(thread: openThreadId, id: openAnchorId) // [w4]
         c.setRestore(thread: restoreThreadId, row: restoreRowId, offset: restoreOffset)
         c.onRestored = onRestored
@@ -273,6 +289,9 @@ struct MobileTimelineCollection: UIViewRepresentable {
         /// Offset that puts the held row at its place under the top of the screen, within the content.
         private func heldOffset(_ sv: UIScrollView) -> CGFloat? {
             guard let a = heldAnchor, let i = index[a.id], i < ys.count else { return nil }
+            // Nothing above the first message (the header row is empty, 1 pt): the chat rests at its top. Held
+            // 8 pt under the bar, it went up and came back down with the reply (#26).
+            if a.offset == nil, ys[i] <= top + 2 { return -sv.adjustedContentInset.top }
             return min(max(-sv.adjustedContentInset.top, ys[i] - sv.adjustedContentInset.top + (a.offset ?? -8)), endOffset(sv))
         }
 
@@ -286,13 +305,15 @@ struct MobileTimelineCollection: UIViewRepresentable {
         private var prewarmScheduled = false
         private var lastWidth: CGFloat = 0
         private var lastHeight: CGFloat = 0
+        private var lastTopInset: CGFloat?
         /// [chat-ui] Collé à la fin au dernier défilement (avant un changement de hauteur du cadre).
         private var stuckToEnd = true
 
         /// [chat-ui] Retrait bas = hauteur du composer flottant et de ce qui l'accompagne : la dernière ligne
         /// reste au-dessus, le fil défile dessous. Collé à la fin, on y reste quand le composer grandit.
+        /// `animated` : il grandit pour ses pièces jointes, le fil suit le même ressort (`MobileMotion.spring`, #25).
         private var floatingInset: CGFloat = 0
-        func setBottomInset(_ raw: CGFloat) {
+        func setBottomInset(_ raw: CGFloat, animated: Bool = false) {
             floatingInset = raw
             guard let sv = scroll else { return }
             // The feed now runs under the home indicator (ignoresSafeArea) while the stack sits above it: the
@@ -302,9 +323,13 @@ struct MobileTimelineCollection: UIViewRepresentable {
             let atEnd = pendingEnd || distanceToEnd(sv) < 2
             let was = adjusting
             adjusting = true
-            sv.contentInset.bottom = v
-            sv.verticalScrollIndicatorInsets.bottom = v
-            if !pendingEnd, !keepHeldAnchor(sv), atEnd, !sv.isTracking, !sv.isDecelerating { sv.contentOffset.y = endOffset(sv) }
+            let change = { [self] in
+                sv.contentInset.bottom = v
+                sv.verticalScrollIndicatorInsets.bottom = v
+                if !pendingEnd, !keepHeldAnchor(sv), atEnd, !sv.isTracking, !sv.isDecelerating { sv.contentOffset.y = endOffset(sv) }
+            }
+            // Additive (no beginFromCurrentState): a reply that streams meanwhile moves the end, not this curve.
+            if animated, !pendingEnd { UIView.animate(springDuration: 0.3, bounce: 0.12, options: .allowUserInteraction, animations: change) } else { change() }
             adjusting = was
             if !pendingEnd { updateMounted() }
         }
@@ -371,8 +396,9 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 map[r.id] = r
                 newIds.append(r.id)
             }
+            // The live line leaves the place of the action bar: its view must not take the touches of the buttons.
+            var changed = specs[Self.liveRowId].map { $0.lead != map[Self.liveRowId]?.lead } ?? false
             specs = map
-            var changed = false
             // Seules les lignes dont la donnée a changé reçoivent une nouvelle vue.
             for (id, host) in hosts {
                 guard let spec = map[id] else { continue }
@@ -399,8 +425,18 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 ids = newIds
                 index = Dictionary(uniqueKeysWithValues: newIds.enumerated().map { ($1, $0) })
                 changed = true
+                // A text that joins takes the place of the live line. The line says its new height a frame later: until
+                // then the rows were too high by it (#23).
+                if mounted.contains(Self.liveRowId), !pendingEnd {
+                    heights.forget([Self.liveRowId])
+                    measure(Self.liveRowId)
+                }
             }
-            if changed && sv.bounds.width > 0 && !pendingEnd { relayout(anchor: .some(preAnchor)) }
+            if changed && sv.bounds.width > 0 && !pendingEnd {
+                relayout(anchor: .some(preAnchor))
+                measureBeforeDraw = true
+                sv.setNeedsLayout()
+            }
             // Nouveaux éléments (ou premier affichage) : rester collé à la fin, comme le fil SwiftUI.
             if first || (appended && wasAtEnd) {
                 if sv.bounds.width > 0 && !pendingEnd {
@@ -417,11 +453,12 @@ struct MobileTimelineCollection: UIViewRepresentable {
         private func lastContentId(_ list: [String]) -> String? {
             list.last { !Self.footerIds.contains($0) }
         }
+        static let liveRowId = "b2-thinking"
         static let footerIds: Set<String> = ["compacting", "settled", "background", "lifecycle"]
 
         private func configuration(id: String, content: AnyView) -> UIHostingConfiguration<MobileTimelineHosted, EmptyView> {
             UIHostingConfiguration {
-                MobileTimelineHosted(id: id, content: content) { [weak self] id, h in self?.reported(id: id, height: h) }
+                MobileTimelineHosted(id: id, content: content, lead: lead(id)) { [weak self] id, h in self?.reported(id: id, height: h) }
             }
             .margins(.all, 0)
         }
@@ -447,6 +484,16 @@ struct MobileTimelineCollection: UIViewRepresentable {
             return h
         }
 
+        /// The live line stands over the empty place of the action bar: an answer that joins after it goes under it, or the
+        /// answer would take its touches.
+        private func add(_ view: UIView, to sv: UIScrollView) {
+            if let live = hosts[Self.liveRowId]?.view, live !== view, live.superview === sv {
+                sv.insertSubview(view, belowSubview: live)
+            } else {
+                sv.addSubview(view)
+            }
+        }
+
         private func dropHost(_ id: String) {
             guard let h = hosts.removeValue(forKey: id) else { return }
             h.view.removeFromSuperview()
@@ -466,6 +513,14 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 .sorted { abs(y(of: $0) - center) > abs(y(of: $1) - center) }
                 .prefix(max(0, hosts.count - maxHosts * 3 / 4))
             for id in victims { dropHost(id) }
+        }
+
+        private func lead(_ id: String) -> CGFloat { specs[id]?.lead ?? 0 }
+
+        /// Where the view of row `i` stands: its place in the list, and its reach above it.
+        private func frame(_ i: Int, width: CGFloat) -> CGRect {
+            let lead = lead(ids[i])
+            return CGRect(x: 0, y: ys[i] - lead, width: width, height: hs[i] + lead)
         }
 
         private func y(of id: String) -> CGFloat {
@@ -508,7 +563,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
             }
             for id in mounted {
                 guard let i = index[id], let host = hosts[id] else { continue }
-                let f = CGRect(x: 0, y: ys[i], width: w, height: hs[i])
+                let f = frame(i, width: w)
                 if host.view.frame != f { host.view.frame = f }
             }
         }
@@ -558,8 +613,8 @@ struct MobileTimelineCollection: UIViewRepresentable {
             for i in want where !mounted.contains(ids[i]) {
                 let id = ids[i]
                 let host = host(for: id)
-                host.view.frame = CGRect(x: 0, y: ys[i], width: w, height: hs[i])
-                sv.addSubview(host.view)
+                host.view.frame = frame(i, width: w)
+                add(host.view, to: sv)
                 mounted.insert(id)
             }
             updateAccessibility()
@@ -603,7 +658,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
                                                          withHorizontalFittingPriority: .required,
                                                          verticalFittingPriority: .fittingSizeLevel)
             timelineSignposter.endInterval("measure", state)
-            let h = max(1, ceil(size.height))
+            let h = max(1, ceil(size.height - lead(id)))
             setHeight(id, h)
             measuredSum += h
             measuredCount += 1
@@ -645,7 +700,8 @@ struct MobileTimelineCollection: UIViewRepresentable {
         /// cache par id). Une mesure ne coûte plus un recalcul de tout le fil (9 000 lignes à 3 000 tours).
         /// [chat-ui] Espacement après une ligne : aucun pour une ligne vide (pieds "compacting", "background",
         /// indicateur de réflexion caché…), qui ajoutaient chacune 18 pt de vide sous la dernière réponse.
-        private func gap(_ h: CGFloat) -> CGFloat { h > 1.5 ? spacing : 0 }
+        /// A row that opens or closes frame by frame (live line, issue #23) brings its space with it.
+        private func gap(_ h: CGFloat) -> CGFloat { min(spacing, max(0, h - 1.5) * 2) }
 
         private func setHeight(_ id: String, _ h: CGFloat) {
             heights.set(id, width: width, height: h)
@@ -667,7 +723,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
             guard !ys.isEmpty, ys.count == hs.count else { return }
             var i = ys.count - 1
             while i > 0 && hs[i] <= 1.5 { i -= 1 }
-            total = ys[i] + hs[i] + bottom
+            total = ys[i] + hs[i] + bottom - (i > 0 ? spacing - gap(hs[i]) : 0)
         }
 
         /// Applique un lot de changements de hauteur : taille du contenu, cadres des vues montées, défilement
@@ -686,7 +742,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
             }
             for id in mounted {
                 guard let i = index[id], i < ys.count, let host = hosts[id] else { continue }
-                let f = CGRect(x: 0, y: ys[i], width: w, height: hs[i])
+                let f = frame(i, width: w)
                 if host.view.frame != f { host.view.frame = f }
             }
             if !pendingEnd && keepHeldAnchor(sv) {
@@ -749,12 +805,17 @@ struct MobileTimelineCollection: UIViewRepresentable {
         }
 
         /// Hauteur rapportée par la ligne elle-même (pli ouvert, image chargée, texte en flux).
-        private func reported(id: String, height raw: CGFloat) {
+        func reported(id: String, height raw: CGFloat) {
             guard let host = hosts[id], let sv = scroll, mounted.contains(id) else { return }
             let w = host.view.bounds.width
             guard w > 0, abs(w - sv.bounds.width) < 0.5 else { return }
             let h = max(1, ceil(raw))
-            if let old = heights.height(id, width: w), abs(old - h) < 0.5 { return }
+            if let old = heights.height(id, width: w), abs(old - h) < 0.5 {
+                // The last word counts: a height on its way since this frame began is already past. Applied, it stayed
+                // for good, as the row says each height once, and the next row was drawn over this one.
+                pendingHeights[id] = nil
+                return
+            }
             guard !pendingEnd else { heights.set(id, width: w, height: h); return }
             if ChatPerfFlags.streamBaseline {
                 if adjusting {
@@ -792,9 +853,14 @@ struct MobileTimelineCollection: UIViewRepresentable {
             }
         }
 
+        /// The rows changed: the ones on screen are measured in the layout pass before the next frame. At an
+        /// estimated height the view centers its content, and the text jumps when the real height lands (#26).
+        private var measureBeforeDraw = false
+
         private func scrollWillLayout() {
             guard let sv = scroll, sv.bounds.width > 0, !adjusting else { return }
             if abs(sv.contentInset.bottom - max(0, floatingInset)) > 0.5 { setBottomInset(floatingInset) }
+            followTopInset(sv)
             // [chat-ui] Cadre plus court ou plus haut (clavier, composer) : on reste collé à la fin si on y était.
             if abs(sv.bounds.height - lastHeight) > 0.5 {
                 let wasStuck = stuckToEnd
@@ -817,6 +883,10 @@ struct MobileTimelineCollection: UIViewRepresentable {
                         self?.ensureMeasured(margin: 0, budget: 0)
                     }
                 }
+            }
+            if measureBeforeDraw {
+                measureBeforeDraw = false
+                if !pendingEnd { ensureMeasured(margin: 0, budget: 0) }
             }
             guard pendingEnd, !ids.isEmpty else { return }
             pendingEnd = false
@@ -903,9 +973,9 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 if CACurrentMediaTime() - mountStart > 0.004 { more = true; break }
                 let id = ids[i]
                 let host = host(for: id)
-                host.view.frame = CGRect(x: 0, y: ys[i], width: b.width, height: hs[i])
+                host.view.frame = frame(i, width: b.width)
                 host.view.isHidden = true
-                sv.addSubview(host.view)
+                add(host.view, to: sv)
                 mounted.insert(id)
             }
             updateAccessibility()
@@ -924,6 +994,16 @@ struct MobileTimelineCollection: UIViewRepresentable {
 
         private func endOffset(_ s: UIScrollView) -> CGFloat {
             max(-s.adjustedContentInset.top, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height)
+        }
+
+        /// The connection chip opens or closes above the messages (#8): a chat at rest at its top moves with it,
+        /// so its first message is never under the chip.
+        private func followTopInset(_ sv: UIScrollView) {
+            let now = sv.adjustedContentInset.top
+            defer { lastTopInset = now }
+            guard let before = lastTopInset, abs(now - before) > 0.5, !pendingEnd, !sv.isTracking, !sv.isDecelerating,
+                  sv.contentOffset.y <= 1 - before else { return }
+            sv.contentOffset.y = -now
         }
 
         /// A row above or on screen got shorter (an image going from its 4:3 placeholder to its real
@@ -1112,10 +1192,12 @@ final class MobileTimelineHost {
 struct MobileTimelineHosted: View {
     let id: String
     let content: AnyView
+    let lead: CGFloat
     let report: (String, CGFloat) -> Void
 
     var body: some View {
         MobileTimelineHeightLayout(id: id, report: report) { content.id(id) }
+            .padding(.top, lead)
             // Conteneur d'accessibilité : sans lui, la vue hôte (comportement de cellule de
             // UIHostingConfiguration) donne au premier élément de la ligne le cadre de toute la ligne. Un pli
             // "Worked for" ouvert avait ainsi un bouton couvrant son contenu déplié (perf.md 10.7).
@@ -1136,6 +1218,9 @@ struct MobileTimelineHeightLayout: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         guard let v = subviews.first else { return .zero }
         let s = v.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        // On screen the content takes the height of its row. Taller than the row, as when an answer gets a new line and
+        // the row grows a frame later, it was centered over it: the whole text went up half a line, then back (#23).
+        if let row = proposal.height, row > 0, row.isFinite { return CGSize(width: proposal.width ?? s.width, height: row) }
         return CGSize(width: proposal.width ?? s.width, height: s.height)
     }
 

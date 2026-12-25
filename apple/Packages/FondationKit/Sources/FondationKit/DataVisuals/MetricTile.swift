@@ -85,17 +85,17 @@ public struct DataDeltaLabel: View {
     public var body: some View {
         HStack(spacing: 4) {
             HStack(spacing: 2) {
-                Image(systemName: delta.symbol).font(.system(.caption2, weight: .bold))
+                Image(systemName: delta.symbol).textFont(.style(.caption2, weight: .bold))
                 Text(delta.direction == .flat ? "Same as" : delta.percentText)
             }
-            .font(DataType.captionStrong)
+            .textFont(DataType.captionStrong)
             .foregroundStyle(tintHue?.ink(scheme) ?? DataSurface.secondary(scheme))
             if delta.direction == .flat {
                 // "0% vs usual" reads like missing data: say it.
                 Text(label.map { $0.replacingOccurrences(of: "vs ", with: "") } ?? "usual")
-                    .font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                    .textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
             } else if let label {
-                Text(label).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                Text(label).textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
             }
         }
         .accessibilityElement(children: .ignore)
@@ -144,8 +144,8 @@ public enum DataValueFormat {
 public struct DataCountingValue: View {
     let value: Double
     let format: @Sendable (Double) -> [DataValuePart]
-    let numberFont: Font
-    let unitFont: Font
+    let numberFont: TextFont
+    let unitFont: TextFont
     let color: Color?
     @State private var appear: Double = 0
     @Environment(\.colorScheme) private var scheme
@@ -153,7 +153,7 @@ public struct DataCountingValue: View {
     @Environment(\.dataStill) private var still
 
     public init(_ value: Double, format: @escaping @Sendable (Double) -> [DataValuePart],
-                numberFont: Font = DataType.number, unitFont: Font = DataType.unit, color: Color? = nil) {
+                numberFont: TextFont = DataType.number, unitFont: TextFont = DataType.unit, color: Color? = nil) {
         self.value = value
         self.format = format
         self.numberFont = numberFont
@@ -174,8 +174,8 @@ public struct DataCountingValue: View {
 private struct DataCountingText: View, @preconcurrency Animatable {
     var value: Double
     let format: @Sendable (Double) -> [DataValuePart]
-    let numberFont: Font
-    let unitFont: Font
+    let numberFont: TextFont
+    let unitFont: TextFont
     let numberColor: Color
     let unitColor: Color
 
@@ -187,9 +187,9 @@ private struct DataCountingText: View, @preconcurrency Animatable {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             ForEach(Array(format(value).enumerated()), id: \.offset) { i, p in
-                Text(p.number).font(numberFont).foregroundStyle(numberColor)
+                Text(p.number).textFont(numberFont).foregroundStyle(numberColor)
                 if let u = p.unit {
-                    Text(u).font(unitFont).foregroundStyle(unitColor)
+                    Text(u).textFont(unitFont).foregroundStyle(unitColor)
                         .padding(.trailing, i < format(value).count - 1 ? 3 : 0)
                 }
             }
@@ -240,7 +240,7 @@ public struct MetricTile: View {
         self.emptyText = emptyText
     }
 
-    private var numberFont: Font {
+    private var numberFont: TextFont {
         switch size {
         case .hero: DataType.hero
         case .regular: DataType.number
@@ -251,19 +251,19 @@ public struct MetricTile: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: size == .compact ? 2 : 4) {
             if let label {
-                Text(label).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme)).lineLimit(1)
+                Text(label).textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme)).lineLimit(1)
             }
             if let value {
                 DataCountingValue(value, format: format, numberFont: numberFont,
                                   unitFont: size == .compact ? DataType.caption : DataType.unit)
             } else {
-                Text(emptyText).font(size == .compact ? DataType.caption : DataType.body)
+                Text(emptyText).textFont(size == .compact ? DataType.caption : DataType.body)
                     .foregroundStyle(DataSurface.secondary(scheme))
             }
             if let delta, value != nil {
                 DataDeltaLabel(delta, label: deltaLabel)
             } else if let caption {
-                Text(caption).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme)).lineLimit(1)
+                Text(caption).textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme)).lineLimit(1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

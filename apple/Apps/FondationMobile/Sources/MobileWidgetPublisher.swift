@@ -43,7 +43,7 @@ final class MobileWidgetPublisher {
             } else {
                 return nil
             }
-            return .init(threadId: t.id, title: t.title.isEmpty ? "Thread" : t.title, phase: phase)
+            return .init(threadId: t.id, title: t.title.isEmpty ? "Chat" : t.title, phase: phase)
         }
         return .init(state: "snapshot", environment: env, updatedAt: now, rows: rows)
     }
@@ -109,13 +109,13 @@ enum MobileAppShortcuts {
     @MainActor static func refresh(_ store: FondationStoreViewModel) {
         let all = (store.shell?.activeThreads ?? []) + store.settledThreads
         let recents = (UserDefaults.standard.stringArray(forKey: recentsKey) ?? []).compactMap { id in all.first { $0.id == id } }
-        var items = [UIApplicationShortcutItem(type: "new-task", localizedTitle: "New task", localizedSubtitle: nil,
+        var items = [UIApplicationShortcutItem(type: "new-task", localizedTitle: "New chat", localizedSubtitle: nil,
                                                icon: UIApplicationShortcutIcon(systemImageName: "square.and.pencil"),
                                                userInfo: ["href": "fondation://new" as NSString])]
         for t in recents.prefix(maxRecent) {
             let title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
             // Un fil sans titre s'appelle « Thread ».
-            items.append(UIApplicationShortcutItem(type: "thread:\(t.id)", localizedTitle: title.isEmpty ? "Thread" : title,
+            items.append(UIApplicationShortcutItem(type: "thread:\(t.id)", localizedTitle: title.isEmpty ? "Chat" : title,
                                                    localizedSubtitle: nil,
                                                    icon: UIApplicationShortcutIcon(systemImageName: "bubble.left"),
                                                    userInfo: ["href": "fondation://thread/\(t.id)" as NSString]))
@@ -132,11 +132,19 @@ enum MobileAppShortcuts {
         _ = open(url)
     }
 
-    /// Liens fondation://new, fondation://thread/<id>, fondation://usage, fondation://widgets, fondation://dictation.
+    /// Liens fondation://new, fondation://thread/<id>, fondation://usage, fondation://widgets, fondation://dictation,
+    /// and the action links of docs/help/shortcuts.md (ShortcutLink): with an option, they run through
+    /// MobileShortcutHost like the App Intents.
     @MainActor static func open(_ url: URL) -> Bool {
         guard url.scheme == "fondation" else { return false }
+        if let link = ShortcutLink(url: url), MobileShortcutHost.shared.handles(link) {
+            MobileShortcutHost.shared.open(link)
+            return true
+        }
         switch url.host {
         case "new":
+            // Prompt links (`prompt`, `repo`, `pr`) go to W4PromptLinks, which says the text came from a link.
+            guard ShortcutLink(url: url) != nil else { return false }
             NotificationCenter.default.post(name: Notification.Name("fondation.command"), object: "compose")
             return true
         case "usage":
@@ -195,6 +203,7 @@ private struct MobileWidgetPublisherModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .modifier(MobileWidgetsHost(store: store)) // "Make your own widgets": sheets, sync, onboarding
+            .modifier(MobileShortcutsRunner(store: store)) // Siri, Shortcuts, Action button, controls, links (#3)
             .onChange(of: store.shell?.activeThreads) { MobileWidgetPublisher.shared.publish(store) }
             .onChange(of: store.selectedThreadId) { _, id in
                 if let id { MobileAppShortcuts.noteOpened(id); MobileAppShortcuts.refresh(store) }

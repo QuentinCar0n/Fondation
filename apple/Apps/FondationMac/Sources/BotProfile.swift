@@ -35,7 +35,7 @@ struct BotRowGroup<Content: View>: View {
                 ForEach(Array(subs.enumerated()), id: \.offset) { i, sub in
                     sub
                     if i < subs.count - 1 {
-                        Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5).padding(.leading, dividerInset)
+                        Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight().padding(.leading, dividerInset)
                     }
                 }
             }
@@ -132,13 +132,13 @@ struct BotAccessPage: View {
     }
 
     private func header(_ title: String) -> some View {
-        Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+        Text(title).textFont(13, weight: .semibold).foregroundStyle(.secondary)
             .padding(.horizontal, 12).padding(.bottom, 6)
             .accessibilityAddTraits(.isHeader)
     }
 
     private func empty(_ text: String) -> some View {
-        Text(text).font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+        Text(text).textFont(13).foregroundStyle(FStyle.textMuted(scheme))
             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).padding(.horizontal, 12)
     }
 
@@ -262,16 +262,16 @@ struct BotAccessRow<Icon: View>: View {
         HStack(spacing: 12) {
             icon()
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 13.5)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                Text(title).textFont(13.5).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                 HStack(spacing: 4) {
                     Text(subtitle).lineLimit(1).truncationMode(.middle)
                     if let warning { Text("· \(warning)") }
                 }
-                .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                .textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
             }
             Spacer(minLength: 8)
             Button(action: remove) {
-                Image(systemName: "minus.circle.fill").font(.system(size: 15))
+                Image(systemName: "minus.circle.fill").glyphFont(15)
                     .foregroundStyle(hover ? AnyShapeStyle(Color.red) : AnyShapeStyle(.tertiary))
             }
             .buttonStyle(.plain)

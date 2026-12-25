@@ -100,8 +100,8 @@ struct AssistantCitationChip: View {
             NotificationCenter.default.post(name: .fondationOpenAssistantCitation, object: citation)
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "text.quote").font(.system(size: 11, weight: .semibold))
-                Text(citation.label).font(.system(size: 13)).lineLimit(1)
+                Image(systemName: "text.quote").glyphFont(11, weight: .semibold)
+                Text(citation.label).textFont(13).lineLimit(1)
             }
             .foregroundStyle(.secondary)
             .padding(.horizontal, 10).padding(.vertical, 6)

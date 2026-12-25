@@ -15,8 +15,9 @@ use fondation_store::ForkCopy;
 use tracing::error;
 
 use crate::{
-    FondationRuntime, auto_settle, boot_recovery, bots_glue, bots_native, bots_team_host,
-    extension_status, now_ms, restart_resume, thread_titles, timeline,
+    FondationRuntime, artifacts, auto_settle, boot_recovery, bots_glue, bots_native,
+    bots_team_host, extension_status, follow_up_api, now_ms, restart_resume, thread_titles,
+    timeline,
 };
 
 /// Registers the executor and the interceptors of `rt`, once, from `FondationRuntime::new`.
@@ -65,10 +66,13 @@ impl MessageInterceptor for BotInbox {
 }
 
 /// What `dispatch` does about the thread title once a command is committed
-/// (`thread_titles.rs`): ask a model after the first message, or remember a manual rename.
+/// (`thread_titles.rs`): ask a model after the first message, name the chat after its files when
+/// that message has no text, or remember a manual rename.
 enum TitleHook {
     None,
     FirstMessage(String, String),
+    /// Thread, its title before the message, its new title.
+    FirstFiles(String, String, String),
     UserRenamed(String),
 }
 
@@ -76,23 +80,43 @@ impl TitleHook {
     fn of(state: &OrchestratorState, envelope: &CommandEnvelope) -> Self {
         match &envelope.command {
             OrchestrationCommand::SendTurn {
-                thread_id, text, ..
+                thread_id,
+                text,
+                attachments,
+                ..
             }
             | OrchestrationCommand::QueueTurn {
-                thread_id, text, ..
-            } if !text.trim().is_empty()
-                && state
+                thread_id,
+                text,
+                attachments,
+                ..
+            } => {
+                let Some(title) = state
                     .threads
                     .get(thread_id)
-                    .is_some_and(|t| is_first_message(state, thread_id, &t.title, text)) =>
-            {
-                TitleHook::FirstMessage(thread_id.clone(), text.clone())
+                    // The main chat (#28) and the chat of a bot keep their name.
+                    .filter(|t| t.id != fondation_protocol::main_chat::MAIN_CHAT_ID)
+                    .filter(|t| !fondation_bots::guard::is_bot_home_thread(t))
+                    .map(|t| &t.title)
+                    .filter(|t| is_first_message(state, thread_id, t, text))
+                else {
+                    return TitleHook::None;
+                };
+                if !text.trim().is_empty() {
+                    return TitleHook::FirstMessage(thread_id.clone(), text.clone());
+                }
+                match thread_titles::files_title(attachments) {
+                    Some(name) => TitleHook::FirstFiles(thread_id.clone(), title.clone(), name),
+                    None => TitleHook::None,
+                }
             }
             // A subagent starts titled "[role] <start of its prompt>" (orchestrator): the model
-            // writes a short title from that prompt, as for a chat's first message (#17).
+            // writes a short title from that prompt, as for a chat's first message (#17). One that
+            // was given a title keeps it (#12).
             OrchestrationCommand::DelegateSubagent {
                 child_thread_id,
                 prompt,
+                title: None,
                 ..
             } if !prompt.trim().is_empty() => {
                 TitleHook::FirstMessage(child_thread_id.clone(), prompt.clone())
@@ -122,7 +146,8 @@ fn is_first_message(state: &OrchestratorState, thread_id: &str, title: &str, tex
     if thread_titles::is_generic_title(title) {
         return true;
     }
-    let fresh = !state.next_ordinal.contains_key(thread_id)
+    // Its creation is its first row (ordinal 1): a chat just created already has a next ordinal.
+    let fresh = state.next_ordinal.get(thread_id).is_none_or(|n| *n <= 2)
         && state
             .thread_runs
             .get(thread_id)
@@ -137,6 +162,11 @@ struct Notes {
     turn_ended: bool,
     /// A run ended by Stop or a failure: its open rows close (boot_recovery.rs).
     closes_run: Option<String>,
+    /// The thread whose turn ended, whatever the way: an artifact it announced and never
+    /// finished says so (artifacts/).
+    ended_thread: Option<String>,
+    /// Thread and run of a turn that starts to run: it reads what was sent for it meanwhile (#11).
+    running: Option<(String, String)>,
 }
 
 struct RemoteDispatch {
@@ -163,6 +193,20 @@ impl DispatchExecutor for RemoteDispatch {
                 }
                 _ => None,
             },
+            ended_thread: match &envelope.command {
+                OrchestrationCommand::ProviderTurnCompleted { thread_id, .. }
+                | OrchestrationCommand::CancelRun { thread_id, .. }
+                | OrchestrationCommand::ProviderTurnFailed { thread_id, .. } => {
+                    Some(thread_id.clone())
+                }
+                _ => None,
+            },
+            running: match &envelope.command {
+                OrchestrationCommand::ProviderTurnStarted { thread_id, run_id } => {
+                    Some((thread_id.clone(), run_id.clone()))
+                }
+                _ => None,
+            },
         };
         // A restart in progress: no new turn while draining, nothing at all once frozen,
         // so the turns it interrupts stay in flight for the next boot to resume.
@@ -174,6 +218,11 @@ impl DispatchExecutor for RemoteDispatch {
         // #12: an agent that cannot reach the sub-agent tools cannot coordinate.
         if let Some(rt) = self.rt.upgrade()
             && let Some(reason) = crate::coordinator::mode_refusal(&rt, state, &envelope.command)
+        {
+            return Err(reason);
+        }
+        if let Some(rt) = self.rt.upgrade()
+            && let Some(reason) = thread_titles::auto_title_refusal(&rt, state, envelope)
         {
             return Err(reason);
         }
@@ -202,6 +251,7 @@ impl DispatchExecutor for RemoteDispatch {
             if let fondation_protocol::DomainEvent::ThreadDeleted { thread_id } = ev {
                 extension_status::forget(thread_id);
             }
+            follow_up_api::on_event(&rt, ev);
         }
     }
 
@@ -250,14 +300,25 @@ impl DispatchExecutor for RemoteDispatch {
             });
         }
 
+        if let Some((thread_id, run_id)) = &notes.running {
+            crate::coordinator::context_read(&rt.store, thread_id);
+            follow_up_api::deliver_held(&rt, thread_id, run_id);
+        }
         if notes.turn_ended {
             auto_settle::settle_merged_due(&rt, now_ms());
         }
         if let Some(thread_id) = &notes.closes_run {
             boot_recovery::close_rows_of_ended_run(&rt, thread_id);
         }
+        if let Some(thread_id) = &notes.ended_thread {
+            artifacts::settle_thread(&rt, thread_id);
+            thread_titles::spawn_title_after_reply(&rt, thread_id);
+        }
         match notes.title_hook {
             TitleHook::FirstMessage(id, text) => thread_titles::spawn_auto_title(&rt, id, text),
+            TitleHook::FirstFiles(id, seed, title) => {
+                thread_titles::title_from_files(&rt, &id, &seed, title);
+            }
             TitleHook::UserRenamed(id) => thread_titles::mark_user_renamed(&rt, &id),
             TitleHook::None => {}
         }
@@ -282,6 +343,9 @@ mod tests {
             "#12 Background agents",
             msg
         ));
+        // The row of its creation is not a message.
+        state.next_ordinal.insert("t1".into(), 2);
+        assert!(is_first_message(&state, "t1", "Montre le plan", msg));
         // Once the thread has messages, only the generic title is replaced.
         state.next_ordinal.insert("t1".into(), 4);
         assert!(!is_first_message(&state, "t1", "Montre le plan", msg));
@@ -293,9 +357,10 @@ mod tests {
     #[test]
     fn a_new_subagent_gets_a_model_title_from_its_prompt() {
         let state = OrchestratorState::default();
-        let envelope = |prompt: &str| CommandEnvelope {
+        let envelope = |prompt: &str, title: Option<&str>| CommandEnvelope {
             idempotency_key: "k1".into(),
             command: OrchestrationCommand::DelegateSubagent {
+                title: title.map(Into::into),
                 parent_thread_id: "t1".into(),
                 child_thread_id: "t1_sub".into(),
                 role: "Explore".into(),
@@ -305,7 +370,7 @@ mod tests {
                 use_worktree: false,
             },
         };
-        match TitleHook::of(&state, &envelope("Map the reconnect flow")) {
+        match TitleHook::of(&state, &envelope("Map the reconnect flow", None)) {
             TitleHook::FirstMessage(id, text) => {
                 assert_eq!(id, "t1_sub");
                 assert_eq!(text, "Map the reconnect flow");
@@ -313,7 +378,12 @@ mod tests {
             _ => panic!("a subagent with a prompt asks the model for a title"),
         }
         assert!(matches!(
-            TitleHook::of(&state, &envelope("  ")),
+            TitleHook::of(&state, &envelope("  ", None)),
+            TitleHook::None
+        ));
+        // The coordinator named it: its card keeps that name (#12).
+        assert!(matches!(
+            TitleHook::of(&state, &envelope("Map it", Some("Check the links"))),
             TitleHook::None
         ));
     }

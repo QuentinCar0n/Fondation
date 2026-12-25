@@ -17,9 +17,9 @@ struct MobileFeedHistoryButton: View {
                 if loading {
                     ProgressView().controlSize(.mini)
                 } else {
-                    Image(systemName: icon).font(.scaled(12, weight: .semibold))
+                    Image(systemName: icon).glyphFont(12, weight: .semibold)
                 }
-                Text(loading ? loadingTitle : title).font(.scaled(14, weight: .medium))
+                Text(loading ? loadingTitle : title).textFont(14, weight: .medium)
             }
             .foregroundStyle(MStyle.fg)
             .padding(.horizontal, 14).padding(.vertical, 8)
@@ -94,12 +94,12 @@ struct MobileLifecycleLine: View {
             }
             HStack(spacing: 6) {
                 HStack(spacing: 6) {
-                    Image(systemName: icon).font(.scaled(12))
-                    Text(label).font(.scaled(12, weight: .medium)).lineLimit(1)
+                    Image(systemName: icon).glyphFont(12)
+                    Text(label).textFont(12, weight: .medium).lineLimit(1)
                 }
                 .foregroundStyle(MStyle.muted)
                 .accessibilityElement(children: .combine)
-                Text("·").font(.scaled(12)).foregroundStyle(MStyle.muted).accessibilityHidden(true)
+                Text("·").textFont(12).foregroundStyle(MStyle.muted).accessibilityHidden(true)
                 Button {
                     pending = true
                     Task {
@@ -114,11 +114,11 @@ struct MobileLifecycleLine: View {
                         pending = false
                         // [ios-parity2] Échec du réveil / un-settle.
                         if let failure = failure ?? (MobileThreadB2Test.on("thread-update-fail") ? "Try again." : nil) {
-                            MobileThreadPRLinks.alert("Could not update thread", failure)
+                            MobileThreadPRLinks.alert("Could not update chat", failure)
                         }
                     }
                 } label: {
-                    Text(pending ? busy : action).font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.fg)
+                    Text(pending ? busy : action).textFont(12, weight: .medium).foregroundStyle(MStyle.fg)
                 }
                 .buttonStyle(.plain)
                 .disabled(pending)

@@ -197,6 +197,7 @@ public struct GitHubAppSignInCard: View {
     let baseURL: URL
     let compact: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.pageInfoHosted) private var infoHosted
     @Environment(\.openURL) private var openURL
     @State private var configuring = false
     @State private var showGuide = false
@@ -239,23 +240,29 @@ public struct GitHubAppSignInCard: View {
             Button("OK", role: .cancel) { model.alert = nil }
         } message: { Text(model.alert?.message ?? "") }
         .sheet(isPresented: $showGuide) { guideSheet }
+        .pageInfoNote(model.status?.appName ?? "GitHub App", infoHosted ? Self.why : nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("github-app-card")
     }
 
+    private static let limit = "GitHub requests use the app's higher rate limit, in repositories where the app is installed."
+    private static let why = "A far higher API rate limit than a personal token or CLI login."
+
     private var header: some View {
         HStack(spacing: 10) {
             Image(systemName: "person.crop.circle.badge.checkmark")
-                .font(.system(size: 17, weight: .medium))
+                .glyphFont(17, weight: .medium)
                 .foregroundStyle(FStyle.fg(scheme))
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.status?.appName ?? "GitHub App").font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
-                Text("A far higher API rate limit than a personal token or CLI login.")
-                    .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                Text(model.status?.appName ?? "GitHub App").textFont(15, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme))
+                if !infoHosted {
+                    Text(Self.why)
+                        .textFont(12).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 8)
             Text(model.status?.configured == false ? "Not configured" : model.rowValue)
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+                .textFont(12, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
                 .accessibilityIdentifier("github-app-row-value")
         }
     }
@@ -263,9 +270,9 @@ public struct GitHubAppSignInCard: View {
     private var notConfigured: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(model.notConfiguredText, systemImage: "exclamationmark.triangle")
-                .font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.text(scheme))
-            Text("Create the app on github.com, then paste its client ID, slug and name here. Until then, GitHub requests use \(fallbackText).")
-                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                .textFont(13, weight: .semibold).foregroundStyle(FStyle.text(scheme))
+            PageNote("Set up the app", "Create the app on github.com, then paste its client ID, slug and name here. Until then, GitHub requests use \(fallbackText).")
+                .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
             HStack(spacing: 8) {
                 pill("Setup guide", icon: "book") { Task { await model.loadGuide(); showGuide = true } }
                 pill(configuring ? "Close" : "Configure", icon: "slider.horizontal.3") { toggleConfig() }
@@ -295,12 +302,12 @@ public struct GitHubAppSignInCard: View {
     private func codeView(_ p: GitHubSignInPrompt, _ s: GitHubAppStatus) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(p.userCode)
-                .font(.system(size: compact ? 26 : 30, weight: .semibold, design: .monospaced))
+                .textFont(compact ? 26 : 30, weight: .semibold, design: .monospaced)
                 .foregroundStyle(FStyle.textStrong(scheme))
                 .textSelection(.enabled)
                 .accessibilityIdentifier("github-app-user-code")
             Text("Enter this code on GitHub, then approve \(s.appName). It is copied. The server finishes signing in even if you leave the app.")
-                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                .textFont(12).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 pill("Copy code & open GitHub", icon: "arrow.up.right.square", prominent: true) {
                     GitHubAppModel.copy(p.userCode)
@@ -318,11 +325,11 @@ public struct GitHubAppSignInCard: View {
     private func signedIn(_ s: GitHubAppStatus) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(s.login.map { "Signed in as \($0)" } ?? "Signed in", systemImage: "checkmark.circle.fill")
-                .font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.text(scheme))
+                .textFont(13, weight: .semibold).foregroundStyle(FStyle.text(scheme))
                 .accessibilityLabel("Signed-in GitHub account")
                 .accessibilityValue(s.login ?? "")
-            Text("Signed in. GitHub requests use the app's higher rate limit, in repositories where the app is installed.")
-                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                .pageInfoNote("Rate limit", infoHosted ? Self.limit : nil)
+            if !infoHosted { Text(Self.limit).textFont(12).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true) }
             HStack(spacing: 8) {
                 if let u = s.installUrl.flatMap(URL.init(string:)) {
                     pill("Install on an organization", icon: "building.2") { openURL(u) }
@@ -342,7 +349,7 @@ public struct GitHubAppSignInCard: View {
             field("Client ID", text: $clientId, prompt: "Iv23li…")
             field("Slug", text: $slug, prompt: "fondation-for-github")
             field("App name", text: $appName, prompt: "Fondation for GitHub")
-            if let configError { Text(configError).font(.system(size: 12)).foregroundStyle(.red) }
+            if let configError { Text(configError).textFont(12).foregroundStyle(.red) }
             HStack {
                 Spacer()
                 pill("Save", icon: "checkmark", prominent: true) {
@@ -367,10 +374,10 @@ public struct GitHubAppSignInCard: View {
 
     private func field(_ label: String, text: Binding<String>, prompt: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+            Text(label).textFont(11, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
             TextField(label, text: text, prompt: Text(prompt))
                 .textFieldStyle(.plain)
-                .font(.system(size: 13, design: label == "App name" ? .default : .monospaced))
+                .textFont(13, design: label == "App name" ? .default : .monospaced)
                 .padding(.horizontal, 10).padding(.vertical, 7)
                 .background(FStyle.codeBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .autocorrectionDisabled()
@@ -383,7 +390,7 @@ public struct GitHubAppSignInCard: View {
     private func pill(_ title: String, icon: String, prominent: Bool = false, destructive: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.system(size: 12, weight: .semibold))
+                .textFont(12, weight: .semibold)
                 .labelStyle(.titleAndIcon)
                 .padding(.horizontal, 11).padding(.vertical, 6)
                 .foregroundStyle(destructive ? Color.red : (prominent ? FStyle.canvas(scheme) : FStyle.fg(scheme)))
@@ -396,7 +403,7 @@ public struct GitHubAppSignInCard: View {
         NavigationStack {
             ScrollView {
                 Text((try? AttributedString(markdown: model.guide ?? "", options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(model.guide ?? ""))
-                    .font(.system(size: 13))
+                    .textFont(13)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)

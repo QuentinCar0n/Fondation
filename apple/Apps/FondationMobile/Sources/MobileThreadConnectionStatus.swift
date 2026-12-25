@@ -90,6 +90,9 @@ struct MobileThreadSkeleton: View {
                                    startPoint: .leading, endPoint: .trailing)
                         .frame(width: geo.size.width * 0.9)
                         .offset(x: (sweep ? 1 : -1) * geo.size.width)
+                        // On this view alone. Started with `withAnimation`, the loop also took what appeared in the same
+                        // update: the title of the chat faded in again and again, for as long as the chat was open.
+                        .animation(.linear(duration: 2.2).repeatForever(autoreverses: false), value: sweep)
                 }
             }
             .mask {
@@ -109,12 +112,9 @@ struct MobileThreadSkeleton: View {
             .clipped()
         }
         .allowsHitTesting(false)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.linear(duration: 2.2).repeatForever(autoreverses: false)) { sweep = true }
-        }
+        .onAppear { sweep = true }
         .accessibilityElement()
-        .accessibilityLabel("Opening thread")
+        .accessibilityLabel("Opening chat")
         .accessibilityValue("Loading conversation")
     }
 

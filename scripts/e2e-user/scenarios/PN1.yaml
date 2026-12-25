@@ -1,0 +1,31 @@
+id: PN1
+title: Mac right panel stays closed until a chat edits a file, and never comes back where the person closed it
+persona: P2
+lane: [quick, nightly]
+devices: [mac]
+steps:
+  # FONDATION_RIGHT=0 starts closed whatever an earlier scenario left open.
+  - mac: { launch: true, env: { FONDATION_RIGHT: "0" } }
+  - daemon: { create_thread: { title: "PN1 talk" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "fd.thread.view", timeout_ms: 5000 }
+  - daemon: { send: "/echo nothing edited" }
+  - daemon: { settle: true }
+  - sleep: 1000
+  - mac: { count: "fd.panel.newTab", equals: 0 }
+  - mac: { screenshot: "PN1-closed" }
+  # The first edited file opens Changes.
+  - daemon: { create_thread: { title: "PN1 edit" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "fd.thread.view", timeout_ms: 5000 }
+  - daemon: { send: "/filechange" }
+  - mac: { visible: "fd.diff.view", timeout_ms: 5000 }
+  - daemon: { settle: true }
+  - mac: { screenshot: "PN1-opened" }
+  # Closed by the person: the next edit of this chat leaves it closed.
+  - mac: { key: "cmd+option+b" }
+  - mac: { gone: "fd.panel.newTab", timeout_ms: 3000 }
+  - daemon: { send: "/filechange again" }
+  - daemon: { settle: true }
+  - sleep: 1000
+  - mac: { count: "fd.panel.newTab", equals: 0 }

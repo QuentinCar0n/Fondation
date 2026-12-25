@@ -48,6 +48,9 @@ steps:
   - mac: { visible: "Message BT2 second", timeout_ms: 2000 }
 
   # Right panel: New tab, Files, Terminal; cmd+w closes the active tab.
+  # The panel is closed at first (2026-12-22 review): its button opens it.
+  - mac: { tap: "Toggle right panel", unless_visible: "fd.panel.newTab" }
+  - mac: { visible: "fd.panel.newTab", timeout_ms: 3000 }
   - mac: { press: "fd.panel.newTab" }
   - mac: { visible: "fd.panel.launcher", sla_ms: 1500 }
   - mac: { dump: "BT2-panel-launcher" }

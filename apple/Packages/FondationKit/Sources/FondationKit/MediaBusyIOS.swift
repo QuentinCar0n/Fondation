@@ -4,8 +4,7 @@ import UIKit
 
 /// iOS `useMediaActions` (state/mediaActions.ts) : un seul travail média à la fois par média
 /// (`busy` = "save-to-library" | "share"). Les titres du menu deviennent "Saving video…",
-/// "Saving image…" ou "Opening share sheet…" et les actions sont désactivées tant que le travail dure ;
-/// `saved` alimente le bouton "Saved" du lecteur vidéo (MediaVideoPlayer.tsx).
+/// "Saving image…" ou "Opening share sheet…" et les actions sont désactivées tant que le travail dure.
 /// Réglage de test `FONDATION_MEDIA_DELAY_MS` (UserDefaults, défaut 0) : allonge le travail pour la capture.
 @MainActor @Observable
 public final class MediaBusy {
@@ -13,10 +12,8 @@ public final class MediaBusy {
 
     public static let shared = MediaBusy()
     public private(set) var jobs: [String: Job] = [:]
-    public private(set) var saved: Set<String> = []
 
     public func job(_ url: URL) -> Job? { jobs[url.absoluteString] }
-    public func isSaved(_ url: URL) -> Bool { saved.contains(url.absoluteString) }
 
     private static func testDelay() async {
         let ms = UserDefaults.standard.integer(forKey: "FONDATION_MEDIA_DELAY_MS")
@@ -34,15 +31,13 @@ public final class MediaBusy {
         jobs[key] = .saveToLibrary
         Task { @MainActor in
             await Self.testDelay()
-            let ok: Bool
             if !isVideo, let image, let png = image.pngData() {
-                ok = await MediaLibrarySaver.perform(data: png, isVideo: false, filename: "image.png")
+                await MediaLibrarySaver.perform(data: png, isVideo: false, filename: "image.png")
             } else {
                 let data = await Self.read(url) ?? Data()
-                ok = await MediaLibrarySaver.perform(data: data, isVideo: isVideo, filename: url.lastPathComponent)
+                await MediaLibrarySaver.perform(data: data, isVideo: isVideo, filename: url.lastPathComponent)
             }
             jobs[key] = nil
-            if ok { saved.insert(key) }
         }
     }
 
@@ -74,37 +69,6 @@ public final class MediaBusy {
             sheet.popoverPresentationController?.sourceView = top.view
             top.present(sheet, animated: true)
         }
-    }
-}
-
-/// Bouton "Save" sous une vidéo (MediaVideoPlayer.tsx VideoActionBar) : Save, Saving… (indicateur), Saved.
-struct MediaVideoSaveButton: View {
-    let url: URL
-    private var busy: MediaBusy { MediaBusy.shared }
-
-    var body: some View {
-        let saving = busy.job(url) == .saveToLibrary
-        let saved = busy.isSaved(url)
-        Button { busy.saveToLibrary(url, isVideo: true) } label: {
-            HStack(spacing: 6) {
-                if saving {
-                    ProgressView().controlSize(.mini)
-                } else {
-                    Image(systemName: saved ? "checkmark" : "tray.and.arrow.down").font(.system(size: 12))
-                }
-                Text(saving ? "Saving…" : saved ? "Saved" : "Save")
-                    .font(.system(size: 12, weight: .medium)).lineLimit(1)
-            }
-            .padding(.horizontal, 12).padding(.vertical, 6)
-            .background(Color.secondary.opacity(0.14), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.2)))
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(busy.job(url) != nil)
-        .accessibilityLabel(saved ? "Saved to Photos" : saving ? "Saving video…" : "Save video")
-        .accessibilityAddTraits(saving ? .updatesFrequently : [])
     }
 }
 #endif

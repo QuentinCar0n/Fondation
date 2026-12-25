@@ -425,6 +425,10 @@ fn source_line(s: ProactiveSource) -> &'static str {
     }
 }
 
+/// Without it, a bot that once could not read its sources answered `NOTHING` from then on, and called no tool.
+const CHECK_NOW: &str = "Read every source above with its tools now, before you answer: an earlier check says nothing about now, \
+even if it failed. If a source cannot be read and you have not told the user today, say which one and why.";
+
 const RULES: &str = "If nothing deserves the user's attention right now, reply with exactly NOTHING and nothing else. \
 Otherwise reply with one short message for the user (two to four sentences): what happened, why it matters to them, what you suggest. \
 Never repeat something you already told the user today. Use loop_add for anything to follow up later, loop_done once a loop is closed, \
@@ -500,6 +504,7 @@ pub fn heartbeat_body(rt: &BotsRuntime, bot: &Bot, s: &ProactiveSettings, now: i
             })
             .collect();
         parts.push(format!("Check these sources:\n{}", lines.join("\n")));
+        parts.push(CHECK_NOW.into());
     }
     if !s.instructions.trim().is_empty() {
         parts.push(format!(
@@ -557,6 +562,7 @@ pub fn briefing_body(
             })
             .collect();
         parts.push(format!("Sources:\n{}", lines.join("\n")));
+        parts.push(CHECK_NOW.into());
     }
     if !s.instructions.trim().is_empty() {
         parts.push(format!(

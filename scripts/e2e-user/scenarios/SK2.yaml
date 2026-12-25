@@ -1,0 +1,75 @@
+id: SK2
+title: A first launch shows that it loads, then its content, and nothing loads again after that (iPhone and Mac)
+persona: P3
+lane: [nightly]
+devices: [mac, ios]
+# Issue #8, last criterion. Nothing is kept of the Mac (`fresh`, `E2E_FRESH_CACHE`) and the daemon is frozen, so
+# the loading state stays long enough for a picture. Each `freeze: false` lets the content in. From then on the
+# list and the chat show at once, with the daemon frozen again and after a new launch, and the words of the
+# loading state are gone. The Mac has no skeleton of a chat: a chat not yet read is an empty page.
+# The launch names one paired Mac, as in RC1: without one the welcome covers the loading state.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  # iPhone, the chat list.
+  - daemon: { freeze: true }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system", "-fondation.mobile.environments", "<5b7b226964223a22726331222c226c6162656c223a224d6163222c2275726c223a22687474703a2f2f3132372e302e302e313a31222c2270696e6e6564223a66616c73657d5d>"], fresh: true }
+  - ios: { visible: "Loading environments", timeout_ms: 5000 }
+  - ios: { screenshot: "SK2-list-loading" }
+  - ios: { count: "Welcome to Fondation", equals: 0 }
+  - daemon: { freeze: false }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 20000 }
+  - ios: { count: "Loading environments", equals: 0 }
+  - sleep: 1500
+  - ios: { screenshot: "SK2-list" }
+  # One chat, on a phone that kept nothing. It is opened by the launch: the list reads its chats ahead, so a chat
+  # opened from it is there at once.
+  - daemon: { freeze: true }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.pinned}", "-fondation.mobile.colorScheme", "system", "-fondation.mobile.environments", "<5b7b226964223a22726331222c226c6162656c223a224d6163222c2275726c223a22687474703a2f2f3132372e302e302e313a31222c2270696e6e6564223a66616c73657d5d>"], fresh: true }
+  - ios: { visible: "Opening chat", timeout_ms: 8000 }
+  - ios: { screenshot: "SK2-chat-loading" }
+  - ios: { count: "Welcome to Fondation", equals: 0 }
+  - daemon: { freeze: false }
+  - ios: { visible: "fd.message.assistant", timeout_ms: 20000 }
+  - ios: { gone: "Opening chat", timeout_ms: 2000 }
+  - sleep: 1500
+  - ios: { screenshot: "SK2-chat" }
+  # The same chat and the same list again, the daemon frozen: no loading state.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system", "-fondation.mobile.environments", "<5b7b226964223a22726331222c226c6162656c223a224d6163222c2275726c223a22687474703a2f2f3132372e302e302e313a31222c2270696e6e6564223a66616c73657d5d>"] }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 5000 }
+  - sleep: 1500
+  - daemon: { freeze: true }
+  - ios: { tap: "fd.sidebar.thread.${seed.pinned}" }
+  - ios: { visible: "fd.message.assistant", timeout_ms: 3000 }
+  - ios: { count: "Opening chat", equals: 0 }
+  - ios: { screenshot: "SK2-chat-again" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system", "-fondation.mobile.environments", "<5b7b226964223a22726331222c226c6162656c223a224d6163222c2275726c223a22687474703a2f2f3132372e302e302e313a31222c2270696e6e6564223a66616c73657d5d>"] }
+  - ios: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 5000 }
+  - ios: { count: "Loading environments", equals: 0 }
+  - ios: { screenshot: "SK2-list-again" }
+  - daemon: { freeze: false }
+  # Mac: the window, its list and one chat.
+  - daemon: { freeze: true }
+  - mac: { launch: true, env: { E2E_FRESH_CACHE: "1", FONDATION_THREAD: "${seed.pinned}" } }
+  - mac: { visible: "Still connecting", timeout_ms: 8000 }
+  - mac: { screenshot: "SK2-loading" }
+  - daemon: { freeze: false }
+  - mac: { visible: "fd.message.assistant", timeout_ms: 20000 }
+  - mac: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 5000 }
+  - mac: { gone: "Still connecting", timeout_ms: 2000 }
+  - mac: { count: "Connecting to fondationd", equals: 0 }
+  - sleep: 1500
+  - mac: { screenshot: "SK2-loaded" }
+  # A new launch: the list is there from the cache before the daemon answers.
+  - daemon: { freeze: true }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${seed.pinned}" } }
+  - mac: { visible: "fd.sidebar.thread.${seed.pinned}", timeout_ms: 5000 }
+  - sleep: 3500
+  - mac: { count: "Still connecting", equals: 0 }
+  - mac: { count: "Connecting to fondationd", equals: 0 }
+  - mac: { screenshot: "SK2-list-again" }
+  - daemon: { freeze: false }
+  - mac: { visible: "fd.message.assistant", timeout_ms: 20000 }
+teardown:
+  - daemon: { freeze: false }
+  - mac: { launch: true, env: {} }
+  - simulator: { appearance: "dark", content_size: "large" }

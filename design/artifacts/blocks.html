@@ -1,0 +1,339 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"><style>/* Made from FStyle and DataPalette by ArtifactTokensTests.swift. Do not edit. */
+:root{
+--fd-text-scale:1;
+--fd-font:-apple-system,system-ui,sans-serif;
+--fd-number:ui-rounded,"SF Pro Rounded",system-ui,sans-serif;
+--fd-mono:ui-monospace,Menlo,monospace;
+--fd-page:light-dark(#F2F2F7,#000000);
+--fd-card:light-dark(#FFFFFF,#1C1C1E);
+--fd-inset:light-dark(#F2F2F7,#2C2C2E);
+--fd-ink:light-dark(#1C1C1E,#F5F5F7);
+--fd-ink-2:light-dark(#6C6C70,#98989F);
+--fd-line:light-dark(rgb(0 0 0/7%),rgb(255 255 255/8%));
+--fd-grid:light-dark(rgb(0 0 0/8%),rgb(255 255 255/10%));
+--fd-accent:light-dark(#4353D6,#8EA5FD);
+--fd-on-accent:light-dark(#FFFFFF,#0E0E10);
+--fd-link:light-dark(#4353D6,#8EA5FD);
+--fd-code:light-dark(#F2F2F2,#191919);
+--fd-blue:light-dark(#2F7BEA,#5AA0FF);
+--fd-blue-ink:light-dark(#1D5FC2,#7DB4FF);
+--fd-orange:light-dark(#F26B1D,#FF8A3D);
+--fd-orange-ink:light-dark(#B34700,#FF9F5C);
+--fd-purple:light-dark(#9450DB,#B283F2);
+--fd-purple-ink:light-dark(#7A3BC0,#C4A1F7);
+--fd-mint:light-dark(#0FA585,#34D4AE);
+--fd-mint-ink:light-dark(#00785F,#4FE0BD);
+--fd-green:light-dark(#34A02A,#5FD350);
+--fd-green-ink:light-dark(#23771B,#74DB66);
+--fd-red:light-dark(#E5304F,#FF4F6E);
+--fd-red-ink:light-dark(#C21E3F,#FF7A90);
+--fd-teal:light-dark(#1597B8,#3CC4DE);
+--fd-teal-ink:light-dark(#0A6F8A,#5CD0E6);
+--fd-graphite:light-dark(#8A8A90,#8E8E94);
+--fd-graphite-ink:light-dark(#5E5E64,#A8A8AE);
+--fd-radius:16px;
+--fd-radius-in:10px;
+--fd-pad:16px;
+--fd-gap:12px;
+--fd-base:17px;
+--fd-title:var(--fd-font);
+}
+:root[data-fd-theme=claude]{
+--fd-page:light-dark(#F0EEE6,#262624);
+--fd-card:light-dark(#FFFFFF,#30302E);
+--fd-inset:light-dark(#F0EEE6,#3C3C3B);
+--fd-ink:light-dark(#141413,#FAF9F5);
+--fd-ink-2:light-dark(#625F57,#AAA79F);
+--fd-accent:light-dark(#C6613F,#D97757);
+--fd-on-accent:#0E0E10;
+--fd-link:light-dark(#A25236,#E1987F);
+--fd-code:light-dark(#F0EEE6,#1F1E1D);
+--fd-title:ui-serif,"New York",Georgia,serif;
+}
+:root[data-fd-theme=codex]{
+--fd-page:light-dark(#F4F4F4,#0D0D0D);
+--fd-card:light-dark(#FFFFFF,#1A1A1A);
+--fd-inset:light-dark(#F4F4F4,#282828);
+--fd-ink:light-dark(#000000,#FFFFFF);
+--fd-ink-2:light-dark(#6B6B6B,#9B9B9B);
+--fd-accent:light-dark(#0D0D0D,#FFFFFF);
+--fd-on-accent:light-dark(#FFFFFF,#0D0D0D);
+--fd-link:light-dark(#0D0D0D,#FFFFFF);
+--fd-code:light-dark(#F7F7F7,#171717);
+}
+:root{color-scheme:light dark;font-size:calc(var(--fd-base)*var(--fd-text-scale));-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-x:clip}
+:root[data-fd-mode=light]{color-scheme:light}
+:root[data-fd-mode=dark]{color-scheme:dark}
+*,::before,::after{box-sizing:border-box}
+body{margin:0;padding:var(--fd-pad);color:var(--fd-ink);font:400 1rem/1.45 var(--fd-font);overflow-wrap:break-word;-webkit-font-smoothing:antialiased}
+body>*{margin-block:0 var(--fd-gap)}
+body>:last-child{margin-bottom:0}
+h1,h2,h3{font-family:var(--fd-title);line-height:1.2;margin:0 0 .5em;text-wrap:balance}
+h1{font-size:1.65rem}h2{font-size:1.18rem}h3{font-size:1rem}
+p,ul,ol,dl{margin:0 0 .75em}
+ul,ol{padding-left:1.3em}
+a{color:var(--fd-link)}
+small{font-size:.8rem;color:var(--fd-ink-2)}
+img,svg,video,canvas{max-width:100%}
+img,video{height:auto}
+code,pre{font-family:var(--fd-mono);font-size:.85rem;background:var(--fd-code);border-radius:6px}
+code{padding:.1em .3em}
+pre{padding:.75em;overflow-x:auto}
+pre code{padding:0;background:none}
+hr{border:0;border-top:1px solid var(--fd-line)}
+.fd-card,.fd-metric,.fd-chart,.fd-table,.fd-timeline,.fd-form,.fd-flow li{background:var(--fd-card);border:.5px solid var(--fd-line);border-radius:var(--fd-radius)}
+.fd-card,.fd-chart,.fd-timeline,.fd-form{padding:var(--fd-pad)}
+.fd-card>:last-child{margin-bottom:0}
+.fd-card .fd-chart,.fd-card .fd-table,.fd-card .fd-timeline,.fd-card .fd-form{padding:0;border:0;border-radius:0;background:none}
+.fd-chart figcaption,.fd-table caption{font-weight:600;text-align:left}
+.fd-note{font-size:.88rem;color:var(--fd-ink-2);background:var(--fd-card);border-radius:var(--fd-radius-in);padding:.7em .85em}
+:is(.fd-card,.fd-chart) .fd-note{background:var(--fd-inset)}
+.fd-empty{margin:.5em 0 0}
+.fd-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:var(--fd-gap)}
+.fd-metric{padding:.8rem;min-width:0}
+.fd-metric>span,.fd-metric>small{display:block;font-size:.8rem;line-height:1.35;color:var(--fd-ink-2)}
+.fd-metric>b{margin-right:.2em;font:600 1.5rem/1.25 var(--fd-number);font-variant-numeric:tabular-nums}
+.fd-metric>i{display:inline-block;font:600 .85rem var(--fd-number);color:var(--fd-ink-2)}
+.fd-chart{margin-inline:0;position:relative}
+.fd-chart>svg{display:block;width:100%;touch-action:pan-y;overflow:visible}
+.fd-chart text{font:400 .75rem var(--fd-font);font-variant-numeric:tabular-nums;fill:var(--fd-ink-2)}
+.fd-read{display:flex;flex-wrap:wrap;gap:.1em .9em;margin:.3em 0 .6em;font-size:.85rem;color:var(--fd-ink-2);font-variant-numeric:tabular-nums}
+.fd-read b{color:var(--fd-ink);font-family:var(--fd-number);font-weight:600}
+.fd-read i{display:inline-block;width:.65em;height:.65em;border-radius:3px;background:var(--c);margin-right:.4em}
+.fd-grid{stroke:var(--fd-grid)}
+.fd-zero{stroke:var(--fd-ink-2);stroke-opacity:.45}
+.fd-goal{stroke:var(--fd-ink-2);stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round}
+.fd-bar{fill:var(--c)}
+.fd-ln{fill:none;stroke:var(--c);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.fd-area{fill:var(--c);opacity:.13}
+.fd-dot{fill:var(--c);stroke:var(--fd-card);stroke-width:2}
+.fd-off{opacity:.4}
+.fd-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.fd-table{width:100%;border-collapse:separate;border-spacing:0;font-size:.92rem;font-variant-numeric:tabular-nums}
+.fd-table caption{padding:0 0 .5em;font-size:1rem}
+.fd-table th{font-size:.8rem;font-weight:600;color:var(--fd-ink-2);vertical-align:bottom}
+.fd-table th,.fd-table td{padding:.6em .5em;text-align:left}
+.fd-table :is(th,td):first-child{padding-left:.9em}
+.fd-table :is(th,td):last-child{padding-right:.9em}
+.fd-table tbody :is(td,th){border-top:.5px solid var(--fd-line)}
+.fd-table .fd-num{text-align:right}
+.fd-stack,.fd-stack tbody,.fd-stack tr{display:block}
+.fd-stack caption{display:block;padding:.7em .9rem 0}
+.fd-stack thead{display:none}
+.fd-stack tr{padding:.6em .9rem}
+.fd-card .fd-stack :is(caption,tr){padding-inline:0}
+.fd-stack tr+tr{border-top:.5px solid var(--fd-line)}
+.fd-stack tbody :is(td,th):is(*,:first-child,:last-child){display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 1em;padding:.15em 0;border:0;text-align:left}
+.fd-stack tbody :is(td,th)::before{content:attr(data-label);color:var(--fd-ink-2);text-align:left}
+.fd-stack tbody :is(td,th):is(*,:first-child):first-child{font-weight:600;text-align:left}
+.fd-stack tbody :is(td,th):first-child::before{content:none}
+.fd-flow,.fd-flow ul{list-style:none;padding:0}
+.fd-flow li{position:relative;padding:.65em .8em;text-align:center;line-height:1.35}
+.fd-flow>li+li{margin-top:1.6rem}
+.fd-flow>li+li::before{content:"";position:absolute;left:50%;bottom:100%;height:1.6rem;border-left:1.5px solid var(--fd-ink-2);translate:-50%}
+.fd-flow>li+li::after{content:"";position:absolute;left:50%;top:-.5rem;width:.45rem;height:.45rem;border:solid var(--fd-ink-2);border-width:0 1.5px 1.5px 0;transform:translate(-50%) rotate(45deg)}
+.fd-flow b{display:block}
+.fd-flow span{font-size:.85rem;color:var(--fd-ink-2)}
+.fd-flow ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,6.5rem),1fr));gap:.5rem;margin:.55em 0 .15em}
+.fd-flow ul li{background:var(--fd-inset);border-radius:var(--fd-radius-in);font-size:.92rem;padding:.5em}
+.fd-flow ul b{font-weight:500}
+.fd-timeline{list-style:none}
+.fd-timeline li{position:relative;padding:0 0 1.1em 1.6rem}
+.fd-timeline li:last-child{padding-bottom:0}
+.fd-timeline li::before{content:"";position:absolute;z-index:1;left:.05rem;top:.32rem;width:.75rem;height:.75rem;border-radius:50%;border:2px solid var(--fd-ink-2);background:var(--fd-card)}
+.fd-timeline li:not(:last-child)::after{content:"";position:absolute;left:calc(.425rem - 1px);top:1.3rem;bottom:-.1rem;border-left:2px solid var(--fd-line)}
+.fd-timeline li[data-state=done]::before{background:var(--fd-ink-2)}
+.fd-timeline li[data-state=now]::before{border:4px solid var(--fd-accent)}
+.fd-timeline li[data-state=failed]::before{border:0;border-radius:0;background:var(--fd-red);clip-path:polygon(20% 0,50% 30%,80% 0,100% 20%,70% 50%,100% 80%,80% 100%,50% 70%,20% 100%,0 80%,30% 50%,0 20%)}
+.fd-timeline time{display:block;font-size:.8rem;color:var(--fd-ink-2);font-variant-numeric:tabular-nums}
+.fd-timeline b{display:block;font-weight:600}
+.fd-timeline span{font-size:.9rem;color:var(--fd-ink-2)}
+.fd-form{display:grid;grid-template-columns:minmax(0,1fr);gap:.9rem}
+.fd-form label{display:grid;gap:.3em;font-size:.88rem;font-weight:500}
+.fd-form :is(input,select,textarea){width:100%;min-width:0;min-height:44px;padding:.5em .7em;font:400 max(16px,1rem) var(--fd-font);color:var(--fd-ink);background:var(--fd-inset);border:1px solid var(--fd-line);border-radius:var(--fd-radius-in)}
+.fd-form select:not([multiple],[size]){appearance:none;padding-right:2.2em;background-image:linear-gradient(45deg,transparent 50%,var(--fd-ink-2) 50%),linear-gradient(-45deg,transparent 50%,var(--fd-ink-2) 50%);background-size:.36em .36em;background-position:calc(100% - 1.18em) 50%,calc(100% - .82em) 50%;background-repeat:no-repeat}
+.fd-form label:has(>:is([type=checkbox],[type=radio])){display:flex;align-items:center;gap:.6em;min-height:44px;font-size:1rem;font-weight:400}
+.fd-form :is([type=checkbox],[type=radio]){width:1.3rem;height:1.3rem;min-height:0;margin:0;flex:none;accent-color:var(--fd-accent)}
+.fd-form button{min-height:44px;padding:.5em min(1em,6vw);border:0;border-radius:var(--fd-radius-in);background:var(--fd-accent);color:var(--fd-on-accent);font:600 1rem var(--fd-font)}
+.fd-form button[hidden]{display:none}
+.fd-form :focus-visible{outline:2px solid var(--fd-accent);outline-offset:2px}
+</style><script>(()=>{
+const root=document.documentElement;
+const blocks='.fd-card,.fd-metric,.fd-chart,.fd-table,.fd-flow,.fd-timeline,.fd-form,.fd-note,section,figure,table';
+window.fondation={
+  // The app calls this while the page is open: {mode, theme, textScale, tokens}. Every field is optional.
+  setTheme(t){
+    const set=(k,v)=>{if(v===undefined)return;v?root.setAttribute(k,v):root.removeAttribute(k)};
+    set('data-fd-mode',t.mode);set('data-fd-theme',t.theme);
+    if(t.textScale)root.style.setProperty('--fd-text-scale',t.textScale);
+    for(const [k,v] of Object.entries(t.tokens||{}))if(k.startsWith('--fd-'))root.style.setProperty(k,v);
+    document.dispatchEvent(new CustomEvent('fondationtheme',{detail:t}));
+  },
+  // A token as a plain color, for canvas drawing: fondation.color('blue').
+  color(name){
+    const s=document.createElement('i');s.style.color='var(--fd-'+name+')';
+    root.append(s);const c=getComputedStyle(s).color;s.remove();return c;
+  },
+  // The block under a point, so a person can ask for a change there: {id, label} or null.
+  blockAt(x,y){
+    const e=document.elementFromPoint(x,y)?.closest(blocks);if(!e)return null;
+    const id=e.id||'block-'+([...document.querySelectorAll(blocks)].indexOf(e)+1);
+    const name=e.querySelector('h1,h2,h3,figcaption,caption,b,span')||e;
+    return{id,label:name.textContent.trim().replace(/\s+/g,' ').slice(0,80)};
+  }
+};
+})();
+(()=>{
+const HUES=['blue','orange','purple','mint'],NS='http://www.w3.org/2000/svg';
+const el=(tag,at={},text)=>{const e=document.createElementNS(NS,tag);for(const k in at)e.setAttribute(k,at[k]);if(text!==undefined)e.textContent=text;return e};
+const html=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
+const num=v=>v===null||v===undefined||String(v).trim()===''||!isFinite(v)?null:+v;
+const show=v=>v===null?'–':v.toLocaleString(undefined,{maximumFractionDigits:2});
+const short=v=>{const a=Math.abs(v);return a>=1e6?+(v/1e6).toFixed(1)+'M':a>=1e4?+(v/1e3).toFixed(1)+'k':(+v.toFixed(4)).toLocaleString()};
+function ticks(lo,hi){
+  const raw=(hi-lo)/3||1,p=10**Math.floor(Math.log10(raw)),s=[1,2,2.5,5,10].map(m=>m*p).find(v=>v>=raw*.999);
+  const out=[];for(let v=Math.floor(lo/s+1e-9)*s;;v+=s){out.push(+v.toFixed(10));if(v>=hi-s*1e-6)break}
+  return out;
+}
+function read(f){
+  const d=f.dataset,labels=(d.labels||'').split(',').map(s=>s.trim());
+  let list=[];
+  try{list=d.series?JSON.parse(d.series):d.values?[{name:'',values:d.values.split(',')}]:[]}catch{}
+  list=(Array.isArray(list)?list:[]).filter(s=>Array.isArray(s?.values)).slice(0,4)
+    .map((s,i)=>({name:String(s.name||''),values:s.values.map(num),c:`var(--fd-${list.length===1&&d.hue||HUES[i]})`}));
+  return{labels,list,n:Math.max(0,...list.map(s=>s.values.length)),unit:d.unit?' '+d.unit:'',goal:num(d.goal),line:d.type==='line'};
+}
+function chart(f){
+  const m=read(f),all=m.list.flatMap(s=>s.values).filter(v=>v!==null);
+  f.querySelectorAll(':scope>:is(svg,.fd-read,.fd-sr,.fd-empty)').forEach(e=>e.remove());
+  if(!all.length){f.append(html('p','fd-note fd-empty','No data'));return}
+  const css=getComputedStyle(f),W=f.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight);
+  if(W<40)return;
+  const rem=parseFloat(getComputedStyle(document.documentElement).fontSize),fs=rem*.75;
+  const row=html('div','fd-read'),svg=el('svg',{'aria-hidden':'true'});f.append(row,svg);
+  const wide=t=>{const e=el('text',{},t);svg.append(e);const w=e.getBBox().width;e.remove();return w};
+  const ext=m.goal===null?all:[...all,m.goal];
+  let lo=Math.min(...ext),hi=Math.max(...ext);
+  if(!m.line||lo>0&&lo<(hi-lo)*.5){lo=Math.min(0,lo);hi=Math.max(0,hi)}
+  if(lo===hi){lo-=1;hi+=1}
+  const T=ticks(lo,hi),t0=T[0],t1=T.at(-1);
+  const H=Math.round(Math.min(rem*9.5,W*.7)),top=fs*.6,axis=Math.max(...T.map(t=>wide(short(t))))+8,w=W-axis;
+  const y=v=>top+(t1-v)/(t1-t0)*H,band=w/m.n,x=i=>band*(i+.5);
+  const total=top+H+fs*1.9;
+  svg.setAttribute('viewBox',`0 0 ${W} ${total}`);svg.style.height=total+'px';
+  for(const t of T){
+    svg.append(el('line',{x1:0,x2:w,y1:y(t),y2:y(t),class:t===0?'fd-zero':'fd-grid'}),el('text',{x:W,y:y(t)+fs*.35,'text-anchor':'end'},short(t)));
+  }
+  const L=i=>m.labels[i]||String(i+1),need=Math.max(...Array.from({length:m.n},(_,i)=>wide(L(i))))+8;
+  const step=Math.max(1,Math.ceil(need/band));
+  for(let i=m.n-1;i>=0;i-=step){
+    const half=wide(L(i))/2;
+    svg.append(el('text',{x:Math.max(half,Math.min(W-half,x(i))),y:total-fs*.35,'text-anchor':'middle'},L(i)));
+  }
+  const marks=Array.from({length:m.n},()=>[]);
+  const k=m.list.length,bw=Math.max(1,Math.min(24,(band*.72-2*(k-1))/k));
+  m.list.forEach((s,j)=>{
+    const g=el('g',{style:'--c:'+s.c});svg.append(g);
+    if(!m.line){
+      s.values.forEach((v,i)=>{
+        if(v===null)return;
+        const a=y(v),b=y(0),left=x(i)-(k*bw+(k-1)*2)/2+j*(bw+2),r=Math.min(4,bw/2,Math.abs(a-b)),d=v<0?-1:1;
+        const e=el('path',{class:'fd-bar',d:`M${left} ${b}V${a+d*r}Q${left} ${a} ${left+r} ${a}H${left+bw-r}Q${left+bw} ${a} ${left+bw} ${a+d*r}V${b}Z`});
+        g.append(e);marks[i].push(e);
+      });
+      return;
+    }
+    const runs=[];let run=null;
+    s.values.forEach((v,i)=>{if(v===null){run=null;return}if(!run)runs.push(run=[]);run.push([x(i),y(v)])});
+    for(const r of runs){
+      const p=r.map(q=>q.join(' ')).join('L');
+      if(k===1)g.append(el('path',{class:'fd-area',d:`M${r[0][0]} ${y(t0)}L${p}L${r.at(-1)[0]} ${y(t0)}Z`}));
+      g.append(el('path',{class:'fd-ln',d:'M'+p}));
+    }
+    s.dot=el('circle',{r:4.5,class:'fd-dot'});g.append(s.dot);
+  });
+  if(m.goal!==null){
+    svg.append(el('line',{x1:0,x2:w,y1:y(m.goal),y2:y(m.goal),class:'fd-goal'}));
+  }
+  const last=m.n-1;
+  function pick(i){
+    const at=i??last;row.replaceChildren(html('b','',L(at)));
+    for(const s of m.list){
+      const v=s.values[at]??null,e=html('span');e.style.setProperty('--c',s.c);
+      if(k>1)e.append(html('i'),s.name+' ');
+      e.append(html('b','',show(v)),m.unit);row.append(e);
+      if(s.dot){s.dot.style.display=v===null?'none':'';if(v!==null){s.dot.setAttribute('cx',x(at));s.dot.setAttribute('cy',y(v))}}
+    }
+    if(m.goal!==null)row.append(html('span','',(f.dataset.goalLabel||'Goal')+' '+show(m.goal)+m.unit));
+    marks.forEach((g,n)=>g.forEach(e=>e.classList.toggle('fd-off',i!==undefined&&n!==i)));
+  }
+  pick();
+  const over=e=>pick(Math.max(0,Math.min(last,Math.floor((e.clientX-svg.getBoundingClientRect().left)/band))));
+  svg.onpointermove=over;svg.onpointerdown=over;svg.onpointerleave=()=>pick();
+  const box=html('div','fd-sr'),t=html('table'),head=t.insertRow();
+  ['',...m.list.map(s=>s.name||f.querySelector('figcaption')?.textContent||'')].forEach(h=>head.append(html('th','',h)));
+  for(let i=0;i<m.n;i++){const r=t.insertRow();r.append(html('th','',L(i)));m.list.forEach(s=>r.append(html('td','',show(s.values[i]??null)+m.unit)))}
+  box.append(t);f.append(box);
+}
+function table(t){
+  const heads=[...t.querySelectorAll('thead th')].map(h=>h.textContent.trim());
+  for(const r of t.tBodies)for(const row of r.rows)[...row.cells].forEach((c,i)=>{if(heads[i]&&!c.dataset.label)c.dataset.label=heads[i]});
+  t.classList.remove('fd-stack');
+  const room=t.parentElement.clientWidth,p=getComputedStyle(t.parentElement),inner=room-parseFloat(p.paddingLeft)-parseFloat(p.paddingRight);
+  const em=parseFloat(getComputedStyle(t).fontSize);
+  if(heads.length>1&&(t.offsetWidth>inner+1||heads.length>3&&inner<heads.length*6.5*em))t.classList.add('fd-stack');
+}
+function form(f){
+  const to=window.webkit?.messageHandlers?.fondationArtifact||window.fondationArtifact;
+  f.querySelectorAll('button:not([type=button])').forEach(b=>b.hidden=!to);
+  f.addEventListener('submit',e=>{
+    e.preventDefault();if(!to)return;
+    const values={};new FormData(f).forEach((v,k)=>{if(typeof v==='string')values[k]=k in values?[].concat(values[k],v):v});
+    to.postMessage({type:'form',name:f.getAttribute('name')||'',values});
+  });
+}
+const layout=(e)=>{e.matches('.fd-chart')?chart(e):table(e)};
+const seen=new WeakMap(),size=new ResizeObserver(list=>{
+  for(const {target} of list){
+    const w=target.clientWidth;if(seen.get(target)===w)continue;seen.set(target,w);
+    (target.matches('.fd-chart')?[target]:[...target.children].filter(e=>e.matches('.fd-table'))).forEach(layout);
+  }
+});
+function upgrade(){
+  document.querySelectorAll('.fd-chart').forEach(e=>size.observe(e));
+  document.querySelectorAll('.fd-table').forEach(e=>size.observe(e.parentElement));
+  document.querySelectorAll('.fd-form').forEach(form);
+}
+document.readyState==='loading'?document.addEventListener('DOMContentLoaded',upgrade):upgrade();
+document.addEventListener('fondationtheme',()=>document.querySelectorAll('.fd-chart,.fd-table').forEach(layout));
+})();
+</script><title>Artifact blocks</title>
+<style>body{background:var(--fd-page);max-width:820px;margin-inline:auto}.swatches{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(6rem,100%),1fr));gap:.5rem;font-size:.8rem}.swatches i{display:block;height:1.6rem;border-radius:8px;margin-bottom:.2rem}</style>
+<h1>Artifact blocks</h1>
+<section class="fd-card"><h2>Focus time</h2><p>3 h 20 min today, in <a href="#chart">four sessions</a>. Run <code>git status</code> first.</p></section>
+<div class="fd-metrics">
+<div class="fd-metric"><span>Steps</span><b>8,412</b><i>steps</i><small>12% more than usual</small></div>
+<div class="fd-metric"><span>Build time</span><b>4:12</b><i>min</i><small>Same as usual</small></div>
+<div class="fd-metric"><span>Tests</span><b>1,284</b><small>All passed</small></div>
+</div>
+<figure class="fd-chart" id="chart" data-type="bar" data-labels="Mon,Tue,Wed,Thu,Fri,Sat,Sun" data-values="42,38,51,,64,20,33" data-unit="min" data-goal="45"><figcaption>Focus per day</figcaption></figure>
+<figure class="fd-chart" data-type="line" data-labels="1 Dec,2 Dec,3 Dec,4 Dec,5 Dec,6 Dec,7 Dec,8 Dec,9 Dec,10 Dec,11 Dec,12 Dec" data-values="58,57,59,61,60,58,57,56,58,57,55,56" data-unit="bpm" data-hue="red"><figcaption>Resting heart rate</figcaption></figure>
+<figure class="fd-chart" data-type="bar" data-labels="Q1,Q2,Q3,Q4" data-series='[{"name":"iPhone","values":[1200,1900,2400,3100]},{"name":"Mac","values":[900,1100,-300,1700]},{"name":"iPad","values":[300,500,800,900]},{"name":"Watch","values":[100,250,300,420]}]'><figcaption>Sessions by device</figcaption></figure>
+<figure class="fd-chart" data-type="line" data-labels="Mon,Tue,Wed,Thu,Fri" data-series='[{"name":"This week","values":[4,6,5,8,7]},{"name":"Last week","values":[7,5,9,6,4]}]' data-unit="h"><figcaption>Hours of sleep</figcaption></figure>
+<figure class="fd-chart" data-type="bar" data-labels="" data-values=""><figcaption>Readings today</figcaption></figure>
+<table class="fd-table"><caption>Runs</caption><thead><tr><th>Branch</th><th>State</th><th class="fd-num">Time</th></tr></thead><tbody><tr><td>main</td><td>Passed</td><td class="fd-num">4:12</td></tr><tr><td>feat/bots</td><td>Running</td><td class="fd-num">1:05</td></tr></tbody></table>
+<table class="fd-table"><caption>Models</caption><thead><tr><th>Name</th><th>Context</th><th class="fd-num">Input price</th><th class="fd-num">Output price</th><th>Best use</th></tr></thead><tbody><tr><td>Small</td><td>200 k</td><td class="fd-num">$1.00</td><td class="fd-num">$5.00</td><td>Short answers</td></tr><tr><td>Large</td><td>1 M</td><td class="fd-num">$5.00</td><td class="fd-num">$25.00</td><td>Long work with several files</td></tr></tbody></table>
+<ol class="fd-flow"><li><b>Phone</b><span>Records the audio</span></li><li><b>Mac</b><span>Picks an engine</span><ul><li><b>Whisper</b></li><li><b>Apple speech</b></li></ul></li><li><b>Chat</b><span>Shows the text</span></li></ol>
+<ol class="fd-timeline"><li data-state="done"><time>09:12</time><b>Build</b><span>Passed in 4 min</span></li><li data-state="failed"><time>09:20</time><b>Upload failed</b><span>The connection was lost</span></li><li data-state="now"><time>09:31</time><b>Second upload</b></li><li data-state="next"><time>10:00</time><b>Review</b></li></ol>
+<form class="fd-form" name="trip"><label>City<input name="city" value="Lisbon"></label><label>Nights<select name="nights"><option>2</option><option>3</option></select></label><label><input type="checkbox" name="hotel" checked>Hotel</label><button>Use these answers</button></form>
+<p class="fd-note">Only 2 readings this week.</p>
+<div class="swatches" id="swatches"></div>
+<script>
+// #theme=claude&mode=dark&scale=1.6 shows one combination.
+const q=new URLSearchParams(location.hash.slice(1));
+window.fondation.setTheme({theme:q.get('theme')||'',mode:q.get('mode')||'',textScale:q.get('scale')||1});
+for(const h of ['blue','orange','purple','mint','green','red','teal','graphite']){
+  const d=document.createElement('div');d.innerHTML='<i style="background:var(--fd-'+h+')"></i><span style="color:var(--fd-'+h+'-ink)">'+h+'</span>';
+  document.getElementById('swatches').append(d);
+}
+</script>

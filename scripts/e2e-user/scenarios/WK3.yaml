@@ -1,0 +1,72 @@
+id: WK3
+title: The steps open while the answer is written (Mac and iPhone)
+persona: P2
+lane: [nightly]
+devices: [mac, ios]
+# Issues #7 and #23. Simple mode: while the answer is written there is no live line. The fold above the answer opens and
+# closes the steps, and it has the only chevron. A text that stops growing brings the words of the live line back.
+# The agent (fixtures/command-agent.mjs) thinks, runs a command, then counts, one number per half second.
+# On iPhone and iPad the header of the fold looks 28 pt high and is touched over 44 pt: both edges of that area open and
+# close it, and the edges of the message above and of the answer under it do not.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - sh: "install -m 755 scripts/e2e-user/fixtures/command-agent.mjs '${root}/command-agent.mjs'"
+  - daemon: { post: "/api/providers", body: { instance_id: "bench-commands", label: "Bench commands", driver_kind: "acp", binary_path: "${root}/command-agent.mjs", args: [], default_model: null, enabled: true } }
+  - daemon: { create_thread: { title: "WK3 answer", provider: "bench-commands" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - daemon: { send: "Build the site /build 2 write 150" }
+  - wait: { daemon: "items.some((i) => i.kind.type === 'assistant_message')", timeout_ms: 15000 }
+  - mac: { gone: "thinking-row", timeout_ms: 3000 }
+  - ios: { gone: "#b2-thinking-row", timeout_ms: 3000 }
+  - mac: { value: "Ran 1 command", equals: "Collapsed" }
+  - mac: { screenshot: "WK3-writing-light" }
+  - ios: { value: "Ran 1 command", equals: "Collapsed" }
+  - ios: { screenshot: "WK3-writing-light" }
+  - mac: { press: "Ran 1 command", then: { value: "Expanded" } }
+  - mac: { visible: "fd.reasoning.row", timeout_ms: 3000 }
+  - ios: { min_size: "Ran 1 command", size: 44 }
+  - ios: { above: "Build the site /build 2 write 150", below: "Ran 1 command" }
+  - ios: { above: "Ran 1 command", below: "Pages checked" }
+  - ios: { tap: "Build the site /build 2 write 150", edge: bottom }
+  - ios: { tap: "Pages checked", edge: top }
+  - sleep: 600
+  - ios: { value: "Ran 1 command", equals: "Collapsed" }
+  - ios: { tap: "Ran 1 command", edge: top }
+  - ios: { visible: "fd.reasoning.row", timeout_ms: 3000 }
+  - ios: { tap: "Ran 1 command", edge: bottom }
+  - ios: { gone: "fd.reasoning.row", timeout_ms: 3000 }
+  - ios: { tap: "Ran 1 command" }
+  - ios: { visible: "fd.reasoning.row", timeout_ms: 3000 }
+  # Opened steps bring no second control under the answer.
+  - ios: { rows: "apart" }
+  - mac: { count: "thinking-row", equals: 0 }
+  - ios: { count: "#b2-thinking-row", equals: 0 }
+  - mac: { screenshot: "WK3-open-light" }
+  - simulator: { appearance: "dark" }
+  - sleep: 1500
+  - ios: { screenshot: "WK3-open-dark" }
+  - mac: { press: "Ran 1 command", then: { value: "Collapsed" } }
+  - ios: { tap: "Ran 1 command" }
+  - both: { gone: "fd.reasoning.row", timeout_ms: 3000 }
+  # All of the above was done while the answer was written.
+  - check: { daemon: "run.state == 'running' && !items.some((i) => i.kind.type === 'assistant_message' && i.kind.text.includes(' 150'))", blocking: true }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${thread}", reason: "bench" } }
+  - wait: { daemon: "run.state != 'running'", timeout_ms: 8000 }
+  - daemon: { send: "Build the site /build 1 write 4" }
+  # The stop and the message that follows it at once put no row over another one.
+  - ios: { rows: "apart" }
+  - wait: { daemon: "count(items where kind=='assistant_message') == 2", timeout_ms: 15000 }
+  - mac: { visible: "thinking-row", timeout_ms: 9000 }
+  - ios: { visible: "#b2-thinking-row", timeout_ms: 9000 }
+  - ios: { rows: "apart" }
+  - ios: { screenshot: "WK3-still-dark" }
+  - mac: { screenshot: "WK3-still-light" }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${thread}", reason: "bench" } }
+  - daemon: { delete: "/api/providers/bench-commands", optional: true }
+  - daemon: { settings: { theme: "dark" } }
+  - simulator: { appearance: "dark", content_size: "large" }

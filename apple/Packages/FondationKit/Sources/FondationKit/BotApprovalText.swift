@@ -29,3 +29,8 @@ public enum BotApprovalText {
         decision?.outcomeWord ?? ApprovalWords.expired
     }
 }
+
+extension TurnItem {
+    /// A request a bot made for an action on the Mac.
+    var isBotRequest: Bool { kind.requestId?.hasPrefix("botreq_") == true }
+}

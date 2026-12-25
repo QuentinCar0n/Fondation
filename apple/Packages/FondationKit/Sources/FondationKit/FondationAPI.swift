@@ -51,6 +51,8 @@ public final class FondationStoreViewModel {
     public internal(set) var currentPageIsCached = false
     @ObservationIgnored var settingCachedPage = false
     @ObservationIgnored var recentPages = RecentThreadPages()
+    @ObservationIgnored var creating: [String: CreatingThread] = [:] // FondationAPI+CreatingThreads.swift
+    @ObservationIgnored var listsLater = ListsAfterFirstMessage()
     @ObservationIgnored var pageCacheWrite: Task<Void, Never>?
     public var sideChatThreadId: String?
     public var sideChatPage: TimelinePage?
@@ -71,6 +73,8 @@ public final class FondationStoreViewModel {
     /// « Loading diff… » pendant la lecture, « Retry loading diff » si elle échoue.
     public var diffLoading = false
     public var diffLoadFailed = false
+    /// The chat and the options of the last answer: read again, it stays, without a flash of "Loading diff…" at each end of a turn.
+    @ObservationIgnored private var diffKnown: String?
     public var viewedFiles: Set<String> = []
     public var searchResults: [SearchHit] = []
     /// Trous de la timeline chargée (id de l'item qui suit le trou), voir FondationAPI+TimelineGaps.
@@ -82,6 +86,8 @@ public final class FondationStoreViewModel {
         didSet { ProviderAccountBook.shared.accounts = providerAccounts }
     }
     public var settings: ServerSettings?
+    /// The settings as each host last sent them: a save sends only what differs (SettingsWriteBack.swift).
+    @ObservationIgnored var hostSettings: [URL: ServerSettings] = [:]
     public var mcpServers: [McpServerConfig] = []
     /// État OAuth de chaque serveur MCP, tenu par le daemon (`/api/mcp-oauth/servers`).
     public var mcpSignIns: [String: McpSignInState] = [:]
@@ -110,6 +116,13 @@ public final class FondationStoreViewModel {
     public var currentDirPath: String = ""
     public var fileEntries: [FileEntry] = []
     public var selectedFileContent: FileContent?
+    /// The project `selectedFileContent` was read from, the file asked for last, and the project
+    /// whose files were on screen last (FondationAPI+FileSave.swift).
+    var selectedFileProjectId: String?
+    @ObservationIgnored var fileTarget: FileTarget?
+    @ObservationIgnored var filesProjectId: String?
+    /// Files being edited and not saved yet (FondationAPI+FileSave.swift).
+    public var fileEdits: [FileEdit] = []
     public var fileSearchHits: [ContentSearchMatch] = []
     public var gitStatus: GitStatusInfo?
     public var gitRefs: [GitBranchRef] = []
@@ -129,7 +142,9 @@ public final class FondationStoreViewModel {
     /// 10 times a second, whatever the number of chunks the daemon pushes.
     public var commandOutputs: [String: String] = [:]
     /// Output chunks received since the last write to `commandOutputs`.
-    @ObservationIgnored private var commandOutputBuffer = CommandOutputBuffer()
+    @ObservationIgnored var commandOutputBuffer = CommandOutputBuffer()
+    /// Commands opened in a timeline and not ended: loaded again after a cut of the connection.
+    @ObservationIgnored var openedCommandOutputs: Set<String> = []
     @ObservationIgnored private var commandOutputFlush: Task<Void, Never>?
     /// Streaming deltas waiting for their batch (PERF3, WireFrameInbox.swift).
     @ObservationIgnored let frameCoalescer = WireFrameCoalescer()
@@ -139,7 +154,7 @@ public final class FondationStoreViewModel {
     // Connection state
     public var isConnected: Bool = false
     /// [threads-B1] HTTP status of the last send_turn dispatch (0: the host did not answer).
-    public private(set) var lastSendTurnStatus: Int = 0
+    public internal(set) var lastSendTurnStatus: Int = 0
     /// HTTP status of the last create_thread dispatch (0: the host did not answer).
     public private(set) var lastCreateThreadStatus: Int = 0
     public var isRealtimeStreaming: Bool = false
@@ -223,6 +238,8 @@ public final class FondationStoreViewModel {
         var settled = false
         var thread = false
         var diff = false
+        /// Not after the first message of a new chat (`putOffLists`).
+        var now = false
         var isEmpty: Bool { !shell && !settled && !thread }
     }
 
@@ -246,11 +263,10 @@ public final class FondationStoreViewModel {
     }
 
     /// Un fichier de cache par démon : l'état d'un autre environnement n'est jamais affiché ici.
-    nonisolated static func shellCacheURL(for base: URL) -> URL {
+    nonisolated static func shellCacheURL(for base: URL, bundleId: String? = Bundle.main.bundleIdentifier) -> URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        let key = DaemonIdentity.key(base).map { $0.isLetter || $0.isNumber ? $0 : "_" }
-        return caches.appendingPathComponent("fondation-shell-cache-v3-\(String(key)).json")
+        return caches.appendingPathComponent("fondation-shell-cache-v3-\(DaemonIdentity.cacheKey(base, bundleId: bundleId)).json")
     }
 
     private struct CachedShell: Codable { let baseURL: String; let snapshot: ShellSnapshot }
@@ -543,7 +559,7 @@ public final class FondationStoreViewModel {
             // Command ids belong to the daemon that was left: its outputs cannot be shown again.
             commandOutputFlush?.cancel()
             commandOutputFlush = nil
-            commandOutputBuffer.removeAll()
+            commandOutputBuffer.removeAll(); openedCommandOutputs = []
             commandOutputs = [:]
             // Bots belong to the daemon that was left.
             resetBotsState()
@@ -604,8 +620,9 @@ public final class FondationStoreViewModel {
         guard refreshRunner == nil else { return }
         refreshRunner = Task { [weak self] in
             while let me = self, !me.pendingRefresh.isEmpty, !Task.isCancelled {
-                let p = me.pendingRefresh
+                var p = me.pendingRefresh
                 me.pendingRefresh = PendingRefresh()
+                me.putOffLists(&p)
                 if p.shell { await me.refreshShell() }
                 if p.settled && me.settledLoaded { await me.refreshSettledThreads() }
                 if p.thread {
@@ -723,6 +740,7 @@ public final class FondationStoreViewModel {
             if let kind = ev["kind"] as? [String: Any], let cid = kind["command_id"] as? String,
                kind["exit_code"] is NSNumber {
                 commandOutputBuffer.finish(cid)
+                openedCommandOutputs.remove(cid)
                 if commandOutputBuffer.hasPending { flushCommandOutputs() }
             }
             // Perf: the event carries the item; refetch the page only when it cannot be placed.
@@ -737,7 +755,7 @@ public final class FondationStoreViewModel {
         case "command_output_chunk":
             if let cid = payload["command_id"] as? String,
                let bytes = payload["data"] as? [Int] {
-                commandOutputBuffer.append(bytes.map { UInt8(clamping: $0) }, to: cid)
+                commandOutputArrived(cid, bytes.map { UInt8(clamping: $0) }, seq: (payload["seq"] as? NSNumber)?.intValue)
                 scheduleCommandOutputFlush()
             }
 
@@ -760,9 +778,11 @@ public final class FondationStoreViewModel {
                 // happened in between is missing (no gap between the initial fetch and the
                 // subscription).
                 requestRefresh { $0.thread = true; $0.settled = true }
+                reloadOpenedCommandOutputs()
                 // Bot events are live only (sequence 0): fetch the bots missed meanwhile.
                 requestBotsRefresh()
                 extensionsStreamOpened()
+                CentralMemoryModel.shared.changed(on: baseURL)
             }
 
         case "event_delta":
@@ -772,9 +792,11 @@ public final class FondationStoreViewModel {
                 let settled = eventTouchesSettled(evType, ev)
                 // Perf: another thread's run state change does not reload the open thread and its diff.
                 let shown = evType != "thread_upserted" || Self.eventShowsThread(ev, selectedThreadId, sideChatThreadId)
-                if evType == "thread_upserted" { applyStreamedThread(ev) }
+                if evType == "thread_upserted" { applyStreamedThread(ev); TurnQueueChanges.shared.note(ev) }
+                let now = evType != "thread_upserted" || Self.eventNeedsThePerson(ev)
                 requestRefresh {
                     $0.shell = true
+                    if now { $0.now = true }
                     if shown {
                         $0.thread = true
                         $0.diff = true
@@ -791,6 +813,10 @@ public final class FondationStoreViewModel {
                 }
             case "bot.updated", "bot.journal", "bot.deleted", "bots.stopped", "bots.screen":
                 applyBotEvent(evType, ev)
+            case "settings_updated":
+                applySettingsEvent(ev)
+            case "memories.updated":
+                CentralMemoryModel.shared.changed(on: baseURL, ev)
             default:
                 applyExtensionEvent(evType, ev)
             }
@@ -845,6 +871,7 @@ public final class FondationStoreViewModel {
         let base = baseURL
         do {
             let (data, resp) = try await session.data(from: base.appendingPathComponent("api/shell"))
+            await firstMessageLanded() // the lists are redrawn once it is at its place (#26)
             // The environment was switched meanwhile (another paired Mac): the answer of the one
             // left is neither shown nor written to the new one's shell cache.
             guard base == baseURL else { return }
@@ -930,6 +957,7 @@ public final class FondationStoreViewModel {
             earlierLoads.insert(earlierKey)
         }
         defer { if let earlierKey { earlierLoads.remove(earlierKey) } }
+        if beforeOrdinal == nil, showCreatingPage(threadId) { return } // the host does not have it yet: nothing to ask
         // Offline-first: the transcript this device last saw shows at once, the daemon's page follows.
         if beforeOrdinal == nil { showCachedPage(threadId: threadId) }
         do {
@@ -957,12 +985,13 @@ public final class FondationStoreViewModel {
                 return
             }
             let page = try await Self.decodePage(data)
+            await firstMessageLanded()
             // The user opened another thread while this page was on its way.
             guard selectedThreadId == threadId else { return }
             if beforeOrdinal != nil, let existing = currentPage, existing.thread.id == threadId {
                 self.currentPage = Self.mergingEarlier(page, into: existing)
             } else {
-                self.currentPage = keepingOlderWindows(Self.keepingNewerItems(page, over: currentPageIsCached ? nil : currentPage))
+                self.currentPage = settlingFirstMessage(keepingOlderWindows(Self.keepingNewerItems(page, over: currentPageIsCached ? nil : currentPage)))
             }
             if beforeOrdinal == nil { threadPageLoaded(threadId) }
             if includeDiff {
@@ -997,7 +1026,8 @@ public final class FondationStoreViewModel {
            let page = try? JSONDecoder().decode(TimelinePage.self, from: data),
            // Another side chat was opened (or the panel closed) while this one was on its way.
            sideChatThreadId == threadId {
-            sideChatPage = page
+            // A step the stream brought while the page was on its way stays.
+            sideChatPage = Self.keepingNewerItems(page, over: sideChatPage)
         }
     }
 
@@ -1012,6 +1042,14 @@ public final class FondationStoreViewModel {
     /// Rafraîchit le diff. Sans `baseRef`, applique les options du panneau (`diffScope`, `diffBase`,
     /// `diffIgnoreWhitespace`) ; avec `baseRef`, compare l'arbre de travail à cette ref.
     public func refreshDiff(threadId: String, baseRef: String? = nil) async {
+        let asked = baseRef == nil ? "\(threadId) \(diffScope) \(diffBase) \(diffIgnoreWhitespace)" : nil
+        if isCreating(threadId) { // the host does not know this chat yet: no changes, nothing to ask
+            diffKnown = asked
+            currentDiffs = []
+            diffLoading = false
+            diffLoadFailed = false
+            return
+        }
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/threads/\(threadId)/diff"), resolvingAgainstBaseURL: false)
         if let baseRef {
             comps?.queryItems = [URLQueryItem(name: "base", value: baseRef)]
@@ -1022,7 +1060,7 @@ public final class FondationStoreViewModel {
                 URLQueryItem(name: "ignore_ws", value: diffIgnoreWhitespace ? "true" : "false"),
             ]
         }
-        if baseRef == nil { diffLoading = true }
+        if asked != nil { diffLoading = diffKnown != asked }
         var loaded = false
         if let url = comps?.url,
            let (diffData, resp) = try? await session.data(from: url),
@@ -1034,10 +1072,8 @@ public final class FondationStoreViewModel {
             }
         }
         if baseRef == nil { diffLoading = false; diffLoadFailed = !loaded }
-        if let (vData, _) = try? await session.data(from: baseURL.appendingPathComponent("api/threads/\(threadId)/viewed")),
-           let vList = try? JSONDecoder().decode([String].self, from: vData) {
-            self.viewedFiles = Set(vList)
-        }
+        diffKnown = loaded ? asked : nil
+        await refreshViewedFiles(threadId: threadId)
     }
 
     public func toggleFileViewed(filePath: String) async {
@@ -1045,34 +1081,6 @@ public final class FondationStoreViewModel {
         let next = !viewedFiles.contains(filePath)
         if next { viewedFiles.insert(filePath) } else { viewedFiles.remove(filePath) }
         _ = await postJSON("api/threads/\(tid)/viewed", body: ["file_path": filePath, "viewed": next])
-    }
-
-    /// Préfixe de `commandOutputErrors` quand le daemon n'a plus la sortie (suivi de `kept_since_ms`).
-    public static let commandOutputGonePrefix = "fondation.output-gone:"
-
-    public func fetchCommandOutput(commandId: String) async {
-        do {
-            let (data, resp) = try await session.data(from: baseURL.appendingPathComponent("api/command-output/\(commandId)"))
-            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                commandOutputErrors[commandId] = (obj?["error"] as? String) ?? "HTTP \(http.statusCode)"
-                return
-            }
-            // [ios-parity2] Sortie gardée en mémoire par le daemon : absente pour une commande d'avant son démarrage.
-            if obj?["available"] as? Bool == false, let since = (obj?["kept_since_ms"] as? NSNumber)?.int64Value {
-                commandOutputErrors[commandId] = Self.commandOutputGonePrefix + String(since)
-                commandOutputBuffer.set("", for: commandId)
-                flushCommandOutputs()
-                return
-            }
-            if let output = obj?["output"] as? String {
-                commandOutputErrors[commandId] = nil
-                commandOutputBuffer.set(output, for: commandId)
-                flushCommandOutputs()
-            }
-        } catch {
-            commandOutputErrors[commandId] = error.localizedDescription
-        }
     }
 
     // ── Dispatch Commands ──
@@ -1110,27 +1118,14 @@ public final class FondationStoreViewModel {
         let tid = threadId ?? "thr_\(UUID().uuidString.prefix(8).lowercased())"
         createThreadFailure = nil
         lastCreateThreadStatus = 0
-        let (status, body) = await postJSONWithStatus("api/dispatch", body: ["idempotency_key": idempotencyKey ?? "k_\(UUID().uuidString)", "command": [
-            "type": "create_thread",
-            "thread_id": tid,
-            "project_id": projectId,
-            "title": title,
-            "provider_instance_id": provider,
-            "model_id": modelId as Any,
-            "runtime_mode": runtimeMode,
-            "interaction_mode": interactionMode,
-            "use_worktree": useWorktree,
-            "base_branch": baseBranch as Any,
-            "parent_thread_id": parentThreadId as Any,
-            "link_origin": NSNull(),
-            "is_side_chat": isSideChat
-        ] as [String: Any]])
-        lastCreateThreadStatus = status
-        // [threads-B] A refused create_thread keeps its reason (daemon text,
-        // else "An error occurred.") and the thread is not opened.
-        if !(200..<300).contains(status) {
-            let text = String(data: body, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            createThreadFailure = text.isEmpty || status == 0 ? "An error occurred." : text
+        let reply = await postCreateThread(id: tid, projectId: projectId, title: title, provider: provider, modelId: modelId,
+                                           runtimeMode: runtimeMode, interactionMode: interactionMode, useWorktree: useWorktree,
+                                           baseBranch: baseBranch, isSideChat: isSideChat, parentThreadId: parentThreadId,
+                                           idempotencyKey: idempotencyKey)
+        lastCreateThreadStatus = reply.status
+        // [threads-B] A refused create_thread keeps its reason and the thread is not opened.
+        if let failure = reply.failure {
+            createThreadFailure = failure
             return tid
         }
         if isSideChat {
@@ -1146,6 +1141,9 @@ public final class FondationStoreViewModel {
         return tid
     }
 
+    /// `route`: the way the first try took (outbox), kept on a retry. The reply is that of this send, while
+    /// `lastSendTurnStatus` and `sendTurnFailure` are those of the last one.
+    @discardableResult
     public func sendTurn(
         text: String,
         threadId: String? = nil,
@@ -1160,14 +1158,15 @@ public final class FondationStoreViewModel {
         agent: String? = nil,
         selects: [String: String]? = nil,
         runId: String? = nil,
-        idempotencyKey: String? = nil
-    ) async {
+        idempotencyKey: String? = nil,
+        route: MessageRoute? = nil
+    ) async -> OutboxReply {
         // Every send starts from a clean result, whatever path it takes (steer included): the outbox
         // and the composer read these right after, and a stale one deleted or pushed back a message.
         sendTurnFailure = nil
         lastSendTurnStatus = 0
         guard let tid = threadId ?? selectedThreadId,
-              (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty) else { return }
+              (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty) else { return OutboxReply(status: 0) }
 
         lastLocalSend = LocalSend(threadId: tid, count: (lastLocalSend?.count ?? 0) + 1)
         // The thread the message goes to, not the one open (the outbox sends to any thread).
@@ -1182,18 +1181,28 @@ public final class FondationStoreViewModel {
         let switchesProvider = provider.map { !$0.isEmpty && $0 != targetThread?.providerInstanceId } ?? false
         // #11: the daemon picks Queue or Steer (shared setting, fixed rules); an older daemon
         // without the route keeps the paths below.
-        if targetThread?.runState.isWorking == true, !switchesProvider {
-            let sent = await sendFollowUp(threadId: tid, text: text, attachments: attachments)
+        var followUp: String?
+        switch route {
+        case .turn, .decline: break
+        case .followUp(let mode): followUp = mode
+        case nil: followUp = targetThread?.runState.isWorking == true && !switchesProvider ? "auto" : nil
+        }
+        if let followUp {
+            let picked = FollowUpChoices(provider: provider, modelId: modelId, runtimeMode: runtimeMode, interactionMode: interactionMode, effort: effort, thinking: thinking, fastMode: fastMode, agent: agent, selects: selects)
+            let sent = await sendFollowUp(threadId: tid, text: text, attachments: attachments, mode: followUp, clientMsgId: route == nil ? idempotencyKey : runId ?? idempotencyKey, choices: picked) // the client id is the run id of a queued message
             if !sent.unsupported {
-                lastSendTurnStatus = sent.record == nil ? 409 : 200
+                // No answer or a host error is not a refusal: the outbox keeps the message and tries again.
+                let status = sent.record != nil ? 200 : OutboxSendOutcome.of(status: sent.status) == .retryLater ? sent.status : 409
+                lastSendTurnStatus = status
                 if tid == sideChatThreadId { await loadSideChat(tid) } else { await loadThread(tid, includeDiff: false, select: false) }
-                return
+                return OutboxReply(status: status, failure: sent.failure)
             }
         }
-        if targetThread?.runState.isWorking == true, !switchesProvider, attachments.isEmpty {
+        if let followUp, targetThread?.runState.isWorking == true, attachments.isEmpty,
+           !FollowUpSettingValue.queuesOnOldDaemon(followUp, oldLocal: FollowUpSettingValue.oldLocal) {
             // Same result fields as a turn (`lastSendTurnStatus`, `sendTurnFailure`), and the same
             // idempotency key on a retry. A steer the provider cannot take is queued by the daemon.
-            await postDispatchReportingRefusal([
+            let reply = await postDispatchReportingRefusal([
                 "type": "steer_run",
                 "thread_id": tid,
                 "steer_id": "str_\(UUID().uuidString.prefix(8).lowercased())",
@@ -1205,7 +1214,7 @@ public final class FondationStoreViewModel {
             } else {
                 await loadThread(tid, includeDiff: false, select: false)
             }
-            return
+            return reply
         }
 
         // A message the device queued offline keeps its run id and idempotency key across retries,
@@ -1214,7 +1223,7 @@ public final class FondationStoreViewModel {
         let attDicts: [[String: Any]] = attachments.map {
             ["hash_blake3": $0.hashBlake3, "filename": $0.filename, "mime": $0.mime, "size_bytes": $0.sizeBytes]
         }
-        await postDispatchReportingRefusal([
+        let reply = await postDispatchReportingRefusal([
             "type": "send_turn",
             "thread_id": tid,
             "run_id": rid,
@@ -1232,6 +1241,7 @@ public final class FondationStoreViewModel {
         } else {
             await loadThread(tid, includeDiff: false, select: false)
         }
+        return reply
     }
 
     /// False when the daemon did not take the message: the caller gives its text back.
@@ -1320,7 +1330,8 @@ public final class FondationStoreViewModel {
     }
 
     public func deleteThread(_ threadId: String) async {
-        await postDispatch(failure: "Couldn't delete the chat", ["type": "delete_thread", "thread_id": threadId])
+        // Refused, for example while its sub-agents work (#12): the chat stays open under the reason.
+        guard await postDispatch(failure: "Couldn't delete the chat", ["type": "delete_thread", "thread_id": threadId]) else { return }
         if selectedThreadId == threadId {
             selectedThreadId = nil
             currentPage = nil
@@ -1381,6 +1392,7 @@ public final class FondationStoreViewModel {
         let decision: Any
         switch mode {
         case "session": decision = "approve_session"
+        case "always": decision = "approve_always"
         case "once": decision = "approve_once"
         default: decision = ["deny": ["feedback": feedback as Any]]
         }
@@ -1397,7 +1409,7 @@ public final class FondationStoreViewModel {
         // retry): the daemon's text, as it is, where the thread shows refusals.
         if status == 401 { sendTurnFailure = Self.dispatchFailureMessage(status: status, body: body) }
         if !(200..<300).contains(status) {
-            reportActionFailure(mode == "session" || mode == "once" ? "Couldn't approve the request" : "Couldn't decline the request",
+            reportActionFailure(ApprovalScope(mode: mode)?.approves == true ? "Couldn't approve the request" : "Couldn't decline the request",
                                 status: status, body: body, envelope: nil, requestId: requestId)
         }
         await loadThread(tid, includeDiff: false, select: false)
@@ -1426,16 +1438,6 @@ public final class FondationStoreViewModel {
         if !ok, !files.isEmpty { QuestionAnswerAttachments.shared.append(requestId, files) }
         await loadThread(tid, includeDiff: false, select: false)
         return ok
-    }
-
-    /// Transmet la valeur du secret au daemon (gardée en RAM côté daemon, jamais dans le journal).
-    public func respondSecret(threadId: String? = nil, requestId: String, secretValue: String, saveToKeychain: Bool) async {
-        guard let tid = threadId ?? selectedThreadId else { return }
-        if saveToKeychain {
-            KeychainVault.save(key: "secret_\(requestId)", value: secretValue)
-        }
-        _ = await postJSON("api/threads/\(tid)/requests/\(requestId)/secret", body: ["answer": ["type": "save", "secret": secretValue]])
-        await loadThread(tid, includeDiff: false, select: false)
     }
 
     public func approvePlan(threadId: String? = nil, itemId: String, approved: Bool, feedback: String? = nil) async {
@@ -1480,23 +1482,19 @@ public final class FondationStoreViewModel {
     }
 
     public func readFile(projectId: String, path: String) async {
+        let target = FileTarget(projectId: projectId, path: path)
+        fileTarget = target
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/projects/\(projectId)/file"), resolvingAgainstBaseURL: false)
         comps?.queryItems = [URLQueryItem(name: "path", value: path)]
         if let url = comps?.url,
            let (data, _) = try? await daemonData(from: url),
            let content = try? JSONDecoder().decode(FileContent.self, from: data) {
+            // Another file or project was opened meanwhile.
+            guard fileTarget == target else { return }
             selectedFileContent = content
-        }
-    }
-
-    public func saveFile(projectId: String, path: String, content: String) async {
-        var req = URLRequest(url: baseURL.appendingPathComponent("api/projects/\(projectId)/file"))
-        req.httpMethod = "PUT"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["path": path, "content": content])
-        _ = try? await daemonData(for: req)
-        if let tid = selectedThreadId {
-            await refreshDiff(threadId: tid)
+            selectedFileProjectId = projectId
+        } else if fileTarget == target {
+            fileTarget = selectedFileContent.flatMap { f in selectedFileProjectId.map { FileTarget(projectId: $0, path: f.path) } }
         }
     }
 
@@ -1736,8 +1734,8 @@ public final class FondationStoreViewModel {
     }
 
     /// Last `GET /api/providers` body of one daemon, beside its shell cache.
-    nonisolated static func providersCacheURL(for base: URL) -> URL {
-        let shell = shellCacheURL(for: base)
+    nonisolated static func providersCacheURL(for base: URL, bundleId: String? = Bundle.main.bundleIdentifier) -> URL {
+        let shell = shellCacheURL(for: base, bundleId: bundleId)
         return shell.deletingLastPathComponent()
             .appendingPathComponent(shell.lastPathComponent.replacingOccurrences(of: "fondation-shell-cache-v3-", with: "fondation-providers-cache-v1-"))
     }
@@ -1752,7 +1750,7 @@ public final class FondationStoreViewModel {
     public func refreshSettings() async {
         if let (d, _) = try? await daemonData(from: baseURL.appendingPathComponent("api/settings")),
            let s = try? JSONDecoder().decode(ServerSettings.self, from: d) {
-            settings = s
+            keepHostSettings(s)
         }
     }
 
@@ -1760,10 +1758,10 @@ public final class FondationStoreViewModel {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/settings"))
         req.httpMethod = "PUT"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONEncoder().encode(updated)
+        req.httpBody = settingsBody(updated)
         if let (d, _) = try? await daemonData(for: req),
            let saved = try? JSONDecoder().decode(ServerSettings.self, from: d) {
-            settings = saved
+            keepHostSettings(saved)
         }
     }
 
@@ -1846,7 +1844,7 @@ public final class FondationStoreViewModel {
         req.httpBody = data
         if let (respData, _) = try? await daemonData(for: req),
            let ref = try? JSONDecoder().decode(AssetRef.self, from: respData) {
-            return ref
+            return await AttachmentFiles.sent(ref, data) // its message shows it at once (#25)
         }
         return nil
     }
@@ -1862,7 +1860,7 @@ public final class FondationStoreViewModel {
         req.httpMethod = "POST"
         guard let (respData, resp) = try? await session.upload(for: req, from: data, delegate: UploadProgressDelegate(progress)),
               let code = (resp as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) else { return nil }
-        return try? JSONDecoder().decode(AssetRef.self, from: respData)
+        return await AttachmentFiles.sent(try? JSONDecoder().decode(AssetRef.self, from: respData), data)
     }
 
     public func search(_ query: String) async {
@@ -1880,23 +1878,6 @@ public final class FondationStoreViewModel {
     }
 
     // ── Low-Level HTTP Helpers ──
-
-    /// Like postDispatch, but keeps the daemon's refusal (HTTP 400 body) in `sendTurnFailure`.
-    private func postDispatchReportingRefusal(_ command: [String: Any], idempotencyKey: String? = nil) async {
-        let envelope: [String: Any] = ["idempotency_key": idempotencyKey ?? "k_\(UUID().uuidString)", "command": command]
-        var (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
-        // Relais instable : même clé d'idempotence, le daemon ignore un doublon déjà reçu.
-        var tries = 0
-        while (status == 0 || status >= 500), tries < 2 {
-            tries += 1
-            try? await Task.sleep(for: .milliseconds(800 * tries))
-            (status, data) = await postJSONWithStatus("api/dispatch", body: envelope)
-        }
-        lastSendTurnStatus = status
-        if let failure = Self.dispatchFailureMessage(status: status, body: data) {
-            sendTurnFailure = failure
-        }
-    }
 
     private func postJSON(_ path: String, body: [String: Any]) async -> Data {
         await postJSONWithStatus(path, body: body).1

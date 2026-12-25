@@ -38,9 +38,8 @@ public enum ThreadPageCache {
         return caches.appendingPathComponent("fondation-thread-cache-v1", isDirectory: true)
     }
 
-    static func directory(for base: URL) -> URL {
-        let key = DaemonIdentity.key(base).map { $0.isLetter || $0.isNumber ? $0 : "_" }
-        return root.appendingPathComponent(String(key), isDirectory: true)
+    static func directory(for base: URL, bundleId: String? = Bundle.main.bundleIdentifier) -> URL {
+        root.appendingPathComponent(DaemonIdentity.cacheKey(base, bundleId: bundleId), isDirectory: true)
     }
 
     static func fileURL(base: URL, threadId: String) -> URL {

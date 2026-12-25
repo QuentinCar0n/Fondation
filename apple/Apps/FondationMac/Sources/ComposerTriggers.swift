@@ -144,13 +144,13 @@ enum ComposerBuiltinCommand: String, CaseIterable, Identifiable, Sendable {
 
     var summary: String {
         switch self {
-        case .model: return "Switch response model for this thread"
+        case .model: return "Switch response model for this chat"
         case .side: return "Ask a side question in a new side chat"
         case .btw: return "Same as /side"
         case .clear: return "Start a fresh session"
         case .compact: return "Compact the conversation to free context"
-        case .fork: return "Fork this thread into a new one"
-        case .settle: return "Settle this thread"
+        case .fork: return "Fork this chat into a new one"
+        case .settle: return "Settle this chat"
         }
     }
 
@@ -611,8 +611,8 @@ final class ComposerTriggerController {
 
 /// Couleurs du tiroir accroché au composer.
 enum ComposerDrawerStyle {
-    /// Fond verre : surface-raised à 80 % (#101010 mesuré sur noir).
-    static func surface(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x101010) : FStyle.hex(0xFFFFFF, 0.92) }
+    /// Fond du tiroir : surface relevée en sombre, blanc presque plein en clair.
+    static func surface(_ s: ColorScheme) -> Color { s == .dark ? FStyle.surfaceDark : FStyle.hex(0xFFFFFF, 0.92) }
     /// Contour : blanc 5 % (sombre), noir 8 % (clair).
     static func outline(_ s: ColorScheme) -> Color { s == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.08) }
     /// Ligne active : accent blanc 4 %.
@@ -657,7 +657,7 @@ struct ComposerTriggerMenu: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let text = controller.placeholderText {
                     Text(text)
-                        .font(.system(size: 12))
+                        .textFont(12)
                         .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20)
@@ -670,7 +670,7 @@ struct ComposerTriggerMenu: View {
                                 ForEach(Array(controller.items.enumerated()), id: \.element.id) { idx, item in
                                     if let header = SkillSourceKind.groupHeader(controller.items, at: idx, query: trigger.query) {
                                         Text(header)
-                                            .font(.system(size: 11, weight: .medium))
+                                            .textFont(11, weight: .medium)
                                             .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                                             .padding(.horizontal, 8)
                                             .frame(height: 24, alignment: .bottomLeading)
@@ -725,7 +725,7 @@ private struct ComposerTriggerRow: View {
                             .fixedSize(horizontal: labelFits(geo.size.width), vertical: false)
                         if let sub = item.subtitle {
                             Text(sub)
-                                .font(.system(size: 12))
+                                .textFont(12)
                                 .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                                 .lineLimit(1)
                                 .truncationMode(.tail)
@@ -765,7 +765,7 @@ private struct ComposerTriggerRow: View {
     private var label: some View {
         (Text(item.titlePrefix ?? "").foregroundColor(ComposerDrawerStyle.secondary(scheme))
             + Text(item.title).foregroundColor(ComposerDrawerStyle.text(scheme)))
-            .font(.system(size: 12, weight: .medium))
+            .textFont(12, weight: .medium)
             .lineLimit(1)
             .truncationMode(.tail)
     }
@@ -797,7 +797,7 @@ struct SkillSourceBadge: View {
         HStack(spacing: 4) {
             ComposerIcon(name: kind.icon, size: 12).opacity(0.8)
             Text(showSkillSuffix ? kind.skillLabel : kind.label)
-                .font(.system(size: 12, weight: .medium))
+                .textFont(12, weight: .medium)
                 .lineLimit(1)
         }
         .foregroundStyle(ComposerDrawerStyle.text(scheme))
@@ -906,6 +906,8 @@ struct QueuedMessage: Identifiable, Hashable, Sendable {
     var text: String
     var attachments: [AssetRef] = []
     var createdAt = Date()
+    /// Why "Send now" cannot work for it (#11).
+    var sendNowBlocked: String?
 }
 
 /// File des follow-ups d'un thread, tenue par fondationd (routes `/api/threads/{id}/queue`,
@@ -918,6 +920,8 @@ final class QueuedMessagesStore {
     private(set) var queues: [String: [QueuedMessage]] = [:]
     /// Message en cours d'édition dans le composer ("Editing in the composer" / "Cancel").
     private(set) var editing: QueuedMessage?
+    /// The message that left while it was edited: its edit goes to the draft of its chat (#16).
+    private(set) var startedWhileEdited: QueuedMessage?
     /// `isHeld` : file en pause après un arrêt, un échec ou une limite d'usage.
     private(set) var held: Set<String> = []
     /// Dernière erreur de "Resume queue".
@@ -944,6 +948,12 @@ final class QueuedMessagesStore {
         return queues[threadId] ?? []
     }
 
+    /// An edit belongs to the chat of its message: another chat opened meanwhile sends its own message (#16).
+    func editing(in threadId: String?) -> QueuedMessage? { editing?.threadId == threadId ? editing : nil }
+
+    /// What the turn does: a message can wait only because it is not ready to read one (#11).
+    func turn(_ threadId: String?) -> String? { store?.shell?.activeThreads.first { $0.id == threadId }?.runState.kind }
+
     func isHeld(_ threadId: String?) -> Bool { threadId.map(held.contains) ?? false }
 
     /// Relit la file du thread dans le daemon (changement de thread, de compteur ou d'état du tour).
@@ -951,11 +961,11 @@ final class QueuedMessagesStore {
         guard !ephemeral, let store, let q = await store.loadTurnQueue(threadId: threadId) else { return }
         let list = q.queued.map {
             QueuedMessage(id: $0.runId, threadId: threadId, text: $0.text, attachments: $0.attachments,
-                          createdAt: Date(timeIntervalSince1970: TimeInterval($0.queuedAtMs) / 1000))
+                          createdAt: Date(timeIntervalSince1970: TimeInterval($0.queuedAtMs) / 1000), sendNowBlocked: $0.sendNowBlocked)
         }
         if queues[threadId] != list { queues[threadId] = list.isEmpty ? nil : list }
         if q.isHeld { held.insert(threadId) } else { held.remove(threadId) }
-        if let e = editing, e.threadId == threadId, !list.contains(where: { $0.id == e.id }) { editing = nil }
+        if let e = editing, e.threadId == threadId, !list.contains(where: { $0.id == e.id }) { startedWhileEdited = e; editing = nil }
     }
 
     func enqueue(threadId: String, text: String, attachments: [AssetRef] = []) {
@@ -1002,31 +1012,55 @@ final class QueuedMessagesStore {
 
     /// Valide l'édition (envoi du composer pendant l'édition) : le message garde sa place.
     /// Les pièces jointes ne peuvent qu'être retirées (le daemon garde celles qu'on lui renvoie).
-    func commitEdit(text: String, attachments: [AssetRef]? = nil) {
+    /// `giveBack` changes the draft of a chat: the host kept the old text, the edit goes back there (#16).
+    func commitEdit(text: String, attachments: [AssetRef]? = nil, giveBack: @escaping (String, (String) -> String) -> Void) {
         guard let e = editing else { return }
         editing = nil
         let keep = (attachments ?? e.attachments).filter { a in e.attachments.contains { $0.hashBlake3 == a.hashBlake3 } }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty && keep.isEmpty { remove(e.id); return }
+        let links = ComposerDraftStore.shared.artifacts, whole = links.message(text, for: ComposerDraftStore.editKey(e.id)) // (#31)
         if let i = queues[e.threadId]?.firstIndex(where: { $0.id == e.id }) {
-            queues[e.threadId]?[i].text = text
+            queues[e.threadId]?[i].text = whole
             queues[e.threadId]?[i].attachments = keep
         }
         guard let store, !ephemeral else { return }
+        let takes = DictationDraftTakes.shared, words = takes.setAside(ComposerDraftStore.editKey(e.id)) // audio kept until the host has them (#18)
         Task {
-            _ = await store.editQueuedTurn(threadId: e.threadId, runId: e.id, text: text, keepAttachments: keep)
+            let saved = await store.editQueuedTurn(threadId: e.threadId, runId: e.id, text: whole, keepAttachments: keep)
+            takes.settle(words, delivered: saved, backTo: e.threadId)
+            if !saved {
+                let back = links.take(whole, for: e.threadId)
+                giveBack(e.threadId) { [back, $0].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+                ToastCenter.shared.show(.error, "Queued message not updated", description: "Your edit is in the composer.")
+            }
             await refresh(threadId: e.threadId)
         }
     }
 
     func cancelEdit() { editing = nil }
 
+    /// The edit is over. Its message started meanwhile: the words go to the draft of the chat, else nothing stays.
+    /// What was dictated in an edit that nobody sent is offered again above the composer (#18).
+    func closeEdit(_ runId: String) {
+        let takes = DictationDraftTakes.shared, key = ComposerDraftStore.editKey(runId)
+        defer { takes.reconcile { $0 != key } }
+        guard let m = startedWhileEdited, m.id == runId else { ComposerDraftStore.shared.dropEdit(runId); return }
+        startedWhileEdited = nil
+        if ComposerDraftStore.shared.giveBackEdit(runId, original: m.text, to: m.threadId) {
+            takes.move(from: key, to: m.threadId)
+            ToastCenter.shared.show(.info, "This message already started", description: "Your edit is in the composer.")
+        }
+    }
+
     /// "Send now" : tour immédiat si le thread est au repos, sinon réorientation du tour en cours (daemon).
     func sendNow(_ id: String, store: FondationStoreViewModel, isWorking: Bool) async {
         guard let m = locate(id), !ephemeral else { return }
         queues[m.threadId]?.removeAll { $0.id == id }
         if editing?.id == id { editing = nil }
-        _ = await store.sendQueuedTurnNow(threadId: m.threadId, runId: id)
+        if !(await store.sendQueuedTurnNow(threadId: m.threadId, runId: id)) {
+            ToastCenter.shared.show(.error, "Couldn't send the queued message", description: "It stays in the queue.")
+        }
         await refresh(threadId: m.threadId)
     }
 
@@ -1040,45 +1074,6 @@ final class QueuedMessagesStore {
         guard let store else { return }
         resumeError = await store.resumeTurnQueue(threadId: threadId)
         await refresh(threadId: threadId)
-    }
-
-    /// Envoi depuis le composer pendant un tour, selon la préférence (⌘↵ = opposé).
-    /// Renvoie le comportement appliqué, nil quand l'hôte n'a pas pris le message : l'appelant rend
-    /// alors le texte et les pièces jointes au composer (D6), le bandeau d'échec du fil le dit.
-    @discardableResult
-    func submitFollowUp(
-        text: String,
-        attachments: [AssetRef],
-        threadId: String,
-        behavior: FollowUpBehavior,
-        mode: String? = nil,
-        store: FondationStoreViewModel
-    ) async -> FollowUpBehavior? {
-        // #11: the daemon picks Queue or Steer (`mode`); `behavior` is the path of an older daemon.
-        if let mode {
-            let sent = await store.sendFollowUp(threadId: threadId, text: text, attachments: attachments, mode: mode)
-            if !sent.unsupported {
-                self.store = self.store ?? store
-                await refresh(threadId: threadId)
-                return sent.record.map { $0.isSteer ? .steer : .queue }
-            }
-        }
-        // Le steer n'accepte pas de pièce jointe : on met en file.
-        if behavior == .steer && attachments.isEmpty {
-            guard await store.steerRun(threadId: threadId, text: text, declinePending: false) else {
-                store.sendTurnFailure = store.actionFailure?.message ?? Self.notQueuedMessage
-                return nil
-            }
-            return .steer
-        }
-        self.store = self.store ?? store
-        let queuedRun = await store.queueTurn(threadId: threadId, text: text, attachments: attachments)
-        await refresh(threadId: threadId)
-        guard queuedRun != nil else {
-            store.sendTurnFailure = Self.notQueuedMessage
-            return nil
-        }
-        return .queue
     }
 
     private func locate(_ id: String) -> QueuedMessage? {
@@ -1112,12 +1107,12 @@ struct QueuedMessagesView: View {
                 if queue.isHeld(threadId), let tid = threadId {
                     // File en pause (arrêt, échec, limite d'usage) : rien ne part avant "Resume queue".
                     HStack(spacing: 8) {
-                        Image(systemName: "pause.circle").font(.system(size: 12))
+                        Image(systemName: "pause.circle").glyphFont(12)
                         Text(queue.resumeError ?? "Queue paused").lineLimit(1)
                         Button("Resume queue") { Task { await queue.resume(threadId: tid) } }
                             .buttonStyle(QueueGhostButtonStyle())
                     }
-                    .font(.system(size: 12))
+                    .textFont(12)
                     .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                     .padding(.trailing, 4)
                 }
@@ -1146,7 +1141,7 @@ struct QueuedMessagesView: View {
                             ComposerIcon(name: "chevron-down", size: 14)
                                 .rotationEffect(.degrees(expanded ? 180 : 0))
                         }
-                        .font(.system(size: 12))
+                        .textFont(12)
                         .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                     }
                     .buttonStyle(.plain)
@@ -1155,6 +1150,7 @@ struct QueuedMessagesView: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.bottom, 16)
+            .onChange(of: queue.turn(threadId)) { if let threadId { Task { await queue.refresh(threadId: threadId) } } }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(list.count == 1 ? "1 queued message" : "\(list.count) queued messages")
         }
@@ -1184,6 +1180,9 @@ private struct QueuedMessageRow: View {
         return isWorking && t.hasPrefix("/") && !t.hasPrefix("/goal")
     }
 
+    /// The daemon says for each message whether it can go now; a command only moves to the front.
+    private var canSendNow: Bool { movesCommandFirst || message.sendNowBlocked == nil }
+
     private var sendLabel: String {
         if movesCommandFirst { return isHead ? "Move this command to the front of the queue (⌃↵)" : "Move this command to the front of the queue" }
         if isHead { return isWorking ? "Send into the current turn (⌃↵)" : "Start a turn with this message (⌃↵)" }
@@ -1202,8 +1201,8 @@ private struct QueuedMessageRow: View {
                     }
                 }
                 if !message.text.isEmpty {
-                    Text(message.text)
-                        .font(.system(size: 14))
+                    Text(QueuedTurnDTO.shownText(message.text))
+                        .textFont(14)
                         .foregroundStyle(isEditing ? ComposerDrawerStyle.text(scheme) : ComposerDrawerStyle.secondary(scheme))
                         .lineLimit(6)
                         .multilineTextAlignment(.leading)
@@ -1213,7 +1212,7 @@ private struct QueuedMessageRow: View {
             .padding(.vertical, 8)
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(isEditing ? Color.accentColor.opacity(0.6) : ComposerDrawerStyle.secondary(scheme).opacity(0.4),
+                    .strokeBorder(isEditing ? FStyle.accentAuto.opacity(0.6) : ComposerDrawerStyle.secondary(scheme).opacity(0.4),
                                   style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             )
             .modifier(TrailingFraction(fraction: 0.8))
@@ -1230,8 +1229,8 @@ private struct QueuedMessageRow: View {
                         .buttonStyle(QueueGhostButtonStyle())
                         .accessibilityLabel("Cancel editing queued message")
                 } else {
-                    QueuedFollowUpLabel(threadId: message.threadId, runId: message.id)
-                    Button(action: movesCommandFirst ? onMoveToFront : onSendNow) {
+                    QueuedFollowUpLabel(threadId: message.threadId, runId: message.id, blocked: movesCommandFirst ? nil : message.sendNowBlocked)
+                    if canSendNow { Button(action: movesCommandFirst ? onMoveToFront : onSendNow) {
                         HStack(spacing: 4) {
                             ComposerIcon(name: "arrow-up", size: 14)
                             Text("Send now")
@@ -1240,7 +1239,7 @@ private struct QueuedMessageRow: View {
                     }
                     .buttonStyle(QueueGhostButtonStyle())
                     .help(sendLabel)
-                    .keyboardShortcut(isHead ? KeyboardShortcut(.return, modifiers: .control) : nil)
+                    .keyboardShortcut(isHead ? KeyboardShortcut(.return, modifiers: .control) : nil) }
 
                     Button(action: onEdit) { ComposerIcon(name: "pencil", size: 14).frame(width: 24, height: 24) }
                         .buttonStyle(QueueGhostButtonStyle(iconOnly: true))
@@ -1254,7 +1253,7 @@ private struct QueuedMessageRow: View {
                         .accessibilityLabel("Remove queued message")
                 }
             }
-            .font(.system(size: 12))
+            .textFont(12)
             .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
             .padding(.trailing, 4)
         }
@@ -1264,7 +1263,7 @@ private struct QueuedMessageRow: View {
         .accessibilityLabel("Queued message \(position) of \(total), not sent")
         .contextMenu {
             Button("Edit in the composer", action: onEdit)
-            Button(isWorking ? "Send into the current turn" : "Start a turn with this message", action: onSendNow)
+            if message.sendNowBlocked == nil { Button(isWorking ? "Send into the current turn" : "Start a turn with this message", action: onSendNow) }
             if !isHead { Button("Move to front", action: onMoveToFront) }
             Divider()
             Button("Remove from queue", role: .destructive, action: onRemove)
@@ -1325,7 +1324,7 @@ private struct QueueKbd: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.system(size: 11))
+            .textFont(11)
             .padding(.horizontal, 4)
             .frame(height: 18)
             .background(ComposerDrawerStyle.text(scheme).opacity(0.06))
@@ -1372,11 +1371,24 @@ final class StashStore {
 
     var count: Int { items.count }
 
+    /// Dictées d'un prompt mis de côté (`DictationDraftTakes`) : leur audio reste avec lui (#18).
+    static func takesKey(_ id: UUID) -> String { "stash:" + id.uuidString }
+
+    /// Mots retrouvés plus tard pour le prompt `key`. Faux si `key` n'est pas un prompt mis de côté.
+    func edit(_ key: String, _ change: (String) -> String) -> Bool {
+        guard let i = items.firstIndex(where: { Self.takesKey($0.id) == key }) else { return false }
+        items[i].text = change(items[i].text)
+        save()
+        return true
+    }
+
     /// ⌘S : met le prompt de côté. Renvoie faux si rien à stasher (l'hôte ne vide alors pas le composer).
+    /// `draft` : le brouillon d'où il vient, dont les dictées le suivent.
     @discardableResult
-    func stash(text: String, attachments: [AssetRef] = []) -> Bool {
+    func stash(text: String, attachments: [AssetRef] = [], from draft: String? = nil) -> Bool {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty else { return false }
         items.insert(StashedPrompt(text: text, attachments: attachments), at: 0)
+        if let draft { DictationDraftTakes.shared.move(from: draft, to: Self.takesKey(items[0].id)) }
         if items.count > Self.limit { items.removeLast(items.count - Self.limit) }
         pulseKey += 1
         save()
@@ -1384,12 +1396,14 @@ final class StashStore {
     }
 
     /// Restore : retire l'entrée et la renvoie. Si le composer contient déjà un prompt, il est stashé à sa place.
-    func restore(_ id: UUID, current: String = "", currentAttachments: [AssetRef] = []) -> StashedPrompt? {
+    func restore(_ id: UUID, current: String = "", currentAttachments: [AssetRef] = [], into draft: String? = nil) -> StashedPrompt? {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return nil }
-        let entry = items.remove(at: i)
+        let entry = items.remove(at: i), takes = DictationDraftTakes.shared
         if !current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !currentAttachments.isEmpty {
             items.insert(StashedPrompt(text: current, attachments: currentAttachments), at: 0)
+            if let draft { takes.move(from: draft, to: Self.takesKey(items[0].id)) }
         }
+        if let draft { takes.move(from: Self.takesKey(id), to: draft) }
         if items.isEmpty { menuOpen = false }
         save()
         return entry
@@ -1397,6 +1411,7 @@ final class StashStore {
 
     func delete(_ id: UUID) {
         items.removeAll { $0.id == id }
+        DictationDraftTakes.shared.confirm(Self.takesKey(id))
         if items.isEmpty { menuOpen = false }
         save()
     }
@@ -1461,9 +1476,9 @@ private struct StashTabButton: View {
                                      : (hover ? ComposerDrawerStyle.text(scheme) : ComposerDrawerStyle.secondary(scheme)))
                 if expanded { Spacer(minLength: 0) }
                 Text("\(stash.count)")
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .monospacedDigit()
-                    .foregroundStyle(pulse ? Color.accentColor : ComposerDrawerStyle.secondary(scheme))
+                    .foregroundStyle(pulse ? FStyle.accentAuto : ComposerDrawerStyle.secondary(scheme))
                     .frame(minWidth: 24)
                 if expanded {
                     ComposerIcon(name: "chevron-down", size: 14)
@@ -1471,7 +1486,7 @@ private struct StashTabButton: View {
                         .frame(width: 24, height: 24)
                 }
             }
-            .font(.system(size: 12))
+            .textFont(12)
             .frame(height: 24)
             .background(hover && !expanded ? ComposerDrawerStyle.text(scheme).opacity(0.05) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1501,7 +1516,7 @@ private struct StashDrawerList: View {
                 Text("Nothing stashed yet. Press ⌘S with a prompt in the composer to stash it.")
                     .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
             }
-            .font(.system(size: 12))
+            .textFont(12)
             .frame(height: 24)
         } else {
             ScrollView {
@@ -1556,7 +1571,7 @@ private struct StashRow: View {
             .help("Delete stashed prompt")
             .accessibilityLabel("Delete stashed prompt")
         }
-        .font(.system(size: 12))
+        .textFont(12)
         .frame(height: 24)
         .background(hover ? ComposerDrawerStyle.highlight(scheme) : .clear)
         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
@@ -1579,7 +1594,7 @@ private struct AttachmentThumb: View {
         ZStack {
             if attachment.mime.hasPrefix("video/") {
                 Color.black
-                Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(.white).shadow(radius: 2)
+                Image(systemName: "play.fill").glyphFont(13).foregroundStyle(.white).shadow(radius: 2)
             } else if let image {
                 Image(nsImage: image).resizable().scaledToFill()
             } else {
@@ -1644,7 +1659,7 @@ struct AttachmentStrip: View {
                         }
                         if overflow > 0 {
                             Button { showAllMedia = true } label: {
-                                Text("+\(overflow)").font(.system(size: 12, weight: .medium)).monospacedDigit()
+                                Text("+\(overflow)").glyphFont(12, weight: .medium).monospacedDigit()
                                     .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                                     .frame(width: 64, height: 64)
                                     .background(ComposerDrawerStyle.highlight(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1696,7 +1711,7 @@ private struct AttachmentFileRow: View {
             FileTypeIcon(token: FileIconToken.token(for: attachment.filename), size: 16)
             Button(action: onPreview) {
                 Text(attachment.filename)
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .underline(hover)
                     .foregroundStyle(ComposerDrawerStyle.text(scheme))
                     .lineLimit(1)
@@ -1708,7 +1723,7 @@ private struct AttachmentFileRow: View {
             .disabled(unavailable)
             .accessibilityLabel("Preview \(attachment.filename)")
             Text(unavailable ? "Attach again" : ByteCountFormatter.string(fromByteCount: Int64(attachment.sizeBytes), countStyle: .file))
-                .font(.system(size: 12))
+                .textFont(12)
                 .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
             Button(action: onRemove) {
                 ComposerIcon(name: "x", size: 14)

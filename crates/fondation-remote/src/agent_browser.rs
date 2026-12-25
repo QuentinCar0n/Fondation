@@ -37,7 +37,7 @@ pub fn project_key(project_id: &str) -> String {
 }
 
 /// Session note when the setting is on.
-pub const ON_NOTE: &str = "Fondation integrated browser: the `fondation-browser` MCP tools (preview_open, preview_navigate, preview_snapshot, preview_act, ...) drive the browser panel of the Fondation app. The user watches that page live on the Mac and iPhone. When the user asks to open or use a web page or the integrated browser, call preview_open with the URL, then preview_snapshot to read it.";
+pub const ON_NOTE: &str = "Fondation integrated browser: the `fondation-browser` MCP tools (preview_open, preview_navigate, preview_snapshot, preview_act, ...) drive the browser panel of the Fondation app. The user watches that page live on the Mac and iPhone. When the user asks to open or use a web page or the integrated browser, call preview_open with the URL, then preview_snapshot to read it. On a sign-in page, read `login` in preview_status first: Fondation asks the user to approve a saved login and types it itself. Never ask the user for a password in chat.";
 
 /// Session note, and tool error, when the setting is off.
 pub const OFF_MESSAGE: &str = "Agent browser access is off for this project in Fondation (Settings > Agent browser access), so this session has no browser tools. If the user asks you to open or use the integrated browser, tell them to turn on Agent browser access, then send the request again.";
@@ -184,7 +184,14 @@ pub async fn rpc(rt: &Arc<FondationRuntime>, thread_id: &str, msg: Value) -> Opt
             }))
         }
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tool_list() })),
+        "tools/list" => {
+            let mut tools = json!(tool_list());
+            fondation_providers::session_mcp::declare_reads(
+                &mut tools,
+                &["preview_status", "preview_list", "preview_snapshot"],
+            );
+            Ok(json!({ "tools": tools }))
+        }
         "tools/call" => Ok(call(rt, thread_id, &params).await),
         other => Err(json!({ "code": -32601, "message": format!("Unknown method: {other}") })),
     };
@@ -203,7 +210,7 @@ fn text_result(v: &Value, is_error: bool) -> Value {
 }
 
 /// `tools/call`: the thread comes from the URL, never from the agent.
-async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, params: &Value) -> Value {
+pub(crate) async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, params: &Value) -> Value {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
     let mut args = params.get("arguments").cloned().unwrap_or(json!({}));
     if !args.is_object() {
@@ -211,6 +218,9 @@ async fn call(rt: &Arc<FondationRuntime>, thread_id: &str, params: &Value) -> Va
     }
     if !TOOLS.iter().any(|t| t.0 == name) {
         return text_result(&json!(format!("Unknown tool {name}.")), true);
+    }
+    if let Some(why) = crate::main_chat::tools::tool_refusal(rt, thread_id, name) {
+        return text_result(&json!(why), true);
     }
     let project = project_of(rt, thread_id);
     if !enabled(&rt.store, project.as_deref()) {
@@ -390,7 +400,7 @@ fn schema_for(name: &str) -> Value {
             "locator": { "type": "string", "description": "aria-ref=<ref>, text=..., or a CSS selector." },
             "x": { "type": "number" }, "y": { "type": "number" },
             "text": { "type": "string" }, "clear": { "type": "boolean" },
-            "secretRef": { "type": "string", "description": "Type a secret from request_secret instead of text." },
+            "secretRef": { "type": "string", "description": "Type a secret from request_secret instead of text. A saved secret only works on the site it was approved for." },
             "button": { "type": "string", "enum": ["left", "middle", "right"] },
             "clickCount": { "type": "integer", "minimum": 1, "maximum": 3 },
             "values": { "type": "array", "items": { "type": "string" } },
@@ -455,21 +465,23 @@ mod tests {
 
     #[test]
     fn claude_args_follow_the_setting() {
-        let on = fondation_providers::session_mcp::claude_args(&session_for_setting(
-            true, 50338, "thr_1",
-        ));
-        assert!(on.iter().any(|a| a.starts_with("--mcp-config=")
-            && a.contains("\"fondation-browser\"")
-            && a.contains("/mcp/agent-browser/thr_1")));
+        let session = session_for_setting(true, 50338, "thr_1");
+        let on = fondation_providers::session_mcp::claude_args(&session, None);
+        let config = fondation_providers::session_mcp::claude_config(&session).unwrap();
+        assert!(
+            config["mcpServers"]["fondation-browser"]["url"]
+                .as_str()
+                .unwrap()
+                .ends_with("/mcp/agent-browser/thr_1")
+        );
         assert!(
             on.iter()
                 .any(|a| a == "--allowedTools=mcp__fondation-browser")
         );
 
-        let off = fondation_providers::session_mcp::claude_args(&session_for_setting(
-            false, 50338, "thr_1",
-        ));
-        assert!(!off.iter().any(|a| a.starts_with("--mcp-config")));
+        let session = session_for_setting(false, 50338, "thr_1");
+        let off = fondation_providers::session_mcp::claude_args(&session, None);
+        assert!(fondation_providers::session_mcp::claude_config(&session).is_none());
         assert!(!off.iter().any(|a| a.starts_with("--allowedTools")));
         assert!(off.iter().any(|a| a.starts_with("--append-system-prompt=")
             && a.contains("Agent browser access is off")));

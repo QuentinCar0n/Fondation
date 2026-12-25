@@ -111,7 +111,7 @@ public struct ManagedLockBadge: View {
 
     public var body: some View {
         Label("Managed by \(organization)", systemImage: "lock.fill")
-            .font(.system(size: 11, weight: .medium))
+            .textFont(11, weight: .medium)
             .labelStyle(.titleAndIcon)
             .foregroundStyle(FStyle.textMuted(scheme))
             .padding(.horizontal, 8).padding(.vertical, 3)
@@ -137,10 +137,10 @@ public struct ManagedPolicyNote: View {
         Group {
             if let message = key == "maxRuntimeMode" ? model.ceilingMessage : model.denial(key) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold))
+                    Image(systemName: "lock.fill").glyphFont(10, weight: .semibold)
                     Text(message).fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.system(size: 12))
+                .textFont(12)
                 .foregroundStyle(FStyle.textMuted(scheme))
                 .padding(.horizontal, 10).padding(.vertical, 7)
                 .frame(maxWidth: .infinity, alignment: .leading)

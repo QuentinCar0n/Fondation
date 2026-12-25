@@ -118,7 +118,7 @@ struct PadChatsTab: View {
             // Fil sélectionné introuvable : la sélection est effacée, l'écran le dit (spec 5.4).
             MobileThreadBUnavailableScreen(store: store, threadId: id, reason: .notFound(store.environmentLabel))
         } else if MobileEnvironmentStore.shared.saved.isEmpty && !store.isConnected {
-            MobileScreensWorkspaceEmptyDetail(tab: .chats, onNewThread: compose, onAddConnection: { nav.route(.openSettings) })
+            MobileScreensWorkspaceEmptyDetail(tab: .chats, onNewThread: compose, onAddConnection: { nav.route(.openSettings) }, addStore: store)
         } else if share.current != nil {
             MobileChooseProjectScreen(store: store) { nav.route(.draft(projectId: $0)) }
         } else {
@@ -173,10 +173,12 @@ struct PadThreadDetail: View {
         switch route {
         case .thread(let id):
             MobileShellView(store: store, voice: voice, embeddedThreadId: id, embedded: true).id(id)
+                .mobileConnectionStatus(store, threadId: id) // also with the list hidden (#8)
         case .draft(let pid):
             // Identité par projet : passer d'un brouillon à un autre recrée le composer.
             MobileShellView(store: store, voice: voice, embeddedProjectId: pid, embedded: true)
                 .id(PadNavigationModel.draftKey(pid))
+                .mobileConnectionStatus(store)
         case .chooseProject, .screen, .home, .chatsList:
             EmptyView()
         }

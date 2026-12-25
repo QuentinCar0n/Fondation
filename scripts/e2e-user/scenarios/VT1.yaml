@@ -1,0 +1,38 @@
+id: VT1
+title: Mac vitals, opened from New tab on the Mac and from the chats list on the iPhone, off when Vitals is off
+persona: P1
+lane: [nightly]
+devices: [mac, ios]
+# Spec 2026-12-22-vitals-extension-design. The daemon lists Vitals only when `fondation-vitals` is
+# next to its binary when it starts. Before the bench:
+#   cp "$(scripts/release/build-vitals-helper.sh --host-arch)" target/debug/
+# Without it the first check fails with that reason.
+steps:
+  - daemon: { get: "/api/extensions", as: "ext" }
+  - check: { daemon: "vars.ext.json.extensions.some((e) => e.id === 'dev.fondation.vitals')" }
+  - daemon: { put: "/api/extensions/dev.fondation.vitals", body: { enabled: true }, optional: true }
+  - mac: { launch: true, env: {} }
+  - mac: { press: "fd.panel.newTab" }
+  - mac: { visible: "fd.panel.launcher.vitals", timeout_ms: 5000 }
+  - mac: { press: "fd.panel.launcher.vitals" }
+  - mac: { visible: "fd.declarative.surface.dev.fondation.vitals.vitals", timeout_ms: 5000 }
+  - mac: { visible: "Top processes", timeout_ms: 15000 }
+  - mac: { count: "fd.declarative.unknown", equals: 0 }
+  - mac: { screenshot: "VT1-mac-cpu" }
+  - mac: { press: "Memory" }
+  - mac: { visible: "Pressure", timeout_ms: 5000 }
+  - mac: { screenshot: "VT1-mac-memory" }
+  # iPhone: the row of the full chats list.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
+  - ios: { visible: "fd.chats.extension.vitals", timeout_ms: 15000 }
+  - ios: { tap: "fd.chats.extension.vitals" }
+  - ios: { visible: "Top processes", timeout_ms: 15000 }
+  - ios: { gone: "fd.declarative.unknown", timeout_ms: 1000 }
+  - ios: { screenshot: "VT1-ios-cpu" }
+  # Off: no entry left.
+  - daemon: { put: "/api/extensions/dev.fondation.vitals", body: { enabled: false } }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list"] }
+  - ios: { visible: "fd.chats.more.health", timeout_ms: 15000 }
+  - ios: { gone: "fd.chats.extension.vitals", timeout_ms: 5000 }
+teardown:
+  - daemon: { put: "/api/extensions/dev.fondation.vitals", body: { enabled: true }, optional: true }

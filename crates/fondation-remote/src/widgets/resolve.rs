@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
+use super::commands;
 use super::spec::Widget;
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -64,7 +65,7 @@ pub fn parse_output(text: &str) -> Value {
     serde_json::from_str(t).unwrap_or_else(|_| Value::String(t.to_string()))
 }
 
-fn expand_home(p: &str) -> String {
+pub(super) fn expand_home(p: &str) -> String {
     match (p.strip_prefix("~"), std::env::var("HOME")) {
         (Some(rest), Ok(home)) => format!("{home}{rest}"),
         _ => p.to_string(),
@@ -167,7 +168,18 @@ pub async fn resolve_all(w: &mut Widget, fondation: &FondationData, now_ms: i64)
     let reads = w.sources.iter().map(|(name, src)| {
         let name = name.clone();
         let src = src.clone();
-        async move { (name, read_source(&src, fondation).await) }
+        let refusal = (src.get("kind").and_then(Value::as_str) == Some("command"))
+            .then(|| {
+                let command = src.get("command").and_then(Value::as_str).unwrap_or("");
+                commands::refusal(w, command, src.get("cwd").and_then(Value::as_str))
+            })
+            .flatten();
+        async move {
+            match refusal {
+                Some(why) => (name, Err(why)),
+                None => (name, read_source(&src, fondation).await),
+            }
+        }
     });
     let results = futures_util::future::join_all(reads).await;
     let mut data = Map::new();

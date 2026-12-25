@@ -83,6 +83,7 @@ pub fn shell_row(turn: &NativeTurnRef, command_id: &str, command: &str, cwd: &Pa
             cwd: Some(masked(turn, &cwd.to_string_lossy())),
             exit_code: None,
             duration_ms: None,
+            background: false,
         },
     )
 }

@@ -15,16 +15,16 @@ struct MobileCustomizeScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                // Section 4 Agents (plan, 3.3) : AI providers, Permissions, Connectors, Memory en mode simple.
+                // Section 4 Agents (plan, 3.3) : Accounts, Permissions, Connectors, Memory en mode simple.
                 MSSection {
-                    link("AI providers", symbol: "cpu.fill", color: FStyle.hex(0xD97757),
+                    link("Accounts", symbol: "cpu.fill", color: FStyle.hex(0xD97757),
                          value: store.providers.isEmpty ? nil : "\(store.providers.count) added", enabled: store.isConnected) {
                         MobileSettingsPage(store: store, title: "Providers")
                     }
                     MSSeparator(inset: MSMetrics.hig.appIconTextInset)
                     // Fondation : sauvegarde des conversations et mémoire des agents (MobileSettingsMemory.swift).
                     link("Memory", symbol: "brain.head.profile.fill", color: FStyle.hex(0x8E6CF0),
-                         value: ConversationMemoryModel.shared.status.map { $0.config.enabled ? "On" : "Off" }, enabled: store.isConnected) {
+                         value: CentralMemoryModel.shared.rowValue, enabled: store.isConnected) {
                         MobileMemorySettings(store: store)
                     }
                     if uiMode == .advanced {
@@ -58,7 +58,7 @@ struct MobileCustomizeScreen: View {
                 }
                 MSSection { MobileConnectorRow(kind: .location) }
                 NavigationLink { MobileConnectorsScreen(store: store).modifier(MobileHidesDock()) } label: {
-                    Text("All connectors").font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.primary)
+                    Text("All connectors").textFont(15, weight: .medium).foregroundStyle(MStyle.primary)
                         .padding(.horizontal, MSMetrics.hig.textInset)
                         .frame(minHeight: MSMetrics.hig.minRow)
                         .contentShape(Rectangle())
@@ -67,10 +67,12 @@ struct MobileCustomizeScreen: View {
             }
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 40)
         }
+        .msPageInfo()
         .scrollIndicators(.hidden)
         .background(MStyle.screen.ignoresSafeArea())
         .modifier(MobileGlassNavBar())
         .modifier(MSSoftTopEdge())
+        .task(id: store.baseURL) { await CentralMemoryModel.shared.loadSummary(store.baseURL) }
         .task {
             await store.refreshProviders()
             await store.refreshAdminData()
@@ -83,13 +85,16 @@ struct MobileCustomizeScreen: View {
         NavigationLink { destination().modifier(MobileHidesDock()) } label: {
             HStack(spacing: MSMetrics.iconGap) {
                 MSAppIcon(symbol: symbol, color: color)
-                Text(title).font(.scaled(17)).foregroundStyle(MStyle.fg)
-                Spacer(minLength: 8)
-                if let v = value ?? (enabled ? nil : MSOffline.label) { Text(v).font(FStyle.status(16)).foregroundStyle(MStyle.muted).lineLimit(1) }
+                TextStack(spacing: 4) {
+                    Text(title).textFont(17).foregroundStyle(MStyle.fg)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let v = value ?? (enabled ? nil : MSOffline.label) { Text(v).textFont(FStyle.status(16)).foregroundStyle(MStyle.muted).lineLimit(1) }
+                }
                 MSChevron()
             }
             .padding(.horizontal, MSMetrics.hig.hPad)
-            .frame(minHeight: MSMetrics.iconRow)
+            .textRow(height: MSMetrics.iconRow)
             .contentShape(Rectangle())
         }
         .buttonStyle(MSPressStyle())

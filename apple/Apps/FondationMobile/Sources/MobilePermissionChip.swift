@@ -74,7 +74,7 @@ struct MobilePermissionNote: View {
                 MobilePermissionMenuItems(permission: $permission, flat: true)
             } label: {
                 Image(systemName: display.systemImage)
-                    .font(.scaled(13, weight: .semibold))
+                    .glyphFont(13, weight: .semibold)
                     .foregroundStyle(MStyle.warning)
                     .frame(width: 28, height: 44)
                     .contentShape(Rectangle())
@@ -89,8 +89,8 @@ struct MobilePermissionNote: View {
                 MobilePermissionMenuItems(permission: $permission, flat: true)
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: display.systemImage).font(.scaled(12, weight: .medium))
-                    Text(display.chipTitle).font(.scaled(13, weight: .medium)).lineLimit(1)
+                    Image(systemName: display.systemImage).glyphFont(12, weight: .medium)
+                    Text(display.chipTitle).textFont(13, weight: .medium).lineLimit(1)
                 }
                 // MStyle.warning: darker amber in light mode (FTone.warning failed the contrast audit, E2E G3).
                 .foregroundStyle(MStyle.warning)

@@ -50,19 +50,19 @@ struct MobileSettingsProviders: View {
         MSPage(spacing: 21) {
             if limited || MSTest.on("providers-limited") {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Limited permissions").font(.scaled(16, weight: .semibold))
-                    Text("View only. Settings can't be changed from this session.").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    Text("Limited permissions").textFont(16, weight: .semibold)
+                    Text("View only. Settings can't be changed from this session.").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
                 .msCard()
             }
             MSSection(host) {
-                if !store.isConnected {
-                    Text("Select a connected environment.").font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                if MobileReconnectRules.replacesPage(connected: store.isConnected, loaded: loaded && !store.providers.isEmpty) {
+                    Text("Select a connected environment.").textFont(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
                 } else if !loaded || MSTest.on("providers-discovering") {
-                    Text("Discovering sign-in methods…").font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    Text("Discovering sign-in methods…").textFont(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
                 } else if store.providers.isEmpty && offConfigs.isEmpty {
-                    Text("No providers yet. Add one in Fondation on the Mac.").font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    Text("No AI accounts yet. Add one in Fondation on the Mac.").textFont(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
                 }
                 ForEach(Array(store.providers.enumerated()), id: \.element.id) { i, p in
                     providerRow(p, cfg: configs.first { $0.instanceId == p.instanceId }, separated: i > 0)
@@ -71,11 +71,11 @@ struct MobileSettingsProviders: View {
                     offRow(c, separated: i > 0 || !store.providers.isEmpty)
                 }
             }
-            if store.isConnected && loaded && !store.providerAccounts.isEmpty {
+            if loaded && !store.providerAccounts.isEmpty {
                 MobileAccountsSection(store: store)
             }
-            if store.isConnected && loaded && (store.providers.contains(where: { $0.driverKind == "claude" }) || !claudeAccounts.isEmpty) {
-                MSSection("Claude accounts", footer: "Uses a config folder already signed in on \(host).") {
+            if loaded && (store.providers.contains(where: { $0.driverKind == "claude" }) || !claudeAccounts.isEmpty) {
+                MSSection("Claude accounts", info: "Uses a config folder already signed in on \(host).") {
                     ForEach(Array(claudeAccounts.enumerated()), id: \.element.id) { i, c in
                         let dir = claude_dir(c)
                         HStack(spacing: MSMetrics.rowIconGap) {
@@ -84,11 +84,11 @@ struct MobileSettingsProviders: View {
                             }
                             .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(c.label).font(c.appearance.nameFont(size: 16)).lineLimit(1)
+                                Text(c.label).textFont(c.appearance.nameFont(size: 16)).lineLimit(1)
                                 // [w4] État du compte devant le dossier (Signed in, Not signed in...).
                                 let st = claudeStatus(c)
                                 Text([st, dir ?? "~/.claude (default)"].compactMap { $0 }.joined(separator: " · "))
-                                    .font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
+                                    .textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityElement(children: .combine)
@@ -108,7 +108,7 @@ struct MobileSettingsProviders: View {
                 }
             }
         }
-        .msPageChrome("Providers", store: store)
+        .msPageChrome("Accounts", store: store)
         .sheet(isPresented: $adding) { MobileSettingsClaudeAccountForm(store: store, existing: nil) { await reload() } }
         .sheet(item: $editing) { c in MobileSettingsClaudeAccountForm(store: store, existing: c) { await reload() } }
         .alert("Remove \(removing?.label ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
@@ -135,12 +135,12 @@ struct MobileSettingsProviders: View {
                     await reload()
                 }
             }
-        } message: { _ in Text("Running threads sharing this sign-in on \(host) will stop. Thread history is kept.") }
+        } message: { _ in Text("Running chats sharing this sign-in on \(host) will stop. Chat history is kept.") }
         .task { await reload() }
     }
 
     private var optionsLabel: some View {
-        Image(systemName: "ellipsis").font(.scaled(15, weight: .semibold))
+        Image(systemName: "ellipsis").glyphFont(15, weight: .semibold)
             .frame(width: 36, height: 36).background(MStyle.overlay.opacity(0.08), in: Circle())
     }
 
@@ -204,8 +204,8 @@ struct MobileSettingsProviders: View {
                 // Pastille Connect seulement pour un fournisseur à identifiants (usesCredentials).
                 if p.available && p.models.isEmpty && p.authRequired == "credentials" && cfg?.enabled != false {
                     Button("Connect") { connecting = p }
-                        .font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 14).frame(height: 36).background(MStyle.primary, in: Capsule())
+                        .textFont(15, weight: .semibold).foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 4).frame(minHeight: 36).background(MStyle.primary, in: Capsule())
                         .buttonStyle(.plain)
                         .accessibilityLabel("Connect to \(p.label)")
                 }
@@ -248,8 +248,8 @@ struct MobileSettingsProviders: View {
             HStack(spacing: MSMetrics.rowIconGap) {
                 MobileProviderLogo(provider: cfg.driverKind == "acp" ? (cfg.binaryPath ?? cfg.instanceId) : cfg.driverKind, size: 21, hint: cfg.label).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(cfg.label).font(MSType.body).lineLimit(1)
-                    Text("Turned off").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    Text(cfg.label).textFont(MSType.body).lineLimit(1)
+                    Text("Turned off").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
@@ -268,7 +268,9 @@ struct MobileSettingsProviders: View {
 
     private func reload() async {
         await store.refreshProviders()
-        configs = await store.fetchProviderConfigs()
+        let fresh = await store.fetchProviderConfigs()
+        guard store.isConnected || configs.isEmpty else { return } // the accounts shown stay through a cut
+        configs = fresh
         loaded = true
     }
 }
@@ -288,29 +290,29 @@ struct MobileSettingsClaudeAccountForm: View {
     var body: some View {
         NavigationStack {
             MSPage(spacing: 21) {
-                MSSection(footer: "A CLAUDE_CONFIG_DIR folder already signed in on \(msHostLabel(store)).") {
+                MSSection {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Account name").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
+                        Text("Account name").textFont(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                         TextField("Name, e.g. Perso or Pro", text: $name).autocorrectionDisabled().textInputAutocapitalization(.words).accessibilityLabel("Account name")
                     }.padding(.horizontal, 16).padding(.vertical, 11)
                     MSSeparator()
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Claude config folder").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
+                        Text("Claude config folder").textFont(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                         TextField("Config folder, e.g. ~/.claude-work", text: $folder)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .font(.scaled(15, design: .monospaced))
+                            .textFont(15, design: .monospaced)
                             .accessibilityLabel("Claude config folder")
                     }.padding(.horizontal, 16).padding(.vertical, 11)
+                    .pageInfoNote(PageInfoText.localized("Claude config folder"), "A CLAUDE_CONFIG_DIR folder already signed in on \(msHostLabel(store)).")
                 }
-                MSSection("Appearance", footer: "Marks this account across the app.") {
+                MSSection("Appearance", info: "Marks this account across the app.") {
                     ProviderAppearanceEditor(name: name, appearance: $appearance) {
                         MobileProviderLogo(provider: "claude", size: 22)
                     }
                     .padding(16)
                 }
             }
-            .navigationTitle(existing == nil ? "Add Claude account" : existing!.label)
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle(existing == nil ? "Add Claude account" : existing!.label)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -358,9 +360,9 @@ struct MSProviderSummary: View {
 
     var body: some View {
         let content = VStack(alignment: .leading, spacing: 2) {
-            Text(name).font(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1)
-            Text(email.map { "\(status) · \(revealed ? $0 : "••••••@••••••")" } ?? status).font(MSType.footnote).foregroundStyle(MStyle.muted)
-            if let note { Text(note).font(MSType.footnote).foregroundStyle(MStyle.muted) }
+            Text(name).textFont(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1)
+            Text(email.map { "\(status) · \(revealed ? $0 : "••••••@••••••")" } ?? status).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+            if let note { Text(note).textFont(MSType.footnote).foregroundStyle(MStyle.muted) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         if let email {

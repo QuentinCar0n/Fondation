@@ -139,6 +139,22 @@ import Testing
         #expect(s.currentPage?.thread.id == "A")
     }
 
+    @Test func aChatOpenedFromAnywhereShowsItsMessages() async {
+        ChatReliabilityStub.reset { sent in
+            guard sent.path.hasPrefix("/api/threads/") else { return (404, Data()) }
+            let id = String(sent.path.split(separator: "/")[2])
+            return (200, Self.pageJSON(id, items: [Self.itemJSON("i_\(id)", thread: id, ordinal: 1)]))
+        }
+        let s = store()
+        s.selectedThreadId = "A"
+        s.currentPage = Self.page("A", [])
+        await s.showChat("B")
+        #expect(s.selectedThreadId == "B")
+        #expect(s.currentPage?.thread.id == "B")
+        #expect(s.currentPage?.items.map(\.id) == ["i_B"])
+        #expect(ChatReliabilityStub.sent().contains { $0.path == "/api/projects/p1/files" }, "the files of its project")
+    }
+
     // MARK: D3 + D5 steer
 
     @Test func aMessageWithAttachmentsToAWorkingThreadIsATurnNotASteer() async {
@@ -156,6 +172,65 @@ import Testing
         let types = Self.dispatched().map { $0["type"] as? String }
         #expect(types == ["send_turn", "steer_run"])
         #expect((Self.dispatched().first?["attachments"] as? [Any])?.count == 1, "the files go with the turn")
+    }
+
+    /// "Make issues" and "Send Message" (Shortcuts) name no permission mode: a Supervised chat stays so.
+    @Test func aQueuedMessageWithoutAModeKeepsTheModeOfItsChat() async {
+        ChatReliabilityStub.reset { sent in sent.path == "/api/dispatch" ? (200, Data("{}".utf8)) : (404, Data()) }
+        let s = store()
+        _ = await s.outboxSend(OutboxMessage(threadId: "T", text: "no mode"))
+        _ = await s.outboxSend(OutboxMessage(threadId: "T", text: "chosen", runtimeMode: "full_access"))
+        let turns = Self.dispatched()
+        #expect(turns.map { $0["type"] as? String } == ["send_turn", "send_turn"])
+        #expect(turns.map { $0["runtime_mode"] as? String } == [nil, "full_access"])
+    }
+
+    /// #11: a daemon from before the follow-up route queues a turn; a steer went into the running task.
+    @Test func queueChosenForAMessageIsNotASteerOnAnOldDaemon() async {
+        ChatReliabilityStub.reset { sent in
+            if sent.path == "/api/dispatch" { return (200, Data("{}".utf8)) }
+            return sent.path == "/api/threads/W" ? (200, Self.pageJSON("W", run: "running", items: [])) : (404, Data())
+        }
+        let s = store()
+        s.selectedThreadId = "W"
+        s.currentPage = Self.page("W", run: "running", [])
+        await s.sendTurn(text: "later", threadId: "W", route: .followUp("queue"))
+        await s.sendTurn(text: "now", threadId: "W", route: .followUp("steer"))
+        #expect(Self.dispatched().map { $0["type"] as? String } == ["send_turn", "steer_run"])
+    }
+
+    /// #11: a message typed during a turn runs with what the composer showed, not with the running turn's mode.
+    @Test func aMessageDuringATurnCarriesItsModeAndModel() async {
+        ChatReliabilityStub.reset { sent in sent.path.hasSuffix("/followup") ? (409, Data()) : (404, Data()) }
+        let s = store()
+        var m = OutboxMessage(threadId: "T", text: "next", provider: "claude-default", model: "opus", runtimeMode: "supervised")
+        m.interactionMode = "plan"; m.effort = "high"; m.route = .followUp("auto")
+        _ = await s.outboxSend(m)
+        var plain = OutboxMessage(threadId: "T", text: "no mode")
+        plain.route = .followUp("auto")
+        _ = await s.outboxSend(plain)
+        let bodies = ChatReliabilityStub.sent().filter { $0.path == "/api/threads/T/followup" }
+            .compactMap { try? JSONSerialization.jsonObject(with: $0.body) as? [String: Any] }
+        #expect(bodies.count == 2)
+        #expect(bodies.first?["runtime_mode"] as? String == "supervised")
+        #expect(bodies.first?["interaction_mode"] as? String == "plan")
+        #expect(bodies.first?["model_id"] as? String == "opus")
+        #expect(bodies.first?["provider_instance_id"] as? String == "claude-default")
+        #expect((bodies.first?["model_options"] as? [String: Any])?["reasoning_effort"] as? String == "high")
+        #expect(bodies.last.map { Set($0.keys) } == ["client_msg_id", "text", "mode", "attachments"], "the chat keeps its own")
+    }
+
+    /// #12: the daemon keeps a chat whose sub-agents work. The app closed it all the same.
+    @Test func aRefusedDeleteLeavesTheChatOpen() async {
+        ChatReliabilityStub.reset { sent in
+            sent.path == "/api/dispatch" ? (400, Data("This chat has sub-agents at work. Stop them first, then try again.".utf8)) : (404, Data())
+        }
+        let s = store()
+        s.selectedThreadId = "W"
+        s.currentPage = Self.page("W", [])
+        await s.deleteThread("W")
+        #expect(s.selectedThreadId == "W" && s.currentPage != nil)
+        #expect(s.actionFailure?.message.contains("sub-agents at work") == true)
     }
 
     @Test func aSteerReportsItsOwnResultNotTheLastTurns() async {
@@ -268,6 +343,74 @@ import Testing
         #expect(s.sideChatThreadId == nil)
         #expect(s.sideChatPage == nil)
         #expect(s.streamVersions.isEmpty)
+    }
+
+    // MARK: The main chat (#28)
+
+    private static func mainChat(on: Bool) -> Data {
+        Data(#"{"enabled":\#(on),"name":"Main chat","thread_id":"thr_main_chat"}"#.utf8)
+    }
+
+    private func center(_ s: FondationStoreViewModel) throws -> MainChatCenter {
+        let c = MainChatCenter(defaults: try #require(UserDefaults(suiteName: "main-chat-\(UUID().uuidString)")))
+        c.start(s)
+        return c
+    }
+
+    private func wait(_ until: () -> Bool) async {
+        for _ in 0..<200 where !until() { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    @Test func aDeviceHearsThatTheMainChatWasTurnedOnOrOffElsewhere() async throws {
+        let s = store()
+        let c = try center(s)
+        let changed = try #require(DecodedWireFrame.decode(Data(#"{"payload":{"frame":"event_delta","event":{"type":"main_chat.changed"}}}"#.utf8)))
+        for on in [true, false] {
+            ChatReliabilityStub.reset { $0.path == "/api/main-chat" ? (200, Self.mainChat(on: on)) : (404, Data()) }
+            c.received(changed, from: s)
+            await wait { c.isOn == on && c.status != nil }
+            #expect(c.status?.enabled == on)
+        }
+    }
+
+    @Test func aRequestThatWasNotReadIsAskedAgain() async throws {
+        let request: [String: Any] = ["thread_id": "a", "title": "Chat a", "item": [
+            "id": "i", "thread_id": "a", "run_id": "r", "ordinal": 1, "created_at_ms": 1, "updated_at_ms": 1,
+            "kind": ["type": "approval_request", "request_id": "apr", "title": "Run", "command": "echo one\necho two"]]]
+        let list = try JSONSerialization.data(withJSONObject: [request])
+        let overview = Data(#"{"at_ms":9,"rev":"a","counts":{},"chats":[{"thread_id":"a","title":"Chat a","project_name":"Api","state":"waiting","since_ms":1,"waits_for":[{"kind":"approval","request_id":"apr","question":"Run","command":"echo one echo two"}]}]}"#.utf8)
+        nonisolated(unsafe) var reads = 0
+        ChatReliabilityStub.reset { sent in
+            switch sent.path {
+            case "/api/main-chat": return (200, Self.mainChat(on: true))
+            case "/api/main-chat/overview": return (200, overview)
+            case "/api/threads/thr_main_chat/child-requests":
+                reads += 1
+                return reads == 1 ? (500, Data()) : (200, list)
+            default: return (404, Data())
+            }
+        }
+        let s = store()
+        let c = try center(s)
+        let changed = try #require(DecodedWireFrame.decode(Data(#"{"payload":{"frame":"event_delta","event":{"type":"main_chat.changed"}}}"#.utf8)))
+        c.received(changed, from: s)
+        await wait { c.overview != nil }
+        #expect(c.asks.isEmpty, "nothing to approve before the real request is here")
+        await wait { !c.asks.isEmpty }
+        #expect(c.asks.first?.item.kind.command == "echo one\necho two")
+    }
+
+    @Test func anotherMacShowsNothingOfTheMainChatOfTheLastOne() throws {
+        ChatReliabilityStub.reset { _ in (404, Data()) }
+        let s = store()
+        let c = MainChatCenter.shared
+        c.start(s)
+        c.keep(try JSONDecoder().decode(MainChatStatus.self, from: Self.mainChat(on: true)))
+        #expect(c.isOn)
+        s.reconnect(to: URL(string: "http://chat-reliability-other.stub")!)
+        s.stopSync()
+        #expect(c.status == nil)
+        #expect(c.entry([]) == .none)
     }
 }
 

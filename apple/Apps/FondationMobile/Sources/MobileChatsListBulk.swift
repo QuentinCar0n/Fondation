@@ -11,10 +11,8 @@ struct MobileUndoNotice: Identifiable {
     let kind: Kind
     let threads: [(String, Int64?)]
 
-    /// Simple mode says "chat", like the rest of its list; advanced mode keeps "thread".
-    func text(simple: Bool) -> String {
+    var text: String {
         let n = threads.count
-        let one = simple ? "chat" : "thread", many = simple ? "chats" : "threads"
         let verb: String
         switch kind {
         case .settled: verb = "Settled"
@@ -22,22 +20,21 @@ struct MobileUndoNotice: Identifiable {
         case .unpinned: verb = "Unpinned"
         case .archived: verb = "Archived"
         }
-        return n == 1 ? "\(verb) \(one)" : "\(verb) \(n) \(many)"
+        return n == 1 ? "\(verb) chat" : "\(verb) \(n) chats"
     }
 }
 
 struct MobileUndoNoticeView: View {
     let notice: MobileUndoNotice
     let onUndo: () -> Void
-    @UIModeSetting private var uiMode
     var body: some View {
         HStack(spacing: 12) {
-            Text(notice.text(simple: uiMode == .simple)).font(.scaled(15)).foregroundStyle(MStyle.fg)
+            Text(notice.text).textFont(15).foregroundStyle(MStyle.fg)
             Spacer(minLength: 8)
-            Button("Undo", action: onUndo).font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.primary)
+            Button("Undo", action: onUndo).textFont(15, weight: .semibold).foregroundStyle(MStyle.primary)
         }
         .padding(.horizontal, 18)
-        .frame(height: 48)
+        .frame(minHeight: 48)
         .background(.regularMaterial, in: Capsule())
         .padding(.horizontal, 20)
     }
@@ -110,16 +107,16 @@ struct MobileThreadSelectionBar: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Button(action: onCancel) {
-                    Image(systemName: "xmark").font(.scaled(16, weight: .semibold)).frame(width: 40, height: 40)
+                    Image(systemName: "xmark").glyphFont(16, weight: .semibold).frame(width: 40, height: 40)
                 }
                 .foregroundStyle(MStyle.fg)
                 .accessibilityLabel("Cancel selection")
-                Text(count == 0 ? "Select threads" : "\(count) selected")
-                    .font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(count == 0 ? "Select chats" : "\(count) selected")
+                    .textFont(13, weight: .semibold).foregroundStyle(MStyle.fg).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.updatesFrequently)
                 Button(allSelected ? "Deselect all" : "Select all", action: onToggleAll)
-                    .font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.primary)
+                    .textFont(13, weight: .medium).foregroundStyle(MStyle.primary)
                     .padding(.horizontal, 10).frame(minHeight: 40)
             }
             Rectangle().fill(MStyle.border).frame(height: 1).padding(.top, 4).padding(.bottom, 10)
@@ -128,7 +125,7 @@ struct MobileThreadSelectionBar: View {
                 Button { onAction(plan.primaryIsUnsettle ? .unsettle : .settle) } label: {
                     Label(plan.primaryIsUnsettle ? plan.label("Un-settle", plan.unsettle.count) : plan.label("Settle", plan.settle.count),
                           systemImage: plan.primaryIsUnsettle ? "arrow.uturn.backward" : "checkmark")
-                        .font(.scaled(13, weight: .medium)).frame(maxWidth: .infinity, minHeight: 44)
+                        .textFont(13, weight: .medium).frame(maxWidth: .infinity, minHeight: 44)
                         .foregroundStyle(primaryIds.isEmpty ? MStyle.muted : MStyle.onPrimary)
                         .background(primaryIds.isEmpty ? MStyle.border : MStyle.primary, in: Capsule())
                 }
@@ -145,7 +142,7 @@ struct MobileThreadSelectionBar: View {
                     .accessibilityLabel(plan.label("Snooze", plan.snooze.count))
                 }
                 Menu { moreMenu } label: {
-                    Image(systemName: "ellipsis").font(.scaled(18, weight: .semibold))
+                    Image(systemName: "ellipsis").glyphFont(18, weight: .semibold)
                         .frame(width: 44, height: 44)
                         .foregroundStyle(count == 0 ? MStyle.muted : MStyle.fg)
                         .background(Circle().fill(MStyle.screen).overlay(Circle().stroke(MStyle.border)))
@@ -162,7 +159,7 @@ struct MobileThreadSelectionBar: View {
 
     private func pill(_ title: String, icon: String, enabled: Bool) -> some View {
         Label(title, systemImage: icon)
-            .font(.scaled(13, weight: .medium)).frame(maxWidth: .infinity, minHeight: 44)
+            .textFont(13, weight: .medium).frame(maxWidth: .infinity, minHeight: 44)
             .foregroundStyle(enabled ? MStyle.fg : MStyle.muted)
             .background(Capsule().fill(MStyle.screen).overlay(Capsule().stroke(MStyle.border)))
     }

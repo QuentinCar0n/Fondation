@@ -23,6 +23,7 @@ struct ThemeEditorSheet: View {
     @State private var colorFilter = ""
     @State private var css = ""
     @State private var minimized = false
+    @State private var infoNotes = PageInfoNotes()
     @State private var inspecting = false
     @State private var picked: String?
     @State private var error: String?
@@ -42,12 +43,10 @@ struct ThemeEditorSheet: View {
                                 .accessibilityLabel("Theme name")
                         }
                         section("Appearance") {
-                            Picker("Theme appearance", selection: $appearance) {
+                            FSegmentedPicker("Theme appearance", selection: $appearance, width: 180) {
                                 Text("Light").tag("light")
                                 Text("Dark").tag("dark")
                             }
-                            .pickerStyle(.segmented).labelsHidden().frame(width: 180)
-                            .accessibilityLabel("Theme appearance")
                         }
                         section("Colors", detail: "Two colors, rest derived") {
                             colorRow("Accent", $accent)
@@ -55,48 +54,47 @@ struct ThemeEditorSheet: View {
                         }
                         section("Advanced") {
                             Toggle("Use advanced theme colors", isOn: $advanced)
-                                .toggleStyle(.switch).controlSize(.small).font(SFont.ui(13))
+                                .toggleStyle(.switch).controlSize(.small).settingsFont(13)
                             if advanced {
                                 STextField(placeholder: "Filter colors", text: $colorFilter, width: nil)
                                     .accessibilityLabel("Filter colors")
                                 let rows = advancedColors.filter { colorFilter.isEmpty || $0.0.localizedCaseInsensitiveContains(colorFilter) }
                                 if rows.isEmpty {
-                                    Text("No matches.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                                    Text("No matches.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                                 }
                                 ForEach(rows, id: \.0) { colorRow($0.0, $0.1) }
                             }
                         }
                         section("CSS") {
                             HStack {
-                                Text("Custom CSS").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                                Text("Custom CSS").settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                                 Spacer()
                                 SButton("Clear CSS") { css = "" }.disabled(css.isEmpty)
                             }
                             TextEditor(text: $css)
-                                .font(.system(size: 12, design: .monospaced))
+                                .textFont(12, design: .monospaced)
                                 .scrollContentBackground(.hidden)
                                 .frame(height: 110)
                                 .padding(6)
                                 .sField()
                                 .accessibilityLabel("Custom CSS")
                                 .accessibilityHint("Tab moves to the next control.")
-                            Text("Saved with this theme and included when you export it. Web and desktop only. Rules that load remote files are ignored.")
-                                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                            SNote("Custom CSS", "Saved with this theme and included when you export it. Web and desktop only. Rules that load remote files are ignored.")
                         }
                     }
                 }
                 .frame(maxHeight: 520)
                 if let error {
-                    Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171))
+                    Text(error).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171))
                 }
                 HStack {
                     SButton(inspecting ? "Cancel inspecting app colors" : "Inspect") { inspect() }
                         .accessibilityLabel(inspecting ? "Cancel inspecting app colors" : "Inspect app colors")
                         .help("Pick a color from the app")
                     if let picked {
-                        Text(picked).font(.system(size: 12, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text(picked).textFont(12, design: .monospaced).foregroundStyle(SettingsColors.muted(scheme))
                     } else if inspecting {
-                        Text("Select an element · Esc to cancel").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("Select an element · Esc to cancel").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     }
                     Spacer()
                     SButton("Cancel") { onClose() }
@@ -106,13 +104,15 @@ struct ThemeEditorSheet: View {
         }
         .padding(20)
         .frame(width: 440)
+        .pageInfoHost(infoNotes)
         .onAppear(perform: load)
     }
 
     private var header: some View {
         HStack {
-            Text(editing == nil ? "Create theme" : "Edit theme").font(.system(size: 16, weight: .semibold))
+            Text(editing == nil ? "Create theme" : "Edit theme").textFont(16, weight: .semibold)
             Spacer()
+            PageInfoNotesButton(pageTitle: "Theme editor", notes: infoNotes)
             iconButton(minimized ? "chevron-up" : "chevron-down", minimized ? "Expand the theme editor" : "Minimize the theme editor") { minimized.toggle() }
             iconButton("x", "Close the theme editor", onClose)
         }
@@ -130,8 +130,8 @@ struct ThemeEditorSheet: View {
     private func section<C: View>(_ title: String, detail: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(title).font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
-                if let detail { Text(detail).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.8)) }
+                Text(title).settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
+                if let detail { Text(detail).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme).opacity(0.8)) }
             }
             content()
         }
@@ -139,9 +139,9 @@ struct ThemeEditorSheet: View {
 
     private func colorRow(_ label: String, _ c: Binding<Color>) -> some View {
         HStack {
-            Text(label).font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(label).settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
             Spacer()
-            Text(String(format: "#%06X", Self.hex(c.wrappedValue))).font(.system(size: 12, design: .monospaced))
+            Text(String(format: "#%06X", Self.hex(c.wrappedValue))).textFont(12, design: .monospaced)
                 .foregroundStyle(SettingsColors.muted(scheme))
                 .accessibilityLabel("\(label) picker hex value")
             ColorPicker(label, selection: c, supportsOpacity: false).labelsHidden()

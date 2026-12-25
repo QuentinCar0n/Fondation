@@ -21,6 +21,14 @@ enum MacFollowUpMode {
         }
         return alternate ? "opposite" : "auto"
     }
+
+    /// With "Send with: Command + Enter", Command-Shift-Return sends what is typed the other way. The same keys
+    /// send the first queued message when the field is empty.
+    static func sendsTyped(_ text: String, sendShortcut: String) -> Bool {
+        let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+        return sendShortcut == "cmdEnter" && flags.contains([.command, .shift])
+            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 }
 
 /// Settings > Chat > Follow-ups: the shared choice, and in Ask the default plus its shortcut.
@@ -35,13 +43,13 @@ struct FollowUpSettingsRows: View {
     }
 
     var body: some View {
-        SRow("While the agent is running", "Decide for me: a correction or addition (no, wait, also…) reaches the agent now, anything else waits for its own turn. Shared with your iPhone. Press \(otherKeys) to do the other one for one message.") {
+        SRow("While the agent is running", info: "Decide for me: a correction or addition (no, wait, also…) reaches the agent now, anything else waits for its own turn. Shared with your iPhone. Press \(otherKeys) to do the other one for one message.") {
             SPicker(value: choice, options: [("auto", "Decide for me"), ("ask", "Ask"), ("queue", "Always queue"), ("steer", "Always steer")],
                     width: 160, label: "While the agent is running")
                 .accessibilityIdentifier("fd.settings.chat.followUpMode")
         }
         if choice.wrappedValue == FollowUpSettingValue.ask {
-            SRow("Follow-up behavior", "Queue follow-ups while the agent runs or steer the current run. Press \(otherKeys) to do the opposite for one message.") {
+            SRow("Follow-up behavior", info: "Queue follow-ups while the agent runs or steer the current run. Press \(otherKeys) to do the opposite for one message.") {
                 SPicker(value: $followUp, options: [("steer", "Steer"), ("queue", "Queue")], width: 160, label: "Follow-up behavior")
             }
         }

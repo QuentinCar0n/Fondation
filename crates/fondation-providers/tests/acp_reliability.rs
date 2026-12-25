@@ -10,6 +10,10 @@ use std::time::Duration;
 use fondation_protocol::{ApprovalDecision, InteractionMode, RuntimeMode, TurnItemKind};
 use fondation_providers::{AcpStdioAdapter, ProviderAdapter, ProviderEvent, TurnRequest};
 
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const FAKE_AGENT: &str = r#"#!/usr/bin/env python3
 import json, os, sys
 mode = os.environ.get("FAKE_MODE", "ok")
@@ -27,7 +31,7 @@ for line in sys.stdin:
         continue
     meth, i = m.get("method"), m.get("id")
     if meth == "initialize":
-        send({"jsonrpc": "2.0", "id": i, "result": {"protocolVersion": 1, "agentCapabilities": {}}})
+        send({"jsonrpc": "2.0", "id": i, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}})
     elif meth == "session/new":
         if mode == "new_error":
             send({"jsonrpc": "2.0", "id": i, "error": {"code": -32000, "message": "auth required"}})
@@ -40,6 +44,8 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "id": i, "error": {"code": -32602, "message": "unknown model m-b"}})
     elif meth == "session/prompt":
         prompt_id = i
+        if mode == "notes":
+            open(out + ".prompts", "a").write(m["params"]["prompt"][0]["text"] + "\n====\n")
         if mode == "permission":
             send({"jsonrpc": "2.0", "id": 98, "method": "fs/read_text_file", "params": {"sessionId": "ses_1", "path": "/etc/hosts"}})
         elif mode in ("permission_exit", "permission_full"):
@@ -89,9 +95,7 @@ fn temp_dir() -> TempDir {
 
 fn adapter(dir: &Path) -> Arc<AcpStdioAdapter> {
     let p = dir.join("fake-agent");
-    std::fs::write(&p, FAKE_AGENT).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&p, FAKE_AGENT);
     Arc::new(AcpStdioAdapter::new(
         "fake-acp",
         "Fake",
@@ -299,4 +303,37 @@ async fn an_open_card_expires_when_the_agent_exits() {
         TurnItemKind::ApprovalRequest { decision: Some(ApprovalDecision::Deny { .. }), .. }))
     ));
     assert!(failure(&events).is_some());
+}
+
+/// Coordinator Mode is turned on, then off, in a chat that already has its session: the agent
+/// gets the note once when it changes, and is told when it ends (#12).
+#[tokio::test]
+async fn notes_that_change_reach_a_session_that_is_open() {
+    let dir = temp_dir();
+    let a = adapter(&dir.0);
+    let turns: [(Option<&str>, &[&str]); 5] = [
+        (None, &[]),
+        (Some("ses_1"), &["You coordinate."]),
+        (Some("ses_1"), &["You coordinate."]),
+        (Some("ses_1"), &[]),
+        (Some("ses_1"), &[]),
+    ];
+    for (session, notes) in turns {
+        let mut req = request(&dir.0, "notes", RuntimeMode::Supervised);
+        req.provider_session_id = session.map(Into::into);
+        req.session_mcp.notes = notes.iter().map(|n| n.to_string()).collect();
+        let (tx, mut rx) = fondation_providers::event_channel();
+        tokio::time::timeout(Duration::from_secs(20), a.run_turn(req, tx))
+            .await
+            .expect("turn ends")
+            .expect("turn runs");
+        while rx.try_recv().is_ok() {}
+    }
+    let sent = std::fs::read_to_string(dir.0.join("out.prompts")).unwrap();
+    let prompts: Vec<&str> = sent.split("\n====\n").collect();
+    assert_eq!(prompts[0], "go");
+    assert!(prompts[1].contains("You coordinate.") && prompts[1].ends_with("go"));
+    assert_eq!(prompts[2], "go", "told once");
+    assert!(prompts[3].contains("no longer apply") && prompts[3].ends_with("go"));
+    assert_eq!(prompts[4], "go");
 }

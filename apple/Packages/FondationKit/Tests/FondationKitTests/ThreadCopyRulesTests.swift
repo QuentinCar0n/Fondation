@@ -37,7 +37,7 @@ final class ThreadCopyRulesTests: XCTestCase {
         XCTAssertEqual(DraftPreview.text(prompt: "  First line\nsecond", attachmentCount: 2), "First line")
         XCTAssertEqual(DraftPreview.text(prompt: " ", attachmentCount: 1), "1 attachment")
         XCTAssertEqual(DraftPreview.text(prompt: "", attachmentCount: 3), "3 attachments")
-        XCTAssertEqual(DraftPreview.text(prompt: "", attachmentCount: 0), "New thread")
+        XCTAssertEqual(DraftPreview.text(prompt: "", attachmentCount: 0), "New chat")
         XCTAssertEqual(DraftPreview.accessibilityLabel(preview: "Next draft preview"), "Next draft preview, Unsent draft")
     }
 }

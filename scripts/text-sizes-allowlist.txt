@@ -1,0 +1,12 @@
+# Files that may write a text size that never grows (scripts/check-text-sizes.sh). Everything else
+# uses .textFont(...), .glyphFont(...) or @TextSize from FondationKit (TextFont.swift).
+#
+# Format: <path from the repository root> <max uses> # <why the size stays fixed here>
+apple/Apps/FondationMobile/NotificationContent/NotificationViewController.swift 3 # notification extension (no FondationKit)
+apple/Apps/FondationMobile/Shared/CustomWidgetRenderer.swift 5 # widget extension (no FondationKit): the system fixes its height
+apple/Apps/FondationMobile/Widgets/FondationBotLiveActivity.swift 9 # widget extension (no FondationKit): the system fixes its height
+apple/Apps/FondationMobile/Widgets/FondationCustomWidget.swift 3 # widget extension (no FondationKit): the system fixes its height
+apple/Apps/FondationMobile/Widgets/FondationDictationLiveActivity.swift 8 # widget extension (no FondationKit): the system fixes its height
+apple/Apps/FondationMobile/Widgets/FondationTurnLiveActivity.swift 10 # widget extension (no FondationKit): the system fixes its height
+apple/Apps/FondationMobile/Widgets/FondationWidgets.swift 13 # widget extension (no FondationKit): the system fixes its height
+apple/Packages/FondationKit/Sources/FondationKit/MarkdownExtras.swift 2 # labels inside a drawn diagram, zoomed as a whole

@@ -8,13 +8,13 @@ import FondationKit
 // d'auto-dimensionnement de cellules UICollectionView au défilement (coût vu au profil, ios/perf.md).
 
 enum MSType {
-    static let body = Font.scaled(16)
+    static let body = TextFont(16)
     static let bodyLineSpacing: CGFloat = 23 - 19.1
-    static let footnote = Font.scaled(14)
-    static let footnoteMedium = Font.scaled(14, weight: .medium)
-    static let label = Font.scaled(13)
-    static let caption = Font.scaled(12)
-    static let headline = Font.scaled(18)
+    static let footnote = TextFont(14)
+    static let footnoteMedium = TextFont(14, weight: .medium)
+    static let label = TextFont(13)
+    static let caption = TextFont(12)
+    static let headline = TextFont(18)
 }
 
 /// Mesures des groupes de lignes, sur le modèle des listes groupées d'iOS : marges 16 pt, lignes de
@@ -81,8 +81,6 @@ struct MSPage<Content: View>: View {
     var spacing: CGFloat = 10.5
     @ViewBuilder var content: Content
     @Environment(\.msPageFill) private var pageFill
-    /// Long explanations of the page's sections, behind the info button at the top right (#14).
-    @State private var notes: [PageInfoNote] = []
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: spacing) { content }
@@ -91,22 +89,38 @@ struct MSPage<Content: View>: View {
                 .padding(.bottom, 36)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onPreferenceChange(PageInfoNotesKey.self) { n in if n != notes { notes = n } }
-        .toolbar {
-            if !notes.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    PageInfoButton(pageTitle: NSLocalizedString("About this page", comment: ""), notes: notes)
-                }
-                .withoutGlass()
-            }
-        }
-        // The notes are handed to this page only: a page that holds an MSPage does not show them twice.
-        .transformPreference(PageInfoNotesKey.self) { $0 = [] }
+        .msPageInfo()
         .scrollIndicators(.hidden)
         .background((pageFill ?? MStyle.screen).ignoresSafeArea())
         .tint(MStyle.primary)
         .foregroundStyle(MStyle.fg)
     }
+}
+
+/// The info button of a page, at the top right (#14): it holds the explanations of the page's rows and sections.
+/// Put it on the page's scroll view, before any `.sheet`: a sheet has no info button and must keep its texts inline.
+private struct MSPageInfo: ViewModifier {
+    @State private var notes: [PageInfoNote] = []
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.pageInfoHosted, true)
+            .onPreferenceChange(PageInfoNotesKey.self) { n in if n != notes { notes = n } }
+            .toolbar {
+                if !notes.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        PageInfoButton(pageTitle: NSLocalizedString("About this page", comment: ""), notes: notes)
+                    }
+                    .withoutGlass()
+                }
+            }
+            // The notes are handed to this page only: a page that holds another page does not show them twice.
+            .transformPreference(PageInfoNotesKey.self) { $0 = [] }
+    }
+}
+
+extension View {
+    func msPageInfo() -> some View { modifier(MSPageInfo()) }
 }
 
 /// Ancien nom gardé pour les vues d'autres zones qui l'emploient encore.
@@ -118,7 +132,7 @@ struct MSHeader: View {
     @Environment(\.msMetrics) private var m
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(loc: text).font(FSectionHeader.titleFont).foregroundStyle(.secondary)
+        Text(loc: text).textFont(FSectionHeader.titleFont).foregroundStyle(.secondary)
             .padding(.horizontal, m.textInset)
             .accessibilityAddTraits(.isHeader)
     }
@@ -130,7 +144,7 @@ struct MSNote: View {
     @Environment(\.msMetrics) private var m
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(loc: text).font(MSType.footnote).foregroundStyle(MStyle.muted)
+        Text(loc: text).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
             .lineSpacing(19 - 16.7)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, m.textInset)
@@ -142,13 +156,15 @@ struct MSNote: View {
 struct MSSection<Content: View, Trailing: View>: View {
     var title: String?
     var titleIcon: String?
+    /// Stays under the card: a state, or what a person must know before choosing.
     var footer: String?
-    /// Explication longue, derrière un bouton (i) à droite du titre, quand elle compte vraiment.
+    /// Explains the section: behind the page's info button, or under the card where there is none.
     var info: String?
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var content: Content
     @Environment(\.msMetrics) private var m
     @Environment(\.msCardFill) private var cardFill
+    @Environment(\.pageInfoHosted) private var infoHosted
 
     init(_ title: String? = nil, titleIcon: String? = nil, footer: String? = nil, info: String? = nil,
          @ViewBuilder trailing: () -> Trailing = { EmptyView() }, @ViewBuilder content: () -> Content) {
@@ -160,36 +176,32 @@ struct MSSection<Content: View, Trailing: View>: View {
         self.content = content()
     }
 
-    /// The footer in the app's language, split for the page's info button (#14): a short footer
-    /// stays whole, a long one keeps its first sentence when it is short.
-    private var footerParts: (inline: String?, more: String?) {
-        guard let footer else { return (nil, nil) }
-        let text = footer.contains("%") ? footer : NSLocalizedString(footer, comment: "")
-        return PageInfo.split(text)
-    }
-
-    /// What the page's info button shows for this section: the full footer when it is long, and
-    /// the longer explanation (`info`).
-    private var pageNote: String? {
-        let more = footerParts.more
-        let extra = info.map { $0.contains("%") ? $0 : NSLocalizedString($0, comment: "") }
-        let all = [more, extra].compactMap { $0 }
-        return all.isEmpty ? nil : all.joined(separator: "\n\n")
+    /// What shows under the card, and what goes to the page's info button (#14), in the app's
+    /// language: a long footer keeps its first sentence here. Without an info button around (a
+    /// sheet that is not an MSPage), everything stays here.
+    private var texts: (inline: String?, more: String?) {
+        let footer = footer.map(PageInfoText.localized), info = info.map(PageInfoText.localized)
+        guard infoHosted else {
+            let all = [footer, info].compactMap { $0 }.joined(separator: " ")
+            return (all.isEmpty ? nil : all, nil)
+        }
+        let parts: (inline: String?, more: String?) = footer.map { PageInfo.split($0) } ?? (nil, nil)
+        let more = [parts.more, info].compactMap { $0 }.joined(separator: "\n\n")
+        return (parts.inline, more.isEmpty ? nil : more)
     }
 
     private var noteTitle: String {
-        guard let t = title ?? footer else { return "" }
-        return t.contains("%") ? t : NSLocalizedString(t, comment: "")
+        title.map(PageInfoText.localized) ?? ""
     }
 
     var body: some View {
-        let parts = footerParts
+        let parts = texts
         VStack(alignment: .leading, spacing: FMetrics.headerSpacing + 1) {
             if let title {
                 HStack(spacing: 12) {
                     HStack(spacing: 6) {
-                        if let titleIcon { Image(systemName: titleIcon).font(.scaled(13, weight: .semibold)).foregroundStyle(.secondary) }
-                        Text(loc: title).font(FSectionHeader.titleFont).foregroundStyle(.secondary).lineLimit(1)
+                        if let titleIcon { Image(systemName: titleIcon).glyphFont(13, weight: .semibold).foregroundStyle(.secondary) }
+                        Text(loc: title).textFont(FSectionHeader.titleFont).foregroundStyle(.secondary).textLines(1)
                     }
                     .padding(.leading, m.textInset)
                     .accessibilityElement(children: .combine)
@@ -203,14 +215,19 @@ struct MSSection<Content: View, Trailing: View>: View {
                 .background(cardFill ?? MStyle.groupedCard)
                 .clipShape(RoundedRectangle(cornerRadius: m.radius, style: .continuous))
             if let inline = parts.inline {
-                Text(verbatim: inline).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                Text(verbatim: inline).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, m.footerInset)
             }
         }
-        // Long explanations go to the info button at the top right of the page (MSPage).
-        .pageInfoNote(noteTitle, pageNote)
+        // Explanations go to the info button at the top right of the page (MSPage).
+        .pageInfoSection(noteTitle, parts.more)
     }
+}
+
+enum PageInfoText {
+    /// A literal in the app's language. A text with "%" is already built: it would read as a format.
+    static func localized(_ s: String) -> String { s.contains("%") ? s : NSLocalizedString(s, comment: "") }
 }
 
 /// Trait fin entre deux lignes d'une carte, inséré après l'icône ou depuis le texte (marge de la
@@ -239,8 +256,14 @@ struct MSRowLayout<Accessory: View>: View {
     var detail: String?
     var disabled = false
     var danger = false
+    /// The accessory is a switch or words: under the label at the accessibility text sizes.
+    var wideAccessory = false
     @ViewBuilder var accessory: Accessory
     @Environment(\.msMetrics) private var m
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Accessibility text sizes: the value goes under the label, and each keeps the width of the row.
+    private var stacked: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
         HStack(alignment: .center, spacing: MSMetrics.rowIconGap) {
@@ -251,7 +274,7 @@ struct MSRowLayout<Accessory: View>: View {
                         Image(String(icon.dropFirst(6))).renderingMode(.template).resizable().scaledToFit()
                             .frame(width: 18, height: 18)
                     } else {
-                        Image(systemName: icon).font(.scaled(17, weight: .regular))
+                        Image(systemName: icon).glyphFont(17, weight: .regular)
                     }
                 }
                 .foregroundStyle(danger ? MStyle.danger : MStyle.fg)
@@ -259,22 +282,28 @@ struct MSRowLayout<Accessory: View>: View {
             }
             // Hauteurs de ligne : body 16/23, footnote 14/19.
             VStack(alignment: .leading, spacing: 4) {
-                Text(loc: label).font(MSType.body).foregroundStyle(danger ? MStyle.danger : MStyle.fg)
+                Text(loc: label).textFont(MSType.body).foregroundStyle(danger ? MStyle.danger : MStyle.fg)
                     .lineSpacing(MSType.bodyLineSpacing).padding(.vertical, 2)
                     .fixedSize(horizontal: false, vertical: true)
                 if let description {
-                    Text(loc: description).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    Text(loc: description).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                         .lineSpacing(2.3).padding(.vertical, 1)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let detail, stacked {
+                    Text(loc: detail).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if wideAccessory, stacked { accessory.padding(.top, 4) }
             }
+            .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let detail {
-                Text(loc: detail).font(MSType.footnote).foregroundStyle(MStyle.muted)
+            if let detail, !stacked {
+                Text(loc: detail).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     .lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: 140, alignment: .trailing)
             }
-            accessory
+            if !(wideAccessory && stacked) { accessory }
         }
         .padding(.horizontal, m.hPad)
         .padding(.vertical, m.vPad)
@@ -291,7 +320,7 @@ extension MSRowLayout where Accessory == EmptyView {
 
 struct MSChevron: View {
     var body: some View {
-        Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.chevron)
+        Image(systemName: "chevron.right").glyphFont(14, weight: .semibold).foregroundStyle(MStyle.chevron)
     }
 }
 
@@ -300,7 +329,7 @@ struct MSChoice: View {
     let label: String
     /// État court affiché sous le libellé (valeur, disponibilité, avertissement), jamais une explication.
     var description: String? = nil
-    /// Explication lue par VoiceOver seulement.
+    /// Explanation: read by VoiceOver, and behind the page's info button.
     var hint: String? = nil
     let selected: Bool
     var separated = false
@@ -314,7 +343,7 @@ struct MSChoice: View {
                 MSRowLayout(label: label, description: description, disabled: disabled) {
                     ZStack {
                         if selected {
-                            Image(systemName: "checkmark").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.primary)
+                            Image(systemName: "checkmark").glyphFont(17, weight: .semibold).foregroundStyle(MStyle.primary)
                         }
                     }
                     .frame(width: 24, height: 24)
@@ -329,11 +358,13 @@ struct MSChoice: View {
             .accessibilityHint(hint ?? "")
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         }
+        .pageInfoNote(PageInfoText.localized(label), hint.map(PageInfoText.localized))
     }
 }
 
 /// Groupe de choix (chaque ligne après la première porte un trait de séparation). Le troisième champ
-/// d'une option est une explication : lue par VoiceOver, pas affichée sous le libellé.
+/// d'une option est une explication : lue par VoiceOver et derrière le bouton (i) de la page, pas
+/// affichée sous le libellé.
 struct MSChoiceGroup<ID: Hashable>: View {
     let options: [(ID, String, String?)]
     let selection: ID?
@@ -352,7 +383,7 @@ struct MSSwitch: View {
     let label: String
     /// État court sous le libellé (réglage géré, permission refusée…), jamais une explication.
     var subtitle: String? = nil
-    /// Explication lue par VoiceOver seulement.
+    /// Explanation: read by VoiceOver, and behind the page's info button.
     var hint: String? = nil
     @Binding var isOn: Bool
     var separated = false
@@ -371,7 +402,7 @@ struct MSSwitch: View {
     var body: some View {
         VStack(spacing: 0) {
             if separated { MSSeparator.row(icon: icon) }
-            MSRowLayout(icon: icon, label: label, description: subtitle, disabled: disabled) {
+            MSRowLayout(icon: icon, label: label, description: subtitle, disabled: disabled, wideAccessory: true) {
                 Toggle(label, isOn: $isOn)
                     .toggleStyle(.switch)
                     .labelsHidden()
@@ -382,6 +413,16 @@ struct MSSwitch: View {
                     .accessibilityHint(hint ?? "")
             }
         }
+        .pageInfoNote(PageInfoText.localized(label), hint.map(PageInfoText.localized))
+    }
+}
+
+/// The hint of an action or link row: a sentence that explains goes behind the info button, a few
+/// words that only repeat the label stay with VoiceOver.
+enum MSRowHint {
+    static func note(_ hint: String?) -> String? {
+        guard let hint, hint.count > 45 else { return nil }
+        return PageInfoText.localized(hint)
     }
 }
 
@@ -410,6 +451,7 @@ struct MSLinkRow<Destination: View>: View {
             .accessibilityHint(hint ?? "")
             .accessibilityAddTraits(.isButton)
         }
+        .pageInfoNote(PageInfoText.localized(label), MSRowHint.note(hint))
     }
 }
 
@@ -442,6 +484,7 @@ struct MSActionRow: View {
             .accessibilityHint(hint ?? "")
             .accessibilityAddTraits(.isButton)
         }
+        .pageInfoNote(PageInfoText.localized(label), MSRowHint.note(hint))
     }
 }
 
@@ -453,7 +496,7 @@ struct MSTextButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(loc: label).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.primary)
+            Text(loc: label).textFont(16, weight: .medium).foregroundStyle(MStyle.primary)
                 .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 48)
                 .padding(.horizontal, 20)
                 .contentShape(Rectangle())
@@ -682,7 +725,7 @@ struct MSIndexList: View {
                              Item(title: "Environments", icon: "desktopcomputer", value: store.shell == nil ? "0" : "1"),
                              Item(title: "Notifications", icon: "bell.badge")]),
             (nil, [Item(title: "General", icon: "gearshape"), Item(title: "Appearance", icon: "paintbrush"),
-                   Item(title: "Thread rows", icon: "text.alignleft"), Item(title: "Chat", icon: "bubble.left.and.bubble.right"),
+                   Item(title: "Chat rows", icon: "text.alignleft"), Item(title: "Chat", icon: "bubble.left.and.bubble.right"),
                    Item(title: "Navigation tabs", icon: "line.3.horizontal"), Item(title: "Keyboard", icon: "keyboard"),
                    Item(title: "Voice", icon: "mic")]),
             ("Agents", [Item(title: "Providers", icon: "person.crop.circle", enabled: live), Item(title: "Threads", icon: "text.bubble", enabled: live),
@@ -702,8 +745,8 @@ struct MSIndexList: View {
             VStack(alignment: .leading, spacing: 14) {
                 if shown.isEmpty {
                     VStack(spacing: 6) {
-                        Text("No results").font(.scaled(18, weight: .semibold))
-                        Text("No settings match “\(q)”.").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text("No results").textFont(18, weight: .semibold)
+                        Text("No settings match “\(q)”.").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     }
                     .frame(maxWidth: .infinity).padding(.top, 48)
                 }
@@ -726,16 +769,16 @@ struct MSIndexRow: View, Equatable {
     var body: some View {
         MobileScreensDetailLink(value: item.title) { // [ios-screens] iPad : page ouverte dans le détail
             HStack(spacing: 10.5) {
-                Image(systemName: item.icon).font(.scaled(17)).frame(width: 21, height: 21)
-                Text(item.title).font(MSType.body)
+                Image(systemName: item.icon).glyphFont(17).frame(width: 21, height: 21)
+                Text(item.title).textFont(MSType.body)
                 Spacer(minLength: 8)
                 // Page qui demande un environnement connecté : reste ouvrable (elle dit pourquoi elle est vide).
-                if let v = item.value ?? (item.enabled ? nil : MSOffline.label) { Text(v).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1) }
-                Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                if let v = item.value ?? (item.enabled ? nil : MSOffline.label) { Text(v).textFont(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1) }
+                Image(systemName: "chevron.right").glyphFont(14, weight: .semibold).foregroundStyle(MStyle.chevron)
             }
             .foregroundStyle(MStyle.fg)
             .padding(.horizontal, MSMetrics.hig.hPad)
-            .frame(height: MSMetrics.iconRow)
+            .textRow(height: MSMetrics.iconRow, fixed: true)
             .contentShape(Rectangle())
         }
         .buttonStyle(MSPressStyle())

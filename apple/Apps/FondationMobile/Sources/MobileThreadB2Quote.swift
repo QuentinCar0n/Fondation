@@ -74,7 +74,7 @@ struct MobileThreadB2QuoteSourceSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            FGroupedList {
                 Section {
                     ForEach(choices.choices) { c in
                         Button {
@@ -82,8 +82,8 @@ struct MobileThreadB2QuoteSourceSheet: View {
                             dismiss()
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Occurrence \(c.index + 1) of \(c.count)").font(.scaled(15)).foregroundStyle(MStyle.fg)
-                                Text(c.before + choices.quote + c.after).font(.scaled(12)).foregroundStyle(MStyle.muted)
+                                Text("Occurrence \(c.index + 1) of \(c.count)").textFont(15).foregroundStyle(MStyle.fg)
+                                Text(c.before + choices.quote + c.after).textFont(12).foregroundStyle(MStyle.muted)
                                     .lineLimit(3)
                             }
                         }
@@ -93,9 +93,7 @@ struct MobileThreadB2QuoteSourceSheet: View {
                         .textCase(nil)
                 }
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Choose quote source")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle("Choose quote source")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }

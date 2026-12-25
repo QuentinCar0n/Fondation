@@ -14,7 +14,7 @@
 //!   `FONDATION_GITHUB_APP_*` or `<data dir>/github-app.json` (guide: docs/github-app.md).
 //!
 //! Test settings: `FONDATION_GITHUB_WEB_URL` / `FONDATION_GITHUB_API_URL` point the daemon at a fake
-//! GitHub, `FONDATION_GITHUB_APP_MEMORY` keeps tokens in memory instead of the Keychain and
+//! GitHub, `FONDATION_GITHUB_APP_MEMORY` (not empty) keeps tokens in memory instead of the Keychain and
 //! `FONDATION_GITHUB_POLL_UNIT_MS` shortens GitHub's polling unit (1 s).
 
 use std::collections::{HashMap, HashSet};
@@ -178,10 +178,10 @@ impl TokenStore for MemoryTokenStore {
 }
 
 /// Generic password of the login Keychain, service `com.ultra.fondation.github-app`.
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(test)))]
 pub struct KeychainTokenStore;
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(test)))]
 impl TokenStore for KeychainTokenStore {
     fn get(&self, account: &str) -> Result<Option<String>, String> {
         match security_framework::passwords::get_generic_password(KEYCHAIN_SERVICE, account) {
@@ -207,12 +207,12 @@ impl TokenStore for KeychainTokenStore {
     }
 }
 
+/// The login Keychain on macOS. Never in a unit test; `.cargo/config.toml` gives the memory store
+/// to the other tests and to the daemons they start.
 fn default_store() -> Box<dyn TokenStore> {
-    #[cfg(target_os = "macos")]
-    {
-        if std::env::var_os("FONDATION_GITHUB_APP_MEMORY").is_none() {
-            return Box::new(KeychainTokenStore);
-        }
+    #[cfg(all(target_os = "macos", not(test)))]
+    if std::env::var_os("FONDATION_GITHUB_APP_MEMORY").is_none_or(|v| v.is_empty()) {
+        return Box::new(KeychainTokenStore);
     }
     Box::new(MemoryTokenStore::default())
 }

@@ -29,7 +29,7 @@ struct MachineLinkRecord: Decodable, Identifiable, Equatable, Sendable {
 /// Niveaux d'accès d'un lien, du plus faible au plus fort.
 enum MachineLinkAccess {
     static let levels: [(value: String, label: String, detail: String)] = [
-        ("read-only", "Read only", "Reads threads and files. Changes nothing."),
+        ("read-only", "Read only", "Reads chats and files. Changes nothing."),
         ("approval-required", "Ask first", "Asks before running commands or editing files."),
         ("auto-accept-edits", "Accept edits", "Edits files on its own, asks before commands."),
         ("auto", "Auto", "Works on its own within its sandbox."),
@@ -207,7 +207,7 @@ struct EnvironmentLinkMapView: View {
         let visible = g.nodes.filter { q.isEmpty || $0.name.lowercased().contains(q) }
         VStack(spacing: 0) {
             if model.offline {
-                Text("You appear to be offline.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("You appear to be offline.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 6)
             }
             canvas(g: g, peers: shownPeers, hidden: hidden, targets: targets)
@@ -331,7 +331,7 @@ struct EnvironmentLinkMapView: View {
                 clusterNode(hidden, source: g.nodes.first?.name ?? "This Mac").position(c)
             }
             if g.nodes.count == 1 {
-                Text("Drag a plus onto a machine to link them.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Drag a plus onto a machine to link them.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     .position(x: 400, y: 60)
             }
         }
@@ -357,15 +357,15 @@ struct EnvironmentLinkMapView: View {
         return HStack(spacing: 8) {
             LucideIcon(name: n.kind == .this ? "laptop" : "server", size: 15).foregroundStyle(SettingsColors.strong(scheme).opacity(0.8))
             VStack(alignment: .leading, spacing: 0) {
-                Text(n.name).font(SFont.ui(12, .semibold)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
-                Text(subtitle).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
+                Text(n.name).settingsFont(12, .semibold).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+                Text(subtitle).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme)).lineLimit(1)
             }
             Spacer(minLength: 2)
             if picked.contains(n.id) {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 11)).foregroundStyle(FStyle.accent(scheme))
+                Image(systemName: "checkmark.circle.fill").glyphFont(11).foregroundStyle(FStyle.accent(scheme))
             }
             if n.kind != .target {
-                Text("+").font(.system(size: 13, weight: .semibold)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("+").glyphFont(13, weight: .semibold).foregroundStyle(SettingsColors.muted(scheme))
                     .frame(width: 18, height: 18)
                     .background(Circle().fill(SettingsColors.strong(scheme).opacity(0.06)))
                     .draggable(n.id)
@@ -395,7 +395,7 @@ struct EnvironmentLinkMapView: View {
         let online = hidden.filter { $0.status == "In use" }.count
         let range = "\(hidden.first?.name ?? "")–\(hidden.last?.name ?? "")"
         return Button { expanded = true } label: {
-            Text("+\(hidden.count)").font(SFont.ui(12, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("+\(hidden.count)").settingsFont(12, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                 .frame(width: 170, height: 40)
                 .background(RoundedRectangle(cornerRadius: 9).strokeBorder(SettingsColors.strong(scheme).opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         }
@@ -411,7 +411,7 @@ struct EnvironmentLinkMapView: View {
             MachineDetailsView(store: store, model: model, node: n, graph: g, onSelect: { selected = $0 },
                                onLinkFrom: { src, targets in linkSheet = LinkSheetRequest(source: src, preset: targets) })
         } else {
-            Text("Select a machine to manage it.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Select a machine to manage it.").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
                 .frame(maxWidth: .infinity, alignment: .leading).padding(16)
         }
     }
@@ -444,19 +444,19 @@ struct MachineDetailsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text(node.name).font(SFont.ui(14, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                Text(node.kind == .target ? "Known only through a link" : node.status).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text(node.name).settingsFont(14, .semibold).foregroundStyle(SettingsColors.strong(scheme))
+                Text(node.kind == .target ? "Known only through a link" : node.status).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 Spacer()
             }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
+            if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.removed) }
             switch node.kind {
             case .this:
-                Text("Each line from here is a saved route to an environment.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Each line from here is a saved route to an environment.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 linkList(title: linksToTitle(out), edges: out, other: \.to)
                 linkList(title: linkedFromTitle(incoming), edges: incoming, other: \.from)
             case .target:
                 ForEach(incoming) { e in linkDetails(e) }
-                Text("Not connected, so its links are not shown.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Not connected, so its links are not shown.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             case .peer:
                 peerBody
             }
@@ -482,16 +482,16 @@ struct MachineDetailsView: View {
         let back = graph.edges.first { $0.from == node.id && $0.to == meId }
         switch state {
         case .loading:
-            Text("Loading links…").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Loading links…").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
         case .notConnected:
-            Text("Not connected, so its links are not shown.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Not connected, so its links are not shown.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
         case .failed(let why):
-            Text("Could not load the links \(node.name) holds: \(why)").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Could not load the links \(node.name) holds: \(why)").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
         case .loaded:
             EmptyView()
         }
         if let forward, let back {
-            Text("Two links, one each way.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Two links, one each way.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             linkDetails(forward)
             linkDetails(back)
         } else if let forward {
@@ -508,24 +508,24 @@ struct MachineDetailsView: View {
         let shown = edges.filter { filter.isEmpty || name($0[keyPath: other]).lowercased().contains(filter.lowercased()) }
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(title).font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                Text(title).settingsFont(12, .medium).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer()
                 if let action { action }
             }
             if edges.count > 5 {
                 HStack {
                     STextField(placeholder: "Filter by name", text: $filter, width: 200).accessibilityLabel("Filter these machines by name")
-                    Text("\(shown.count) of \(edges.count)").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("\(shown.count) of \(edges.count)").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 }
             }
             if edges.isEmpty {
-                Text("No links").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("No links").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             }
             ForEach(shown) { e in
                 Button { onSelect(e[keyPath: other]) } label: {
                     HStack(spacing: 6) {
-                        Text(name(e[keyPath: other])).font(SFont.ui(12)).foregroundStyle(SettingsColors.strong(scheme))
-                        Text(MachineLinkAccess.label(e.access)).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text(name(e[keyPath: other])).settingsFont(12).foregroundStyle(SettingsColors.strong(scheme))
+                        Text(MachineLinkAccess.label(e.access)).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                         Spacer()
                     }
                     .contentShape(Rectangle())
@@ -537,10 +537,10 @@ struct MachineDetailsView: View {
 
     private func linkDetails(_ e: MachineEdge, linkBack: (() -> Void)? = nil) -> some View {
         HStack(spacing: 6) {
-            Text(name(e.from)).font(SFont.ui(12, .medium))
-            Image(systemName: "arrow.right").font(.system(size: 10)).foregroundStyle(SettingsColors.muted(scheme)).accessibilityLabel("links to")
-            Text(name(e.to)).font(SFont.ui(12, .medium))
-            Text("· \(MachineLinkAccess.label(e.access))").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+            Text(name(e.from)).settingsFont(12, .medium)
+            Image(systemName: "arrow.right").glyphFont(10).foregroundStyle(SettingsColors.muted(scheme)).accessibilityLabel("links to")
+            Text(name(e.to)).settingsFont(12, .medium)
+            Text("· \(MachineLinkAccess.label(e.access))").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
             Spacer()
             if let linkBack { SSmallButton("Link back…") { linkBack() } }
             SSmallButton(busy == e.id ? "Forgetting…" : "Forget", destructive: true) { forget(e) }
@@ -552,8 +552,8 @@ struct MachineDetailsView: View {
     @ViewBuilder private var addresses: some View {
         if node.kind != .this {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("Addresses").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
-                Text(node.endpoint).font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.strong(scheme)).textSelection(.enabled)
+                Text("Addresses").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
+                Text(node.endpoint).textFont(11, design: .monospaced).foregroundStyle(SettingsColors.strong(scheme)).textSelection(.enabled)
             }
         }
     }
@@ -615,38 +615,37 @@ struct LinkSeveralSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(preset.count == 1 && candidates.count == 1 ? "Link \(sourceName) to \(candidates[0].name)" : "Link several machines from \(sourceName)")
-                    .font(.system(size: 16, weight: .semibold))
-                Text("Agents here can then launch, message and wait on threads on each machine you pick. Each appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+                    .textFont(16, weight: .semibold)
+                SNote("Agents here can then launch, message and wait on chats on each machine you pick. Each appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
             }
             if candidates.isEmpty {
                 Text(preset.isEmpty ? "This app knows no other machines. Add them under Environments first." : "This app is not connected to any of the machines you picked.")
-                    .font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
             } else {
                 machineList
             }
             if unlisted > 0 {
                 Text(unlisted == 1 ? "1 machine needs a pairing code, so it is not listed." : "\(unlisted) machines need a pairing code, so they are not listed.")
-                    .font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
             }
             if !chosen.filter({ alreadyLinked.contains($0.id) }).isEmpty {
-                Text("Already linked. Linking again renews it with the access you pick.").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Already linked. Linking again renews it with the access you pick.").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
             }
-            if let via = viaNote { Text(via).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)) }
+            if let via = viaNote { Text(via).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme)) }
             summary
             accessPicker
             if sourceId != nil || candidates.contains(where: { $0.kind == .peer }) {
                 Toggle(isOn: $alsoBack) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Also link each machine back to \(sourceName)").font(SFont.ui(13, .medium))
-                        Text("Agents there can then work on \(sourceName) too.").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("Also link each machine back to \(sourceName)").settingsFont(13, .medium)
+                        Text("Agents there can then work on \(sourceName) too.").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                     }
                 }
                 .toggleStyle(.checkbox).disabled(busy)
             }
             if needsMyAddress {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Address of this Mac").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Address of this Mac").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
                     STextField(placeholder: "http://host:port", text: $myAddress, width: 320, mono: true)
                 }
             }
@@ -661,6 +660,7 @@ struct LinkSeveralSheet: View {
         }
         .padding(20)
         .frame(width: 460)
+        .pageInfoHost("Link machines")
         .onAppear {
             selected = preset.isEmpty ? [] : preset
             myAddress = Self.defaultAddress(store)
@@ -690,7 +690,7 @@ struct LinkSeveralSheet: View {
     private var machineList: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Computers").font(SFont.ui(12, .medium))
+                Text("Computers").settingsFont(12, .medium)
                 Spacer()
                 let selectable = candidates.filter { !isDone($0.id) }
                 SSmallButton(chosen.count == selectable.count && !selectable.isEmpty ? "Select none" : "Select all") {
@@ -707,12 +707,12 @@ struct LinkSeveralSheet: View {
                         .toggleStyle(.checkbox).labelsHidden().disabled(busy || isDone(m.id))
                         LucideIcon(name: m.kind == .this ? "laptop" : "server", size: 14).foregroundStyle(SettingsColors.muted(scheme))
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(m.name).font(SFont.ui(13, .medium)).lineLimit(1)
-                            if case .failed(let why) = outcomes[m.id] { Text(why).font(SFont.ui(11)).foregroundStyle(FStyle.removed) }
-                            if case .linked(let back?, true) = outcomes[m.id] { Text("Could not link back: \(back)").font(SFont.ui(11)).foregroundStyle(FStyle.removed) }
+                            Text(m.name).settingsFont(13, .medium).lineLimit(1)
+                            if case .failed(let why) = outcomes[m.id] { Text(why).settingsFont(11).foregroundStyle(FStyle.removed) }
+                            if case .linked(let back?, true) = outcomes[m.id] { Text("Could not link back: \(back)").settingsFont(11).foregroundStyle(FStyle.removed) }
                         }
                         Spacer()
-                        if let st = status(m.id) { Text(st).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)) }
+                        if let st = status(m.id) { Text(st).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme)) }
                     }
                     .padding(.horizontal, 10).frame(minHeight: 34)
                 }
@@ -740,20 +740,19 @@ struct LinkSeveralSheet: View {
             let head = failed == 0 ? (linked == 1 ? "Linked 1 machine." : "Linked \(linked) machines.")
                 : "Linked \(linked) of \(outcomes.count). The ones that failed stay selected, so you can try them again."
             let tail = backFailed == 0 ? "" : (backFailed == 1 ? " 1 machine could not link back." : " \(backFailed) machines could not link back.")
-            Text(head + tail).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text(head + tail).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
         }
     }
 
     private var accessPicker: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Access").font(SFont.ui(12, .medium))
+            Text("Access").settingsFont(12, .medium)
             Picker("Access", selection: $access) {
-                ForEach(MachineLinkAccess.levels, id: \.value) { l in Text(l.label).tag(l.value) }
+                ForEach(MachineLinkAccess.levels, id: \.value) { l in Text(l.label).tag(l.value) }.controlText()
             }
             .labelsHidden().pickerStyle(.menu).frame(width: 200).disabled(busy)
-            Text(MachineLinkAccess.levels.first { $0.value == access }?.detail ?? "").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
-            Text("An agent never gets more access there than its own mode here. Below full access, it can change only threads this link started, not that machine's own threads, projects or settings.")
-                .font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+            Text(MachineLinkAccess.levels.first { $0.value == access }?.detail ?? "").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
+            SNote("Access", "An agent never gets more access there than its own mode here. Below full access, it can change only chats this link started, not that machine's own chats, projects or settings.")
         }
     }
 

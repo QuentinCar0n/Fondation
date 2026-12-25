@@ -97,8 +97,8 @@ struct CommandPaletteView: View {
                 if let top = stack.last {
                     Button { pop() } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
-                            Text(top.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                            Image(systemName: "chevron.left").glyphFont(11, weight: .semibold)
+                            Text(top.title).textFont(12, weight: .medium).lineLimit(1)
                         }
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.horizontal, 6).frame(height: 22)
@@ -110,11 +110,11 @@ struct CommandPaletteView: View {
                 }
                 TextField("", text: $query, prompt: Text(placeholder).foregroundColor(FStyle.fgMuted(scheme)))
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .foregroundStyle(FStyle.fg(scheme))
                     .padding(.leading, 7)
                     .focused($focused)
-                    .accessibilityLabel("Search commands, projects, and threads")
+                    .accessibilityLabel("Search commands, projects, and chats")
                     .onChange(of: query) { _, v in paletteDiag("query=\(v) fr=\(String(describing: NSApp.keyWindow?.firstResponder))"); highlight = 0
                         if stack.isEmpty {
                             searchingMessages = !v.trimmingCharacters(in: .whitespaces).isEmpty
@@ -131,11 +131,11 @@ struct CommandPaletteView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if all.isEmpty && !searchingMessages {
-                            Text("No results").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
+                            Text("No results").textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                                 .frame(maxWidth: .infinity).padding(.vertical, 24)
                         }
                         ForEach(secs) { s in
-                            Text(s.label).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+                            Text(s.label).textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
                                 .padding(.horizontal, 8)
                                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                             ForEach(s.items) { e in
@@ -148,7 +148,7 @@ struct CommandPaletteView: View {
                         if searchingMessages && stack.isEmpty {
                             HStack(spacing: 8) {
                                 ProgressView().controlSize(.mini)
-                                Text("Searching messages…").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                                Text("Searching messages…").textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                             }
                             .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                         }
@@ -182,7 +182,7 @@ struct CommandPaletteView: View {
         .onDisappear { keys.uninstall() }
     }
 
-    private var placeholder: String { stack.isEmpty ? "Search commands, projects, and threads..." : "Search..." }
+    private var placeholder: String { stack.isEmpty ? "Search commands, projects, and chats..." : "Search..." }
 
     /// Pied : "↑↓ Navigate", "Enter Select", "Backspace Back" (sous-menu), "Esc Close".
     private var footer: some View {
@@ -199,7 +199,7 @@ struct CommandPaletteView: View {
         .overlay(alignment: .top) { Rectangle().fill(PaletteColor.footerBorder(scheme)).frame(height: 1) }
     }
 
-    private func foot(_ s: String) -> some View { Text(s).font(.system(size: 14)).foregroundStyle(PaletteColor.muted(scheme)) }
+    private func foot(_ s: String) -> some View { Text(s).textFont(14).foregroundStyle(PaletteColor.muted(scheme)) }
 
     private func row(_ e: PaletteEntry, highlighted: Bool, action: @escaping () -> Void) -> some View {
         FMenuItem(highlighted: highlighted, highlight: 0.04, radius: 8, height: e.description == nil ? 32 : 46, action: action) { _ in
@@ -207,7 +207,7 @@ struct CommandPaletteView: View {
                 if let p = e.project {
                     ProjectIconView(projectId: p.id, name: p.name, size: 16)
                 } else if let symbol = e.symbol {
-                    Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Image(systemName: symbol).glyphFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(width: 16, height: 16)
                 } else {
                     FIcon(name: e.icon, size: 16, color: FStyle.fgMuted(scheme))
@@ -220,20 +220,20 @@ struct CommandPaletteView: View {
                             Text(e.title)
                         }
                     }
-                    .font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                    .textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     if let d = e.description {
-                        Text(d).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
+                        Text(d).textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 6)
                 if let b = e.badge {
-                    Text(b).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.7))
+                    Text(b).textFont(12).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.7))
                 }
                 if case .submenu = e.kind {
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Image(systemName: "chevron.right").glyphFont(10, weight: .semibold).foregroundStyle(FStyle.fgMuted(scheme))
                 }
                 if !e.shortcut.isEmpty {
-                    Text(e.shortcut).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text(e.shortcut).textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }
             .padding(.horizontal, 8)
@@ -314,7 +314,7 @@ struct FilePickerView: View {
             HStack(spacing: 0) {
                 FIcon(name: .files, size: 16, color: FStyle.fgMuted(scheme)).padding(.leading, 9)
                 TextField("", text: $query, prompt: Text("Search files…").foregroundColor(FStyle.fgMuted(scheme)))
-                    .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
+                    .textFieldStyle(.plain).textFont(14).foregroundStyle(FStyle.fg(scheme))
                     .padding(.leading, 7).focused($focused)
                     .accessibilityLabel("Search files")
                     .onChange(of: query) { _, q in
@@ -335,23 +335,23 @@ struct FilePickerView: View {
             .frame(height: 36).padding(.horizontal, 8).padding(.vertical, 6)
         } content: {
             if projectId == nil {
-                Text("Open a thread in a project to search its files.").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text("Open a chat in a project to search its files.").textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             } else if results.isEmpty {
-                Text(query.isEmpty ? "Type to search files" : "No matching files").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(query.isEmpty ? "Type to search files" : "No matching files").textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             }
             if query.isEmpty, let page = firstPage, page.total > page.files.count {
                 Text("Showing the first \(page.files.count) files. Search to find the rest.")
-                    .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    .textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 6)
             }
             ForEach(Array(results.enumerated()), id: \.element.path) { i, f in
                 FMenuItem(highlighted: i == highlight, highlight: 0.04, radius: 8, height: 32, action: { open(i) }) { _ in
                     HStack(spacing: 8) {
                         FIcon(name: .files, size: 16, color: FStyle.fgMuted(scheme))
-                        Text((f.path as NSString).lastPathComponent).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
-                        Text((f.path as NSString).deletingLastPathComponent).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
+                        Text((f.path as NSString).lastPathComponent).textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                        Text((f.path as NSString).deletingLastPathComponent).textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                         Spacer()
                     }
                     .padding(.horizontal, 8)
@@ -422,7 +422,7 @@ struct ProjectSearchView: View {
             HStack(spacing: 4) {
                 FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme)).padding(.leading, 9)
                 TextField("", text: $query, prompt: Text("Search project contents").foregroundColor(FStyle.fgMuted(scheme)))
-                    .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
+                    .textFieldStyle(.plain).textFont(14).foregroundStyle(FStyle.fg(scheme))
                     .padding(.leading, 3).focused($focused)
                     .accessibilityLabel("Search project contents")
                     .onSubmit { open(highlight) }
@@ -434,24 +434,24 @@ struct ProjectSearchView: View {
             .frame(height: 36).padding(.horizontal, 8).padding(.vertical, 6)
         } content: {
             if let error {
-                Text(error).font(.system(size: 13)).foregroundStyle(FStyle.removed).frame(maxWidth: .infinity).padding(.vertical, 20)
+                Text(error).textFont(13).foregroundStyle(FStyle.removed).frame(maxWidth: .infinity).padding(.vertical, 20)
             } else if projectId == nil {
-                Text("Open a thread in a project to search it.").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text("Open a chat in a project to search it.").textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             } else if results.isEmpty {
-                Text(query.isEmpty ? "Type to search across your project." : "No results").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(query.isEmpty ? "Type to search across your project." : "No results").textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             }
             let grouped = Dictionary(grouping: results, by: \.path)
             ForEach(grouped.keys.sorted(), id: \.self) { path in
-                Text(path).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(path).textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
                     .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                 ForEach(grouped[path] ?? []) { m in
                     let i = results.firstIndex(of: m) ?? 0
                     FMenuItem(highlighted: i == highlight, highlight: 0.04, radius: 8, height: 28, action: { open(i) }) { _ in
                         HStack(spacing: 8) {
-                            Text("\(m.lineNumber)").font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 34, alignment: .trailing)
-                            Text(m.lineText).font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                            Text("\(m.lineNumber)").textFont(11, design: .monospaced).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 34, alignment: .trailing)
+                            Text(m.lineText).textFont(12, design: .monospaced).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                             Spacer()
                         }
                         .padding(.horizontal, 8)
@@ -478,7 +478,7 @@ struct ProjectSearchView: View {
 
     private func toggle(_ label: String, _ help: String, _ v: Binding<Bool>, underline: Bool = false) -> some View {
         Button { v.wrappedValue.toggle() } label: {
-            Text(label).font(.system(size: 12, weight: .semibold, design: label == ".*" ? .monospaced : .default))
+            Text(label).glyphFont(12, weight: .semibold, design: label == ".*" ? .monospaced : .default)
                 .underline(underline)
                 .foregroundStyle(v.wrappedValue ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 .frame(width: 26, height: 24)
@@ -499,7 +499,7 @@ struct ProjectSearchView: View {
             }
             HStack(spacing: 4) { PaletteKbd(text: "Esc"); PaletteFoot(text: "Close") }
             Spacer()
-            Text(resultCountLabel).font(.system(size: 12)).foregroundStyle(PaletteColor.muted(scheme))
+            Text(resultCountLabel).textFont(12).foregroundStyle(PaletteColor.muted(scheme))
         }
     }
 
@@ -535,7 +535,7 @@ struct ProjectSearchView: View {
 struct PaletteFoot: View {
     @Environment(\.colorScheme) private var scheme
     let text: String
-    var body: some View { Text(text).font(.system(size: 14)).foregroundStyle(PaletteColor.muted(scheme)) }
+    var body: some View { Text(text).textFont(14).foregroundStyle(PaletteColor.muted(scheme)) }
 }
 
 /// Cadre commun aux dialogues de type palette (574 x 418, pied de touches).

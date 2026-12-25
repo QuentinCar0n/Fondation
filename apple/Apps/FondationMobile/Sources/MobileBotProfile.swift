@@ -12,7 +12,7 @@ struct MobileBotSettingsIcon: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.scaled(14, weight: .semibold))
+            .glyphFont(14, weight: .semibold)
             .foregroundStyle(MStyle.fg)
             .frame(width: 28, height: 28)
             .background(MStyle.fg.opacity(0.1), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -43,14 +43,14 @@ struct MobileBotEditPage: View {
                     .focused($focus, equals: .name)
                     .submitLabel(.done)
                     .onSubmit(saveName)
-                    .font(MSType.body)
+                    .textFont(MSType.body)
                     .padding(.horizontal, 16).frame(minHeight: 44)
                     .accessibilityLabel("Name")
             }
             MSSection("Persona") {
                 TextEditor(text: $persona)
                     .focused($focus, equals: .persona)
-                    .font(.scaled(15))
+                    .textFont(15)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 180)
                     .padding(10)
@@ -119,7 +119,7 @@ struct MobileBotAccessPage: View {
         List {
             Section("Apps") {
                 if apps.isEmpty {
-                    Text("No apps yet").font(.scaled(15)).foregroundStyle(MStyle.muted)
+                    Text("No apps yet").textFont(15).foregroundStyle(MStyle.muted)
                         .listRowBackground(MStyle.groupedCard)
                 }
                 ForEach(apps, id: \.self) { id in
@@ -127,8 +127,8 @@ struct MobileBotAccessPage: View {
                     HStack(spacing: 12) {
                         MobileBotAppTile(app: app, size: 30)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(app.name).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
-                            Text(id).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
+                            Text(app.name).textFont(17).foregroundStyle(MStyle.fg).lineLimit(1)
+                            Text(id).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
                         }
                     }
                     .padding(.vertical, 2)
@@ -143,15 +143,15 @@ struct MobileBotAccessPage: View {
             }
             Section("Folders") {
                 if folders.isEmpty {
-                    Text("No folders yet").font(.scaled(15)).foregroundStyle(MStyle.muted)
+                    Text("No folders yet").textFont(15).foregroundStyle(MStyle.muted)
                         .listRowBackground(MStyle.groupedCard)
                 }
                 ForEach(folders, id: \.self) { path in
                     HStack(spacing: 12) {
                         MobileBotSettingsIcon(symbol: "folder.fill", tint: FStyle.hex(0x0A84FF))
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(Self.folderName(path)).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
-                            Text(path).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
+                            Text(Self.folderName(path)).textFont(17).foregroundStyle(MStyle.fg).lineLimit(1)
+                            Text(path).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
                         }
                     }
                     .padding(.vertical, 2)
@@ -165,7 +165,7 @@ struct MobileBotAccessPage: View {
                 addRow("~/Documents/Invoices", text: $newFolder, field: .folder, label: "Add folder", add: addFolder)
                 Button { choosingFolder = true } label: {
                     Label("Choose a folder on the Mac", systemImage: "folder.badge.plus")
-                        .font(.scaled(17)).foregroundStyle(MStyle.primary)
+                        .textFont(17).foregroundStyle(MStyle.primary)
                         .frame(minHeight: 44)
                 }
                 .listRowBackground(MStyle.groupedCard)
@@ -193,7 +193,7 @@ struct MobileBotAccessPage: View {
         let empty = text.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty
         return HStack(spacing: 8) {
             TextField(placeholder, text: text)
-                .font(.scaled(16))
+                .textFont(16)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($focus, equals: field)
@@ -201,7 +201,7 @@ struct MobileBotAccessPage: View {
                 .onSubmit(add)
                 .accessibilityLabel(field == .app ? "App bundle ID" : "Folder path")
             Button(action: add) {
-                Image(systemName: "plus.circle.fill").font(.scaled(22)).foregroundStyle(MStyle.primary)
+                Image(systemName: "plus.circle.fill").glyphFont(22).foregroundStyle(MStyle.primary)
             }
             .buttonStyle(.plain)
             .disabled(empty)

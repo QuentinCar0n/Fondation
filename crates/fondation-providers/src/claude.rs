@@ -15,6 +15,7 @@ use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc;
 
+use super::claude_config_file::ClaudeConfigFile;
 use super::*;
 
 /// How long a turn waits for the CLI to exit once it sent a good `result`.
@@ -39,12 +40,15 @@ pub(crate) struct ClaudeLive {
 }
 
 /// Drains the output of a CLI that gave its `result` but did not exit, and kills it after
-/// [`CLAUDE_EXIT_GRACE`]: never a process left behind, never a full pipe that blocks it.
+/// [`CLAUDE_EXIT_GRACE`]: never a process left behind, never a full pipe that blocks it. Its
+/// configuration file goes with it.
 pub(crate) fn reap_after_result(
     mut child: tokio::process::Child,
     mut stdout: BufReader<tokio::process::ChildStdout>,
+    config: Option<ClaudeConfigFile>,
 ) {
     tokio::spawn(async move {
+        let _config = config;
         let wait = async {
             let _ = tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await;
             child.wait().await
@@ -218,7 +222,12 @@ impl ClaudeCliAdapter {
             model.as_deref(),
             req.model_options.as_ref(),
         ));
-        cmd.args(session_mcp::claude_args(&req.session_mcp));
+        // Kept until the process ended.
+        let config = session_mcp::claude_config(&req.session_mcp)
+            .map(|c| ClaudeConfigFile::write(&c))
+            .transpose()?;
+        let config_path = config.as_ref().map(ClaudeConfigFile::path);
+        cmd.args(session_mcp::claude_args(&req.session_mcp, config_path));
 
         // The prompt goes in on stdin and tool approvals come back through it: a print-mode CLI
         // without a prompt tool refuses every call that needs approval on its own.
@@ -282,6 +291,7 @@ impl ClaudeCliAdapter {
         // blocks of one segment are paragraphs of the same row.
         let mut msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
         let mut accumulated = String::new();
+        let mut last_step_ms = now_ms();
         let mut any_text = false;
         let mut rate_limited = false;
         let mut result_error: Option<String> = None;
@@ -400,6 +410,11 @@ impl ClaudeCliAdapter {
                     || (!any_text && claude_models::model_error_message(&val));
                 // A sub-agent's own lines (Task tool): its text and tools are not the reply.
                 let sub_agent = val.get("parent_tool_use_id").is_some_and(|p| !p.is_null());
+                // What this line brings took from the line before it until now.
+                let step_since = last_step_ms;
+                if matches!(kind, "assistant" | "user") && !sub_agent {
+                    last_step_ms = now_ms();
+                }
                 match kind {
                     "assistant" | "user" if sub_agent => {}
                     "assistant" if api_error_message => {}
@@ -429,7 +444,11 @@ impl ClaudeCliAdapter {
                                                     updated_at_ms: now_ms(),
                                                     kind: TurnItemKind::Reasoning {
                                                         text: thinking.to_string(),
-                                                        duration_ms: None,
+                                                        // The CLI sends whole blocks: this
+                                                        // thought is over.
+                                                        duration_ms: Some(
+                                                            (now_ms() - step_since).max(0) as u64,
+                                                        ),
                                                         collapsed: true,
                                                     },
                                                 }))
@@ -454,9 +473,11 @@ impl ClaudeCliAdapter {
                                                     ordinal: 0,
                                                     created_at_ms: now_ms(),
                                                     updated_at_ms: now_ms(),
+                                                    // The CLI sends whole blocks: this text is written.
+                                                    // More can still join the same row.
                                                     kind: TurnItemKind::AssistantMessage {
                                                         text: accumulated.clone(),
-                                                        streaming: true,
+                                                        streaming: false,
                                                     },
                                                 }))
                                                 .await;
@@ -512,6 +533,10 @@ impl ClaudeCliAdapter {
                                                 cwd: Some(req.cwd.display().to_string()),
                                                 exit_code: None,
                                                 duration_ms: None,
+                                                background: input
+                                                    .get("run_in_background")
+                                                    .and_then(Value::as_bool)
+                                                    == Some(true),
                                             },
                                             "Edit" | "Write" | "MultiEdit" => {
                                                 let (added, removed) =
@@ -536,6 +561,7 @@ impl ClaudeCliAdapter {
                                                     .unwrap_or("*")
                                                     .to_string(),
                                                 matches: 0,
+                                                status: "running".into(),
                                             },
                                             "WebSearch" | "WebFetch" => TurnItemKind::WebSearch {
                                                 query: input
@@ -545,14 +571,11 @@ impl ClaudeCliAdapter {
                                                     .unwrap_or("")
                                                     .to_string(),
                                                 results: 0,
+                                                status: "running".into(),
                                             },
                                             _ => TurnItemKind::DynamicTool {
                                                 name: tool_name.to_string(),
-                                                summary: input
-                                                    .to_string()
-                                                    .chars()
-                                                    .take(120)
-                                                    .collect(),
+                                                summary: claude_tools::row_summary(&input),
                                                 status: "running".into(),
                                                 server: None,
                                                 app_html: None,
@@ -569,6 +592,10 @@ impl ClaudeCliAdapter {
                                         };
                                         tool_items.insert(tool_key, item.clone());
                                         let _ = tx.send(ProviderEvent::ItemUpserted(item)).await;
+                                        if let Some(plan) = todos.keep_near(now_ms()) {
+                                            let _ =
+                                                tx.send(ProviderEvent::ItemUpserted(plan)).await;
+                                        }
                                     }
                                     _ => {}
                                 }
@@ -731,7 +758,7 @@ impl ClaudeCliAdapter {
             Ok(status) => status.ok(),
             Err(_) if got_result => {
                 tracing::info!(thread_id = %req.thread_id, "claude_exit_after_result_detached");
-                reap_after_result(child, stdout);
+                reap_after_result(child, stdout, config);
                 detached = true;
                 None
             }
@@ -1080,6 +1107,7 @@ impl ProviderAdapter for ClaudeCliAdapter {
             can_steer_mid_turn: true,
             can_stream_reasoning: true,
             can_inject_mcp: true,
+            mcp_unchecked: false,
             supported_runtime_modes: vec![
                 RuntimeMode::Supervised,
                 RuntimeMode::AutoAcceptEdits,

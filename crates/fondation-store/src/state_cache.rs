@@ -66,7 +66,9 @@ impl StateDelta {
         }
         for (tid, q, front) in self.queued {
             let list = st.queued_turns.entry(tid).or_default();
-            if front {
+            if let Some(waiting) = list.iter_mut().find(|w| w.run_id == q.run_id) {
+                *waiting = q;
+            } else if front {
                 list.insert(0, q);
             } else {
                 list.push(q);

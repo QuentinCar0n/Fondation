@@ -140,7 +140,7 @@ struct MobileBotPage: View {
                 // iPad shows the page from the sidebar: nothing to go back to.
                 if sizeClass == .compact {
                     Button { dismiss() } label: {
-                        Image(systemName: "chevron.left").font(.scaled(16, weight: .semibold))
+                        Image(systemName: "chevron.left").glyphFont(16, weight: .semibold)
                             .foregroundStyle(MStyle.fg).frame(width: 40, height: 40)
                             .modifier(FilesGlassCircle(enabled: true))
                     }
@@ -179,7 +179,7 @@ struct MobileBotPage: View {
             HStack(spacing: large ? 14 : 10) {
                 BotAvatar(bot: bot, size: large ? 52 : 30)
                 VStack(alignment: .leading, spacing: large ? 3 : 1) {
-                    Text(bot.name).font(.scaled(large ? 30 : 17, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
+                    Text(bot.name).textFont(large ? 30 : 17, weight: .bold).foregroundStyle(MStyle.fg).lineLimit(1)
                     MobileBotStatusText(word: word, action: BotCurrentAction.text(page: store.currentPage, bot: bot),
                                         size: large ? 14 : 12.5)
                 }
@@ -197,7 +197,7 @@ struct MobileBotPage: View {
             Divider()
             Button { sheet = .settings } label: { Label("Settings", systemImage: "gearshape") }
         } label: {
-            Image(systemName: "ellipsis").font(.scaled(16, weight: .semibold))
+            Image(systemName: "ellipsis").glyphFont(16, weight: .semibold)
                 .foregroundStyle(MStyle.fg).frame(width: 40, height: 40)
                 .modifier(FilesGlassCircle(enabled: true))
         }
@@ -235,7 +235,7 @@ struct MobileBotPage: View {
             HStack(spacing: 14) {
                 BotAvatar(bot: bot, size: 48)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(bot.name).font(.scaled(22, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
+                    Text(bot.name).textFont(22, weight: .bold).foregroundStyle(MStyle.fg).lineLimit(1)
                     MobileBotStatusText(word: BotStatusWord.of(bot, waiting: MobileBotsData.waiting(bot, store: store) > 0,
                                                                allStopped: store.botsStopped), size: 14)
                 }
@@ -243,7 +243,7 @@ struct MobileBotPage: View {
             }
             if bot.status == .blocked { blockedNotice(bot) }
             else if let reason = bot.statusReason, !reason.isEmpty {
-                Text(reason).font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text(reason).textFont(14).foregroundStyle(MStyle.muted)
             }
             if store.botsStopped { stoppedNotice }
             VStack(spacing: 0) {
@@ -260,13 +260,13 @@ struct MobileBotPage: View {
                         }
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: t.icon).font(.scaled(15, weight: .medium)).frame(width: 24)
-                            Text(t.title).font(.scaled(16))
+                            Image(systemName: t.icon).glyphFont(15, weight: .medium).frame(width: 24)
+                            Text(t.title).textFont(16)
                             Spacer()
-                            Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                            Image(systemName: "chevron.right").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.chevron)
                         }
                         .foregroundStyle(MStyle.fg)
-                        .padding(.horizontal, 16).frame(height: 50)
+                        .padding(.horizontal, 16).frame(minHeight: 50)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(MobileRowPressStyle())
@@ -320,13 +320,14 @@ struct MobileBotPage: View {
     @ViewBuilder
     private func conversation(_ bot: Bot) -> some View {
         if bot.homeThreadId.isEmpty {
-            Text("This bot has no conversation yet.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+            Text("This bot has no conversation yet.").textFont(14).foregroundStyle(MStyle.muted)
                 .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let voice = VoiceController.active ?? spareVoice {
             // The usual thread view: messages, composer and approval cards (MobileApprovalCard).
             MobileShellView(store: store, voice: voice, embeddedThreadId: bot.homeThreadId, embedded: true)
                 .environment(\.mobileBotChrome, MobileBotChrome(name: bot.name, avatar: bot.avatar, id: bot.id))
                 .id(bot.homeThreadId)
+                .mobileConnectionStatus(store, threadId: bot.homeThreadId)
         } else {
             ProgressView().frame(maxWidth: .infinity, minHeight: 200)
                 .onAppear { spareVoice = VoiceController() }
@@ -380,12 +381,12 @@ struct MobileBotPage: View {
     private var missing: some View {
         VStack(spacing: 8) {
             if listChecked {
-                Text("This bot no longer exists").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
+                Text("This bot no longer exists").textFont(18, weight: .bold).foregroundStyle(MStyle.fg)
                 Text("It was deleted, or this device is connected to another environment.")
-                    .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                    .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
             } else {
                 ProgressView()
-                Text("Loading bot…").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text("Loading bot…").textFont(14).foregroundStyle(MStyle.muted)
             }
         }
         .padding(32)
@@ -412,8 +413,8 @@ struct MobileBotPillButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).font(.scaled(11, weight: .bold)) }
-                Text(title).font(.scaled(14, weight: .semibold))
+                if let icon { Image(systemName: icon).glyphFont(11, weight: .bold) }
+                Text(title).textFont(14, weight: .semibold)
             }
             .foregroundStyle(prominent ? MStyle.onPrimary : MStyle.fg)
             .padding(.horizontal, 13)

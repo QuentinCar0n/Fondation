@@ -1,0 +1,51 @@
+id: FU3
+title: Ask on the Mac, the main chat by its two keys and the side chat by its question
+persona: P2
+lane: [nightly]
+devices: [mac]
+# Issue #11, docs/specs/2026-12-21-auto-queue-steer.md. With "Ask", the main chat of the Mac has no question: Send does what the device
+# prefers (Steer), and Command-Return the other one. The side chat asks: Queue or Steer now. FU2 is the iPhone.
+steps:
+  - daemon: { settings: { theme: "light", follow_up_mode: "ask" } }
+  - daemon: { create_thread: { title: "FU3 main chat" } }
+  - let: { main: "vars.thread", side: "vars.thread + '_side'" }
+  - daemon: { dispatch: { type: create_thread, thread_id: "${side}", project_id: "notes-app", title: "FU3 side chat", provider_instance_id: "replay", model_id: null, runtime_mode: "auto", interaction_mode: "default", use_worktree: false, base_branch: null, parent_thread_id: "${main}", link_origin: null, is_side_chat: true } }
+  - daemon: { thread: "${side}", send: "please run /hang" }
+  - daemon: { send: "please run /hang" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 8000 }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${main}", FONDATION_SURFACE: "sidechat" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - mac: { visible: "FU3 side chat", timeout_ms: 5000 }
+  # The main chat: Send, then the other way.
+  - mac: { type: "fd.composer.field", text: "Use the staging server" }
+  - mac: { visible: "Steer message", timeout_ms: 3000 }
+  - mac: { screenshot: "FU3-main-light" }
+  - mac: { press: "fd.composer.send" }
+  - sleep: 1500
+  - mac: { type: "fd.composer.field", text: "Then write the changelog" }
+  - mac: { key: "cmd+return" }
+  - sleep: 1500
+  - daemon: { get: "/api/threads/${main}/followups", as: chosen }
+  - let: { modes: "[vars.chosen.json].flat().map((r) => r.text + ': ' + r.mode).join(', ')" }
+  - check: { daemon: "vars.modes === 'Use the staging server: steer, Then write the changelog: queue'" }
+  - mac: { screenshot: "FU3-main-sent-light" }
+  # The side chat: Return opens the question, and nothing leaves before the choice.
+  - mac: { type: "fd.sidechat.field", text: "Check the links too" }
+  - mac: { key: "return" }
+  - mac: { visible: "Choose how to send this message", timeout_ms: 3000 }
+  - mac: { visible: "AXButton||Steer now|", timeout_ms: 1000 }
+  - daemon: { get: "/api/threads/${side}/followups", as: chosen }
+  - check: { daemon: "[vars.chosen.json].flat().length === 0", blocking: true }
+  - sleep: 500
+  - mac: { screenshot: "FU3-side-asks-light" }
+  - mac: { press: "AXButton||Queue|" }
+  - mac: { gone: "Choose how to send this message", timeout_ms: 3000 }
+  - mac: { visible: "fd.sidechat.queued", timeout_ms: 5000 }
+  - daemon: { get: "/api/threads/${side}/followups", as: chosen }
+  - check: { daemon: "[vars.chosen.json].flat().map((r) => r.text + ': ' + r.mode).join() === 'Check the links too: queue'", blocking: true }
+  - mac: { screenshot: "FU3-side-queued-light" }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${main}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${side}", reason: "bench" } }
+  - daemon: { settings: { theme: "dark", follow_up_mode: "auto" } }
+  - mac: { launch: true }

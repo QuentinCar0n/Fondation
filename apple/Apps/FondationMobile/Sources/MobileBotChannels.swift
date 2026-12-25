@@ -161,7 +161,7 @@ struct MobileBotChannels: View {
         switch step.kind {
         case .pasteToken where !t.hasToken || replacingToken || step.state == .needsAction:
             HStack(spacing: 8) {
-                SecureField("Paste the token from @BotFather", text: $token)
+                SecureField("Token from @BotFather", text: $token)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .focused($focus, equals: .token)
@@ -342,10 +342,17 @@ struct MobileBotChannels: View {
     // MARK: Status and test
 
     private func channelHeader(_ title: String, status: BotChannelStatusDTO?, enabled: Bool) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            BotChannelStatusBadge(status, enabled: enabled).textCase(nil)
+        // Side by side while both fit on one line, else the status goes under the name.
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                Text(title).lineLimit(1)
+                Spacer()
+                BotChannelStatusBadge(status, enabled: enabled).textCase(nil).fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                BotChannelStatusBadge(status, enabled: enabled).textCase(nil)
+            }
         }
     }
 

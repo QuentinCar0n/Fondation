@@ -100,7 +100,8 @@ final class ThreadSnoozeStore {
 extension TurnItem {
     /// Texte cherchable par la barre "Find in thread" (⌘F).
     var searchableText: String {
-        [kind.text, kind.command, kind.path, kind.title, kind.markdown, kind.message, kind.summary, kind.body, kind.query]
+        ([kind.text, kind.command, kind.path, kind.title, kind.markdown, kind.message, kind.summary, kind.body, kind.query, kind.caption]
+            + (kind.media ?? []).flatMap { [$0.caption, $0.alt, $0.filename] })
             .compactMap { $0 }.joined(separator: " ")
     }
 }

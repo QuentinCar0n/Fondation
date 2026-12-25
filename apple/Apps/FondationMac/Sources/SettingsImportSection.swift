@@ -11,7 +11,7 @@ struct SettingsImportSection: View {
 
     var body: some View {
         SSection("Import") {
-            SRow("Import settings from another app", "Copy the settings of another coding app on this environment. Preview the changes first; the current values are saved and the import can be undone.") {
+            SRow("Import settings from another app", info: "Copy the settings of another coding app on this environment. Preview the changes first; the current values are saved and the import can be undone.") {
                 HStack(spacing: 8) {
                     SConfirmButton(
                         title: "Undo import", destructive: false,
@@ -24,9 +24,7 @@ struct SettingsImportSection: View {
                 }
             }
             if let result {
-                SDisclosureRow(title: "Last import", value: result) {
-                    SMuted("Daemon values are shared with every app; app preferences are applied on this Mac and on iPhone when it connects.")
-                }
+                SRow("Last import", result, info: "Daemon values are shared with every app; app preferences are applied on this Mac and on iPhone when it connects.")
             }
         }
         .sheet(item: Binding(get: { preview.map { ImportPlanBox(plan: $0) } }, set: { if $0 == nil { preview = nil } })) { box in
@@ -46,6 +44,7 @@ struct SettingsImportSection: View {
     private func undo() async {
         guard let n = await store.undoSettingsImport() else { result = "Undo failed."; return }
         let local = await ImportedClientPrefs.sync(store, platform: "mac")
+        BrowserProfiles.shared.addRequestedProfiles()
         result = "Undone: \(n) environment values, \(local) app preferences restored."
     }
 }
@@ -80,10 +79,10 @@ struct SettingsImportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Import settings from another app").font(.system(size: 16, weight: .semibold))
+            Text("Import settings from another app").textFont(16, weight: .semibold)
             Text("\(changes) changes from \(plan.sourceDir). Unchanged and unsupported settings are hidden.")
-                .font(.system(size: 12.5)).foregroundStyle(SettingsColors.muted(scheme))
-            Toggle("Show every source setting", isOn: $showAll).toggleStyle(.checkbox).font(.system(size: 12.5))
+                .textFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
+            Toggle("Show every source setting", isOn: $showAll).toggleStyle(.checkbox).textFont(12.5)
             Table(rows) {
                 TableColumn("Status") { e in Text(label(localStatus(e))).foregroundStyle(color(localStatus(e))) }.width(min: 80, ideal: 90, max: 110)
                 TableColumn("Source setting") { e in Text(e.sourceKey).help(e.source) }.width(min: 160, ideal: 220)
@@ -91,7 +90,7 @@ struct SettingsImportSheet: View {
                 TableColumn("Fondation") { e in Text(e.key.isEmpty ? "-" : e.key).lineLimit(1).help(e.note) }.width(min: 160, ideal: 240)
                 TableColumn("New value") { e in Text(e.value).lineLimit(1).help(e.value) }.width(min: 80, ideal: 140)
             }
-            .font(.system(size: 12))
+            .textFont(12)
             .frame(minHeight: 360)
             HStack {
                 SMuted("Values are saved before the import. Undo restores them.")
@@ -110,6 +109,7 @@ struct SettingsImportSheet: View {
         defer { applying = false }
         guard let p = await store.importSettings(dryRun: false) else { done("Import failed."); return }
         let local = await ImportedClientPrefs.sync(store, platform: "mac")
+        BrowserProfiles.shared.addRequestedProfiles()
         await store.refreshProviders()
         done("\(p.applied) environment values, \(local) app preferences imported.")
     }

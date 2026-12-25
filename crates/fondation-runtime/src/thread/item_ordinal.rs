@@ -131,6 +131,7 @@ mod tests {
                     cwd: None,
                     exit_code,
                     duration_ms: None,
+                    background: false,
                 },
             },
         }

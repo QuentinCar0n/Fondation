@@ -33,6 +33,15 @@ struct CommandOutputBuffer {
     /// Order of the last write, for every command retained.
     private var lastUse: [String: UInt64] = [:]
     private var clock: UInt64 = 0
+    /// Bytes the daemon had after the last chunk or copy received, per command (`seq` of a chunk).
+    private var received: [String: Int] = [:]
+    /// Chunks that arrived while a full copy was on its way: the copy may be older than they are.
+    private var duringFetch: [String: [(seq: Int, bytes: [UInt8])]] = [:]
+    /// Commands whose text lost its beginning to `maxBytes`.
+    private(set) var cut: Set<String> = []
+
+    /// The daemon keeps the last 1 MiB of a command: past it, `seq` no longer grows.
+    static let daemonBytes = 1024 * 1024
 
     init(maxBytes: Int = CommandOutputBuffer.maxBytesPerCommand,
          maxCommands: Int = CommandOutputBuffer.maxRetainedCommands) {
@@ -42,6 +51,38 @@ struct CommandOutputBuffer {
 
     /// Something waits for `flush(into:)`.
     var hasPending: Bool { !pending.isEmpty || !replacing.isEmpty }
+
+    /// Adds a chunk that ends at `seq` bytes of output. False when bytes before it never came (a cut
+    /// connection, a full queue): the output has a hole and must be loaded again.
+    mutating func append(_ bytes: [UInt8], to commandId: String, seq: Int) -> Bool {
+        if duringFetch[commandId] != nil { duringFetch[commandId]?.append((seq, bytes)) }
+        guard seq < Self.daemonBytes else {
+            append(bytes, to: commandId)
+            return true
+        }
+        let before = received[commandId] ?? 0
+        // Already in the copy that was loaded.
+        guard seq > before else { return true }
+        append(Array(bytes.suffix(seq - before)), to: commandId)
+        received[commandId] = seq
+        return seq - before <= bytes.count
+    }
+
+    /// A full copy is asked for: what arrives meanwhile is kept, then added to it.
+    mutating func beginFetch(_ commandId: String) { duringFetch[commandId] = [] }
+
+    /// No copy came: the chunks are already in the text.
+    mutating func cancelFetch(_ commandId: String) { duringFetch[commandId] = nil }
+
+    /// The copy the daemon made at `bytes` bytes of output, then the chunks that came after it.
+    mutating func set(_ text: String, bytes: Int, for commandId: String) {
+        let late = duringFetch.removeValue(forKey: commandId) ?? []
+        set(text, for: commandId)
+        received[commandId] = bytes
+        if bytes >= Self.daemonBytes { cut.insert(commandId) }
+        guard bytes < Self.daemonBytes else { return }
+        for chunk in late { _ = append(chunk.bytes, to: commandId, seq: chunk.seq) }
+    }
 
     /// Adds a chunk of raw output. Invalid bytes become U+FFFD; nothing is dropped.
     mutating func append(_ bytes: [UInt8], to commandId: String) {
@@ -64,6 +105,7 @@ struct CommandOutputBuffer {
     mutating func set(_ text: String, for commandId: String) {
         touch(commandId)
         partial[commandId] = nil
+        if text.utf8.count > maxBytes { cut.insert(commandId) } else { cut.remove(commandId) }
         pending[commandId] = Self.tail(text, maxBytes: maxBytes)
         replacing.insert(commandId)
     }
@@ -74,6 +116,9 @@ struct CommandOutputBuffer {
         partial = [:]
         replacing = []
         lastUse = [:]
+        received = [:]
+        duringFetch = [:]
+        cut = []
     }
 
     /// Publishes what is pending into `outputs` and evicts the least recently written commands
@@ -82,7 +127,9 @@ struct CommandOutputBuffer {
         var changed = false
         for (id, text) in pending {
             let base = replacing.contains(id) ? "" : (outputs[id] ?? "")
-            let next = Self.tail(base + text, maxBytes: maxBytes)
+            let whole = base + text
+            if whole.utf8.count > maxBytes { cut.insert(id) }
+            let next = Self.tail(whole, maxBytes: maxBytes)
             if outputs[id] != next {
                 outputs[id] = next
                 changed = true
@@ -93,6 +140,9 @@ struct CommandOutputBuffer {
         while lastUse.count > maxCommands, let oldest = lastUse.min(by: { $0.value < $1.value })?.key {
             lastUse[oldest] = nil
             partial[oldest] = nil
+            received[oldest] = nil
+            duringFetch[oldest] = nil
+            cut.remove(oldest)
             if outputs.removeValue(forKey: oldest) != nil { changed = true }
         }
         return changed
@@ -110,6 +160,7 @@ struct CommandOutputBuffer {
         // the tail, and trimming only past twice the cap keeps appends cheap.
         if all.utf8.count > 2 * maxBytes {
             all = Self.tail(all, maxBytes: maxBytes)
+            cut.insert(commandId)
             replacing.insert(commandId)
         }
         pending[commandId] = all

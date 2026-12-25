@@ -73,6 +73,8 @@ public enum BotApprovalCardText {
     /// The latest assistant message of the card's turn, written before the card. Falls back to the
     /// card's action in plain words ("Open TextEdit").
     public static func message(for card: TurnItem, in items: [TurnItem]) -> String {
+        // The use of a saved password names the item and the site itself, never the bot's words (#2).
+        if let title = card.secretApprovalTitle { return title }
         let said = items.last { item in
             item.runId == card.runId && item.kind.type == "assistant_message" && item.ordinal < card.ordinal
                 && !(item.kind.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -83,11 +85,20 @@ public enum BotApprovalCardText {
 
     /// The card's action in plain words.
     public static func fallback(_ card: TurnItem) -> String {
-        BotApprovalText.humanize(card.kind.command ?? card.kind.title ?? card.kind.name ?? "Approve an action")
+        card.secretApprovalShortTitle
+            ?? BotApprovalText.humanize(card.kind.command ?? card.kind.title ?? card.kind.name ?? "Approve an action")
+    }
+
+    /// The action itself, for the box under the words of the bot. Nil when the message is the action.
+    public static func action(_ card: TurnItem, message: String) -> String? {
+        if card.isSecretApproval { return card.kind.command }
+        let action = fallback(card)
+        return action == message ? nil : action
     }
 
     /// The app the card acts in (a bundle id), from its title ("click in com.apple.TextEdit") or detail.
     public static func targetApp(_ card: TurnItem) -> String? {
+        guard !card.isSecretApproval else { return nil }
         for text in [card.kind.title, card.kind.command, card.kind.name] {
             if let t = text, let id = BotAppName.bundleId(inAction: t) { return id }
         }

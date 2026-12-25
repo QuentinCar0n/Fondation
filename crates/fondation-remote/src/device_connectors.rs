@@ -19,10 +19,11 @@
 //!   ("Allow once / Always for this thread / Deny"); every vault secret asks for each use;
 //! - nothing read from a device is stored or logged: the access log keeps counts only;
 //! - a vault secret never appears in a tool result: the agent gets an owner-only file (to
-//!   `export` in its shell) or a one-use `secretRef` (for `preview_act`).
+//!   `export` in its shell) or a one-use `secretRef` (for `preview_act`);
+//! - `request_secret` looks in the vault and the password managers before it shows an entry
+//!   field (`secret_sources`, `fondation_runtime::secrets`).
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -33,7 +34,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use fondation_bots::channels::config::is_telegram_secret_name;
-use fondation_store::FondationStore;
+use fondation_store::{FondationStore, KvList};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -42,7 +43,16 @@ use tokio::sync::{Notify, oneshot};
 use crate::{FondationRuntime, now_ms};
 
 pub mod password_sources;
+mod secret_delivery;
+mod secret_requester;
+mod secret_sources;
+#[cfg(test)]
+mod stored_tests;
+mod vault_backend;
 use password_sources as ps;
+use secret_delivery::{deliver_secret, env_name, place};
+pub(crate) use vault_backend::default_vault;
+pub use vault_backend::{MemoryVault, VaultBackend};
 
 /// Name of the MCP server as agents see it (`mcp__fondation-device__calendar_events`).
 pub const MCP_SERVER_NAME: &str = "fondation-device";
@@ -67,11 +77,11 @@ const KV_SOURCES: &str = "device_connectors.password_sources";
 const OP_STATUS_TTL: Duration = Duration::from_secs(20);
 
 const LOG_CAP: usize = 300;
+/// The names of the saved secrets are safe in the store, but this run cannot read them.
+const VAULT_LIST_UNREADABLE: &str =
+    "The list of saved secrets can't be read. Restart Fondation, then try again.";
 /// A device that polled within this window counts as online.
 const ONLINE_WINDOW: Duration = Duration::from_secs(45);
-/// A vault file lives this long, then is deleted.
-const SECRET_FILE_TTL: Duration = Duration::from_secs(10 * 60);
-const VAULT_KEYCHAIN_SERVICE: &str = "com.ultra.fondation.vault";
 
 // ── Tools ──
 
@@ -134,19 +144,19 @@ pub const DEVICE_TOOLS: &[DeviceTool] = &[
     DeviceTool {
         name: "secret_get",
         kind: KIND_PASSWORDS,
-        description: "Use a secret from the user's Fondation vault after the user approves this use. Args: name (required), delivery: \"file\" (default: an owner-only file to read in a command, e.g. export NAME=\"$(cat <file>)\") or \"secretRef\" (one-use reference for preview_act). Never returns the value.",
+        description: "Use a secret from the user's Fondation vault after the user approves this use. Args: name (required), delivery: \"file\" (default: an owner-only file to read in a command, e.g. export NAME=\"$(cat <file>)\") or \"secretRef\" (one-use reference for preview_act, on an HTTPS page). Never returns the value.",
         sensitivity: Sensitivity::PerUse,
     },
     DeviceTool {
         name: "onepassword_list",
         kind: KIND_PASSWORDS,
-        description: "List the items of the user's 1Password (name, vault, category), never fields or values. Args: vault (optional vault name or id).",
+        description: "List the items of the user's 1Password (id, name, vault, category), never fields or values. Args: vault (optional vault name or id).",
         sensitivity: Sensitivity::Never,
     },
     DeviceTool {
         name: "onepassword_get",
         kind: KIND_PASSWORDS,
-        description: "Use one field of a 1Password item after the user approves this use. Args: item (name or id, required), field (label such as \"password\", \"username\" or \"API token\"; default \"password\"), vault (optional), delivery: \"file\" (default: an owner-only file to read in a command) or \"secretRef\" (one-use reference for preview_act). Never returns the value.",
+        description: "Use one field of a 1Password item after the user approves this use. Args: item (name or id, required), field (label such as \"password\", \"username\" or \"API token\"; default \"password\"), vault (optional), delivery: \"file\" (default: an owner-only file to read in a command) or \"secretRef\" (one-use reference for preview_act, on an HTTPS page of the item's site). Never returns the value.",
         sensitivity: Sensitivity::PerUse,
     },
 ];
@@ -309,74 +319,6 @@ pub struct ThreadCtx {
     pub title: Option<String>,
 }
 
-// ── Vault backend ──
-
-pub trait VaultBackend: Send + Sync {
-    fn set(&self, name: &str, value: &str) -> Result<(), String>;
-    fn get(&self, name: &str) -> Result<Option<String>, String>;
-    fn delete(&self, name: &str) -> Result<(), String>;
-}
-
-/// RAM only: tests and platforms without a Keychain.
-#[derive(Default)]
-pub struct MemoryVault(Mutex<HashMap<String, String>>);
-
-impl VaultBackend for MemoryVault {
-    fn set(&self, name: &str, value: &str) -> Result<(), String> {
-        self.0.lock().insert(name.into(), value.into());
-        Ok(())
-    }
-    fn get(&self, name: &str) -> Result<Option<String>, String> {
-        Ok(self.0.lock().get(name).cloned())
-    }
-    fn delete(&self, name: &str) -> Result<(), String> {
-        self.0.lock().remove(name);
-        Ok(())
-    }
-}
-
-/// Generic passwords of the daemon in the login Keychain (service `com.ultra.fondation.vault`).
-#[cfg(target_os = "macos")]
-pub struct KeychainVault;
-
-#[cfg(target_os = "macos")]
-impl VaultBackend for KeychainVault {
-    fn set(&self, name: &str, value: &str) -> Result<(), String> {
-        security_framework::passwords::set_generic_password(
-            VAULT_KEYCHAIN_SERVICE,
-            name,
-            value.as_bytes(),
-        )
-        .map_err(|e| format!("keychain: {}", e.code()))
-    }
-    fn get(&self, name: &str) -> Result<Option<String>, String> {
-        match security_framework::passwords::get_generic_password(VAULT_KEYCHAIN_SERVICE, name) {
-            Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
-            // errSecItemNotFound
-            Err(e) if e.code() == -25300 => Ok(None),
-            Err(e) => Err(format!("keychain: {}", e.code())),
-        }
-    }
-    fn delete(&self, name: &str) -> Result<(), String> {
-        match security_framework::passwords::delete_generic_password(VAULT_KEYCHAIN_SERVICE, name) {
-            Ok(()) => Ok(()),
-            Err(e) if e.code() == -25300 => Ok(()),
-            Err(e) => Err(format!("keychain: {}", e.code())),
-        }
-    }
-}
-
-pub(crate) fn default_vault() -> Box<dyn VaultBackend> {
-    #[cfg(target_os = "macos")]
-    {
-        if std::env::var_os("FONDATION_VAULT_MEMORY").is_none() {
-            return Box::new(KeychainVault);
-        }
-    }
-    let _ = VAULT_KEYCHAIN_SERVICE;
-    Box::new(MemoryVault::default())
-}
-
 /// Env var style: a letter or `_`, then letters, digits or `_`, at most 64.
 pub fn valid_secret_name(n: &str) -> bool {
     let mut c = n.chars();
@@ -419,6 +361,7 @@ impl Default for Timeouts {
 
 pub struct Hub {
     store: Option<Arc<FondationStore>>,
+    saved: SavedLists,
     vault: Box<dyn VaultBackend>,
     devices: Mutex<HashMap<String, LiveDevice>>,
     pending: Mutex<Vec<Pending>>,
@@ -438,13 +381,30 @@ pub struct Hub {
     pub timeouts: Timeouts,
 }
 
+/// The hub's lists in the store. Each one keeps what this version cannot read.
+struct SavedLists {
+    devices: KvList,
+    log: KvList,
+    grants: KvList,
+    vault: KvList,
+}
+
+/// Logs a save that failed. A list left alone because it could not be read was logged once, when
+/// it was opened.
+fn note_save(key: &str, saved: Result<(), fondation_store::StoreError>) {
+    if let Err(e) = saved {
+        tracing::warn!(key, error = %e, "device_connectors_save_failed");
+    }
+}
+
 static HUB: OnceLock<Arc<Hub>> = OnceLock::new();
 
 /// The daemon's hub (Keychain vault, state persisted in the store).
 pub fn install(store: Arc<FondationStore>) -> Arc<Hub> {
-    Arc::clone(
-        HUB.get_or_init(|| Arc::new(Hub::new(Some(store), default_vault(), Timeouts::default()))),
-    )
+    // All unit tests of the process share this hub: it must not write in the store of the test
+    // that happened to build it. A test about what the hub stores makes its own (`Hub::new`).
+    let store = if cfg!(test) { None } else { Some(store) };
+    Arc::clone(HUB.get_or_init(|| Arc::new(Hub::new(store, default_vault(), Timeouts::default()))))
 }
 
 /// `install` with its own vault backend. Test only (a [`MemoryVault`], so the login Keychain
@@ -506,26 +466,28 @@ impl Hub {
         vault: Box<dyn VaultBackend>,
         timeouts: Timeouts,
     ) -> Self {
-        let load = |key: &str| store.as_ref().and_then(|s| s.get_kv(key).ok().flatten());
-        let devices: Vec<DeviceRecord> = load(KV_DEVICES)
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
-        let log: VecDeque<AccessLogEntry> = load(KV_LOG)
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
-        let grants: Vec<(String, String)> = load(KV_GRANTS)
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
-        let vault_index: Vec<VaultEntry> = load(KV_VAULT)
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
+        let (saved_devices, devices) = KvList::open::<DeviceRecord>(store.clone(), KV_DEVICES);
+        let (saved_log, log) = KvList::open::<AccessLogEntry>(store.clone(), KV_LOG);
+        let (saved_grants, grants) = KvList::open::<(String, String)>(store.clone(), KV_GRANTS);
+        let (saved_vault, vault_index) = KvList::open::<VaultEntry>(store.clone(), KV_VAULT);
+        // Err: the read failed. Never the error itself, it can quote the stored text.
+        let load = |key: &'static str| {
+            let read = store.as_ref().map_or(Ok(None), |s| s.get_kv(key));
+            read.map_err(|_| tracing::error!(key, "stored_setting_unreadable"))
+        };
+        // Both sources are off by default, the vault is on only when nobody turned it off.
         let sources: ps::Sources = load(KV_SOURCES)
+            .ok()
+            .flatten()
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
-        let vault_enabled = load(KV_VAULT_ENABLED)
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
-        let mcp_token = load(KV_MCP_TOKEN)
+        let vault_enabled =
+            load(KV_VAULT_ENABLED).is_ok_and(|v| v.is_none_or(|v| v.as_bool().unwrap_or(false)));
+        let stored_token = load(KV_MCP_TOKEN);
+        let token_read = stored_token.is_ok();
+        let mcp_token = stored_token
+            .ok()
+            .flatten()
             .and_then(|v| v.as_str().map(String::from))
             .filter(|t| t.len() >= 32)
             .unwrap_or_else(|| {
@@ -534,13 +496,19 @@ impl Hub {
                     uuid::Uuid::new_v4().simple(),
                     uuid::Uuid::new_v4().simple()
                 );
-                if let Some(s) = &store {
+                if let Some(s) = store.as_ref().filter(|_| token_read) {
                     let _ = s.put_kv(KV_MCP_TOKEN, &json!(t), now_ms());
                 }
                 t
             });
         Self {
             store,
+            saved: SavedLists {
+                devices: saved_devices,
+                log: saved_log,
+                grants: saved_grants,
+                vault: saved_vault,
+            },
             vault,
             devices: Mutex::new(
                 devices
@@ -558,7 +526,7 @@ impl Hub {
             ),
             pending: Mutex::new(Vec::new()),
             notify: Notify::new(),
-            log: Mutex::new(log),
+            log: Mutex::new(log.into()),
             grants: Mutex::new(grants.into_iter().collect()),
             vault_index: Mutex::new(vault_index),
             vault_enabled: Mutex::new(vault_enabled),
@@ -583,7 +551,8 @@ impl Hub {
             .values()
             .map(|d| d.record.clone())
             .collect();
-        self.persist(KV_DEVICES, json!(list));
+        let saved = self.saved.devices.save(&list, now_ms());
+        note_save(KV_DEVICES, saved.map(|_| ()));
     }
 
     // Devices
@@ -592,6 +561,9 @@ impl Hub {
         record.last_seen_ms = now_ms();
         record.name = record.name.chars().take(80).collect();
         record.connectors.retain(|c| !c.kind.is_empty());
+        self.saved
+            .devices
+            .forget_unread("device_id", &record.device_id);
         {
             let mut d = self.devices.lock();
             let last_poll = d
@@ -605,6 +577,7 @@ impl Hub {
 
     pub fn unregister(&self, device_id: &str) {
         self.devices.lock().remove(device_id);
+        self.saved.devices.forget_unread("device_id", device_id);
         self.persist_devices();
     }
 
@@ -833,10 +806,12 @@ impl Hub {
             g.insert((t, kind.to_string()));
             g.iter().cloned().collect()
         };
-        self.persist(KV_GRANTS, json!(list));
+        let saved = self.saved.grants.save(&list, now_ms());
+        note_save(KV_GRANTS, saved.map(|_| ()));
     }
 
-    /// "Disconnect": forget every "Always for this thread" of a connector (all when `kind` is None).
+    /// "Disconnect": forget every "Always for this thread" of a connector (all when `kind` is
+    /// None). A grant that could not be read goes too: it could be about this connector.
     pub fn revoke_grants(&self, kind: Option<&str>) -> usize {
         let (removed, list) = {
             let mut g = self.grants.lock();
@@ -844,7 +819,7 @@ impl Hub {
             g.retain(|(_, k)| kind.is_some_and(|want| want != k));
             (before - g.len(), g.iter().cloned().collect::<Vec<_>>())
         };
-        self.persist(KV_GRANTS, json!(list));
+        note_save(KV_GRANTS, self.saved.grants.replace(&list, now_ms()));
         removed
     }
 
@@ -857,7 +832,8 @@ impl Hub {
             l.truncate(LOG_CAP);
             l.iter().cloned().collect()
         };
-        self.persist(KV_LOG, json!(snapshot));
+        let saved = self.saved.log.save(&snapshot, now_ms());
+        note_save(KV_LOG, saved.map(|_| ()));
     }
 
     pub fn log_entries(&self, kind: Option<&str>, limit: usize) -> Vec<AccessLogEntry> {
@@ -876,7 +852,11 @@ impl Hub {
             l.retain(|e| kind.is_some_and(|k| e.kind != k));
             l.iter().cloned().collect()
         };
-        self.persist(KV_LOG, json!(snapshot));
+        let saved = match kind {
+            Some(_) => self.saved.log.save(&snapshot, now_ms()).map(|_| ()),
+            None => self.saved.log.replace(&snapshot, now_ms()),
+        };
+        note_save(KV_LOG, saved);
     }
 
     // Vault
@@ -908,7 +888,8 @@ impl Hub {
 
     fn persist_vault_index(&self) {
         let list = self.vault_index.lock().clone();
-        self.persist(KV_VAULT, json!(list));
+        let saved = self.saved.vault.save(&list, now_ms());
+        note_save(KV_VAULT, saved.map(|_| ()));
     }
 
     pub fn vault_put(&self, name: &str, value: &str, description: &str) -> Result<(), String> {
@@ -920,7 +901,11 @@ impl Hub {
         if value.is_empty() || value.len() > 16 * 1024 {
             return Err("The value must be 1 to 16384 bytes.".into());
         }
+        if !self.saved.vault.writable() {
+            return Err(VAULT_LIST_UNREADABLE.into());
+        }
         self.vault.set(name, value)?;
+        self.saved.vault.forget_unread("name", name);
         let now = now_ms();
         {
             let mut idx = self.vault_index.lock();
@@ -953,10 +938,20 @@ impl Hub {
     }
 
     pub fn vault_delete(&self, name: &str) -> Result<bool, String> {
-        let existed = self.vault_index.lock().iter().any(|e| e.name == name);
+        if !self.saved.vault.writable() {
+            return Err(VAULT_LIST_UNREADABLE.into());
+        }
         self.vault.delete(name)?;
-        self.vault_index.lock().retain(|e| e.name != name);
-        self.persist_vault_index();
+        let listed = {
+            let mut idx = self.vault_index.lock();
+            let before = idx.len();
+            idx.retain(|e| e.name != name);
+            idx.len() < before
+        };
+        let existed = self.saved.vault.forget_unread("name", name) || listed;
+        if existed {
+            self.persist_vault_index();
+        }
         Ok(existed)
     }
 
@@ -1194,7 +1189,7 @@ impl Hub {
             choices: vec!["allow_once", "deny"],
             thread_id: thread.id.clone(),
             thread_title: thread.title.clone(),
-            summary: format!("Use the secret {name}"),
+            summary: format!("Use the secret {name} {}", place(&delivery, &[])),
             created_ms: now_ms(),
         };
         let answer = match self.roundtrip(None, req).await {
@@ -1224,7 +1219,7 @@ impl Hub {
         }
         self.persist_vault_index();
         self.record(self.entry(t, None, thread, "ok", Some(1)));
-        deliver_secret(&name, &name, value, &delivery)
+        deliver_secret(&name, &name, value, &delivery, vec![])
     }
 
     /// Asks "Allow once / Deny" on an open app for one secret use (vault or 1Password).
@@ -1286,16 +1281,30 @@ impl Hub {
             return Err("delivery must be \"file\" or \"secretRef\".".into());
         }
         let op = ps::find_op().ok_or("The 1Password CLI (op) is not installed.")?;
+        // The card names the item that will be read, not the words of the agent.
+        let found = match ps::onepassword_find(&op, &item, vault.as_deref()).await {
+            Ok(found) => found,
+            Err(e) => {
+                self.record(self.entry(t, None, thread, "error", None));
+                return Err(e);
+            }
+        };
+        let (item, sites) = (found.title.clone(), found.parsed_sites());
+        let in_vault = found.vault.as_ref().map(|v| format!(" ({v})"));
         self.approve_secret(
             t,
             thread,
-            json!({ "item": item, "field": field, "vault": vault, "delivery": delivery }),
-            format!("Use \"{field}\" of the 1Password item {item}"),
+            json!({ "item": item, "field": field, "vault": found.vault, "delivery": delivery }),
+            format!(
+                "Use \"{field}\" of the 1Password item \"{item}\"{} {}",
+                in_vault.unwrap_or_default(),
+                place(&delivery, &sites)
+            ),
         )
         .await?;
         let read = async {
-            let (_title, _label, reference) =
-                ps::onepassword_resolve(&op, &item, &field, vault.as_deref()).await?;
+            let reference =
+                ps::onepassword_resolve(&op, &found.id, &field, vault.as_deref()).await?;
             ps::onepassword_read(&op, &reference).await
         };
         let value = match read.await {
@@ -1307,7 +1316,7 @@ impl Hub {
         };
         self.record(self.entry(t, None, thread, "ok", Some(1)));
         let env = env_name(&format!("OP_{item}_{field}"));
-        deliver_secret(&format!("{item} / {field}"), &env, value, &delivery)
+        deliver_secret(&format!("{item} / {field}"), &env, value, &delivery, sites)
     }
 
     // Password sources (OnePass, 1Password)
@@ -1333,67 +1342,6 @@ impl Hub {
         let p = ps::onepassword_status(ps::find_op().as_deref()).await;
         *self.op_status.lock() = Some((Instant::now(), p.clone()));
         p
-    }
-
-    /// Sources of the Passwords connector, for the apps: toggles, statuses and counts only.
-    pub async fn password_sources(&self) -> Value {
-        let vault_items = self.visible_vault_list().len();
-        let op = self.op_status(false).await;
-        let launch = ps::onepass_launch();
-        let src = self.sources.lock().clone();
-        let onepass_status = if !launch.installed() {
-            "not_installed".to_string()
-        } else {
-            src.onepass
-                .probe
-                .as_ref()
-                .map(|p| p.status.clone())
-                .unwrap_or_else(|| "unchecked".into())
-        };
-        let onepass_probe = src.onepass.probe.clone().unwrap_or_default();
-        // 1Password counts come from the last Test, while the CLI status still allows it.
-        let opw_probe = src
-            .onepassword
-            .probe
-            .clone()
-            .filter(|_| op.status == "connected");
-        json!({
-            "sources": [
-                {
-                    "id": ps::VAULT,
-                    "title": "Fondation vault",
-                    "enabled": self.vault_enabled(),
-                    "status": if vault_items == 0 { "setup" } else { "connected" },
-                    "status_label": if vault_items == 0 { "Set up" } else { "Connected" },
-                    "items": vault_items,
-                },
-                {
-                    "id": ps::ONEPASS,
-                    "title": "OnePass",
-                    "enabled": src.onepass.enabled,
-                    "status": onepass_status,
-                    "status_label": ps::status_label(&onepass_status),
-                    "items": onepass_probe.items.filter(|_| onepass_status == "connected"),
-                    "vaults": onepass_probe.vaults.filter(|_| onepass_status == "connected"),
-                    "message": if launch.installed() { onepass_probe.message.clone() } else { Some("OnePass is not installed in /Applications.".into()) },
-                    "checked_ms": src.onepass.probe.as_ref().map(|p| p.at_ms),
-                    "server": ps::ONEPASS_SERVER_NAME,
-                },
-                {
-                    "id": ps::ONEPASSWORD,
-                    "title": "1Password",
-                    "enabled": src.onepassword.enabled,
-                    "status": op.status,
-                    "status_label": ps::status_label(&op.status),
-                    "items": opw_probe.as_ref().and_then(|p| p.items),
-                    "vaults": opw_probe.as_ref().and_then(|p| p.vaults),
-                    "message": op.message,
-                    "checked_ms": src.onepassword.probe.as_ref().map(|p| p.at_ms),
-                    "cli_installed": ps::find_op().is_some(),
-                    "brew_installed": ps::find_brew().is_some(),
-                },
-            ]
-        })
     }
 
     /// "Test" of a source: OnePass connects like an agent (pairing prompt the first time),
@@ -1459,63 +1407,6 @@ impl Hub {
             }
         });
         Ok(())
-    }
-}
-
-/// Hands a secret value to the agent's tools: an owner-only file (default) or a one-use
-/// `secretRef`. The value never appears in the result.
-fn deliver_secret(shown: &str, env: &str, value: String, delivery: &str) -> Result<Value, String> {
-    if delivery == "secretRef" {
-        let r = crate::secret_requests::store_ref(value);
-        return Ok(json!({
-            "name": shown,
-            "secretRef": r,
-            "note": "One use, for preview_act type. Never print or echo the value."
-        }));
-    }
-    let name = env;
-    {
-        let dir = std::env::temp_dir()
-            .join("fondation-secrets")
-            .join(format!("vault_{}", uuid::Uuid::new_v4().simple()));
-        let path = write_owner_only(&dir, name, &value)?;
-        if let Ok(h) = tokio::runtime::Handle::try_current() {
-            let d = dir.clone();
-            h.spawn(async move {
-                tokio::time::sleep(SECRET_FILE_TTL).await;
-                let _ = std::fs::remove_dir_all(d);
-            });
-        }
-        Ok(json!({
-            "name": shown,
-            "file": path.display().to_string(),
-            "usage": format!("export {name}=\"$(cat '{}')\"", path.display()),
-            "expires_in_seconds": SECRET_FILE_TTL.as_secs(),
-            "note": "Read the file only inside the command that needs it. Never print, echo or commit the value."
-        }))
-    }
-}
-
-/// `OP_GitHub_password` -> `OP_GITHUB_PASSWORD`: an environment variable name and file name.
-fn env_name(raw: &str) -> String {
-    let mut out: String = raw
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_uppercase()
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    while out.contains("__") {
-        out = out.replace("__", "_");
-    }
-    let out = out.trim_matches('_').chars().take(64).collect::<String>();
-    if out.is_empty() {
-        "OP_SECRET".into()
-    } else {
-        out
     }
 }
 
@@ -1703,27 +1594,6 @@ fn sanitize_args(tool: &str, args: &Value) -> Value {
     }
 }
 
-fn write_owner_only(dir: &std::path::Path, name: &str, value: &str) -> Result<PathBuf, String> {
-    use std::io::Write;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-    }
-    let path = dir.join(name);
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut f = opts.open(&path).map_err(|e| e.to_string())?;
-    f.write_all(value.as_bytes()).map_err(|e| e.to_string())?;
-    Ok(path)
-}
-
 // ── MCP JSON-RPC ──
 
 /// Handles one JSON-RPC message of the device MCP server. `None` for a notification.
@@ -1781,6 +1651,7 @@ struct DcState {
 
 pub fn device_connectors_router(rt: Arc<FondationRuntime>) -> Router {
     let hub = install(Arc::clone(&rt.store));
+    secret_sources::wire(&rt, &hub);
     Router::new()
         .route("/mcp/device", post(mcp_device).get(mcp_device_get))
         .route("/api/device-connectors", get(api_overview))
@@ -1813,6 +1684,15 @@ pub fn device_connectors_router(rt: Arc<FondationRuntime>) -> Router {
             "/api/device-connectors/vault/{name}",
             delete(api_vault_delete),
         )
+        .route(
+            "/api/device-connectors/secret-approvals",
+            get(secret_sources::api_secret_approvals)
+                .delete(secret_sources::api_revoke_secret_approvals),
+        )
+        .route(
+            "/api/device-connectors/secret-approvals/{id}",
+            delete(secret_sources::api_revoke_secret_approval),
+        )
         .route("/api/device-connectors/password-sources", get(api_sources))
         .route(
             "/api/device-connectors/password-sources/{id}/enabled",
@@ -1844,6 +1724,18 @@ fn bad(code: StatusCode, msg: impl Into<String>) -> Response {
 #[derive(Deserialize, Default)]
 struct McpQuery {
     thread_id: Option<String>,
+}
+
+/// The answer to a call the agent of this chat may not make now (`main_chat::tools::tool_refusal`).
+pub(crate) fn refused_call(
+    rt: &FondationRuntime,
+    thread: &ThreadCtx,
+    req: &Value,
+) -> Option<Value> {
+    let tool = req.pointer("/params/name").and_then(Value::as_str)?;
+    let why = crate::main_chat::tools::tool_refusal(rt, thread.id.as_deref()?, tool)?;
+    let result = json!({ "content": [{ "type": "text", "text": why }], "isError": true });
+    Some(json!({ "jsonrpc": "2.0", "id": req.get("id")?, "result": result }))
 }
 
 fn thread_ctx(rt: &FondationRuntime, thread_id: Option<String>) -> ThreadCtx {
@@ -1887,7 +1779,9 @@ async fn mcp_device(
     if let Some(batch) = req.as_array() {
         let mut out = Vec::new();
         for r in batch {
-            if let Some(v) = handle_rpc(&st.hub, &thread, r).await {
+            if let Some(v) = refused_call(&st.rt, &thread, r) {
+                out.push(v);
+            } else if let Some(v) = handle_rpc(&st.hub, &thread, r).await {
                 out.push(v);
             }
         }
@@ -1896,10 +1790,17 @@ async fn mcp_device(
         }
         return Json(Value::Array(out)).into_response();
     }
-    match handle_rpc(&st.hub, &thread, &req).await {
-        Some(v) => Json(v).into_response(),
-        None => StatusCode::ACCEPTED.into_response(),
+    if req.get("id").is_none() {
+        return StatusCode::ACCEPTED.into_response();
     }
+    if let Some(v) = refused_call(&st.rt, &thread, &req) {
+        return Json(v).into_response();
+    }
+    let hub = Arc::clone(&st.hub);
+    // A tool can wait 3 minutes for its approval card.
+    let call = req.clone();
+    let answer = async move { handle_rpc(&hub, &thread, &call).await.unwrap_or_default() };
+    crate::mcp_wait::reply_when_ready(&headers, &req, answer).await
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -2057,6 +1958,9 @@ struct EnabledBody {
 
 async fn api_vault_enabled(State(st): State<DcState>, Json(b): Json<EnabledBody>) -> Json<Value> {
     st.hub.set_vault_enabled(b.enabled);
+    if !b.enabled {
+        st.rt.secrets.forget_source(ps::VAULT);
+    }
     Json(json!({ "enabled": st.hub.vault_enabled(), "secrets": st.hub.visible_vault_list() }))
 }
 
@@ -2065,6 +1969,7 @@ async fn api_vault_delete(State(st): State<DcState>, Path(name): Path<String>) -
         tracing::info!("vault_telegram_secret_refused");
         return bad(StatusCode::FORBIDDEN, TELEGRAM_SECRET_REFUSED);
     }
+    st.rt.secrets.forget_item(ps::VAULT, &name);
     match st.hub.vault_delete(&name) {
         Ok(_) => Json(
             json!({ "enabled": st.hub.vault_enabled(), "secrets": st.hub.visible_vault_list() }),
@@ -2088,6 +1993,7 @@ async fn api_source_enabled(
     }
     if !b.enabled {
         st.hub.revoke_grants(Some(KIND_PASSWORDS));
+        st.rt.secrets.forget_source(&id);
     }
     Json(st.hub.password_sources().await).into_response()
 }
@@ -2099,6 +2005,7 @@ async fn api_source_test(State(st): State<DcState>, Path(id): Path<String>) -> R
             "status_label": ps::status_label(&p.status),
             "items": p.items,
             "vaults": p.vaults,
+            "vaults_total": p.vaults_total,
             "message": p.message,
         }))
         .into_response(),
@@ -2199,6 +2106,14 @@ mod tests {
 
     async fn rpc(hub: &Hub, body: Value) -> Value {
         handle_rpc(hub, &thread(), &body).await.unwrap()
+    }
+
+    /// The JSON answer of a tool call that worked.
+    async fn tool_json(hub: &Hub, name: &str, args: Value) -> Value {
+        let v = rpc(hub, json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}})).await;
+        let text = v["result"]["content"][0]["text"].as_str().unwrap();
+        assert_eq!(v["result"]["isError"], false, "{text}");
+        serde_json::from_str(text).unwrap()
     }
 
     #[tokio::test]
@@ -2389,8 +2304,26 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(text.contains("secretref_") && !text.contains("sk-test"));
+        let out: Value = serde_json::from_str(&text).unwrap();
+        let r = out["secretRef"].as_str().unwrap();
+        assert_eq!(
+            crate::secret_requests::consume_ref(r, Some("http://site.test/")),
+            Err("wrong_site")
+        );
+        assert_eq!(
+            crate::secret_requests::consume_ref(r, Some("https://site.test/")).unwrap(),
+            "sk-test-not-real-123"
+        );
         let seen = dev.await.unwrap();
         assert_eq!(seen.len(), 2);
+        assert_eq!(
+            seen[0].summary,
+            "Use the secret TEST_API_KEY for a command the agent runs"
+        );
+        assert_eq!(
+            seen[1].summary,
+            "Use the secret TEST_API_KEY on a page in the browser"
+        );
         assert!(h.vault_list()[0].last_used_ms.is_some());
         assert!(
             !serde_json::to_string(&h.log_entries(None, 50))
@@ -2683,23 +2616,19 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn onepassword_tools_with_fake_op() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let op = dir.path().join("op");
-        std::fs::write(
-            &op,
+        let op = crate::test_script::write_script(
+            dir.path().join("op"),
             r#"#!/bin/sh
 case "$1 $2" in
   "account list") echo '[{"url":"my.1password.com"}]' ;;
-  "item list") echo '[{"id":"i1","title":"Fake Item","category":"LOGIN","vault":{"id":"v1","name":"Test"}}]' ;;
+  "item list") echo '[{"id":"i1","title":"Fake Item","category":"LOGIN","vault":{"id":"v1","name":"Test"},"urls":[{"primary":true,"href":"https://example.com/login"}]},{"id":"i2","title":"Loose Item","category":"PASSWORD","vault":{"id":"v1","name":"Test"}},{"id":"i3","title":"Twin","category":"LOGIN"},{"id":"i4","title":"Twin","category":"LOGIN"}]' ;;
   "item get") echo '{"id":"i1","title":"Fake Item","vault":{"id":"v1","name":"Test"},"fields":[{"id":"password","label":"password","purpose":"PASSWORD"}]}' ;;
   "read --no-newline") [ "$3" = "op://v1/i1/password" ] && printf 'fake-op-value-42' || exit 1 ;;
   *) exit 1 ;;
 esac
 "#,
-        )
-        .unwrap();
-        std::fs::set_permissions(&op, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         // SAFETY: only this test reads FONDATION_OP_PATH.
         unsafe { std::env::set_var("FONDATION_OP_PATH", &op) };
         let h = hub();
@@ -2717,14 +2646,15 @@ esac
             .unwrap()
             .to_string();
         let out: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(out["count"], 1);
+        assert_eq!(out["count"], 4);
         assert_eq!(out["items"][0]["name"], "Fake Item");
+        assert_eq!(out["items"][3]["id"], "i4");
 
         h.register(device("mac1", "macos", vec![]));
         let dev = spawn_device(Arc::clone(&h), "mac1", |r| {
             assert_eq!(r.tool, "onepassword_get");
             assert_eq!(r.choices, vec!["allow_once", "deny"]);
-            let deny = r.args["delivery"] == "secretRef";
+            let deny = r.args["field"] == "username";
             DeviceAnswer {
                 decision: Some(if deny { "deny" } else { "allow_once" }.into()),
                 ..Default::default()
@@ -2742,23 +2672,54 @@ esac
         assert!(file.ends_with("OP_FAKE_ITEM_PASSWORD"));
         assert_eq!(std::fs::read_to_string(file).unwrap(), "fake-op-value-42");
         let _ = std::fs::remove_file(file);
-        let v = rpc(&h, json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"onepassword_get","arguments":{"item":"Fake Item","delivery":"secretRef"}}})).await;
+        let v = rpc(&h, json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"onepassword_get","arguments":{"item":"Fake Item","field":"username"}}})).await;
         assert_eq!(v["result"]["isError"], true);
-        assert_eq!(dev.await.unwrap().len(), 2);
+        // A reference is for the site of the item, or for a secure page when it has none.
+        for (item, page) in [
+            ("fake item", "https://app.example.com/"),
+            ("i2", "https://any.test/"),
+        ] {
+            let out = tool_json(
+                &h,
+                "onepassword_get",
+                json!({ "item": item, "delivery": "secretRef" }),
+            )
+            .await;
+            let r = out["secretRef"].as_str().unwrap();
+            let mut refused = vec![None, Some("http://app.example.com/")];
+            if item == "fake item" {
+                refused.push(Some("https://example.com.other.test/"));
+            }
+            for at in refused {
+                assert_eq!(
+                    crate::secret_requests::consume_ref(r, at),
+                    Err("wrong_site"),
+                    "{item} {at:?}"
+                );
+            }
+            assert_eq!(
+                crate::secret_requests::consume_ref(r, Some(page)).unwrap(),
+                "fake-op-value-42"
+            );
+        }
+        // Two items with this name: nobody is asked before the agent says which.
+        let v = rpc(&h, json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"onepassword_get","arguments":{"item":"Twin"}}})).await;
+        assert_eq!(v["result"]["isError"], true);
+        let asked: Vec<String> = dev.await.unwrap().into_iter().map(|r| r.summary).collect();
+        assert_eq!(
+            asked,
+            [
+                "Use \"password\" of the 1Password item \"Fake Item\" (Test) for a command the agent runs",
+                "Use \"username\" of the 1Password item \"Fake Item\" (Test) for a command the agent runs",
+                "Use \"password\" of the 1Password item \"Fake Item\" (Test) on example.com",
+                "Use \"password\" of the 1Password item \"Loose Item\" (Test) on a page in the browser",
+            ]
+        );
         let log = serde_json::to_string(&h.log_entries(Some(KIND_PASSWORDS), 50)).unwrap();
         assert!(!log.contains("fake-op-value") && log.contains("Denied"));
         let src = h.password_sources().await;
         assert_eq!(src["sources"][2]["status"], "connected");
         unsafe { std::env::remove_var("FONDATION_OP_PATH") };
-    }
-
-    #[test]
-    fn env_names() {
-        assert_eq!(
-            env_name("OP_GitHub (work)_API token"),
-            "OP_GITHUB_WORK_API_TOKEN"
-        );
-        assert_eq!(env_name("__"), "OP_SECRET");
     }
 
     #[test]

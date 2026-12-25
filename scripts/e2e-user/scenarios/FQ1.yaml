@@ -1,0 +1,41 @@
+id: FQ1
+title: Quitting the Mac app with unsaved words in a file asks first
+persona: P4
+lane: [nightly]
+devices: [mac]
+# Issue #8. Cancel keeps the app and the words, Save writes them, then the app quits. The default
+# quit shortcut wants two quick presses of Command-Q.
+steps:
+  - daemon: { create_thread: { title: "FQ1 quit" } }
+  - daemon: { send: "/echo a file is open" }
+  - daemon: { settle: true }
+  - write: { path: "fq1.txt", content: "first words of FQ1\n" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_SURFACE: "files" } }
+  - mac: { press: "fq1.txt" }
+  - mac: { visible: "first words of FQ1", timeout_ms: 5000 }
+  - mac: { press: "File actions", choose: "Edit file" }
+  - sleep: 600
+  - mac: { type: "first words of FQ1", text: "typed" }
+  - race:
+      - mac: { key: "cmd+q" }
+      - mac: { key: "cmd+q" }
+        delay_ms: 150
+  - mac: { visible: "Save the changes to", timeout_ms: 5000 }
+  - mac: { screenshot: "FQ1-question" }
+  - mac: { key: "esc" }
+  - mac: { gone: "Save the changes to", timeout_ms: 3000 }
+  - mac: { visible: "typed", timeout_ms: 2000 }
+  - sh: "! grep -q typed fq1.txt"
+  - sleep: 1500
+  - race:
+      - mac: { key: "cmd+q" }
+      - mac: { key: "cmd+q" }
+        delay_ms: 150
+  - mac: { visible: "Save the changes to", timeout_ms: 5000 }
+  - mac: { key: "return" }
+  - sleep: 2500
+  - sh: "grep -q typed fq1.txt"
+  - mac: { launch: true, env: {} }
+teardown:
+  - sh: "rm -f fq1.txt"
+  - mac: { launch: true, env: {} }

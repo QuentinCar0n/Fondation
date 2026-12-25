@@ -1,0 +1,34 @@
+id: CO6
+title: Retry in the menu of a failed sub-agent's card on the iPhone
+persona: P4
+lane: [nightly]
+devices: [ios]
+# Issue #12. CO2 does it on the Mac. The task starts again in a new sub-agent with its own card; the failed one keeps its end, and the
+# agent that works beside it is left alone.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { create_thread: { title: "CO6 retry" } }
+  - daemon: { dispatch: { type: set_thread_mode, thread_id: "${thread}", mode: coordinator } }
+  - daemon: { send: "Split this up\n/coordinate\nCheck the links /fail\nBuild the site /hang" }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='failed') == 1", timeout_ms: 20000 }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='running') == 1", timeout_ms: 20000 }
+  - let: { kids: "items.filter((i) => i.kind.type === 'subagent').map((i) => i.kind.child_thread_id)" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Check the links, Failed", timeout_ms: 15000 }
+  - ios: { screenshot: "CO6-failed" }
+  - ios: { menu: "Check the links, Failed", choose: "Retry" }
+  - wait: { daemon: "count(items where kind=='subagent') == 3", timeout_ms: 8000 }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='failed') == 2", timeout_ms: 20000 }
+  - let: { again: "items.filter((i) => i.kind.type === 'subagent').at(-1).kind.child_thread_id" }
+  - daemon: { get: "/api/threads/${kids.0}?limit=400", as: first }
+  - daemon: { get: "/api/threads/${again}?limit=400", as: second }
+  # The new card has the title of the first one.
+  - check: { daemon: "vars.first.json.thread.title === vars.second.json.thread.title", blocking: true }
+  - let: { task: "(r) => r.json.items.find((i) => i.kind.type === 'user_message').kind.text" }
+  - check: { daemon: "vars.again !== vars.kids[0] && vars.task(vars.first) === vars.task(vars.second)", blocking: true }
+  - check: { daemon: "items.some((i) => i.kind.type === 'subagent' && i.kind.child_thread_id === vars.kids[1] && i.kind.status === 'running')", blocking: true }
+  - sleep: 1500
+  - ios: { screenshot: "CO6-retried" }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.1}", reason: "bench" } }
+  - simulator: { appearance: "dark", content_size: "large" }

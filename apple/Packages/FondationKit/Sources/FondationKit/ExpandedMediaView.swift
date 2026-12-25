@@ -5,14 +5,16 @@ public extension Notification.Name {
     static let fondationPreviewMedia = Notification.Name("fondation.media.preview")
 }
 
-/// Images d'un même message, pour "Previous media" / "Next media" de l'aperçu agrandi.
-private struct MarkdownMediaGalleryKey: EnvironmentKey { static let defaultValue: [String] = [] }
+/// The images of a message: the viewer goes from one to the next, and each one closes into its own place.
+struct MarkdownMediaGallery: Equatable {
+    struct Entry: Hashable { let alt: String; let url: String }
+    /// Tells apart two messages that show the same images.
+    var message: Namespace.ID?
+    var entries: [Entry] = []
+}
 
 extension EnvironmentValues {
-    var markdownMediaGallery: [String] {
-        get { self[MarkdownMediaGalleryKey.self] }
-        set { self[MarkdownMediaGalleryKey.self] = newValue }
-    }
+    @Entry var markdownMediaGallery = MarkdownMediaGallery()
 }
 
 /// URL d'un média Markdown : http(s), file, data, ou chemin absolu.
@@ -82,11 +84,12 @@ struct ExpandedMediaView: View {
     /// Fichier PNG de l'image annotée (après Done), joint par "Add to chat".
     @State private var annotatedFile: URL?
 
-    init(urls: [String], index: Int, alt: String, host: MarkdownMediaHost? = nil, onClose: @escaping () -> Void) {
+    init(urls: [String], index: Int, alt: String, host: MarkdownMediaHost? = nil, drawing: Bool = false, onClose: @escaping () -> Void) {
         self.urls = urls
         _index = State(initialValue: max(0, min(index, urls.count - 1)))
         self.alt = alt
         self.host = host
+        _drawing = State(initialValue: drawing)
         self.onClose = onClose
     }
 
@@ -132,9 +135,9 @@ struct ExpandedMediaView: View {
     private var toolbar: some View {
         HStack(spacing: 10) {
             Text(alt.isEmpty ? (url?.lastPathComponent ?? "Preview") : alt)
-                .font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                .textFont(13, weight: .semibold).lineLimit(1)
             if urls.count > 1 {
-                Text("\(index + 1) of \(urls.count)").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("\(index + 1) of \(urls.count)").textFont(12).foregroundStyle(.secondary)
             }
             Spacer()
             if urls.count > 1 {
@@ -162,9 +165,9 @@ struct ExpandedMediaView: View {
             HStack(spacing: 2) {
                 ForEach(AnnotationTool.allCases) { t in
                     Button { tool = t } label: {
-                        Label(t.title, systemImage: t.icon).labelStyle(.titleAndIcon).font(.system(size: 12))
+                        Label(t.title, systemImage: t.icon).labelStyle(.titleAndIcon).textFont(12)
                             .padding(.horizontal, 8).padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(tool == t ? Color.accentColor.opacity(0.25) : .clear))
+                            .background(RoundedRectangle(cornerRadius: 6).fill(tool == t ? FStyle.accentAuto.opacity(0.25) : .clear))
                     }
                     .buttonStyle(.plain)
                     .help(t.help)

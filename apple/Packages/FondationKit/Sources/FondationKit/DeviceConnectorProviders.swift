@@ -49,9 +49,10 @@ public enum AppEntitlements {
 }
 
 @MainActor
-public final class DeviceConnectorProviders {
+public class DeviceConnectorProviders {
     var onAuthorizationChange: (() -> Void)?
-    private var events = EKEventStore()
+    /// Made at its first use: a connector that is off needs none.
+    private lazy var events = newEvents()
     private lazy var location: LocationReader = {
         let r = LocationReader()
         r.onChange = { [weak self] in self?.onAuthorizationChange?() }
@@ -62,6 +63,8 @@ public final class DeviceConnectorProviders {
     #endif
 
     init() {}
+
+    func newEvents() -> EKEventStore { EKEventStore() }
 
     // MARK: Disponibilité
 
@@ -134,11 +137,11 @@ public final class DeviceConnectorProviders {
         switch kind {
         case .calendar:
             let ok = (try? await events.requestFullAccessToEvents()) ?? false
-            events = EKEventStore()
+            events = newEvents()
             return ok
         case .reminders:
             let ok = (try? await events.requestFullAccessToReminders()) ?? false
-            events = EKEventStore()
+            events = newEvents()
             return ok
         case .contacts:
             return (try? await CNContactStore().requestAccess(for: .contacts)) ?? false

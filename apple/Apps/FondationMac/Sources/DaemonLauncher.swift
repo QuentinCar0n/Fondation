@@ -64,11 +64,7 @@ final class DaemonSupervisor {
     private nonisolated static let maxBackoffSeconds = 30
 
     /// Data directory of the daemon the app owns.
-    nonisolated static var appDataDirectory: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("Fondation", isDirectory: true)
-    }
+    nonisolated static var appDataDirectory: URL { AppFile.daemon.url() }
 
     /// Explicit daemon chosen by the user or a launch environment.
     nonisolated static var explicitDaemonURL: URL? {

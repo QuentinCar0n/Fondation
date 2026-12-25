@@ -50,7 +50,7 @@ struct ApprovalTextScrollBox: View {
         ScrollViewReader { proxy in
             ScrollView {
                 Text(text)
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .lineSpacing(3)
                     .foregroundStyle(color)
                     .textSelection(.enabled)
@@ -64,20 +64,14 @@ struct ApprovalTextScrollBox: View {
     }
 }
 
-private struct TimelineCanReadHostFilesKey: EnvironmentKey {
-    static let defaultValue = true
-}
-
-public extension EnvironmentValues {
-    /// useEnvironmentScope(AuthFilesystemReadScope) : la connexion peut lire les fichiers de la machine.
-    var timelineCanReadHostFiles: Bool {
-        get { self[TimelineCanReadHostFilesKey.self] }
-        set { self[TimelineCanReadHostFilesKey.self] = newValue }
-    }
-}
 
 private struct TimelineCommandOutputErrorKey: EnvironmentKey {
     static let defaultValue: @MainActor (String) -> String? = { _ in nil }
+}
+
+public extension EnvironmentValues {
+    /// The beginning of this command's output is no longer kept (by command id).
+    @Entry var timelineCommandOutputCut: @MainActor (String) -> Bool = { _ in false }
 }
 
 public extension EnvironmentValues {

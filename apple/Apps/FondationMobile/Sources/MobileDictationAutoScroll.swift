@@ -28,26 +28,44 @@ struct MobileDictationAutoScroll: UIViewRepresentable {
     }
 
     func updateUIView(_ v: ProbeView, context: Context) {
-        v.active = active
         v.animated = !reduceMotion
-        if !active { v.paused = false; return }
+        guard v.follows(active: active) else { return }
         // Après la mise en page du nouveau texte (taille du contenu à jour).
         DispatchQueue.main.async { v.followEnd() }
     }
 
     final class ProbeView: UIView {
-        var active = false
+        private(set) var active = false
+        /// The final text replaces the last partial just after the take ends, often one line longer: the
+        /// field still follows it for a moment (#20).
+        private var finalTextUntil = Date.distantPast
         var animated = true
         /// L'utilisateur a remonté le texte : plus de suivi jusqu'au retour en bas.
         var paused = false
+        /// Offset of the end of the text when the field was last there. A line that comes during a gesture puts the end
+        /// lower: the person who reached this one did not scroll up (#20).
+        private var reached = CGFloat.infinity
+        private var waitsForRest = false
         private weak var textView: UITextView?
         private var observation: NSKeyValueObservation?
 
+        /// A new text or a new state of the take: whether the end of the field is to be followed.
+        func follows(active now: Bool) -> Bool {
+            if now, !active { paused = false; reached = .infinity }
+            if !now, active { finalTextUntil = Date().addingTimeInterval(0.6) }
+            active = now
+            return now || inFinalText
+        }
+
+        private var inFinalText: Bool { Date() < finalTextUntil }
+
         func followEnd() {
-            guard active, let tv = resolveTextView() else { return }
-            guard !paused, !tv.isDragging, !tv.isDecelerating else { return }
+            guard active || inFinalText, let tv = resolveTextView() else { return }
+            guard !paused else { return }
+            guard !tv.isDragging, !tv.isDecelerating else { followAtRest(); return }
             tv.layoutIfNeeded()
             let bottom = Self.bottomOffset(tv)
+            reached = bottom
             guard abs(tv.contentOffset.y - bottom) > 0.5 else { return }
             if animated {
                 UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
@@ -55,6 +73,16 @@ struct MobileDictationAutoScroll: UIViewRepresentable {
                 }
             } else {
                 tv.contentOffset.y = bottom
+            }
+        }
+
+        /// The words came during a gesture that did not leave the end: the field goes to them once it is over.
+        private func followAtRest() {
+            guard !waitsForRest else { return }
+            waitsForRest = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                self?.waitsForRest = false
+                self?.followEnd()
             }
         }
 
@@ -93,7 +121,15 @@ struct MobileDictationAutoScroll: UIViewRepresentable {
             observation = tv.observe(\.contentOffset, options: [.new]) { [weak self] tv, _ in
                 MainActor.assumeIsolated {
                     guard let self, self.active, tv.isTracking || tv.isDragging || tv.isDecelerating else { return }
-                    self.paused = tv.contentOffset.y < Self.bottomOffset(tv) - 4
+                    let y = tv.contentOffset.y, bottom = Self.bottomOffset(tv)
+                    if y >= bottom - 4 {
+                        self.paused = false
+                        self.reached = bottom
+                    } else if y < min(self.reached, bottom) - (tv.isTracking ? 4 : 2 * (tv.font?.lineHeight ?? 20)) {
+                        // The finger says that someone scrolls up. Without it the field bounces, and a line that comes
+                        // then leaves it a little short of the end.
+                        self.paused = true
+                    }
                 }
             }
         }

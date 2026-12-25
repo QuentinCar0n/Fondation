@@ -309,8 +309,8 @@ struct MarkdownTableBlock: View {
                         .font(.system(size: cellSize))
                         .tabularDigits(numeric[c])
                         .foregroundStyle(textColor)
-                        // Même interligne que les paragraphes (`MarkdownInlineAttributed` : 0,43 × corps).
-                        .lineSpacing(cellSize * 0.43)
+                        // Même interligne que les paragraphes (`ReadingMetrics.lineSpacing`).
+                        .lineSpacing(cellSize * ReadingMetrics.lineSpacing)
                         .multilineTextAlignment(textAlignment(aligns[c]))
                         .fixedSize(horizontal: false, vertical: true)
                         .layoutValue(key: MarkdownTableLayout.RoleKey.self, value: .cell(row: r + 1, column: c))

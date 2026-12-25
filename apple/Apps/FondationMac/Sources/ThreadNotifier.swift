@@ -34,6 +34,7 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
         track()
         trackSelection()
         NoticePresenceSync.shared.start(platform: "macos") { [weak store] in store?.isConnected == true ? store?.baseURL : nil }
+        MacMainChat.start(store) // #28
         for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.appStateChanged() }
@@ -52,7 +53,7 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
         center.preferences = { Self.preferences() }
         center.openThread = { [weak store] id in
             NSApp.activate(ignoringOtherApps: true)
-            store?.selectedThreadId = id
+            store?.openChat(id)
         }
         deliverer.setBadge(center.unreadCount)
     }
@@ -85,6 +86,7 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
         guard let store else { return }
         withObservationTracking {
             _ = store.shell?.activeThreads.map { ($0.runState, $0.pendingApprovals) }
+            _ = store.archivedThreadIds
         } onChange: { [weak self] in
             Task { @MainActor in self?.diff(); self?.track() }
         }
@@ -108,11 +110,12 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Requests answered elsewhere or before this launch leave the bell (same rule as the iPhone).
+    /// Requests answered elsewhere or before this launch leave the bell, and the notices of archived
+    /// threads leave the badge (same rule as the iPhone).
     /// Only with a loaded list: before the first shell every thread would look gone.
     private func reconcile() {
         guard let store, store.shell != nil else { return }
-        NoticeCenter.shared.reconcileAttention(Self.states(store))
+        NoticeCenter.shared.reconcile(Self.states(store), archived: store.archivedThreadIds)
     }
 
     /// A card in a bot's home thread: "<bot name> needs you" (FStatus word) instead of the thread title.
@@ -138,19 +141,20 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func selectionChanged() {
-        if NSApp.isActive, let id = store?.selectedThreadId { NoticeCenter.shared.markThreadReadLocally(id) }
+        if NSApp.isActive, let id = NoticeCenter.shared.threadOnScreen { NoticeCenter.shared.markThreadReadLocally(id) }
         Task { await NoticePresenceSync.shared.report() }
     }
 
     private func appStateChanged() {
-        if NSApp.isActive, let id = store?.selectedThreadId { NoticeCenter.shared.markThreadReadLocally(id) }
+        if NSApp.isActive, let id = NoticeCenter.shared.threadOnScreen { NoticeCenter.shared.markThreadReadLocally(id) }
         Task { await NoticePresenceSync.shared.report() }
     }
 
     // MARK: Pull requests
 
     /// CI and review changes on the user's pull requests, read from the daemon's cached list
-    /// every 5 minutes (no extra `gh` calls: `fresh: false`).
+    /// every 5 minutes (no extra `gh` calls: `fresh: false`). The notices of a pull request closed
+    /// since then leave the badge: only the unread ones missing from the list are read one by one.
     private func startPullRequests(_ store: FondationStoreViewModel) {
         prTask?.cancel()
         prTask = Task { [weak self, weak store] in
@@ -162,6 +166,9 @@ final class ThreadNotifier: NSObject, UNUserNotificationCenterDelegate {
                     let states = list.items.map { NoticePullRequestState($0, viewer: list.viewer) }
                     let drafts = self?.prWatcher.update(states) ?? []
                     for d in drafts { NoticeCenter.shared.submit(d) }
+                    await NoticeCenter.shared.clearClosedPullRequests(open: states) { [weak store] project, number in
+                        try? await store?.fetchMobilePullRequestDetail(projectId: project, number: number).state
+                    }
                 }
                 try? await Task.sleep(for: .seconds(300))
             }

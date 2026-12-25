@@ -267,8 +267,7 @@ public final class AutomationsStore {
             lastError = Self.error(code, data).message
             return nil
         }
-        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("FondationAutomationReports", isDirectory: true)
+        let dir = AppFile.automationReports.url()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent("fix-report-\(item.projectName)-\(item.number).\(pdf ? "pdf" : "html")")
         do {

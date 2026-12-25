@@ -21,13 +21,13 @@
 
 use std::sync::Arc;
 
-use fondation_orchestrator::current_run_id;
+use fondation_orchestrator::{OrchestratorState, current_run_id};
 use fondation_protocol::{CommandEnvelope, OrchestrationCommand, RunState, TurnItem, TurnItemKind};
 
 use crate::FondationRuntime;
 
 /// Error code of a run ended by boot recovery.
-pub const DAEMON_RESTARTED_CODE: &str = "daemon_restarted";
+pub use fondation_orchestrator::DAEMON_RESTARTED_CODE;
 
 /// Message of a run ended by boot recovery.
 pub const DAEMON_RESTARTED_MESSAGE: &str = "Fondation restarted while this turn was running.";
@@ -182,6 +182,8 @@ pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
             return 0;
         }
     };
+    close_cards_outside_turns(rt, &state);
+    let unreported = crate::coordinator::missing_reports(&rt.store, &state, crate::now_ms());
     let mut threads: Vec<_> = state.threads.iter().collect();
     threads.sort_by(|a, b| a.0.cmp(b.0));
     let mut ended = 0;
@@ -217,12 +219,97 @@ pub fn reconcile_interrupted_runs(rt: &Arc<FondationRuntime>) -> usize {
             tracing::warn!(thread_id = %thread_id, run_id, error = %e, "restart_resume_failed");
         }
     }
+    end_cut_subagents(rt);
+    for ended in unreported {
+        tracing::info!(child_thread_id = %ended.child, "boot_recovery_report_written");
+        crate::coordinator::write_report(rt, ended);
+    }
+    crate::coordinator::release_waiting(rt);
     drain_stranded_queues(rt);
     ended
 }
 
+/// The cards that belonged to no turn: the request that waited for each one died with the daemon.
+fn close_cards_outside_turns(rt: &Arc<FondationRuntime>, state: &OrchestratorState) {
+    let now = crate::now_ms();
+    for item in state.open_requests.values() {
+        if item.run_id != fondation_orchestrator::STANDALONE_REQUEST_RUN_ID {
+            continue;
+        }
+        let thread_id = item.thread_id.clone();
+        // Closed as the user would close it: the count of the chat follows.
+        let close = match &item.kind {
+            TurnItemKind::ApprovalRequest { request_id, .. } => {
+                OrchestrationCommand::RespondApproval {
+                    thread_id,
+                    request_id: request_id.clone(),
+                    decision: fondation_protocol::ApprovalDecision::Deny {
+                        feedback: Some("stopped".into()),
+                    },
+                }
+            }
+            TurnItemKind::UserInputRequest { request_id, .. } => {
+                OrchestrationCommand::RespondUserInput {
+                    thread_id,
+                    request_id: request_id.clone(),
+                    answer: fondation_protocol::USER_INPUT_CLOSED.into(),
+                    attachments: vec![],
+                    answers: Default::default(),
+                }
+            }
+            TurnItemKind::SecretRequest { request_id, .. } => OrchestrationCommand::RespondSecret {
+                thread_id,
+                request_id: request_id.clone(),
+                delivered_via: "declined".into(),
+            },
+            _ => continue,
+        };
+        // Then the words of a card that ended without an answer.
+        let ended = cut_rows(std::slice::from_ref(item), &item.run_id, now)
+            .pop()
+            .map(|item| OrchestrationCommand::ProviderItemUpserted { item });
+        for command in [Some(close), ended].into_iter().flatten() {
+            let key = uuid::Uuid::now_v7().simple();
+            if let Err(e) = rt.dispatch(CommandEnvelope {
+                idempotency_key: format!("boot_card_{key}"),
+                command,
+            }) {
+                tracing::warn!(item_id = %item.id, error = %e, "boot_recovery_card_failed");
+            }
+        }
+    }
+}
+
+/// Sub-agents whose turn a restart cut and nothing resumed: their card fails and their parent
+/// gets the report. One that was resumed keeps its card on "running" and reports its real end.
+fn end_cut_subagents(rt: &Arc<FondationRuntime>) {
+    let Ok(state) = rt.store.load_orchestrator_state() else {
+        return;
+    };
+    for thread_id in state.subagent_cards.keys() {
+        let Some(RunState::Failed { run_id, code, .. }) =
+            state.threads.get(thread_id).map(|t| &t.run_state)
+        else {
+            continue;
+        };
+        if code != DAEMON_RESTARTED_CODE {
+            continue;
+        }
+        let r = rt.dispatch(CommandEnvelope {
+            idempotency_key: format!("end_cut_{run_id}"),
+            command: OrchestrationCommand::EndCutSubagent {
+                thread_id: thread_id.clone(),
+            },
+        });
+        if let Err(e) = r {
+            tracing::warn!(thread_id = %thread_id, error = %e, "boot_recovery_subagent_failed");
+        }
+    }
+}
+
 /// Threads whose queue a restart stranded: idle or completed (nothing will end a turn to
-/// drain them) with messages still queued.
+/// drain them) with messages still queued. A sub-agent waiting to start is not one: it goes when
+/// its chat has a free place.
 pub fn stranded_queue_threads(state: &fondation_orchestrator::OrchestratorState) -> Vec<String> {
     let mut ids: Vec<String> = state
         .threads
@@ -230,6 +317,7 @@ pub fn stranded_queue_threads(state: &fondation_orchestrator::OrchestratorState)
         .filter(|(id, t)| {
             matches!(t.run_state, RunState::Idle | RunState::Completed { .. })
                 && state.queued_turns.get(*id).is_some_and(|q| !q.is_empty())
+                && !fondation_orchestrator::waits_to_start(state, id)
         })
         .map(|(id, _)| id.clone())
         .collect();
@@ -257,6 +345,7 @@ mod tests {
     use fondation_protocol::{InteractionMode, RuntimeMode};
     use fondation_providers::ProviderRegistry;
     use fondation_store::FondationStore;
+    use serde_json::json;
 
     fn runtime(dir: &std::path::Path) -> Arc<FondationRuntime> {
         let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
@@ -335,6 +424,7 @@ mod tests {
             cwd: None,
             exit_code,
             duration_ms: None,
+            background: false,
         };
         let tool = |status: &str| TurnItemKind::DynamicTool {
             name: "Task".into(),
@@ -464,6 +554,58 @@ mod tests {
         ));
     }
 
+    /// Nobody waits any more for a card that a chat showed outside a turn.
+    #[tokio::test]
+    async fn cards_outside_a_turn_close_at_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        let root_path = dir.path().display().to_string();
+        commit(
+            &rt,
+            "project",
+            OrchestrationCommand::CreateProject {
+                project_id: "p1".into(),
+                name: "Fondation".into(),
+                root_path,
+            },
+        );
+        create_thread(&rt, "t1");
+        let approval = json!({ "type": "approval_request", "request_id": "secapr_1",
+            "title": "FakePass", "decision": null });
+        let question = json!({ "type": "user_input_request", "request_id": "secapr_2",
+            "prompt": "Which?", "options": [], "answer": null, "dismissible": true,
+            "questions": [{ "id": "item", "header": "Item", "question": "Which?",
+                "options": [], "required": true }] });
+        let secret = json!({ "type": "secret_request", "request_id": "sec_1", "label": "Key",
+            "delivery": "file", "answered": false, "status": "pending" });
+        for (n, kind) in [approval, question, secret].into_iter().enumerate() {
+            let run_id = fondation_orchestrator::STANDALONE_REQUEST_RUN_ID.to_string();
+            let item = TurnItem {
+                id: format!("itm_{n}"),
+                thread_id: "t1".into(),
+                run_id: run_id.clone(),
+                ordinal: 3 + n as u64,
+                created_at_ms: 1,
+                updated_at_ms: 1,
+                kind: serde_json::from_value(kind).unwrap(),
+            };
+            let opened = OrchestrationCommand::ProviderRequestOpened {
+                thread_id: "t1".into(),
+                run_id,
+                item,
+            };
+            commit(&rt, &format!("card_{n}"), opened);
+        }
+        assert_eq!(reconcile_interrupted_runs(&rt), 0);
+        let st = rt.store.load_orchestrator_state().unwrap();
+        assert!(st.open_requests.is_empty());
+        assert_eq!(st.threads["t1"].pending_approvals, 0);
+        let items = rt.store.load_items("t1", None).unwrap();
+        let shown = serde_json::to_value(&items).unwrap().to_string();
+        assert!(shown.contains("stopped") && shown.contains("cancelled"));
+        assert!(shown.contains(fondation_protocol::USER_INPUT_CLOSED));
+    }
+
     #[tokio::test]
     async fn runs_left_in_flight_end_and_the_thread_accepts_a_new_turn() {
         let dir = tempfile::tempdir().unwrap();
@@ -559,6 +701,7 @@ mod tests {
                 &rt,
                 &format!("queue_{run}"),
                 OrchestrationCommand::QueueTurn {
+                    choices: Default::default(),
                     thread_id: t.into(),
                     run_id: format!("{run}_next"),
                     text: "Next".into(),

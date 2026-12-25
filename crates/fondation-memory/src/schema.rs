@@ -4,7 +4,7 @@ use rusqlite::Connection;
 
 use crate::EMBEDDING_DIMS;
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 4;
 
 /// Registers `sqlite-vec` on this connection only (not process wide, so the daemon's other
 /// databases stay as they are).
@@ -82,7 +82,32 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         CREATE VIRTUAL TABLE IF NOT EXISTS memories_vec USING vec0(
             embedding float[{EMBEDDING_DIMS}] distance_metric=cosine
         );
-        PRAGMA user_version = {VERSION};
         "
-    ))
+    ))?;
+    // Version 2: the memory a correction names, and the nightly pass's hidden date. Version 4:
+    // the file an import read it from.
+    for (column, sql) in [
+        ("replaces", "ALTER TABLE memories ADD COLUMN replaces TEXT"),
+        (
+            "hidden_at",
+            "ALTER TABLE memories ADD COLUMN hidden_at INTEGER",
+        ),
+        (
+            "import_path",
+            "ALTER TABLE memories ADD COLUMN import_path TEXT",
+        ),
+    ] {
+        let exists: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('memories') WHERE name = ?1)",
+            [column],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            conn.execute_batch(sql)?;
+        }
+    }
+    // Version 3: what the person deleted (memory ids and import keys, never a text), so that
+    // neither the backup nor an import brings it back.
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS deleted (key TEXT PRIMARY KEY) WITHOUT ROWID;")?;
+    conn.execute_batch(&format!("PRAGMA user_version = {VERSION};"))
 }

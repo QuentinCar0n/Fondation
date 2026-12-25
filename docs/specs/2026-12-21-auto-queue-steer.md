@@ -66,8 +66,13 @@ agents.
      picked, or state not steerable: **Queue**. (Exception: `Starting` and `Compacting` hold a
      steer in `queued_steers` until `Running`, instead of refusing it.)
    - Pending approval or question: keep today's rule (message answers the card as feedback).
-   - Strong correction cues at the start: "no", "stop", "wait", "not that", "instead",
-     "actually", "also", "and", "non", "attends", "pas ça", "aussi", "plutôt": **Steer**.
+   - A stop word at the start ("stop", "wait", "arrête", "attends"): **Steer**.
+   - Another subject or "not now" ("then", "unrelated", "ensuite", "rien à voir"): **Queue**, even
+     with a correction cue.
+   - Strong correction cues at the start: "no", "not that", "instead", "you forgot", "non",
+     "pas ça", "plutôt": **Steer**.
+   - "and", "also", "actually", "but", "et", "aussi", "en fait", "mais" only with a word that points
+     at the running task ("here", "ça"): **Steer**. The lists: `fondation-remote/src/follow_up_cues.rs`.
 2. **Small-model classifier**, only when rules do not decide. Input: the running turn's user
    prompt (first 1500 characters), the last agent message (last 800), the current step title,
    and the new message. Output JSON `{ "mode": "steer" | "queue", "confidence": 0..1 }`.

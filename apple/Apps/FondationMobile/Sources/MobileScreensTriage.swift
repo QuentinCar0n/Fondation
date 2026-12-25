@@ -56,8 +56,8 @@ enum MobileScreensTriage {
     static func start(store: FondationStoreViewModel) async {
         let scratch = await post(store, "api/shell/no-project", [:])
         guard case .success(let sdata) = scratch, let np = try? JSONDecoder().decode(NoProject.self, from: sdata) else {
-            if case .failure(let e) = scratch { fail(e.message ?? "This machine cannot start threads without a project.") }
-            else { fail("This machine cannot start threads without a project.") }
+            if case .failure(let e) = scratch { fail(e.message ?? "This machine cannot start chats without a project.") }
+            else { fail("This machine cannot start chats without a project.") }
             return
         }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""

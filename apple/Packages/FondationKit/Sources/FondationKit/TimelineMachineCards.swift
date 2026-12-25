@@ -115,7 +115,7 @@ public enum LinkAccessLevel: String, CaseIterable, Sendable, Identifiable {
     }
     public var detail: String {
         switch self {
-        case .readOnly: "Read projects and threads. Cannot start, message or change anything."
+        case .readOnly: "Read projects and chats. Cannot start, message or change anything."
         case .supervised: "Ask before commands and file changes."
         case .autoAcceptEdits: "Auto-approve edits, ask before other actions."
         case .auto: "Supported providers approve routine actions; others still ask."
@@ -133,7 +133,7 @@ struct LinkAccessPicker: View {
     var forWriting = false
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("What agents here may do there").font(.system(size: 11, weight: .medium))
+            Text("What agents here may do there").textFont(11, weight: .medium)
             Menu {
                 ForEach(LinkAccessLevel.options(forWriting: forWriting)) { lvl in
                     Button {
@@ -144,7 +144,7 @@ struct LinkAccessPicker: View {
                     }
                 }
             } label: {
-                Text(value.label).font(.system(size: 12, weight: .medium))
+                Text(value.label).textFont(12, weight: .medium)
             }
             .fixedSize()
             .accessibilityLabel("What agents here may do there: \(value.label)")
@@ -175,37 +175,37 @@ struct HandoffRequestCard: View {
 
     var body: some View {
         TimelineCardChrome {
-            Text("Move this thread to another machine?")
-                .font(.system(size: 13, weight: .semibold))
+            Text("Move this chat to another machine?")
+                .textFont(13, weight: .semibold)
             Text("It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.")
-                .font(.system(size: 12))
+                .textFont(12)
                 .foregroundStyle(.secondary)
             if status == "pending" {
                 HStack(spacing: 8) {
-                    Text("Machine to continue on").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text("Machine to continue on").textFont(12).foregroundStyle(.secondary)
                     Menu {
                         ForEach(candidates) { c in
                             Button(c.menuTitle) { selectedId = c.environmentId }
                                 .disabled(!c.selectable)
                         }
                     } label: {
-                        Text(selected?.label ?? "Choose a machine").font(.system(size: 12, weight: .medium))
+                        Text(selected?.label ?? "Choose a machine").textFont(12, weight: .medium)
                     }
                     .fixedSize()
                     .accessibilityLabel("Machine to continue on: \(selected?.label ?? "Choose a machine")")
                 }
                 if let s = selected, s.canClone && !s.hasProject {
                     Text("No project is available on this machine.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .textFont(11).foregroundStyle(.secondary)
                 }
                 if let s = selected, !s.linked {
-                    Text("This machine is not linked to \(s.label) yet. Moving the thread links them first, with a code this device creates there. Choose what agents here may do there.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("This machine is not linked to \(s.label) yet. Moving the chat links them first, with a code this device creates there. Choose what agents here may do there.")
+                        .textFont(11).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     LinkAccessPicker(value: $access, forWriting: true)
                 }
                 Text("Only someone who can run agents on this machine can move it or decline.")
-                    .font(.system(size: 11))
+                    .textFont(11)
                     .foregroundStyle(.tertiary)
                 HStack(spacing: 8) {
                     Spacer()
@@ -221,7 +221,7 @@ struct HandoffRequestCard: View {
                 }
             } else {
                 Text(status == "declined" ? "Not moved" : "Moving to \(status.replacingOccurrences(of: "accepted:", with: ""))")
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(.secondary)
             }
         }
@@ -247,12 +247,12 @@ struct LinkRequestCard: View {
     private var macBody: some View {
         TimelineCardChrome {
             Text("Link a machine?")
-                .font(.system(size: 13, weight: .semibold))
+                .textFont(13, weight: .semibold)
             Text(item.kind.hint ?? "")
-                .font(.system(size: 12))
+                .textFont(12)
                 .foregroundStyle(.secondary)
             if let ok = item.kind.approved {
-                Text(ok ? "Linked" : "Declined").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                Text(ok ? "Linked" : "Declined").textFont(12, weight: .medium).foregroundStyle(.secondary)
             } else {
                 HStack(spacing: 8) {
                     Spacer()
@@ -293,40 +293,40 @@ struct LinkReviewSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(chosen.map { "Link \($0.label)" } ?? "Link a machine")
-                .font(.system(size: 15, weight: .semibold))
-            Text("Agents here can then launch, message and wait on threads there. Revoke it in that machine's Sharing & access.")
-                .font(.system(size: 12)).foregroundStyle(.secondary)
+                .textFont(15, weight: .semibold)
+            Text("Agents here can then launch, message and wait on chats there. Revoke it in that machine's Sharing & access.")
+                .textFont(12).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if step == "machine" {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Machine").font(.system(size: 11, weight: .medium))
+                    Text("Machine").textFont(11, weight: .medium)
                     ForEach(machines) { m in
                         machineRow(id: m.id, title: m.label, detail: m.linked ? "Linked" : "Not connected")
                     }
                     machineRow(id: Self.another, title: "Another address…", detail: nil)
                     if choice == Self.another {
-                        Text("Address").font(.system(size: 11, weight: .medium)).padding(.top, 4)
+                        Text("Address").textFont(11, weight: .medium).padding(.top, 4)
                         TextField("https://", text: $address)
                             .textFieldStyle(.roundedBorder)
                             .accessibilityLabel("Address")
                         Text("This app has no address for a machine that another machine can reach. Enter its https or Tailscale address.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .textFont(11).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if alreadyLinked, let m = chosen {
                         Text("This environment is already linked to \(m.label). The agent can use that link as it is; change its access in Settings → Environments.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .textFont(11).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Pairing code").font(.system(size: 11, weight: .medium))
+                    Text("Pairing code").textFont(11, weight: .medium)
                     TextField("Paste the code", text: $code)
                         .textFieldStyle(.roundedBorder)
                         .accessibilityLabel("Pairing code")
                     Text("Create a link on \(targetName): Settings → Sharing & access → Authorized clients → Create link, then paste its code here.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .textFont(11).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     LinkAccessPicker(value: $access)
                 }
@@ -364,11 +364,11 @@ struct LinkReviewSheet: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: choice == id ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 12))
+                    .glyphFont(12)
                     .foregroundStyle(choice == id ? FondationPalette.workingBlue : .secondary)
-                Text(title).font(.system(size: 13, weight: .medium))
+                Text(title).textFont(13, weight: .medium)
                 Spacer()
-                if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.secondary) }
+                if let detail { Text(detail).textFont(11).foregroundStyle(.secondary) }
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.12)))
@@ -535,21 +535,21 @@ public struct WorktreeSetupCard: View {
             if !embedded && snapshot.phase != "done" || running {
                 HStack {
                     Text(snapshot.headline)
-                        .font(.system(size: 13))
+                        .textFont(13)
                         .foregroundStyle(snapshot.phase == "failed" ? FondationPalette.diffRed : .secondary)
                     Spacer()
                 }
                 .padding(.bottom, 6)
                 Divider()
             } else {
-                Text(snapshot.headline).font(.system(size: 13)).foregroundStyle(.secondary).padding(.bottom, 6)
+                Text(snapshot.headline).textFont(13).foregroundStyle(.secondary).padding(.bottom, 6)
             }
             ForEach(snapshot.stages) { st in
                 stageRow(st)
                 if st.id == "setup-script", st.status == "failed" || (st.status == "running" && !st.tail.isEmpty) {
                     VStack(alignment: .leading, spacing: 1) {
                         ForEach(Array(st.tail.suffix(4).enumerated()), id: \.offset) { _, line in
-                            Text(line).font(.system(size: 10.5, design: .monospaced)).lineLimit(1)
+                            Text(line).textFont(10.5, design: .monospaced).lineLimit(1)
                         }
                     }
                     .foregroundStyle(st.status == "failed" ? FondationPalette.diffRed : .secondary)
@@ -560,7 +560,7 @@ public struct WorktreeSetupCard: View {
                 }
             }
             if snapshot.phase == "failed", let e = snapshot.error {
-                Text(e).font(.system(size: 11)).foregroundStyle(.secondary).padding(.leading, 26).padding(.top, 2)
+                Text(e).textFont(11).foregroundStyle(.secondary).padding(.leading, 26).padding(.top, 2)
             }
             HStack(spacing: 2) {
                 actionButton(showDetails ? "chevron.down" : "chevron.right", "Details") { showDetails.toggle() }
@@ -600,12 +600,12 @@ public struct WorktreeSetupCard: View {
                 default: Image(systemName: "circle")
                 }
             }
-            .font(.system(size: 10, weight: .semibold))
+            .textFont(10, weight: .semibold)
             .foregroundStyle(.secondary)
-            .frame(width: 18)
-            Text(label).font(.system(size: 12.5)).lineLimit(1)
+            .glyphColumn(18)
+            Text(label).textFont(12.5).lineLimit(1)
                 .foregroundStyle(st.status == "failed" ? FondationPalette.diffRed : .primary)
-            if let trailing { Text(trailing).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
+            if let trailing { Text(trailing).textFont(11).foregroundStyle(.secondary).lineLimit(1) }
             Spacer()
         }
         .opacity(st.status == "pending" ? 0.4 : 1)
@@ -617,8 +617,8 @@ public struct WorktreeSetupCard: View {
     @ViewBuilder private func detailRow(_ k: String, _ v: String?) -> some View {
         if let v, !v.isEmpty {
             GridRow {
-                Text(k).font(.system(size: 11)).foregroundStyle(.secondary)
-                Text(v).font(.system(size: 11, design: .monospaced)).textSelection(.enabled).lineLimit(1)
+                Text(k).textFont(11).foregroundStyle(.secondary)
+                Text(v).textFont(11, design: .monospaced).textSelection(.enabled).lineLimit(1)
             }
         }
     }
@@ -627,11 +627,11 @@ public struct WorktreeSetupCard: View {
                               accessibility: String? = nil) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 10))
-                Text(title).font(.system(size: 11.5, weight: .medium))
+                Image(systemName: icon).glyphFont(10)
+                Text(title).textFont(11.5, weight: .medium)
             }
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 6).frame(height: 22)
+            .padding(.horizontal, 6).frame(minHeight: 22)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -653,10 +653,10 @@ public struct BackgroundSetupChip: View {
         Button { open.toggle() } label: {
             HStack(spacing: 4) {
                 ProgressView().controlSize(.mini).scaleEffect(0.7)
-                Text("Background setup").font(.system(size: 11)).lineLimit(1)
+                Text("Background setup").textFont(11).lineLimit(1)
             }
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 6).frame(height: 20)
+            .padding(.horizontal, 6).frame(minHeight: 20)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -687,7 +687,7 @@ public struct TimelineSkippedTurnsRow: View {
             HStack(spacing: 10) {
                 dashed
                 Text(loading ? "Loading skipped turns…" : "Load skipped turns")
-                    .font(.system(size: 12))
+                    .textFont(12)
                     .foregroundStyle(.secondary)
                     .fixedSize()
                 dashed
@@ -744,9 +744,15 @@ public enum TimelineWorkLabels {
         if FStyle.theme == .codex { return running ? "Working (\(duration))" : "Worked for \(duration)" }
         return running ? "Working for \(duration)" : "Worked for \(duration)"
     }
+    /// The fold of a turn that still runs, in Simple mode: what it does now ("Running 1 command"), or did so far
+    /// ("Ran 2 commands") once every step has ended. Never "Working": the live line under the chat says that.
+    public static func soFar(_ stats: TimelineWorkStats) -> String {
+        let words = stats.sentence(now: stats.running > 0)
+        return words.isEmpty ? "Steps" : words
+    }
     /// Police des libellés de statut : monospaced pour Codex.
-    public static func statusFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: FStyle.theme == .codex ? .monospaced : .default)
+    public static func statusFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> TextFont {
+        .scaled(size, weight: weight, design: FStyle.theme == .codex ? .monospaced : .default)
     }
     /// `jp` : résumé replié = détail sur une ligne, ou "Thought".
     public static func reasoningSummary(_ text: String?) -> String? {
@@ -764,10 +770,11 @@ public enum TimelineWorkLabels {
         let fa = f.string(from: NSNumber(value: after ?? 0)) ?? "\(after ?? 0)"
         return "\(title) \(fb) → \(fa) tokens"
     }
-    /// Indicateur du run en cours : "Compacting…" pendant un compactage, sinon "Thinking".
-    public static func liveIndicator(compacting: Bool, label: String? = nil) -> String {
-        compacting ? "Compacting…" : (label ?? "Thinking")
-    }
+}
+
+extension EnvironmentValues {
+    /// Last step of an open running fold: a thought there shows its text while it streams (#7).
+    @Entry public var timelineLiveStepId: String?
 }
 
 /// Ligne de raisonnement : repliée = "Thought" / "Thinking" suivi du résumé en ligne ; dépliée = texte complet.
@@ -775,32 +782,37 @@ struct TimelineReasoningRow: View {
     @Environment(\.colorScheme) private var scheme
     let item: TurnItem
     let inProgress: Bool
-    @State private var expanded = false
+    @Environment(\.timelineLiveStepId) private var liveStepId
+    /// The reader's own choice; without one, the thought being written shows its text as it streams.
+    @State private var choice: Bool?
+    private var expanded: Bool { choice ?? (inProgress && liveStepId == item.id) }
 
     var body: some View {
         let label = TimelineWorkLabels.reasoning(inProgress: inProgress)
         let summary = TimelineWorkLabels.reasoningSummary(item.kind.text)
         VStack(alignment: .leading, spacing: 4) {
-            Button { expanded.toggle() } label: {
+            Button { choice = !expanded } label: {
                 HStack(spacing: 6) {
                     Text(label)
-                        .font(TimelineWorkLabels.statusFont(12.5, .medium))
+                        .textFont(TimelineWorkLabels.statusFont(12.5, .medium))
                         .italic(FStyle.theme == .codex)
                         .foregroundStyle(.secondary)
                     if !expanded, let summary {
-                        Text(summary).font(.system(size: 12.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.tail)
+                        Text(summary).textFont(12.5).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.tail)
                     }
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9.5))
+                        .glyphFont(9.5)
                         .foregroundStyle(.tertiary)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(expanded || summary == nil ? label : "\(label) \(summary!)")
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier("fd.reasoning.row")
             if expanded {
                 Text(item.kind.text ?? "")
-                    .font(.system(size: 12))
+                    .textFont(12)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .padding(10)
@@ -812,23 +824,23 @@ struct TimelineReasoningRow: View {
     }
 }
 
-/// Pied de timeline pendant un compactage : ligne "Compacting context" et indicateur "Compacting…".
+/// Foot of the timeline while the context is compacted: the same live line as a turn, with its own words.
 public struct TimelineCompactingFooter: View {
-    let thread: ThreadSummary
-    public init(thread: ThreadSummary) { self.thread = thread }
+    @UIModeSetting private var mode
+    let page: TimelinePage
+    let shownItems: [TurnItem]
+    private var thread: ThreadSummary { page.thread }
+    /// `shownItems`: the items of the chat after its filter; the steps of the turn stay behind the chevron.
+    public init(page: TimelinePage, shownItems: [TurnItem]) {
+        self.page = page
+        self.shownItems = shownItems
+    }
     public var body: some View {
         // FONDATION_FORCE_RUNSTATE=compacting : état figé pour les preuves (le compactage réel dure moins d'une seconde en replay).
         if thread.runState.kind == "compacting" || ProcessInfo.processInfo.environment["FONDATION_FORCE_RUNSTATE"] == "compacting" {
-            VStack(alignment: .leading, spacing: 6) {
-                TimelineLifecycleRow(icon: "arrow.down.right.and.arrow.up.left",
-                                     label: TimelineWorkLabels.compaction(active: true, before: nil, after: nil))
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.mini)
-                    Text(TimelineWorkLabels.liveIndicator(compacting: true)).font(.system(size: 12.5)).foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(TimelineWorkLabels.liveIndicator(compacting: true))
-            }
+            // In Advanced mode the steps have their own header.
+            FPageActivityRow(page: page, shownItems: FActivity.usesActivityRow(mode) ? shownItems : [],
+                             words: TimelineWorkLabels.compaction(active: true, before: nil, after: nil))
         }
     }
 }
@@ -889,7 +901,7 @@ struct HTMLRenderBlock: View {
                 .accessibilityLabel(title)
             Button { fullScreen = true } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 11, weight: .medium))
+                    .glyphFont(11, weight: .medium)
                     .frame(width: 24, height: 24)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 6))
                     .contentShape(Rectangle())
@@ -915,10 +927,10 @@ struct HTMLRenderBlock: View {
     private var fullScreenView: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Text(title).textFont(13, weight: .medium).lineLimit(1)
                 Spacer()
                 Button { fullScreen = false } label: {
-                    Image(systemName: "arrow.down.right.and.arrow.up.left").font(.system(size: 12, weight: .medium))
+                    Image(systemName: "arrow.down.right.and.arrow.up.left").glyphFont(12, weight: .medium)
                         .frame(width: 26, height: 26).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -926,7 +938,7 @@ struct HTMLRenderBlock: View {
                 .accessibilityLabel("Exit full screen")
                 .keyboardShortcut(.cancelAction)
             }
-            .padding(.horizontal, 12).frame(height: 40)
+            .padding(.horizontal, 12).frame(minHeight: 40)
             Divider()
             InlineHTMLView(html: html)
         }

@@ -25,6 +25,10 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 /// The replay agent, recording each turn's session MCP (server names, then notes).
 struct Recorder {
     inner: ReplayAdapter,
@@ -81,12 +85,7 @@ impl ProviderAdapter for Recorder {
 /// server joins the session without touching real device tools.
 fn hermetic_devices(dir: &Path) {
     let simctl = dir.join("fake-simctl");
-    std::fs::write(&simctl, "#!/bin/sh\necho '{\"devices\":{}}'\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&simctl, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(&simctl, "#!/bin/sh\necho '{\"devices\":{}}'\n");
     let home = dir.join("home");
     std::fs::create_dir_all(&home).unwrap();
     // SAFETY: the only test of this binary, before the runtime or any reader thread starts.

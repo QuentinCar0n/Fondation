@@ -202,10 +202,10 @@ struct MSEnvUpdateSection: View {
         let release = updater.release
         MSSection("Fondation") {
             VStack(alignment: .leading, spacing: 4) {
-                Text(release.map { "Version \($0.fromVersion)" } ?? "Update required").font(.scaled(16)).foregroundStyle(MStyle.fg)
-                Text(statusText).font(MSType.footnote).foregroundStyle(MStyle.muted)
+                Text(release.map { "Version \($0.fromVersion)" } ?? "Update required").textFont(16).foregroundStyle(MStyle.fg)
+                Text(statusText).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                 if let e = updater.error {
-                    Text(e).font(MSType.footnote).foregroundStyle(MStyle.danger).textSelection(.enabled).accessibilityAddTraits(.isStaticText)
+                    Text(e).textFont(MSType.footnote).foregroundStyle(MStyle.danger).textSelection(.enabled).accessibilityAddTraits(.isStaticText)
                 }
             }
             .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad).frame(maxWidth: .infinity, alignment: .leading)
@@ -220,7 +220,7 @@ struct MSEnvUpdateSection: View {
         .alert("Update \(host)?", isPresented: $confirm) {
             Button("Cancel", role: .cancel) {}
             Button("Update") { if let t = release?.targetVersion { Task { await updater.update(store, target: t) } } }
-        } message: { Text("Install Fondation \(release?.targetVersion ?? ""). Fondation restarts on that machine and reconnects. Running threads may be interrupted.") }
+        } message: { Text("Install Fondation \(release?.targetVersion ?? ""). Fondation restarts on that machine and reconnects. Running chats may be interrupted.") }
     }
 
     private var statusText: String {
@@ -244,22 +244,23 @@ struct MSEnvVersionSection: View {
         let checked = updater.release?.fromVersion == version ? updater.release : nil
         MSSection("Fondation") {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Version \(version)").font(.scaled(16)).foregroundStyle(MStyle.fg)
+                Text("Version \(version)").textFont(16).foregroundStyle(MStyle.fg)
                 MSManagedByLine(store: store)
                 if updater.running {
-                    Text(updater.stage == "resuming" ? "Restarting and reconnecting…" : "Downloading update…").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    Text(updater.stage == "resuming" ? "Restarting and reconnecting…" : "Downloading update…").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                 } else if let e = updater.error {
-                    Text(e).font(MSType.footnote).foregroundStyle(MStyle.danger).textSelection(.enabled)
+                    Text(e).textFont(MSType.footnote).foregroundStyle(MStyle.danger).textSelection(.enabled)
                 }
                 if let c = checked {
-                    Text(c.targetVersion.map { "Version \($0) is available." } ?? "You are up to date.").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    Text(c.targetVersion.map { "Version \($0) is available." } ?? "You are up to date.").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     if c.targetVersion != nil, !updater.canSelfUpdate {
-                        Text("Update and restart Fondation on this machine.").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text("Update and restart Fondation on this machine.").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     }
                 }
             }
             .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad).frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            .task { await MSManagedPolicy.shared.load(store) } // the two rows on the policy are empty until then
             MSManagedSupportRow(store: store)
             MSActionRow(icon: "arrow.clockwise", label: updater.checking ? "Checking…" : "Check for updates", separated: true, disabled: updater.checking || updater.running || !store.isConnected, chevron: false) {
                 Task { await updater.check(store) }
@@ -274,8 +275,8 @@ struct MSEnvVersionSection: View {
         } message: {
             // Desktop-managed : fondationd lancé par l'app Mac (serverSelfUpdate "app").
             Text(updater.status?.serverSelfUpdate == "app"
-                 ? "Install Fondation \(checked?.targetVersion ?? ""). The desktop app will close and relaunch. Running threads may be interrupted."
-                 : "Install Fondation \(checked?.targetVersion ?? ""). The server will restart and reconnect. Running threads may be interrupted.")
+                 ? "Install Fondation \(checked?.targetVersion ?? ""). The desktop app will close and relaunch. Running chats may be interrupted."
+                 : "Install Fondation \(checked?.targetVersion ?? ""). The server will restart and reconnect. Running chats may be interrupted.")
         }
     }
 }

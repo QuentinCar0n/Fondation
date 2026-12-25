@@ -29,6 +29,10 @@ use fondation_store::FondationStore;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 /// Provider instance of the fake `claude`.
 const PROVIDER: &str = "claude-test";
 /// Longest wait of any step (a turn, a card, a journal entry).
@@ -57,6 +61,7 @@ if cfg_dir:
     os.makedirs(os.path.join(cfg_dir, "projects", "fake"), exist_ok=True)
     open(os.path.join(cfg_dir, "projects", "fake", "s1.jsonl"), "a").close()
 cfg = next((a[len("--mcp-config="):] for a in sys.argv if a.startswith("--mcp-config=")), None)
+cfg = cfg and open(cfg).read()
 srv = json.loads(cfg)["mcpServers"].get("fondation-computer") if cfg else None
 if srv:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -97,9 +102,7 @@ fn fake_helper() -> PathBuf {
 }
 
 fn write_exec(path: &Path, body: &str) {
-    std::fs::write(path, body).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(path, body);
 }
 
 /// One daemon: the runtime, its base URL and the folder of its fake `claude` (`calls.json`,

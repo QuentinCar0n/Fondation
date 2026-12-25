@@ -1,0 +1,179 @@
+id: MD1
+title: iPhone media sent by an agent (two pictures, a video and a sound seen, played, read as text and opened)
+persona: P2
+lane: [nightly]
+devices: [ios]
+# Issue #29, docs/specs/2026-12-23-artifacts-and-media.md. The replay agent sends no media: the bench
+# calls the daemon's own tool media_send, as a real agent does. The film of the run has no sound, so
+# playback is read from the app: the label of the sound's button (Play or Pause), and the play button of
+# the video, which leaves while the video shows and is back at its end. Files: fixtures/media.sh (ffmpeg).
+steps:
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "make", "${root}/media"]
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { create_thread: { title: "MD1 media" } }
+  - daemon: { send: "/echo Two drafts, the film and a voice note." }
+  - daemon: { settle: true }
+  - daemon:
+      post: "/mcp"
+      as: images
+      body:
+        jsonrpc: "2.0"
+        id: 1
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments:
+            thread_id: "${thread}"
+            caption: "Two drafts of the home screen"
+            files:
+              - { path: "${root}/media/draft-a.png", alt: "The home screen in dark mode", caption: "Draft A" }
+              - { path: "${root}/media/draft-b.png", alt: "The home screen in light mode", caption: "Draft B" }
+  - daemon:
+      post: "/mcp"
+      as: film
+      body:
+        jsonrpc: "2.0"
+        id: 2
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${thread}", path: "${root}/media/film.mp4", alt: "The home screen in motion", caption: "The film" }
+  - daemon:
+      post: "/mcp"
+      as: sound
+      body:
+        jsonrpc: "2.0"
+        id: 3
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${thread}", path: "${root}/media/note.m4a", caption: "Voice note" }
+  # A refused call is an HTTP 200 with "error": the let step puts its reason in run.jsonl.
+  - let: { refused: "[vars.images, vars.film, vars.sound].map((r) => r.json && r.json.error && r.json.error.message).filter(Boolean).join('; ')" }
+  - check: { daemon: "vars.refused === ''", blocking: true }
+  - wait: { daemon: "count(items where kind=='media') == 3", timeout_ms: 5000 }
+  - check: "count(items where kind=='media' && media.length == 2 && media[0].width == 1206 && media[0].height == 2622) == 1"
+  - check: "count(items where kind=='media' && media[0].media_type=='video' && !!media[0].poster && media[0].duration_ms > 0) == 1"
+  - check: "count(items where kind=='media' && media[0].media_type=='audio' && media[0].waveform.length > 0) == 1"
+  # The sound, from the home screen: it goes on when the person leaves the chat, then the app.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.recent.${thread}", timeout_ms: 15000 }
+  - ios: { tap: "fd.home.recent.${thread}" }
+  - ios: { visible: "fd.media.audio.play", timeout_ms: 10000 }
+  - ios: { min_size: "fd.media.audio.play", size: 44 }
+  - ios: { visible: "Play Voice note" }
+  - sleep: 1500
+  - ios: { screenshot: "MD1-feed-end-light" }
+  - ios: { tap: "fd.media.audio.play" }
+  # Its value is "Loading" while it waits, and "Audio" for a stopped sound too: hence the label after it.
+  - ios: { visible: "Pause Voice note", timeout_ms: 5000 }
+  - ios: { value: "fd.media.audio.play", equals: "Audio", timeout_ms: 5000 }
+  - ios: { visible: "Pause Voice note" }
+  - sleep: 1500
+  - ios: { screenshot: "MD1-sound-playing-light" }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1200
+  - ios: { background: true }
+  - sleep: 2500
+  - ios: { foreground: true }
+  - ios: { visible: "fd.home.recent.${thread}", timeout_ms: 5000 }
+  - ios: { tap: "fd.home.recent.${thread}" }
+  - ios: { visible: "Pause Voice note", timeout_ms: 10000 }
+  - ios: { value: "fd.media.audio.play", equals: "Audio" }
+  # The video plays in its place, on a tap, and pauses the sound. 12 s later its still picture is back.
+  - ios: { visible: "fd.media.video.play", timeout_ms: 5000 }
+  - ios: { min_size: "fd.media.video.play", size: 44 }
+  - ios: { tap: "fd.media.video.play" }
+  - ios: { gone: "fd.media.video.play", timeout_ms: 8000 }
+  - ios: { visible: "Play Voice note", timeout_ms: 2000 }
+  - ios: { screenshot: "MD1-video-playing-light" }
+  - ios: { visible: "fd.media.video.play", timeout_ms: 20000 }
+  - ios: { count: "fd.media.retry", equals: 0 }
+  # Full screen with the system's button, which shows after a touch: at the bottom, as a touch in the
+  # middle pauses the film. The end of the film comes back to the chat.
+  - ios: { tap: "fd.media.video.play" }
+  - ios: { gone: "fd.media.video.play", timeout_ms: 8000 }
+  - ios: { tap: "Video", edge: bottom }
+  - ios: { tap: "enter full screen" }
+  - ios: { gone: "fd.thread.view", timeout_ms: 5000 }
+  - ios: { screenshot: "MD1-video-full-screen" }
+  - ios: { visible: "fd.media.video.play", timeout_ms: 25000 }
+  - ios: { value: "fd.thread.view", equals: "${thread}" }
+  - ios: { screenshot: "MD1-after-full-screen" }
+  # The words, only when asked. The prepared answer comes first: without it the daemon would run the
+  # Mac's own speech engine.
+  - let: { spoken: "items.find((i) => i.kind.type === 'media' && i.kind.media[0].media_type === 'audio').kind.media[0].hash_blake3" }
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "transcript", "${root}", "${spoken}"]
+  - ios: { count: "Two drafts are ready.", equals: 0 }
+  - ios: { tap: "Actions for Voice note" }
+  - sleep: 800
+  - ios: { screenshot: "MD1-actions-light" }
+  - ios: { tap: "Transcript" }
+  - ios: { visible: "Two drafts are ready.", timeout_ms: 5000 }
+  - sleep: 600
+  - ios: { screenshot: "MD1-transcript-light" }
+  # The pictures, then one of them full screen. Rows off screen are not in the tree: scroll first.
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.media.audio.play", timeout_ms: 15000 }
+  - ios: { swipe: "down", on: "fd.thread.view" }
+  - ios: { visible: "fd.media.image", timeout_ms: 5000 }
+  - ios: { count: "fd.media.image", equals: 2 }
+  - sleep: 1200
+  - ios: { screenshot: "MD1-images-light" }
+  - ios: { tap: { id: "fd.media.image", index: 1 } }
+  - ios: { visible: "fd.media.viewer", timeout_ms: 5000 }
+  - ios: { visible: "2/2" }
+  - sleep: 800
+  - ios: { screenshot: "MD1-viewer" }
+  - audit: { screen: "media-viewer", debt: [dynamicType] }
+  - ios: { swipe: "right", on: "fd.media.viewer" }
+  - ios: { visible: "1/2", timeout_ms: 3000 }
+  - ios: { tap: "fd.media.viewer.close" }
+  - ios: { gone: "fd.media.viewer", timeout_ms: 3000 }
+  # Dark, then a large text size.
+  - simulator: { appearance: "dark" }
+  - sleep: 1200
+  - ios: { screenshot: "MD1-images-dark" }
+  - ios: { tap: "Scroll to end" }
+  - ios: { gone: "Scroll to end", timeout_ms: 5000 }
+  - sleep: 1200
+  - ios: { screenshot: "MD1-feed-end-dark" }
+  - simulator: { content_size: "accessibility-extra-large" }
+  - sleep: 1500
+  - ios: { screenshot: "MD1-feed-end-dark-large" }
+  - ios: { swipe: "down", on: "fd.thread.view" }
+  - sleep: 1200
+  - ios: { screenshot: "MD1-images-dark-large" }
+  # The audit reads the sound's card alone in its chat: over the film, it takes the colour bars and the
+  # dots of the test picture for words, and the contrast of words under a glass bar always fails.
+  - simulator: { content_size: "large" }
+  - daemon: { create_thread: { title: "MD1 sound" }, as: alone }
+  - daemon: { send: "/echo A voice note.", thread: "${alone}" }
+  - set: { thread: "${alone}" }
+  - daemon: { settle: true }
+  - ios: { launch: ["-FONDATION_THREAD", "${alone}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "A voice note.", timeout_ms: 15000 }
+  - sleep: 1500
+  # The same chat before the sound: any text here without an element fails the scenario.
+  - audit: { screen: "media-chat-before-dark", debt: [dynamicType, hitRegion] }
+  - daemon:
+      post: "/mcp"
+      as: note
+      body:
+        jsonrpc: "2.0"
+        id: 4
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments: { thread_id: "${alone}", path: "${root}/media/note.m4a", caption: "Voice note" }
+  - wait: { daemon: "count(items where kind=='media') == 1", timeout_ms: 5000 }
+  - ios: { visible: "fd.media.audio.play", timeout_ms: 15000 }
+  - ios: { visible: "fd.media.audio.position" }
+  - sleep: 1500
+  # The audit takes the row of upright bars for letters. The bars are one element with a name and a value
+  # (fd.media.audio.position, checked above), so this one finding is kept as debt; the audit just before
+  # the sound shows that nothing else in the chat raises it.
+  - audit: { screen: "media-chat-dark", debt: [dynamicType, hitRegion], debt_items: [{ type: elementDetection, element: "^no element$" }] }
+teardown:
+  - simulator: { appearance: "dark", content_size: "large" }

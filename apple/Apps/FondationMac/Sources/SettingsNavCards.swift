@@ -29,7 +29,7 @@ struct SettingsNavCard<Content: View>: View {
 /// Trait inséré après l'icône (12 + 18 + 10).
 struct SettingsNavSeparator: View {
     @Environment(\.colorScheme) private var scheme
-    var body: some View { Rectangle().fill(FStyle.fg(scheme).opacity(0.07)).frame(height: 0.5).padding(.leading, 40) }
+    var body: some View { Rectangle().fill(FStyle.fg(scheme).opacity(0.07)).hairlineHeight().padding(.leading, 40) }
 }
 
 /// Page Account pendant la lecture du Trousseau.
@@ -38,7 +38,7 @@ struct SettingsAccountLoadingPage: View {
     var body: some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text("One moment while your account loads.").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("One moment while your account loads.").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
         }
         .frame(maxWidth: .infinity, minHeight: 160)
     }
@@ -56,33 +56,33 @@ struct CustomizeSettingsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SSection("Customize Fondation", subtitle: "What your agents can use: models, tools, memory and personal data.") {
-                SRow("Providers", "Agents and models Fondation can run, with their sign-in and limits.") {
+            SSection("Customize Fondation", info: "What your agents can use: models, tools, memory and personal data.") {
+                SRow("Providers", info: "Agents and models Fondation can run, with their sign-in and limits.") {
                     trailing(store.providers.isEmpty ? nil : "\(store.providers.count) added") { open(.providers) }
                 }
-                SRow("Accounts", "Claude and Codex accounts, what they share, and what happens at a limit.") {
+                SRow("Accounts", info: "Claude and Codex accounts, what they share, and what happens at a limit.") {
                     trailing(store.providerAccounts.count > 1 ? "\(store.providerAccounts.count) accounts" : nil) { open(.accounts) }
                 }
-                SRow("MCP servers", "Tools agents can call during a thread.") {
+                SRow("MCP servers", info: "Tools agents can call during a chat.") {
                     trailing("\(store.mcpServers.count) added") { open(.tools) }
                 }
                 // Fondation : sauvegarde des conversations et mémoire des agents (SettingsMemory.swift).
-                SRow("Memory", "Conversation backup and the notes agents keep between threads.") {
-                    trailing(ConversationMemoryModel.shared.status.map { $0.config.enabled ? "On" : "Off" }) { open(.memory) }
+                SRow("Memory", info: "Conversation backup and the notes agents keep between chats.") {
+                    trailing(CentralMemoryModel.shared.rowValue) { open(.memory) }
                 }
-                SRow("Connectors", "Email, Calendar, Contacts, Reminders, Passwords, Health, Finances and Location. Agents read only the data you allow.") {
+                SRow("Connectors", info: "Email, Calendar, Contacts, Reminders, Passwords, Health, Finances and Location. Agents read only the data you allow.") {
                     trailing(nil, title: "Manage") { open(.connectors) }
                 }
                 // Home Screen widgets for iPhone and iPad (SettingsWidgets.swift).
-                SRow("Widgets", "Home Screen widgets for iPhone and iPad.") {
+                SRow("Widgets", info: "Home Screen widgets for iPhone and iPad.") {
                     SButton("Edit") { showWidgets = true }
                 }
             }
-            SSection("Skills", subtitle: "Instructions agents load when a task needs them.") {
+            SSection("Skills", info: "Instructions agents load when a task needs them.") {
                 if let skills, !skills.isEmpty {
                     ForEach(skills.prefix(allSkills ? skills.count : 8)) { s in
                         SRow(s.name, Self.firstSentence(s.description)) {
-                            Text(s.scope).font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text(s.scope).settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                         }
                     }
                     if skills.count > 8 {
@@ -95,6 +95,7 @@ struct CustomizeSettingsPage: View {
                 }
             }
         }
+        .task(id: store.baseURL) { await CentralMemoryModel.shared.loadSummary(store.baseURL) }
         .task {
             await store.refreshProviders()
             await store.refreshAdminData()
@@ -113,7 +114,7 @@ struct CustomizeSettingsPage: View {
     /// Valeur atténuée puis bouton d'ouverture de la page.
     private func trailing(_ value: String?, title: String = "Open", action: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
-            if let value { Text(value).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme)) }
+            if let value { Text(value).settingsFont(13).foregroundStyle(SettingsColors.muted(scheme)) }
             SButton(title, action: action)
         }
     }
@@ -143,14 +144,14 @@ struct SettingsNavSearchField: View {
                 .foregroundStyle(SettingsColors.muted(scheme).opacity(focused ? 1 : 0.85))
             TextField("", text: $text, prompt: Text("Search").foregroundColor(SettingsColors.muted(scheme)))
                 .textFieldStyle(.plain)
-                .font(SFont.ui(14))
+                .settingsFont(14)
                 .foregroundStyle(SettingsColors.strong(scheme))
                 .focused($focused)
                 .onSubmit(onSubmit)
                 .onExitCommand { if text.isEmpty { focused = false } else { text = "" } }
                 .accessibilityLabel("Search settings")
             if text.isEmpty {
-                Text("/").font(.system(size: 11, weight: .semibold, design: .rounded))
+                Text("/").glyphFont(11, weight: .semibold, design: .rounded)
                     .foregroundStyle(SettingsColors.muted(scheme))
                     .frame(width: 18, height: 18)
                     .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(SettingsColors.kbd(scheme)))
@@ -158,7 +159,7 @@ struct SettingsNavSearchField: View {
                     .accessibilityHidden(true)
             } else {
                 Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 12))
+                    Image(systemName: "xmark.circle.fill").glyphFont(12)
                         .foregroundStyle(SettingsColors.muted(scheme).opacity(0.8))
                 }
                 .buttonStyle(.plain)
@@ -176,6 +177,8 @@ struct SettingsNavSearchField: View {
         .animation(.easeOut(duration: 0.12), value: focused)
         .animation(.easeOut(duration: 0.12), value: hover)
         .onAppear {
+            // The cursor leaves the window behind (sidebar search, composer) for Settings.
+            DispatchQueue.main.async { focused = true }
             guard monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard event.charactersIgnoringModifiers == "/",

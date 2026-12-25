@@ -14,6 +14,8 @@ use super::*;
 
 #[path = "replay_coordinate.rs"]
 mod coordinate;
+#[path = "replay_longturn.rs"]
+mod longturn;
 #[path = "replay_plan.rs"]
 mod plan;
 
@@ -77,6 +79,34 @@ pub fn replay_question_form(request_id: String) -> TurnItemKind {
                 ..Default::default()
             },
         ],
+        answers: Default::default(),
+        dismissible: true,
+    }
+}
+
+/// One simple choice, sent the way Claude Code and Codex do: in `questions`, with no `options`.
+fn replay_question_one(request_id: String) -> TurnItemKind {
+    use fondation_protocol::{UserInputOption, UserInputQuestion};
+    let question = "Quel transport privilégier sur réseau mobile ?";
+    TurnItemKind::UserInputRequest {
+        request_id,
+        prompt: question.into(),
+        options: vec![],
+        answer: None,
+        answer_attachments: vec![],
+        multi_select: false,
+        questions: vec![UserInputQuestion {
+            id: "transport".into(),
+            header: "Transport".into(),
+            question: question.into(),
+            options: ["QUIC 0-RTT", "WebSocket"]
+                .map(|label| UserInputOption {
+                    label: label.into(),
+                    ..Default::default()
+                })
+                .to_vec(),
+            ..Default::default()
+        }],
         answers: Default::default(),
         dismissible: true,
     }
@@ -264,6 +294,7 @@ impl ProviderAdapter for ReplayAdapter {
             can_steer_mid_turn: true,
             can_stream_reasoning: true,
             can_inject_mcp: true,
+            mcp_unchecked: false,
             supported_runtime_modes: vec![
                 RuntimeMode::Supervised,
                 RuntimeMode::AutoAcceptEdits,
@@ -327,46 +358,10 @@ impl ProviderAdapter for ReplayAdapter {
             return Ok(());
         }
 
-        // `/longturn N`: a turn with a native session that works N seconds, one streamed line per
-        // half second. Restart tests stop the daemon in the middle of it. Stop ends it at once,
-        // with no completion (a stopped process reports nothing more).
+        // `/longturn N`: a turn with a native session that works N seconds (replay_longturn.rs).
         if let Some(secs) = replay_long_turn_secs(&lower) {
             let stop = StopGuard::register(&self.stops, &req.thread_id);
-            let session_id = format!("replay_sess_{}", req.thread_id);
-            let _ = tx
-                .send(ProviderEvent::SessionBound {
-                    thread_id: req.thread_id.clone(),
-                    session_id,
-                })
-                .await;
-            let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
-            let mut text = String::new();
-            for step in 1..=secs * 2 {
-                if !stop.pause(500).await {
-                    return Ok(());
-                }
-                text.push_str(&format!("Step {step} done.\n"));
-                let _ = tx
-                    .send(ProviderEvent::ItemUpserted(TurnItem {
-                        id: msg_id.clone(),
-                        thread_id: req.thread_id.clone(),
-                        run_id: req.run_id.clone(),
-                        ordinal: 0,
-                        created_at_ms: now,
-                        updated_at_ms: now_ms(),
-                        kind: TurnItemKind::AssistantMessage {
-                            text: text.clone(),
-                            streaming: step < secs * 2,
-                        },
-                    }))
-                    .await;
-            }
-            let _ = tx
-                .send(ProviderEvent::TurnCompleted {
-                    thread_id: req.thread_id,
-                    run_id: req.run_id,
-                })
-                .await;
+            longturn::play(&req, &tx, &stop, secs, &lower).await;
             return Ok(());
         }
         // The turn Fondation sends after a restart: says which session it resumed and whether
@@ -484,14 +479,9 @@ impl ProviderAdapter for ReplayAdapter {
             }))
             .await;
 
-        // `/coordinate` (#12): a coordinator chat starts one sub-agent per following line
-        // through its `fondation-agents` MCP server, then ends its turn (replay_coordinate.rs).
-        if lower.contains("/coordinate") {
-            let tasks = coordinate::tasks(&req.text);
-            let text = match coordinate::start_all(&req.session_mcp.servers, &tasks).await {
-                Ok(ids) => format!("Started {} sub-agents: {}.", ids.len(), tasks.join("; ")),
-                Err(e) => format!("Could not start sub-agents: {e}"),
-            };
+        // `/coordinate` (#12), `/learn` (#15) and `/chats` (#28): the agent calls the tools of its session once per
+        // following line, then ends its turn (replay_coordinate.rs).
+        if let Some(text) = coordinate::answer(&req.session_mcp.servers, &req.text).await {
             let _ = tx
                 .send(ProviderEvent::ItemUpserted(TurnItem {
                     id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
@@ -690,7 +680,13 @@ impl ProviderAdapter for ReplayAdapter {
                     },
                 })
                 .await;
-            let outcome = tokio::time::timeout(std::time::Duration::from_secs(300), rrx).await;
+            // `/approve expire`: nobody answers in time (bench C8), without the 5 minute wait.
+            let wait_s = if lower.contains("/approve expire") {
+                5
+            } else {
+                300
+            };
+            let outcome = tokio::time::timeout(std::time::Duration::from_secs(wait_s), rrx).await;
             let note = match outcome {
                 Ok(Ok((true, _))) => "Commande approuvée et exécutée.",
                 Ok(Ok((false, _))) => "Commande refusée par l'utilisateur.",
@@ -737,6 +733,8 @@ impl ProviderAdapter for ReplayAdapter {
                         kind: if lower.contains("/question form") {
                             // Plusieurs questions d'un coup.
                             replay_question_form(req_id)
+                        } else if lower.contains("/question one") {
+                            replay_question_one(req_id)
                         } else if lower.contains("/question multi") {
                             // Question à choix multiples.
                             TurnItemKind::UserInputRequest {
@@ -831,6 +829,7 @@ impl ProviderAdapter for ReplayAdapter {
                     // `/html broken`: a render with no document.
                     html: if lower.contains("/html broken") { String::new() } else { "<div style='font-family:-apple-system;padding:12px;color:#ECEBE8;background:#171715;border-radius:10px'><strong>Cold start:</strong> 29.9 ms · <strong>RSS:</strong> 10.9 MiB</div>".into() },
                     height_px: 72,
+                    artifact: None,
                 },
             })).await;
         }
@@ -1233,6 +1232,7 @@ impl ProviderAdapter for ReplayAdapter {
                     cwd: Some(req.cwd.display().to_string()),
                     exit_code: Some(if tool_fails { 101 } else { 0 }),
                     duration_ms: Some(12),
+                    background: false,
                 },
             }))
             .await;

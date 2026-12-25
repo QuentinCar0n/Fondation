@@ -1,24 +1,41 @@
 id: CO1
-title: Coordinator chat starts two sub-agents, one question answered inline, result cards (Mac and iPhone)
+title: Coordinator chat starts three sub-agents, their questions answered inline, result cards (Mac and iPhone)
 persona: P4
 lane: [nightly]
 # #12, docs/specs/2026-12-21-coordinator-chat.md. The replay agent of a coordinator chat calls
 # agent_start on its fondation-agents MCP server once per line after /coordinate; the second
-# sub-agent asks a question (/question) that the Mac answers above the composer.
+# asks one simple question the way Claude and Codex send it (/question one), answered on the Mac above
+# the composer, and the third a form of two questions, answered on the iPhone.
 steps:
   - daemon: { create_thread: { title: "CO1 coordinator" } }
   - daemon: { dispatch: { type: set_thread_mode, thread_id: "${thread}", mode: coordinator } }
-  - daemon: { send: "Split this up\n/coordinate\nSummarize the README\nPick the transport /question" }
-  - wait: { daemon: "count(items where kind=='subagent') == 2", timeout_ms: 20000 }
+  - daemon: { send: "Split this up\n/coordinate\nSummarize the README\nPick the transport /question one\nPrepare the release /question form" }
+  - wait: { daemon: "count(items where kind=='subagent') == 3", timeout_ms: 20000 }
   - mac: { tap: "fd.sidebar.thread.${thread}" }
   - mac: { visible: "fd.child.question", timeout_ms: 15000 }
   - mac: { press: "fd.child.question.option" }
   - wait: { daemon: "count(items where kind=='subagent_report') == 2", timeout_ms: 20000 }
+  # Several questions: the form, answered on the iPhone in the parent chat.
+  - mac: { visible: "fd.child.form", timeout_ms: 10000 }
   - mac: { visible: "fd.subagent.report", timeout_ms: 10000 }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
+  - ios: { visible: "fd.child.form", timeout_ms: 15000 }
+  - sleep: 1000
+  - ios: { screenshot: "CO1-form" }
+  - ios: { tap: "iOS" }
+  - ios: { tap: "Web" }
+  # Three choices, the field and the button are taller than the card: the end of the form scrolls in.
+  - ios: { swipe: "up", on: "fd.child.form" }
+  - sleep: 800
+  - ios: { screenshot: "CO1-form-end" }
+  - ios: { tap: "fd.question.next" }
+  - ios: { tap: "App Store", timeout_ms: 5000 }
+  - ios: { tap: "fd.question.submit" }
+  - wait: { daemon: "count(items where kind=='subagent_report') == 3", timeout_ms: 20000 }
   - ios: { visible: "fd.subagent.report", timeout_ms: 15000 }
 checks:
-  - check: { daemon: "count(items where kind=='subagent' && status=='completed') == 2", blocking: true }
-  - check: { daemon: "count(items where kind=='subagent_report' && outcome=='completed') == 2", blocking: true }
+  - check: { daemon: "count(items where kind=='subagent' && status=='completed') == 3", blocking: true }
+  - check: { daemon: "count(items where kind=='subagent_report' && outcome=='completed') == 3", blocking: true }
   - mac: { count: "fd.child.question", equals: 0 }
-  - both: { count: "fd.subagent.report", equals: 2 }
+  - mac: { count: "fd.child.form", equals: 0 }
+  - both: { count: "fd.subagent.report", equals: 3 }

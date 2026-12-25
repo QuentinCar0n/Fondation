@@ -76,11 +76,11 @@ struct SourceHostDetails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SMuted(host.hint)
+            SNote(host.name, host.hint)
             if !host.issues, signedInHosts.count > 0 {
                 ForEach(signedInHosts, id: \.self) { h in
                     HStack {
-                        Text(h).font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                        Text(h).settingsFont(12, .medium).foregroundStyle(SettingsColors.strong(scheme))
                         Spacer()
                         SSwitch(isOn: hostEnabled(h), label: "Use \(host.name) on \(h)")
                     }
@@ -89,7 +89,7 @@ struct SourceHostDetails: View {
             }
             if !host.issues, !status.isEmpty {
                 HStack {
-                    Text("Account").font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("Account").settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
                     Spacer()
                     SPicker(value: $account, options: accountOptions, width: 240, label: "\(host.name) account for \(tokenHost)")
                         .disabled(!hostEnabled(tokenHost).wrappedValue)
@@ -97,7 +97,7 @@ struct SourceHostDetails: View {
                 if !account.isEmpty, !accounts.isEmpty, !accounts.contains(account) {
                     HStack(spacing: 8) {
                         Text("The chosen login is no longer signed in, so the active \(cli.name) login is used.")
-                            .font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF59E0B))
+                            .settingsFont(12).foregroundStyle(FStyle.hex(0xF59E0B))
                         Spacer()
                         SSmallButton("Use active login") { account = "" }
                     }
@@ -105,12 +105,12 @@ struct SourceHostDetails: View {
             }
             if !host.issues, !status.isEmpty, accounts.isEmpty, host.id != "origin" {
                 Text("Sign in with \(cli.login) on the server host, then rescan to choose accounts here.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             }
             if !host.issues, !status.isEmpty {
                 HStack(spacing: 12) {
                     Rectangle().fill(SettingsColors.fieldBorder(scheme)).frame(height: 1)
-                    Text("Or use your own credentials").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme)).fixedSize()
+                    Text("Or use your own credentials").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme)).fixedSize()
                     Rectangle().fill(SettingsColors.fieldBorder(scheme)).frame(height: 1)
                 }
             }
@@ -120,25 +120,25 @@ struct SourceHostDetails: View {
                     if let url = cli.tokenURL(Self.defaultHost(host.id)) {
                         Button { NSWorkspace.shared.open(url) } label: {
                             HStack(spacing: 3) {
-                                Text("Create one").font(SFont.ui(12, .medium))
+                                Text("Create one").settingsFont(12, .medium)
                                 LucideIcon(name: "external-link", size: 11)
                             }
                         }
                         .buttonStyle(.plain).foregroundStyle(SettingsColors.strong(scheme))
                     }
                     if rejected {
-                        Text("Credential rejected").font(SFont.ui(11, .medium)).foregroundStyle(.white)
+                        Text("Credential rejected").settingsFont(11, .medium).foregroundStyle(.white)
                             .padding(.horizontal, 6).frame(height: 18).background(Capsule().fill(FStyle.hex(0xDC2626)))
                     }
                 }
             }
             HStack(spacing: 6) {
                 Text("Create a token with read and write access to pull requests and contents.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 if !host.issues, let url = cli.tokenURL(tokenHost.isEmpty ? Self.defaultHost(host.id) : tokenHost) {
                     Button { NSWorkspace.shared.open(url) } label: {
                         HStack(spacing: 3) {
-                            Text("Create a token").font(SFont.ui(12, .medium))
+                            Text("Create a token").settingsFont(12, .medium)
                             LucideIcon(name: "external-link", size: 11)
                         }
                     }
@@ -150,7 +150,7 @@ struct SourceHostDetails: View {
                     .accessibilityLabel("Host")
                 SecureField("", text: $token, prompt: Text(saved ? "Saved" : "Token"))
                     .textFieldStyle(.plain)
-                    .font(SFont.ui(13))
+                    .settingsFont(13)
                     .padding(.horizontal, 8).frame(width: 200, height: 28)
                     .sField()
                     .accessibilityLabel("Token")
@@ -169,7 +169,7 @@ struct SourceHostDetails: View {
                 .disabled(!saved)
             }
             Text(saved ? "Saved for \(tokenHost)." : "No token saved; the server uses \(cli.envVar) or the \(cli.name) login.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             if host.issues, saved { anotherAccount }
         }
         .onAppear { saved = !(KeychainVault.load(key: vaultKey) ?? "").isEmpty }
@@ -180,7 +180,7 @@ struct SourceHostDetails: View {
     @ViewBuilder private var anotherAccount: some View {
         ForEach(0..<extraAccounts, id: \.self) { i in
             HStack {
-                Text("Account \(i + 2)").font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
+                Text("Account \(i + 2)").settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer()
                 SButton("Remove") {
                     // Décale les jetons suivants pour garder des index contigus.
@@ -195,7 +195,7 @@ struct SourceHostDetails: View {
         if addingAccount {
             HStack(spacing: 8) {
                 SecureField("", text: $extraToken, prompt: Text(host.name + " token"))
-                    .textFieldStyle(.plain).font(SFont.ui(13))
+                    .textFieldStyle(.plain).settingsFont(13)
                     .padding(.horizontal, 8).frame(width: 240, height: 28).sField()
                     .accessibilityLabel("\(host.name) token")
                 SButton("Add account", prominent: true) {
@@ -207,12 +207,12 @@ struct SourceHostDetails: View {
                 .disabled(extraToken.isEmpty)
                 SButton("Cancel") { addingAccount = false; extraToken = "" }
             }
-            Text("For the new \(host.name) account.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("For the new \(host.name) account.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
         } else {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Another account").font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text("Connect a second \(host.name) workspace or user.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Another account").settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("Connect a second \(host.name) workspace or user.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 Spacer()
                 SButton("Add account", systemImage: "plus") { addingAccount = true }

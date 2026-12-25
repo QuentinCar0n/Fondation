@@ -139,16 +139,16 @@ struct MobileThreadBHandoffCard: View {
         let s = model.states[threadId]
         if let s, s.handoff == nil, s.awaitsAdoption, let a = s.arrival {
             card {
-                Text("This thread was moved here over a limited link").font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.fg)
-                Text("Its agent can change only what \(a.fromLabel) started here and cannot use this machine's links, until you make it a normal thread.")
-                    .font(.scaled(14)).foregroundStyle(MStyle.muted)
-                button("Make it a normal thread", loading: busy) { adopt() }
+                Text("This chat was moved here over a limited link").textFont(14, weight: .bold).foregroundStyle(MStyle.fg)
+                Text("Its agent can change only what \(a.fromLabel) started here and cannot use this machine's links, until you make it a normal chat.")
+                    .textFont(14).foregroundStyle(MStyle.muted)
+                button("Make it a normal chat", loading: busy) { adopt() }
             }
         } else if let h = s?.handoff, !(h.state == "failed" && model.dismissed.contains(h.handoffId)) {
             card {
-                Text(title(h)).font(.scaled(14, weight: .bold))
+                Text(title(h)).textFont(14, weight: .bold)
                     .foregroundStyle(h.state == "failed" ? MStyle.danger : MStyle.fg)
-                if let d = detail(h) { Text(d).font(.scaled(14)).foregroundStyle(MStyle.muted) }
+                if let d = detail(h) { Text(d).textFont(14).foregroundStyle(MStyle.muted) }
                 switch h.state {
                 case "pending":
                     button("Keep it here", loading: busy) { keepHere() }
@@ -158,8 +158,8 @@ struct MobileThreadBHandoffCard: View {
                     HStack(spacing: 8) {
                         button("Try again") { retrySheet = store.shell?.activeThreads.first { $0.id == threadId } }
                         Button("Dismiss") { dismiss(h) }
-                            .font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.fg)
-                            .frame(height: 34).padding(.horizontal, 12).buttonStyle(.plain)
+                            .textFont(14, weight: .semibold).foregroundStyle(MStyle.fg)
+                            .padding(.vertical, 4).frame(minHeight: 34).padding(.horizontal, 12).buttonStyle(.plain)
                     }
                 default: EmptyView()
                 }
@@ -173,7 +173,7 @@ struct MobileThreadBHandoffCard: View {
         case "departing": return "Moving to \(h.label)…"
         case "departed":
             return MobileThreadBMoveModel.shared.states[threadId]?.targetConnecting == true
-                ? "Connecting to \(h.label)…" : "This thread continues on \(h.label)"
+                ? "Connecting to \(h.label)…" : "This chat continues on \(h.label)"
         default: return "Could not move to \(h.label)"
         }
     }
@@ -200,10 +200,10 @@ struct MobileThreadBHandoffCard: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if loading { ProgressView().controlSize(.small) }
-                if let icon { Image(systemName: icon).font(.scaled(12, weight: .semibold)) }
-                Text(label).font(.scaled(14, weight: .semibold))
+                if let icon { Image(systemName: icon).glyphFont(12, weight: .semibold) }
+                Text(label).textFont(14, weight: .semibold)
             }
-            .foregroundStyle(MStyle.inverseFg).frame(height: 34).padding(.horizontal, 14)
+            .foregroundStyle(MStyle.inverseFg).frame(minHeight: 34).padding(.horizontal, 14)
             .background(MStyle.fg, in: Capsule())
         }
         .buttonStyle(.plain).disabled(loading)
@@ -233,7 +233,7 @@ struct MobileThreadBHandoffCard: View {
         Task {
             let err = await model.post(store.baseURL, "api/threads/\(threadId)/handoff/adopt", [:], fallback: "Try again.")
             busy = false
-            if let err { alert = ("Could not make it a normal thread", err) }
+            if let err { alert = ("Could not make it a normal chat", err) }
             await model.refresh(store.baseURL, threadId: threadId)
         }
     }
@@ -262,17 +262,17 @@ struct MobileThreadBMovedDivider: View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
                 Rectangle().fill(MStyle.border).frame(height: 1)
-                Image(systemName: "arrow.up.right").font(.scaled(11)).foregroundStyle(MStyle.muted)
-                Text(known && !arrives ? "Thread moved from" : "Thread moved").font(.scaled(12, weight: .medium))
+                Image(systemName: "arrow.up.right").glyphFont(11).foregroundStyle(MStyle.muted)
+                Text(known && !arrives ? "Chat moved from" : "Chat moved").textFont(12, weight: .medium)
                     .foregroundStyle(MStyle.muted).fixedSize()
                 Rectangle().fill(MStyle.border).frame(height: 1)
             }
             HStack(spacing: 6) {
                 if known { endpoint(arrival.fromLabel) } else {
-                    Text("from another machine").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                    Text("from another machine").textFont(12).foregroundStyle(MStyle.muted)
                 }
                 if arrives {
-                    Image(systemName: "arrow.right").font(.scaled(11)).foregroundStyle(MStyle.muted).accessibilityHidden(true)
+                    Image(systemName: "arrow.right").glyphFont(11).foregroundStyle(MStyle.muted).accessibilityHidden(true)
                     endpoint(to)
                 }
             }
@@ -283,8 +283,8 @@ struct MobileThreadBMovedDivider: View {
 
     private func endpoint(_ label: String) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: "desktopcomputer").font(.scaled(11)).foregroundStyle(MStyle.muted)
-            Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.muted).lineLimit(1)
+            Image(systemName: "desktopcomputer").glyphFont(11).foregroundStyle(MStyle.muted)
+            Text(label).textFont(12, weight: .medium).foregroundStyle(MStyle.muted).lineLimit(1)
         }
     }
 }
@@ -294,7 +294,7 @@ extension TimelineBlock {
     var lastOrdinalB: UInt64? {
         switch self {
         case .item(let i): return UInt64(i.ordinal)
-        case .work(_, let items, _, _), .agents(_, let items): return items.last.map { UInt64($0.ordinal) }
+        case .work(_, let items, _, _), .agents(_, let items), .artifacts(let items): return items.last.map { UInt64($0.ordinal) }
         }
     }
 }

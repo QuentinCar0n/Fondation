@@ -64,9 +64,8 @@ struct MobileWhatsNewSheet: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Version \(edition.version)".uppercased())
-                .font(.caption.weight(.semibold))
-                .tracking(1.2)
+            Text("Version \(edition.version)")
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(WhatsNewTone.indigo)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             Text("What's New")
@@ -112,7 +111,7 @@ struct MobileWhatsNewSheet: View {
     private var closeButton: some View {
         Button(action: onContinue) {
             Image(systemName: "xmark")
-                .font(.system(size: 15, weight: .semibold))
+                .glyphFont(15, weight: .semibold)
                 .foregroundStyle(MStyle.fg)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
@@ -187,7 +186,7 @@ struct MobileWhatsNewHighlight: View {
         } else {
             ZStack {
                 WhatsNewTone.indigo
-                Image(systemName: highlight.symbol).font(.system(size: 64, weight: .light)).foregroundStyle(.white)
+                Image(systemName: highlight.symbol).glyphFont(64, weight: .light).foregroundStyle(.white)
             }
             .accessibilityHidden(true)
         }
@@ -229,9 +228,7 @@ struct MobileWhatsNewSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(kind.title, systemImage: kind.symbol)
-                .font(.footnote.weight(.semibold))
-                .textCase(.uppercase)
-                .tracking(0.8)
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(kind == .fixed ? MStyle.muted : WhatsNewTone.indigo)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("fd.whatsnew.section.\(kind.rawValue)")

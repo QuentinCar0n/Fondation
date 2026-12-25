@@ -63,13 +63,16 @@ pub(crate) async fn handle_single_frame(rt: &Arc<FondationRuntime>, frame: WireF
                 code: "forbidden".into(),
                 message,
             },
-            None => match rt.dispatch(envelope) {
-                Ok(receipt) => FramePayload::Receipt { receipt },
-                Err(e) => FramePayload::Error {
-                    code: "dispatch".into(),
-                    message: e,
-                },
-            },
+            None => {
+                crate::coordinator::ask_agent(rt, &envelope.command).await;
+                match rt.dispatch(envelope) {
+                    Ok(receipt) => FramePayload::Receipt { receipt },
+                    Err(e) => FramePayload::Error {
+                        code: "dispatch".into(),
+                        message: e,
+                    },
+                }
+            }
         },
         FramePayload::GetThreadPage {
             thread_id,

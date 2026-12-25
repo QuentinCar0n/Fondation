@@ -29,6 +29,15 @@ struct ElapsedFormatTests {
         #expect(ElapsedFormat.short(fromMs: start, to: now) == "1m")
     }
 
+    /// A command row said "100,436 ms" on the Mac and "100.4s" on the iPhone (issue #9).
+    @Test func exactReadsTheSameOnEveryDevice() {
+        #expect(ElapsedFormat.exact(ms: 0) == "0 ms")
+        #expect(ElapsedFormat.exact(ms: 999) == "999 ms")
+        #expect(ElapsedFormat.exact(ms: 1000) == "1.0s")
+        #expect(ElapsedFormat.exact(ms: 100_436) == "100.4s")
+        #expect(ElapsedFormat.exact(ms: 3_600_000) == "3600.0s")
+    }
+
     @Test func workingRowFormatUsesTheSharedTimer() {
         #expect(AgentWorkingRow.format(48 * 3600 + 25 * 60) == "2d 0h")
     }

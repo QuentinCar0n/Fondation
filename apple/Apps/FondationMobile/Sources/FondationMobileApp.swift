@@ -31,8 +31,6 @@ struct FondationMobileApp: App {
     /// [ios-parity2] Raccourcis de l'icône (Quick Actions) choisis à froid ou à chaud.
     @UIApplicationDelegateAdaptor(MobileShortcutAppDelegate.self) private var shortcutDelegate
     @Environment(\.scenePhase) private var scenePhase // [notices] suivi des notifications en arrière-plan
-    /// Settings > Appearance > Text size: the agent's replies in every thread.
-    @AppStorage(MobilePref.baseFontSize.key) private var baseFontSize = MobilePref.defaultBaseFontSize
 
     init() {
         MobilePref.migrate() // settings saved under a former key ("Show usage consumed")
@@ -72,56 +70,8 @@ struct FondationMobileApp: App {
 
     var body: some Scene {
         WindowGroup {
-            // Coque (voir MobileShell.swift). L'ancienne vue reste disponible avec FONDATION_LEGACY_UI=1.
-            Group {
-                if ProcessInfo.processInfo.environment["FONDATION_LEGACY_UI"] == "1" {
-                    FondationMobileRootView(store: store, voice: voice)
-                } else if UserDefaults.standard.string(forKey: "FONDATION_WEB_SHELL") == "1" {
-                    MobileShellView(store: store, voice: voice)
-                } else if PadShell.enabled {
-                    // iPad : onglets adaptables en barre latérale (Pad/PadRoot.swift).
-                    PadRoot(store: store, voice: voice)
-                } else {
-                    // Référence : app iOS native (onglets + pile), voir MobileNativeRoot.swift.
-                    MobileNativeRoot(store: store, voice: voice)
-                }
-            }
-            // [notices] One place for requests: banner at the top, inbox sheet (FondationKit).
-            .overlay { NoticeSurfaceHost() }
-            .protocolCompatibilityBanner(store) // other device too old or too new (FondationKit WireCompatibility.swift)
-            .task { ChatPerfProbe.startIfRequested(store: store) } // perf bench, inert without FONDATION_PERF_PROBE
-            .environment(\.providerMarks, ProviderMarks(store.providers)) // badge des comptes (lignes de fil)
-            .environment(\.timelineReplyScale, CGFloat(MobilePref.replyScale(baseFontSize: baseFontSize)))
-            .mobileTextStyle() // Font, Monospace font, Code font size, Render math (MobileTextStyle.swift)
-            // Logo des lignes "Context handoff" (TimelineHandoffRow, FondationKit).
-            .environment(\.timelineProviderLogo, TimelineProviderLogo { _, driver, size in
-                AnyView(MobileProviderLogo(provider: driver, size: size))
-            })
-            .mobileAccountRoot(store: store) // [account] deep links, tunnel restore, device approval alert
-            .onChange(of: store.baseURL) { _, url in MobileActiveEnvironment.save(url) } // [connect]
-            .deviceConnectorsHost(baseURL: store.baseURL) // [connectors] canal fondation-device et invites d'approbation
-            .msDebugDeepLinks(store: store) // [ios-settings] liens de test, Debug seulement
-            .msDictationLive(store: store) // [voice] Live Activity de dictée, alertes micro, dictées enregistrées
-            .mobileWidgetPublisher(store: store) // [ios-parity2] widgets Agents et Usage, raccourcis de l'icône
-            .mobileWhatsNew(store: store) // release notes, once per edition (MobileWhatsNew.swift)
-            .mobilePairingHost(store: store) // pairing links, -FONDATION_SCREEN pair, "pair again" (MobilePairing.swift)
-            .task {
-                // iOS navigates by pushed routes: the store must never pick a thread on its own.
-                // Without this, the first shell after launch selected the latest thread and the
-                // "New chat" opening screen turned into that chat.
-                store.draftRequested = true
-                store.startSync()
-                MobileDictation.shared.bind(store) // [voice] moteurs Mac et cloud via l'environnement connecté
-                MSNotifier.shared.start(store)
-                // [notices] Device approvals, pairing requests, connection: one notice center.
-                AppNoticeSources.start(store: store) { [store] in store.shell?.environment.name ?? "your Mac" }
-                MSTurnActivity.shared.start(store) // [connect] Live Activity locale du tour en cours
-                MobileBotActivity.shared.start(store) // [bots] Live Activity of a bot at work, Stop = global stop
-                // [browser] "Prendre la main" ouvre l'écran Browser sur l'onglet ; notification d'intervention.
-                PreviewStreamRouter.open = { tab in MobileScreens.push(.browser(tabId: tab)) }
-                BrowserInterventionNotifier.shared.start(store)
-                MobileThreadA11yDump.startIfRequested() // [ios-threads] test hook, off unless -FONDATION_A11Y_HINT_DUMP 1
-            }
+            // Read nothing of the store here: this closure must not run again during a transition (MobileAppRoot).
+            MobileAppRoot(store: store, voice: voice)
         }
         // [notices] Notifications locales quand l'app passe en arrière-plan (MSNotifier).
         .onChange(of: scenePhase) { _, phase in
@@ -164,7 +114,7 @@ struct FondationMobileRootView: View {
                     if let tid = store.selectedThreadId {
                         mobileThreadView(threadId: tid)
                     } else {
-                        ContentUnavailableView("Sélectionnez un thread", systemImage: "bubble.left.and.bubble.right")
+                        ContentUnavailableView("Sélectionnez un chat", systemImage: "bubble.left.and.bubble.right")
                     }
                 } detail: {
                     inspectorContainer
@@ -185,7 +135,7 @@ struct FondationMobileRootView: View {
                                             Task {
                                                 _ = await store.createThread(
                                                     projectId: pid,
-                                                    title: "Nouveau thread",
+                                                    title: "Nouveau chat",
                                                     provider: selectedProvider
                                                 )
                                             }
@@ -246,7 +196,7 @@ struct FondationMobileRootView: View {
                 )
             }
         }
-        .searchable(text: $searchQuery, prompt: "Rechercher dans tous les threads…")
+        .searchable(text: $searchQuery, prompt: "Rechercher dans tous les chats…")
         .onChange(of: searchQuery) { _, val in
             Task { await store.search(val) }
         }
@@ -378,9 +328,6 @@ struct FondationMobileRootView: View {
                                         Haptics.tap()
                                         Task { await store.respondUserInput(requestId: reqId, answer: ans) }
                                     },
-                                    onSubmitSecret: { reqId, sec, kc in
-                                        Task { await store.respondSecret(requestId: reqId, secretValue: sec, saveToKeychain: kc) }
-                                    },
                                     onApprovePlan: { itemId, ok, fb in
                                         Task { await store.approvePlan(itemId: itemId, approved: ok, feedback: fb) }
                                     },
@@ -399,6 +346,12 @@ struct FondationMobileRootView: View {
                                     },
                                     onSpeakText: { txt in
                                         voice.speak(txt)
+                                    },
+                                    onRequestAction: { act in
+                                        Task { await store.respond(to: act, threadId: threadId) }
+                                    },
+                                    onRequestActionChecked: { act in
+                                        await store.respondChecked(to: act, threadId: threadId)
                                     }
                                 )
                             )
@@ -456,7 +409,7 @@ struct FondationMobileRootView: View {
                             Task { await store.cancelRun(threadId: threadId) }
                         } label: {
                             Image(systemName: "stop.circle.fill")
-                                .font(.scaled(28))
+                                .glyphFont(28)
                                 .foregroundStyle(FondationPalette.diffRed)
                         }
                     }
@@ -473,7 +426,7 @@ struct FondationMobileRootView: View {
                         }
                     } label: {
                         Image(systemName: "arrow.up.circle.fill")
-                            .font(.scaled(28))
+                            .glyphFont(28)
                             .foregroundStyle(FondationPalette.terracotta)
                     }
                     .disabled(promptText.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -482,7 +435,7 @@ struct FondationMobileRootView: View {
             .padding(12)
             .background(FondationPalette.rightPanelBg(scheme))
         }
-        .navigationTitle(store.currentPage?.thread.title ?? "Thread")
+        .navigationTitle(store.currentPage?.thread.title ?? "Chat")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: threadId) {
             await store.loadThread(threadId)

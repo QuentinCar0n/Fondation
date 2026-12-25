@@ -236,13 +236,13 @@ public struct RemoteDesktopView: View {
             DesktopPermissionsCard(store: store, onGranted: { s.retry() }, onClose: close)
         case .ended(let r):
             VStack(spacing: 12) {
-                Image(systemName: icon(r)).font(.system(size: 28)).foregroundStyle(.white.opacity(0.85))
+                Image(systemName: icon(r)).glyphFont(28).foregroundStyle(.white.opacity(0.85))
                     .padding(.bottom, 2)
-                Text(r.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-                Text(r.message).font(.system(size: 14)).foregroundStyle(.white.opacity(0.75))
+                Text(r.title).textFont(17, weight: .semibold).foregroundStyle(.white)
+                Text(r.message).textFont(14).foregroundStyle(.white.opacity(0.75))
                     .multilineTextAlignment(.center).frame(maxWidth: 300)
                 HStack(spacing: 10) {
-                    Button("Close") { close() }.buttonStyle(.bordered)
+                    Button("Close") { close() }.fBorderedButton()
                     if r.canRetry {
                         Button(r.asksAgain ? "Ask again" : "Try again") { s.retry() }.fAccentProminentButton(glass: false)
                     }
@@ -278,11 +278,11 @@ public struct RemoteDesktopView: View {
     private func statusCard(icon: String?, text: String) -> some View {
         VStack(spacing: 12) {
             if let icon {
-                Image(systemName: icon).font(.system(size: 26)).foregroundStyle(.white.opacity(0.8))
+                Image(systemName: icon).glyphFont(26).foregroundStyle(.white.opacity(0.8))
             } else {
                 ProgressView().tint(.white)
             }
-            Text(text).font(.system(size: 15)).foregroundStyle(.white).multilineTextAlignment(.center)
+            Text(text).textFont(15).foregroundStyle(.white).multilineTextAlignment(.center)
         }
         .padding(22)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -293,16 +293,16 @@ public struct RemoteDesktopView: View {
 
     private func clipboardChip(_ text: String) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "doc.on.clipboard").font(.system(size: 13))
+            Image(systemName: "doc.on.clipboard").glyphFont(13)
             Text(text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " "))
-                .font(.system(size: 13)).lineLimit(1).truncationMode(.tail)
+                .textFont(13).lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: 220, alignment: .leading)
             Button("Copy") {
                 copyToDevice(text)
                 stream?.clipboardOffer = nil
             }
-            .font(.system(size: 13, weight: .semibold))
-            Button { stream?.clipboardOffer = nil } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
+            .textFont(13, weight: .semibold)
+            Button { stream?.clipboardOffer = nil } label: { Image(systemName: "xmark").glyphFont(11, weight: .semibold) }
                 .accessibilityLabel("Dismiss")
         }
         .foregroundStyle(.white)
@@ -383,7 +383,7 @@ public struct RemoteDesktopView: View {
                     if let c = s.codec { Text(c == .hevc ? "HEVC" : "H.264") }
                 } label: {
                     Text("\(Int(s.fps)) fps")
-                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .textFont(12, weight: .medium).monospacedDigit()
                         .foregroundStyle(.white)
                         .frame(minWidth: 52, minHeight: 36)
                         .accessibilityLabel("Quality, \(Int(s.fps)) frames per second")
@@ -422,7 +422,7 @@ public struct RemoteDesktopView: View {
 
     private func keyCap(_ text: String, label: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(text).font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
+            Text(text).textFont(14, weight: .medium).foregroundStyle(.white)
                 .frame(minWidth: 40, minHeight: 34)
                 .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
@@ -435,7 +435,7 @@ public struct RemoteDesktopView: View {
         return Button {
             if on { sticky.remove(m) } else { sticky.insert(m) }
         } label: {
-            Text(text).font(.system(size: 15, weight: .medium)).foregroundStyle(on ? .black : .white)
+            Text(text).textFont(15, weight: .medium).foregroundStyle(on ? .black : .white)
                 .frame(minWidth: 40, minHeight: 34)
                 .background(on ? Color.white : Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
@@ -450,7 +450,7 @@ public struct RemoteDesktopView: View {
     }
 
     private func toolLabel(_ title: String, icon: String, tint: Color = .white) -> some View {
-        Image(systemName: icon).font(.system(size: 16, weight: .medium)).foregroundStyle(tint)
+        Image(systemName: icon).glyphFont(16, weight: .medium).foregroundStyle(tint)
             .frame(width: 44, height: 36)
             .contentShape(Rectangle())
             .accessibilityLabel(title)
@@ -801,20 +801,20 @@ struct DesktopApprovalWaitCard: View {
                 ring(left)
                 VStack(spacing: 6) {
                     Text("Waiting for \(mac)")
-                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                        .textFont(17, weight: .semibold).foregroundStyle(.white)
                         .multilineTextAlignment(.center)
                     Text(wait?.known == false
                          ? "Allow this device on the Mac. Choose Always allow to skip this step next time."
                          : "Allow this session on the Mac to start.")
-                        .font(.system(size: 14)).foregroundStyle(.white.opacity(0.75))
+                        .textFont(14).foregroundStyle(.white.opacity(0.75))
                         .multilineTextAlignment(.center).frame(maxWidth: 290)
                 }
                 Label("Check the notification on your Mac", systemImage: "bell.badge")
-                    .font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.9))
+                    .textFont(13, weight: .medium).foregroundStyle(.white.opacity(0.9))
                     .padding(.horizontal, 12).padding(.vertical, 7)
                     .background(.white.opacity(0.1), in: Capsule())
                 Button("Cancel", role: .cancel) { onCancel() }
-                    .buttonStyle(.bordered)
+                    .fBorderedButton()
                     .padding(.top, 4)
             }
             .padding(24)
@@ -837,7 +837,7 @@ struct DesktopApprovalWaitCard: View {
                     .rotationEffect(.degrees(-90))
                     .animation(.linear(duration: 1), value: left)
                 Text(Self.clock(left))
-                    .font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .textFont(15, weight: .semibold, design: .rounded).monospacedDigit()
                     .foregroundStyle(.white)
             } else {
                 ProgressView().tint(.white)

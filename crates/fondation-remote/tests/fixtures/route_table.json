@@ -451,6 +451,22 @@
     401,
     405
   ],
+  "/api/main-chat": [
+    200,
+    405
+  ],
+  "/api/main-chat/close": [
+    405,
+    405
+  ],
+  "/api/main-chat/open": [
+    405,
+    405
+  ],
+  "/api/main-chat/overview": [
+    200,
+    405
+  ],
   "/api/managed-policy": [
     404,
     405

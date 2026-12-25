@@ -1,0 +1,88 @@
+id: ART8
+title: iPhone new version of an artifact shows on the same card and in the open viewer, then the viewer with Reduce Motion
+persona: P2
+lane: [nightly]
+devices: [ios]
+# Issues #30 and #31. The same card and the same page before, during and after a new version. Then Reduce Motion, the
+# setting of the simulator and not the argument of the app: the system draws the zoom from the card. The film of the run
+# (video/ios-run.mp4) has the way in and out twice, first as usual, then with the setting.
+steps:
+  - sh: "xcrun simctl spawn \"$(printenv E2E_SIM || echo iPhone)\" defaults write com.apple.Accessibility ReduceMotionEnabled -int 0"
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { create_thread: { title: "ART8 update ${uid}" } }
+  - daemon: { send: "/echo The chart of the week." }
+  - daemon: { settle: true }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${thread}", "chart"]
+  - let: { artifact: "items.find((i) => i.kind.artifact).kind.artifact.id" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 3000
+  - ios: { screenshot: "ART8-card-before" }
+  # The card, with the chat on screen.
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${thread}", "begin", "${artifact}"]
+  - ios: { visible: "Updating", timeout_ms: 8000 }
+  - ios: { screenshot: "ART8-card-updating" }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${thread}", "finish", "${artifact}"]
+  - ios: { gone: "Updating", timeout_ms: 8000 }
+  - sleep: 3000
+  - ios: { screenshot: "ART8-card-after" }
+  - let: { cards: "items.filter((i) => i.kind.artifact).map((i) => i.kind.artifact.id + ' ' + i.kind.artifact.version).join()" }
+  - sh: "test '${cards}' = '${artifact} 2'"
+  # The viewer: a new chart with one version, open while the next one comes.
+  - daemon: { create_thread: { title: "ART8 viewer ${uid}" }, as: second }
+  - daemon: { send: "/echo The chart of the week.", thread: "${second}" }
+  - set: { thread: "${second}" }
+  - daemon: { settle: true }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${second}", "chart"]
+  - let: { artifact2: "items.find((i) => i.kind.artifact).kind.artifact.id" }
+  - ios: { launch: ["-FONDATION_THREAD", "${second}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 3000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.viewer", timeout_ms: 8000 }
+  - sleep: 2000
+  - ios: { screenshot: "ART8-viewer-before" }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${second}", "begin", "${artifact2}"]
+  - ios: { visible: "Updating", timeout_ms: 8000 }
+  - ios: { screenshot: "ART8-viewer-updating" }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${second}", "finish", "${artifact2}"]
+  - ios: { gone: "Updating", timeout_ms: 8000 }
+  - ios: { visible: "fd.artifact.versions", timeout_ms: 8000 }
+  - sleep: 2500
+  - ios: { visible: "fd.artifact.viewer" }
+  - ios: { screenshot: "ART8-viewer-after" }
+  # The way out by the button and by a swipe, as usual.
+  - ios: { tap: "fd.artifact.close" }
+  - ios: { gone: "fd.artifact.viewer", timeout_ms: 5000 }
+  # The card has the picture of the new version at once: it was not drawn while the viewer covered it.
+  - ios: { screenshot: "ART8-card-after-viewer" }
+  - sleep: 1500
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.viewer", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { swipe: "down" }
+  - ios: { gone: "fd.artifact.viewer", timeout_ms: 5000 }
+  - sleep: 1500
+  # The same with Reduce Motion.
+  - sh: "xcrun simctl spawn \"$(printenv E2E_SIM || echo iPhone)\" defaults write com.apple.Accessibility ReduceMotionEnabled -int 1"
+  - sh: "xcrun simctl spawn \"$(printenv E2E_SIM || echo iPhone)\" notifyutil -p com.apple.accessibility.cache.reduce.motion"
+  - ios: { launch: ["-FONDATION_THREAD", "${second}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 3000
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.viewer", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { tap: "fd.artifact.close" }
+  - ios: { gone: "fd.artifact.viewer", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.viewer", timeout_ms: 8000 }
+  - sleep: 1500
+  - ios: { screenshot: "ART8-reduce-motion" }
+  - ios: { swipe: "down" }
+  - ios: { gone: "fd.artifact.viewer", timeout_ms: 5000 }
+  - sleep: 1500
+teardown:
+  - sh: "xcrun simctl spawn \"$(printenv E2E_SIM || echo iPhone)\" defaults write com.apple.Accessibility ReduceMotionEnabled -int 0"
+  - sh: "xcrun simctl spawn \"$(printenv E2E_SIM || echo iPhone)\" notifyutil -p com.apple.accessibility.cache.reduce.motion"
+  - simulator: { appearance: "dark", content_size: "large" }

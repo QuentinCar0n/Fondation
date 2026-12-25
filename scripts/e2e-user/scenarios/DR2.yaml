@@ -1,0 +1,49 @@
+id: DR2
+title: Mac text is never lost (draft kept across a quit, a message sent while the host is away is delivered once)
+persona: P1
+lane: [nightly]
+devices: [mac]
+# Issue #16, the Mac side of DR1.
+steps:
+  - daemon: { create_thread: { title: "DR2 draft ${uid}" }, as: kept }
+  - set: { thread: "${kept}" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${kept}" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { type: "fd.composer.field", text: "Draft ${uid}!" }
+  - sleep: 600
+  - mac: { launch: true, env: { FONDATION_THREAD: "${kept}" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { screenshot: "DR2-draft-after-quit" }
+  # The first key works at the end of the draft: before, the whole draft was selected and one key replaced it.
+  - mac: { key: "delete" }
+  - mac: { value: "fd.composer.field", equals: "Draft ${uid}", timeout_ms: 2000 }
+  - mac: { key: "return" }
+  - wait: { daemon: "count(items where kind=='user_message') == 1", timeout_ms: 40000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 30000 }
+  - sleep: 4000
+  - check: { daemon: "count(items where kind=='user_message') == 1", blocking: true }
+  - mac: { screenshot: "DR2-delivered-once" }
+  # The host does not answer: the message goes to the outbox, survives a change of chat, and leaves by itself.
+  - daemon: { create_thread: { title: "DR2 other ${uid}" }, as: other }
+  - set: { thread: "${kept}" }
+  - mac: { visible: "fd.sidebar.thread.${other}", timeout_ms: 10000 }
+  - daemon: { freeze: true }
+  - sleep: 15000
+  - mac: { type: "fd.composer.field", text: "/echo away ${uid}" }
+  - mac: { key: "return" }
+  - sleep: 1500
+  - mac: { visible: "fd.message.outbox", timeout_ms: 2000 }
+  - mac: { screenshot: "DR2-sent-while-away" }
+  - mac: { value: "fd.composer.field", equals: "", timeout_ms: 2000 }
+  - mac: { tap: "fd.sidebar.thread.${other}" }
+  - sleep: 1500
+  - daemon: { freeze: false }
+  - wait: { daemon: "count(items where kind=='user_message') == 2", timeout_ms: 60000 }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 30000 }
+  - sleep: 4000
+  - check: { daemon: "count(items where kind=='user_message') == 2", blocking: true }
+  - mac: { tap: "fd.sidebar.thread.${kept}" }
+  - sleep: 1500
+  - mac: { screenshot: "DR2-away-delivered-once" }

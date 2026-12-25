@@ -78,13 +78,13 @@ struct MobileThreadSurfacesMenuItems: View {
                     Button { MobileScreens.push(.device(deviceId: d.id)) } label: {
                         Label(devices.count == 1 ? "View device" : "View \(devices.count) devices", systemImage: "iphone")
                     }
-                    .accessibilityHint("Watch and control devices open in this thread")
+                    .accessibilityHint("Watch and control devices open in this chat")
                 }
                 if !tabs.isEmpty {
                     Button { MobileScreens.push(.browser(tabId: nil)) } label: {
                         Label(tabs.count == 1 ? "View browser" : "View \(tabs.count) browser tabs", systemImage: "globe")
                     }
-                    .accessibilityHint("Watch and control browser tabs open in this thread")
+                    .accessibilityHint("Watch and control browser tabs open in this chat")
                 }
             }
         }
@@ -118,7 +118,7 @@ struct MobileScreensThreadPreviewControls: View {
                             label: "Model unavailable", hint: "Opens the model picker", action: onModel)
                 }
                 .padding(.horizontal, 4)
-                .frame(height: 32)
+                .frame(minHeight: 32)
                 // Même Liquid Glass que le composer, capsule basse : la pilule reste secondaire.
                 .mobileComposerGlass(Capsule(), fallback: MStyle.groupedCard.opacity(0.9), border: MStyle.border)
                 .padding(.bottom, 8)
@@ -139,14 +139,14 @@ struct MobileScreensThreadPreviewControls: View {
                          action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: icon).font(.scaled(12, weight: .medium))
-                Text(text).font(.scaled(12, weight: .medium)).monospacedDigit()
+                Image(systemName: icon).glyphFont(12, weight: .medium)
+                Text(text).textFont(12, weight: .medium).monospacedDigit()
             }
             // Large text sizes squeezed the count to a clipped sliver (E2E G1, AX5): the segment
             // keeps its width and the model name beside it truncates instead.
             .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(tint)
-            .padding(.horizontal, 10).frame(height: 44)
+            .padding(.horizontal, 10).frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -174,7 +174,7 @@ struct MobileScreensBrowserFloat: View {
                         MobileScreensStaticWeb(url: MobileLocalPreviewURL.resolve(tab.url, daemon: daemon))
                             .frame(width: 168, height: 104)
                             .allowsHitTesting(false)
-                        Text(mobileTabTitle(tab)).font(.scaled(11, weight: .medium)).foregroundStyle(MStyle.fg)
+                        Text(mobileTabTitle(tab)).glyphFont(11, weight: .medium).foregroundStyle(MStyle.fg)
                             .lineLimit(1).padding(.horizontal, 8).frame(width: 168, height: 24, alignment: .leading)
                     }
                     .background(MStyle.groupedCard)
@@ -186,10 +186,10 @@ struct MobileScreensBrowserFloat: View {
                 .accessibilityLabel("Open browser, \(mobileTabTitle(tab))")
                 .accessibilityHint("Opens the browser tab full screen")
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.scaled(10, weight: .bold)).foregroundStyle(MStyle.fg)
+                    Image(systemName: "xmark").glyphFont(10, weight: .bold).foregroundStyle(MStyle.fg)
                         .frame(width: 22, height: 22).background(.regularMaterial, in: Circle())
                 }
-                .buttonStyle(.plain)
+                .iconTouch(22)
                 .padding(5)
                 .accessibilityLabel("Close floating preview")
             }
@@ -561,12 +561,12 @@ struct MobileScreensBrowserScreen: View {
     private var accessOverlay: some View {
         VStack(spacing: 14) {
             if let failure = tabsFailed {
-                Text(failure).font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                Text(failure).textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     .textSelection(.enabled)
                 Button("Retry") { retryTabs() }.buttonStyle(.bordered)
             } else {
                 ProgressView().tint(MStyle.muted)
-                Text("Connecting to browser...").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text("Connecting to browser...").textFont(14).foregroundStyle(MStyle.muted)
             }
         }
         .padding(.horizontal, 24)
@@ -585,7 +585,7 @@ struct MobileScreensBrowserScreen: View {
     private func fileChooserPanel(_ fc: MobileScreensBrowserModel.FileChooser) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(fc.multiple ? "The page asks for files." : "The page asks for a file.")
-                .font(.scaled(14)).foregroundStyle(MStyle.fg)
+                .textFont(14).foregroundStyle(MStyle.fg)
             HStack(spacing: 12) {
                 Spacer()
                 Button("Cancel") { model.answerFileChooser(nil) }.disabled(model.fileChooserBusy)
@@ -603,7 +603,7 @@ struct MobileScreensBrowserScreen: View {
     /// PreviewStreamWebView.tsx 507-535 : feuille "Choose an option", une ligne par option, coche sur l'actuelle.
     private func selectSheet(_ menu: MobileScreensBrowserModel.SelectMenu) -> some View {
         NavigationStack {
-            List {
+            FGroupedList {
                 ForEach(Array(menu.options.enumerated()), id: \.offset) { i, o in
                     Button { model.chooseOption(i) } label: {
                         HStack {
@@ -633,13 +633,13 @@ struct MobileScreensBrowserScreen: View {
         case .connecting:
             VStack(spacing: 14) {
                 ProgressView().tint(MStyle.muted)
-                Text("Connecting to browser...").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text("Connecting to browser...").textFont(14).foregroundStyle(MStyle.muted)
                     .accessibilityAddTraits(.updatesFrequently)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity).background(MStyle.screen)
         case .error(let e):
             VStack(spacing: 14) {
-                Text(e).font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                Text(e).textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                 if let command = hostSetup?.command { MobileScreensHostSetupRow(command: command) }
                 Button(hostSetup != nil ? "Try again" : "Reconnect") { if let t = tab { open(t) } }.buttonStyle(.bordered)
             }
@@ -656,21 +656,21 @@ struct MobileScreensBrowserScreen: View {
     private var bar: some View {
         HStack(spacing: 8) {
             Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Image(systemName: "xmark").glyphFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
                     .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close browser")
             HStack(spacing: 0) {
                 Button { if isRemote { remote.client?.goBack() } else { model.webView.goBack() } } label: {
-                    Image(systemName: "chevron.left").font(.scaled(15)).foregroundStyle(MStyle.fg.opacity(canBack ? 0.85 : 0.3))
+                    Image(systemName: "chevron.left").glyphFont(15).foregroundStyle(MStyle.fg.opacity(canBack ? 0.85 : 0.3))
                         .frame(width: 32, height: 44)
                 }
                 .buttonStyle(.plain).disabled(!canBack)
                 .accessibilityLabel("Back")
                 if isRemote {
                     Button { remote.client?.goForward() } label: {
-                        Image(systemName: "chevron.right").font(.scaled(15)).foregroundStyle(MStyle.fg.opacity(canBack ? 0.85 : 0.3))
+                        Image(systemName: "chevron.right").glyphFont(15).foregroundStyle(MStyle.fg.opacity(canBack ? 0.85 : 0.3))
                             .frame(width: 28, height: 44)
                     }
                     .buttonStyle(.plain).disabled(!canBack)
@@ -678,7 +678,7 @@ struct MobileScreensBrowserScreen: View {
                 }
                 TextField("Enter a URL", text: Binding(get: { draft ?? (tab.map { MobileLocalPreviewURL.host($0.url) } ?? "") }, set: { draft = $0 }))
                     .focused($editing)
-                    .font(.scaled(15)).foregroundStyle(MStyle.fg)
+                    .textFont(15).foregroundStyle(MStyle.fg)
                     .multilineTextAlignment(draft == nil ? .center : .leading)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .keyboardType(.URL).submitLabel(.go)
@@ -698,13 +698,13 @@ struct MobileScreensBrowserScreen: View {
                     }
                     .accessibilityLabel("Address")
                 Button { if isRemote { remote.client?.reload() } else { model.webView.reload() } } label: {
-                    Image(systemName: "arrow.clockwise").font(.scaled(16)).foregroundStyle(MStyle.fg.opacity(0.85))
+                    Image(systemName: "arrow.clockwise").glyphFont(16).foregroundStyle(MStyle.fg.opacity(0.85))
                         .frame(width: 36, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Reload page")
             }
-            .frame(height: 44)
+            .frame(minHeight: 44)
             .mobileScreensGlass(Capsule())
             if tab != nil { MobilePictureInPictureButton(pip: pip) }
             if registry.tabs.count > 1 {
@@ -719,7 +719,7 @@ struct MobileScreensBrowserScreen: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "square.on.square").font(.scaled(15)).foregroundStyle(MStyle.fg)
+                    Image(systemName: "square.on.square").glyphFont(15).foregroundStyle(MStyle.fg)
                         .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
                 }
                 .accessibilityLabel("Tabs")
@@ -783,7 +783,7 @@ struct MobileScreensBrowserScreen: View {
                 } label: { Text("Clear cache") }
             } label: { Label("Site data", systemImage: "externaldrive") }
         } label: {
-            Image(systemName: "ellipsis").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Image(systemName: "ellipsis").glyphFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
                 .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
         }
         .accessibilityLabel("Browser tab options")
@@ -791,7 +791,7 @@ struct MobileScreensBrowserScreen: View {
 
     private func dialogSheet(_ d: MobileScreensBrowserModel.Dialog) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(d.message).font(.scaled(15)).foregroundStyle(MStyle.fg).fixedSize(horizontal: false, vertical: true)
+            Text(d.message).textFont(15).foregroundStyle(MStyle.fg).fixedSize(horizontal: false, vertical: true)
             if d.kind == .prompt {
                 TextField("", text: $dialogText).textFieldStyle(.roundedBorder).accessibilityLabel("Dialog response")
             }
@@ -905,7 +905,7 @@ struct MobileScreensDeviceScreen: View {
 
     private func glassButton(_ icon: String, label: String, size: CGFloat = 44, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Image(systemName: icon).glyphFont(14, weight: .semibold).foregroundStyle(MStyle.fg)
                 .frame(width: size, height: size).mobileScreensGlass(Circle(), interactive: true)
         }
         .buttonStyle(.plain)
@@ -916,8 +916,8 @@ struct MobileScreensDeviceScreen: View {
         HStack(spacing: 8) {
             glassButton("xmark", label: "Close device preview") { dismiss() }
             VStack(alignment: .leading, spacing: 1) {
-                Text(device?.name ?? "Device").font(.scaled(16, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
-                Text(device?.runtime ?? "").font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                Text(device?.name ?? "Device").textFont(16, weight: .bold).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(device?.runtime ?? "").textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
             }
             Spacer(minLength: 0)
             GlassEffectContainerIfAvailable {
@@ -969,7 +969,7 @@ struct MobileScreensDeviceScreen: View {
             }
             .disabled(device == nil || shuttingDown)
         } label: {
-            Image(systemName: "ellipsis").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Image(systemName: "ellipsis").glyphFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
                 .frame(width: 44, height: 44).mobileScreensGlass(Circle(), interactive: true)
         }
         .accessibilityLabel("Device options")
@@ -1001,7 +1001,7 @@ struct MobileScreensDeviceScreen: View {
                 // [ios-screens] DevicePreviewRouteScreen.tsx 305-312 : erreur d'ouverture sélectionnable + Retry.
                 VStack(spacing: 16) {
                     Text("This device isn't available. It may have shut down.")
-                        .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                        .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                         .textSelection(.enabled)
                     Button("Retry") { Task { await store.refreshDevices(); failures = 0; attempt += 1 } }.buttonStyle(.bordered)
                 }
@@ -1011,7 +1011,7 @@ struct MobileScreensDeviceScreen: View {
                     if failures < 3 { ProgressView().tint(MStyle.muted) }
                     Text(failures >= 3 ? "Device viewer stopped unexpectedly."
                          : image != nil ? "Reconnecting device controls..." : "Connecting to device...")
-                        .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        .textFont(14).foregroundStyle(MStyle.muted)
                     if failures >= 3 {
                         Button("Reconnect") { failures = 0; attempt += 1 }.buttonStyle(.bordered)
                     }
@@ -1124,7 +1124,7 @@ struct MobileDevicesSurface: View {
                 if let e = error { notice(icon: "exclamationmark.circle", text: e, action: nil) {} }
                 if store.devices.isEmpty {
                     Text("No simulators or emulators were found on this environment.")
-                        .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        .textFont(14).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity).padding(.top, 40)
                 } else {
                     // Mur en direct : vignettes à faible cadence (8 i/s via le relais), un toucher ouvre.
@@ -1143,7 +1143,7 @@ struct MobileDevicesSurface: View {
                 }
                 if let a = toolchain?.android, !a.available {
                     Text(a.reason ?? "Android is unavailable on this host.")
-                        .font(.scaled(12)).foregroundStyle(MStyle.tertiary)
+                        .textFont(12).foregroundStyle(MStyle.tertiary)
                 }
             }
             .padding(16)
@@ -1161,11 +1161,11 @@ struct MobileDevicesSurface: View {
         let booted = d.state == "Booted"
         return HStack(spacing: 12) {
             Image(systemName: d.platform == "android" ? "candybarphone" : "iphone")
-                .font(.scaled(16)).foregroundStyle(MStyle.fg)
+                .glyphFont(16).foregroundStyle(MStyle.fg)
                 .frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 2) {
-                Text(d.name).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
-                Text("\(d.runtime) · \(booted ? "Running" : "Stopped")").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                Text(d.name).textFont(15, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text("\(d.runtime) · \(booted ? "Running" : "Stopped")").textFont(12).foregroundStyle(MStyle.muted)
             }
             Spacer(minLength: 8)
             if busy.contains(d.id) {
@@ -1179,8 +1179,8 @@ struct MobileDevicesSurface: View {
                         busy.remove(d.id)
                     }
                 }
-                .font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.fg)
-                .padding(.horizontal, 14).frame(height: 34)
+                .textFont(14, weight: .semibold).foregroundStyle(MStyle.fg)
+                .padding(.horizontal, 14).padding(.vertical, 4).frame(minHeight: 34)
                 .mobileScreensGlass(Capsule(), interactive: true)
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(booted ? "Open" : "Start") \(d.name)")
@@ -1191,10 +1191,10 @@ struct MobileDevicesSurface: View {
 
     private func notice(icon: String, text: String, action: String?, run: @escaping () -> Void) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon).font(.scaled(13)).foregroundStyle(MStyle.muted).padding(.top, 2)
-            Text(text).font(.scaled(13)).foregroundStyle(MStyle.muted).frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: icon).glyphFont(13).foregroundStyle(MStyle.muted).padding(.top, 2)
+            Text(text).textFont(13).foregroundStyle(MStyle.muted).frame(maxWidth: .infinity, alignment: .leading)
             if let action {
-                Button(action, action: run).font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.fg).buttonStyle(.plain)
+                Button(action, action: run).textFont(13, weight: .semibold).foregroundStyle(MStyle.fg).buttonStyle(.plain)
                     .disabled(installing)
             }
         }

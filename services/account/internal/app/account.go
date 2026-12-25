@@ -60,9 +60,10 @@ func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) {
 		"plan":             plan,
 		"avatar":           s.loadAvatarView(ctx, p.AccountID),
 		"device": map[string]string{
-			"id":            p.DeviceID,
-			"status":        p.DeviceStatus,
-			"approval_code": certs.ApprovalCode(sign, noise),
+			"id":               p.DeviceID,
+			"status":           p.DeviceStatus,
+			"approval_code":    certs.ApprovalCode(sign, noise),
+			"approval_code_v2": certs.ApprovalCodeV2(sign, noise),
 		},
 	})
 }

@@ -45,6 +45,7 @@ struct MobileLinkedThreadView: View {
     @Bindable var store: FondationStoreViewModel
     let target: MobileLinkedThreadTarget
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.timelineReplyScale) private var replyScale
     @State private var page: TimelinePage?
     @State private var items: [TurnItem] = []
     @State private var failure: (title: String, detail: String?, retryable: Bool)?
@@ -83,7 +84,7 @@ struct MobileLinkedThreadView: View {
                 }
                 composer
             }
-            .navigationTitle(page?.thread.title.isEmpty == false ? page!.thread.title : (target.title ?? "Thread on \(label)"))
+            .navigationTitle(page?.thread.title.isEmpty == false ? page!.thread.title : (target.title ?? "Chat on \(label)"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -124,7 +125,7 @@ struct MobileLinkedThreadView: View {
             }
             let shown = items.filter(Self.isReadingRow)
             if shown.isEmpty {
-                Text("Nothing in this thread yet.").font(.subheadline).foregroundStyle(.secondary)
+                Text("Nothing in this chat yet.").font(.subheadline).foregroundStyle(.secondary)
             }
             ForEach(shown) { item in row(item) }
             if let failure { failureCard(failure, stale: true) }
@@ -135,10 +136,13 @@ struct MobileLinkedThreadView: View {
     static func isReadingRow(_ item: TurnItem) -> Bool {
         switch item.kind.type {
         case "user_message", "assistant_message": return !(item.kind.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case "command_execution", "file_change", "file_search", "web_search", "reasoning", "dynamic_tool", "mcp_tool_call": return true
+        case "command_execution", "file_change", "file_search", "web_search", "reasoning", "dynamic_tool", "mcp_tool_call", "media": return true
         default: return false
         }
     }
+
+    /// The size of the messages of every other chat.
+    private var messageSize: CGFloat { ReadingMetrics.mobileMessage * replyScale }
 
     @ViewBuilder private func row(_ item: TurnItem) -> some View {
         switch item.kind.type {
@@ -146,13 +150,13 @@ struct MobileLinkedThreadView: View {
             HStack {
                 Spacer(minLength: 40)
                 Text(HealthSummaryAttachment.extract(item.kind.text ?? "").rest)
-                    .font(.subheadline)
+                    .textFont(messageSize)
                     .textSelection(.enabled)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.tertiarySystemFill)))
             }
         case "assistant_message":
-            MarkdownView(item.kind.text ?? "", fontSize: 15)
+            MarkdownView(item.kind.text ?? "", textSize: messageSize)
         default:
             let open = expanded.contains(item.id)
             Button {
@@ -188,6 +192,7 @@ struct MobileLinkedThreadView: View {
         case "file_search": return "Searched \(k.query ?? "")"
         case "web_search": return "Searched the web for \(k.query ?? "")"
         case "reasoning": return "Thinking"
+        case "media": return k.mediaLine ?? "Media"
         default: return k.name ?? k.title ?? k.type
         }
     }
@@ -276,15 +281,15 @@ struct MobileLinkedThreadView: View {
     private func fetch(before: UInt64?) async -> Result<TimelinePage, LinkedFailure> {
         guard let (data, resp) = try? await DaemonClient.shared.data(from: url(before: before)),
               let http = resp as? HTTPURLResponse else {
-            return .failure(LinkedFailure(("Could not read this thread through \(via)", "\(via) may need an update before it can read linked threads.", true)))
+            return .failure(LinkedFailure(("Could not read this chat through \(via)", "\(via) may need an update before it can read linked chats.", true)))
         }
         if http.statusCode == 200, let p = try? JSONDecoder().decode(TimelinePage.self, from: data) { return .success(p) }
         let code = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
         switch code {
         case "not_linked":
-            return .failure(LinkedFailure(("\(via) is no longer linked to \(label)", "Link it again in \(via)'s Settings → Connections to read its threads from here.", false)))
+            return .failure(LinkedFailure(("\(via) is no longer linked to \(label)", "Link it again in \(via)'s Settings → Connections to read its chats from here.", false)))
         case "thread_not_found":
-            return .failure(LinkedFailure(("This thread is no longer on \(label)", "It may have been deleted there.", true)))
+            return .failure(LinkedFailure(("This chat is no longer on \(label)", "It may have been deleted there.", true)))
         default:
             return .failure(LinkedFailure(("\(label) is not answering \(via)", nil, true)))
         }

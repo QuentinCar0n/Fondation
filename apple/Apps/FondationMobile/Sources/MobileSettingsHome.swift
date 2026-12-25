@@ -40,7 +40,7 @@ enum MSHomeIndex {
     static let account: [MSHomeEntry] = [
         manageAccount,
         .init(title: "AI accounts", icon: "sparkles", route: "Agents",
-              keywords: ["Agents", "AI providers", "Providers", "Accounts", "Claude", "Codex", "Permissions", "Connectors", "Memory"]),
+              keywords: ["Agents", "AI providers", "Providers", "Accounts", "Claude", "Codex", "Cursor", "OpenCode", "Login", "Permissions", "Connectors", "Memory"]),
         .init(title: "Usage & limits", icon: "chart.bar.xaxis", keywords: ["Usage", "Limits", "Plan"]),
         .init(title: "Computers", icon: "desktopcomputer", route: "Environments",
               keywords: ["Remote control", "Environments", "Machines", "Connections", "Fondation Connect", "Pairing"]),
@@ -51,7 +51,7 @@ enum MSHomeIndex {
         .init(title: "General", icon: "gearshape", keywords: ["Language", "Appearance", "Send with", "Voice", "Dictation", "Read aloud", "Open on launch"]),
         .init(title: "Chats & projects", icon: "folder", route: "Projects", keywords: ["Projects", "Add project", "Project settings"]),
         .init(title: "Extensions", icon: "square.grid.2x2", keywords: ["Automations", "Jumpspace", "Turn off", "Permissions"]),
-        .init(title: "Archived chats", icon: "archivebox", route: "Archive", keywords: ["Archive", "Archived", "Archived threads", "Restore"]),
+        .init(title: "Archived chats", icon: "archivebox", route: "Archive", keywords: ["Archive", "Archived", "Archived chats", "Restore"]),
     ]
     /// More: the rest.
     static let more: [MSHomeEntry] = [
@@ -72,7 +72,6 @@ enum MSHomeIndex {
 
     /// Toutes les pages, pour la recherche. Les titres restent ceux des routes existantes.
     static let leaves: [MSHomeEntry] = main + advanced + [
-        .init(title: "AI providers", icon: "sparkles", route: "Providers", keywords: ["Providers", "Claude", "Codex", "Accounts"]),
         .init(title: "Connectors", icon: "link", keywords: ["Email", "Calendar", "Contacts", "Reminders", "Passwords", "Health", "Finances", "Location"]),
         .init(title: "Memory", icon: "externaldrive.badge.icloud", keywords: ["Conversation backup", "Back up now", "GitHub", "Repository", "MEMORY.md", "Exclude from backup"]),
         .init(title: "Appearance", icon: "paintbrush", keywords: ["Theme", "Claude", "Codex", "Fondation", "Color scheme", "Font", "Text size"]),
@@ -81,7 +80,7 @@ enum MSHomeIndex {
         .init(title: "MCP servers", icon: "puzzlepiece.extension", advanced: true),
         .init(title: "Widgets", icon: "square.grid.2x2", keywords: ["Home Screen", "Templates", "Make your own widgets"], advanced: true),
         .init(title: "Chat", icon: "bubble.left.and.bubble.right", advanced: true),
-        .init(title: "Thread rows", icon: "text.alignleft", advanced: true),
+        .init(title: "Chat rows", icon: "text.alignleft", advanced: true),
         .init(title: "Navigation tabs", icon: "line.3.horizontal", advanced: true),
         .init(title: "Keyboard", icon: "keyboard", advanced: true),
         .init(title: "Chat defaults", icon: "text.bubble", route: "Threads", keywords: ["Threads", "Auto-settle", "Workspace", "Response streaming"], advanced: true),
@@ -150,7 +149,8 @@ struct MobileSettingsHome: View {
             VStack(alignment: .leading, spacing: 22) {
                 if q.isEmpty {
                     // iPhone (home redesign, 2026-12-19): the account as a centred header; iPad keeps the card.
-                    if phone { hero } else { accountCard }
+                    // Signed out there is no account to show: the first row, "Sign in", says it once.
+                    if account.isSignedIn { if phone { hero } else { accountCard } }
                     overflow
                     group("Account", accountEntries)
                     group("App", MSHomeIndex.app)
@@ -184,7 +184,6 @@ struct MobileSettingsHome: View {
     // ── Compte ──
 
     private var displayName: String {
-        guard account.isSignedIn else { return "Sign in" }
         guard let p = account.profile else { return "Signed in" }
         // Never the e-mail here (privacy): it shows only on the account detail page.
         return p.displayName.isEmpty ? "Your account" : p.displayName
@@ -197,19 +196,19 @@ struct MobileSettingsHome: View {
     }
 
     /// iPhone header: the account picture, then its name with a chevron that opens the account menu
-    /// (manage or sign in, AI accounts).
+    /// (manage, AI accounts).
     private var hero: some View {
         VStack(spacing: 12) {
             MobileAccountPicture(size: 76)
             Menu {
                 Button { heroPage = "Fondation Account" } label: {
-                    Label(account.isSignedIn ? "Manage account" : "Sign in", systemImage: "person.crop.circle")
+                    Label("Manage account", systemImage: "person.crop.circle")
                 }
                 Button { heroPage = "Agents" } label: { Label("AI accounts", systemImage: "sparkles") }
             } label: {
                 HStack(spacing: 6) {
-                    Text(displayName).font(.scaled(20, weight: .semibold)).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.fg.opacity(0.7))
+                    Text(displayName).textFont(20, weight: .semibold).lineLimit(1)
+                    Image(systemName: "chevron.down").glyphFont(12, weight: .semibold).foregroundStyle(MStyle.fg.opacity(0.7))
                 }
                 .foregroundStyle(MStyle.fg)
                 .frame(minHeight: 44)
@@ -232,18 +231,18 @@ struct MobileSettingsHome: View {
                     if account.isSignedIn, let photo = account.avatarImage {
                         Image(decorative: photo, scale: 1).resizable().interpolation(.high).scaledToFill().clipShape(Circle())
                     } else if initials.isEmpty {
-                        Image(systemName: "person.fill").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
+                        Image(systemName: "person.fill").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.onPrimary)
                     } else {
-                        Text(initials).font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
+                        Text(initials).textFont(12, weight: .semibold).foregroundStyle(MStyle.onPrimary)
                     }
                 }
                 .frame(width: 30, height: 30)
-                Text(displayName).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(displayName).textFont(17).foregroundStyle(MStyle.fg).lineLimit(1)
                 Spacer(minLength: 8)
                 MSChevron()
             }
             .padding(.horizontal, MSHome.hPad - 4)
-            .frame(height: 58)
+            .frame(minHeight: 58)
             .background(MStyle.groupedCard, in: Capsule())
             .contentShape(Capsule())
         }
@@ -289,8 +288,8 @@ struct MobileSettingsHome: View {
         let simple = uiMode == .simple
         if hits.isEmpty {
             VStack(spacing: 6) {
-                Text("No results").font(.scaled(18, weight: .semibold)).foregroundStyle(MStyle.fg)
-                Text("No settings match “\(q)”.").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                Text("No results").textFont(18, weight: .semibold).foregroundStyle(MStyle.fg)
+                Text("No settings match “\(q)”.").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
             }
             .frame(maxWidth: .infinity).padding(.top, 48)
         } else {
@@ -358,17 +357,19 @@ struct MSHomeRowLabel: View {
     var valueColor: Color? = nil
     var body: some View {
         HStack(spacing: MSHome.gap) {
-            Image(systemName: icon).font(.scaled(19, weight: .regular)).foregroundStyle(MStyle.fg)
+            Image(systemName: icon).glyphFont(19, weight: .regular).foregroundStyle(MStyle.fg)
                 .frame(width: MSHome.iconWidth)
-            Text(loc: title).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
-            Spacer(minLength: 8)
-            if let value {
-                Text(value).font(FStyle.status(16)).foregroundStyle(valueColor ?? MStyle.muted).lineLimit(1)
+            TextStack(spacing: 4) {
+                Text(loc: title).textFont(17).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let value {
+                    Text(value).textFont(FStyle.status(16)).foregroundStyle(valueColor ?? MStyle.muted).textLines(1)
+                }
             }
             MSChevron()
         }
         .padding(.horizontal, MSHome.hPad)
-        .frame(height: MSHome.rowHeight)
+        .textRow(height: MSHome.rowHeight, fixed: true)
         .contentShape(Rectangle())
     }
 }
@@ -378,7 +379,7 @@ struct MSAppIcon: View {
     let symbol: String
     let color: Color
     var body: some View {
-        Image(systemName: symbol).font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
+        Image(systemName: symbol).glyphFont(15, weight: .semibold).foregroundStyle(.white)
             .frame(width: 30, height: 30)
             .background(
                 LinearGradient(colors: [color.mix(with: .white, by: 0.18), color], startPoint: .top, endPoint: .bottom),
@@ -434,7 +435,7 @@ struct MobileSettingsAccountSection: View {
             MobileUsageScreen(store: store)
                 .overlay(alignment: .topTrailing) {
                     Button { usage = false } label: {
-                        Image(systemName: "xmark").font(.scaled(15, weight: .semibold)).foregroundStyle(MStyle.fg)
+                        Image(systemName: "xmark").glyphFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
                             .frame(width: 44, height: 44)
                     }
                     .accessibilityLabel("Close")
@@ -456,7 +457,7 @@ struct MobileSettingsAccountSection: View {
     }
 }
 
-/// 4 Agents : AI providers, Permissions, Connectors, Memory (MobileCustomizeScreen, qui remplace
+/// 4 Agents : comptes d'IA (« Accounts »), Permissions, Connectors, Memory (MobileCustomizeScreen, qui remplace
 /// l'ancienne carte « Customize »). Skills, MCP servers, Widgets et Chat defaults : avancé.
 struct MobileSettingsAgentsSection: View {
     @Bindable var store: FondationStoreViewModel
@@ -494,7 +495,7 @@ struct MobileSettingsProjectsSection: View {
         MSPage(spacing: 21) {
             MSSection("Projects", footer: store.isConnected ? nil : "Connect a computer to see its projects.") {
                 ForEach(Array(projects.enumerated()), id: \.element.id) { i, p in
-                    MSLinkRow(icon: "folder", label: p.name, description: p.rootPath, separated: i > 0) {
+                    MSProjectRow(name: p.name, path: p.rootPath, separated: i > 0) {
                         MobileProjectOverview(store: store, project: p).msPageChrome(p.name)
                     }
                 }
@@ -515,6 +516,43 @@ struct MobileSettingsProjectsSection: View {
     }
 }
 
+/// A project and its folder, each on one line. The path is cut in the middle: its two ends tell the folder.
+private struct MSProjectRow<Destination: View>: View {
+    let name: String
+    let path: String
+    var separated = false
+    @ViewBuilder var destination: Destination
+    @Environment(\.msMetrics) private var m
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if separated { MSSeparator.row(icon: "folder") }
+            NavigationLink { destination.modifier(MobileHidesDock()) } label: {
+                HStack(spacing: MSMetrics.rowIconGap) {
+                    Image(systemName: "folder").glyphFont(17).foregroundStyle(MStyle.fg)
+                        .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(name).textFont(MSType.body).foregroundStyle(MStyle.fg)
+                            .multilineTextAlignment(.leading).textLines(1, large: 3)
+                        Text(path).textFont(13, design: .monospaced).foregroundStyle(MStyle.muted)
+                            .multilineTextAlignment(.leading).textLines(1).truncationMode(.middle)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    MSChevron()
+                }
+                .padding(.horizontal, m.hPad)
+                .padding(.vertical, m.vPad)
+                .frame(minHeight: m.minRowDescribed)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(MSPressStyle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(name), \(path)")
+            .accessibilityAddTraits(.isButton)
+        }
+    }
+}
+
 /// Sections du mode avancé (plan, 3.2) : liens vers les pages existantes, inchangées.
 struct MobileSettingsAdvancedSection: View {
     @Bindable var store: FondationStoreViewModel
@@ -530,7 +568,7 @@ struct MobileSettingsAdvancedSection: View {
                                   value: store.isConnected ? nil : MSOffline.label, separated: true)
                 }
             case "Browser & devices":
-                MSSection(footer: "Agent browser access lives in Chat defaults. Device hosts and snapshots are set on the Mac.") {
+                MSSection(info: "Agent browser access lives in Chat defaults. Device hosts and snapshots are set on the Mac.") {
                     MSSectionLink(store: store, icon: "globe", label: "Chat defaults", route: "Threads",
                                   value: store.isConnected ? nil : MSOffline.label)
                 }

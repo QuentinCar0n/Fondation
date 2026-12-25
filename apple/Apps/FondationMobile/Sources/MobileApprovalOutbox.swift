@@ -120,21 +120,39 @@ final class MobileApprovalOutbox {
         guard !sending.contains(id) else { return .retry }
         sending.insert(id)
         defer { sending.remove(id) }
-        let base = store?.baseURL ?? MobileActiveEnvironment.launchURL()
-        let outcome: ApprovalSendOutcome
-        if let items = await Self.page(base: base, threadId: a.threadId) {
-            if let card = items.first(where: { $0.kind.type == "approval_request" && $0.kind.requestId == a.requestId }),
-               card.kind.decision == nil {
-                if a.isBot, a.choice.approves { recordGo(a, card: card) }
-                outcome = ApprovalSendOutcome.dispatch(status: await Self.dispatch(base: base, a))
-            } else {
-                let decided = items.first { $0.kind.requestId == a.requestId }?.kind.decision
-                outcome = .closed(decisionApproves: decided.map(Self.approves), choice: a.choice)
-            }
-        } else {
-            outcome = .retry
-        }
+        let outcome = await attempt(a)
         apply(outcome, to: a)
+        return outcome
+    }
+
+    /// Checks that this very request is still open, then answers it.
+    private func attempt(_ a: PendingApprovalAnswer) async -> ApprovalSendOutcome {
+        let base = store?.baseURL ?? MobileActiveEnvironment.launchURL()
+        guard let items = await Self.page(base: base, threadId: a.threadId) else { return .retry }
+        if let card = items.first(where: { $0.kind.type == "approval_request" && $0.kind.requestId == a.requestId }),
+           card.kind.decision == nil {
+            if a.isBot, a.choice.approves { recordGo(a, card: card) }
+            return ApprovalSendOutcome.dispatch(status: await Self.dispatch(base: base, a))
+        }
+        let decided = items.first { $0.kind.requestId == a.requestId }?.kind.decision
+        return .closed(decisionApproves: decided.map(Self.approves), choice: a.choice)
+    }
+
+    /// An answer from Shortcuts or Siri (#3): the same check and the same call, without the outbox. The
+    /// person gets the result at once, so nothing stays here to be sent later without them.
+    func answerNow(_ a: PendingApprovalAnswer) async -> ApprovalSendOutcome {
+        var outcome = await attempt(a)
+        // Same id, so the same idempotency key: a try whose answer was lost is applied once.
+        if outcome == .retry {
+            try? await Task.sleep(for: .seconds(1))
+            outcome = await attempt(a)
+        }
+        if outcome == .confirmed {
+            queue.items.filter { $0.threadId == a.threadId && $0.requestId == a.requestId }.forEach { queue.remove($0.id) }
+            save()
+            NoticeCenter.shared.markThreadReadLocally(a.threadId)
+        }
+        if let store { await store.refreshShell() }
         return outcome
     }
 
@@ -291,10 +309,16 @@ enum MobileApprovalRichInfo {
     /// `MSNotificationActions.bindApproval` did) and keeps the preview fields.
     @MainActor
     static func prepare(_ d: NoticeDraft, store: FondationStoreViewModel) async -> NoticeDraft {
-        guard d.category == .approval, let tid = d.threadId else { return d }
+        guard d.category == .approval || d.category == .question, let tid = d.threadId else { return d }
         let isBot = d.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) == true
         guard let items = await MobileApprovalOutbox.page(base: store.baseURL, threadId: tid) else { return d }
         var out = d
+        if d.category == .question {
+            if let rid = items.last(where: { $0.kind.type == "user_input_request" && $0.kind.requestId != nil && $0.kind.answer == nil })?.kind.requestId {
+                out.occurrence = MSNotificationActions.questionOccurrence(rid)
+            }
+            return out
+        }
         let open = items.filter { $0.kind.type == "approval_request" && $0.kind.requestId != nil && $0.kind.decision == nil }
         let card: TurnItem?
         if isBot {
@@ -306,6 +330,13 @@ enum MobileApprovalRichInfo {
         }
         guard let card else { return out }
         var info: [String: String] = [:]
+        // The request is the body, unless the person turned previews off for this app: it is then read in
+        // the app. On a locked phone the system hides the body, as its settings say.
+        let previews = await UNUserNotificationCenter.current().notificationSettings().showPreviewsSetting != .never
+        if previews, !card.isSecretApproval, let shown = ThreadStatusLine.approvalExcerpt(card, room: .notification) {
+            out.body = shown.text
+            if shown.isWhole { info[ApprovalNotificationPayload.wholeKey] = "1" }
+        }
         let thread = store.shell?.activeThreads.first { $0.id == tid }
         let bot = store.bots.first { $0.homeThreadId == tid }
         if let bot {
@@ -315,7 +346,11 @@ enum MobileApprovalRichInfo {
             info[ApprovalNotificationPayload.sourceKey] = p.name
         }
         if let m = store.shell?.environment.name, !m.isEmpty { info[ApprovalNotificationPayload.machineKey] = m }
-        if let cmd = card.kind.command ?? (isBot ? nil : card.kind.title) { info[ApprovalNotificationPayload.commandKey] = String(cmd.prefix(600)) }
+        if let title = card.secretApprovalTitle {
+            info[ApprovalNotificationPayload.secretKey] = title
+        } else if let cmd = isBot ? card.kind.command : ApprovalSummary.text(title: card.kind.title, command: card.kind.command) {
+            info[ApprovalNotificationPayload.commandKey] = ApprovalSummary.cut(cmd, max: 600, lines: 100)
+        }
         if let path = card.kind.previewPath, isBotPreviewPath(path), let rid = card.kind.requestId,
            let file = await savePreview(base: store.baseURL, path: path, requestId: rid) {
             info[ApprovalNotificationPayload.previewFileKey] = file

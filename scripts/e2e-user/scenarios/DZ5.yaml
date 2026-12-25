@@ -1,0 +1,31 @@
+id: DZ5
+title: Design tour of the changed Mac pages
+persona: P1
+lane: [nightly]
+devices: [mac]
+steps:
+  - mac: { launch: true, env: { FONDATION_WHATS_NEW: "1" } }
+  - sleep: 4500
+  - mac: { screenshot: "DZ5-whatsnew" }
+  - mac: { launch: true, env: { FONDATION_PAGE: "pullRequests" } }
+  - sleep: 4500
+  - mac: { screenshot: "DZ5-prs" }
+  - mac: { launch: true, env: { FONDATION_PAGE: "pullRequests", FONDATION_ACTIVITY_QUERY: "zzz" } }
+  - sleep: 4500
+  - mac: { screenshot: "DZ5-prs-nomatch" }
+  - mac: { launch: true, env: { FONDATION_PAGE: "issues" } }
+  - sleep: 4500
+  - mac: { screenshot: "DZ5-issues" }
+  - mac: { launch: true, env: { FONDATION_PAGE: "usage" } }
+  - sleep: 4500
+  - mac: { screenshot: "DZ5-usage" }
+  - mac: { launch: true, env: { FONDATION_PAGE: "workflows" } }
+  - sleep: 4500
+  - mac: { screenshot: "DZ5-workflows" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${seed.markdown}", FONDATION_SURFACE: "terminal" } }
+  - sleep: 4500
+  - mac: { screenshot: "DZ5-terminal" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${seed.markdown}", FONDATION_SURFACE: "diff" } }
+  - sleep: 4500
+  - mac: { screenshot: "DZ5-changes" }
+  - mac: { launch: true, env: {} }

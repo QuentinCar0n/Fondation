@@ -88,11 +88,11 @@ struct MobileThreadBWorkflowCard: View {
                     selected = open == nil ? current : nil
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: "point.3.connected.trianglepath.dotted").font(.scaled(15)).foregroundStyle(MStyle.primary)
-                        Text(wf.title).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
-                        Text(statusLabel).font(.scaled(12, weight: .medium)).foregroundStyle(status == "failed" ? MStyle.danger : MStyle.muted)
+                        Image(systemName: "point.3.connected.trianglepath.dotted").glyphFont(15).foregroundStyle(MStyle.primary)
+                        Text(wf.title).textFont(15, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1)
+                        Text(statusLabel).textFont(12, weight: .medium).foregroundStyle(status == "failed" ? MStyle.danger : MStyle.muted)
                         Spacer(minLength: 4)
-                        Image(systemName: open == nil ? "chevron.down" : "chevron.up").font(.scaled(12)).foregroundStyle(MStyle.chevron)
+                        Image(systemName: open == nil ? "chevron.down" : "chevron.up").glyphFont(12).foregroundStyle(MStyle.chevron)
                     }
                     .padding(.vertical, 12).contentShape(Rectangle())
                 }
@@ -116,7 +116,7 @@ struct MobileThreadBWorkflowCard: View {
                 let members = phases[o].members
                 if members.isEmpty {
                     Rectangle().fill(MStyle.border).frame(height: 0.5)
-                    Text("No agents yet").font(.scaled(13)).foregroundStyle(MStyle.muted).padding(.vertical, 12).padding(.leading, 40)
+                    Text("No agents yet").textFont(13).foregroundStyle(MStyle.muted).padding(.vertical, 12).padding(.leading, 40)
                 } else {
                     ForEach(members) { m in
                         Rectangle().fill(MStyle.border).frame(height: 0.5)
@@ -142,11 +142,11 @@ struct MobileThreadBWorkflowCard: View {
         let icon = ["working": "circle.dotted", "completed": "checkmark", "failed": "xmark", "stopped": "stop.fill"][tone] ?? "clock"
         return Button { self.selected = selected ? nil : i } label: {
             HStack(spacing: 4) {
-                Image(systemName: icon).font(.scaled(11))
-                Text(count.map { "\($0) \(title)" } ?? title).font(.scaled(13, weight: .medium))
+                Image(systemName: icon).glyphFont(11)
+                Text(count.map { "\($0) \(title)" } ?? title).textFont(13, weight: .medium)
             }
             .foregroundStyle(selected ? MStyle.fg : MStyle.muted)
-            .padding(.horizontal, 10).frame(height: 30)
+            .padding(.horizontal, 10).frame(minHeight: 30)
             .background(Capsule().fill(selected ? MStyle.overlay.opacity(0.14) : MStyle.overlay.opacity(0.06)))
         }
         .buttonStyle(.plain)
@@ -160,8 +160,8 @@ struct MobileThreadBWorkflowCard: View {
             HStack(spacing: 10) {
                 Circle().fill(m.status == "completed" ? FStyle.hex(0x22C55E) : m.status == "failed" ? MStyle.danger : m.status == "running" ? MStyle.primary : MStyle.muted)
                     .frame(width: 7, height: 7)
-                Text(m.title).font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
-                Text(label).font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.muted)
+                Text(m.title).textFont(14, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(label).textFont(12, weight: .medium).foregroundStyle(MStyle.muted)
                 Spacer(minLength: 4)
             }
             .padding(.vertical, 11).padding(.leading, 40).padding(.trailing, 14).contentShape(Rectangle())
@@ -169,14 +169,14 @@ struct MobileThreadBWorkflowCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(m.title), \(label)")
-        .accessibilityHint(m.threadExists ? "Opens this agent's thread" : "Its thread is not available yet")
+        .accessibilityHint(m.threadExists ? "Opens this agent's chat" : "Its chat is not available yet")
     }
 
     private func stopButton(_ label: String, members: [MobileThreadBWorkflowMember]) -> some View {
         Button { if stopPhase == 0 { stopPhase = 1 } } label: {
-            Image(systemName: "stop.circle").font(.scaled(18)).foregroundStyle(MStyle.muted).frame(width: 44, height: 44)
+            Image(systemName: "stop.circle").glyphFont(18).foregroundStyle(MStyle.muted).frame(width: 44, height: 44)
         }
-        .buttonStyle(.plain)
+        .iconTouch(44)
         .disabled(stopPhase != 0)
         .accessibilityLabel(stopPhase == 2 ? "Stopping workflow \(label)" : "Stop workflow \(label)")
     }

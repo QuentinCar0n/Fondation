@@ -60,6 +60,10 @@ for f in "$APP"/Contents/Frameworks/*.framework "$APP"/Contents/Frameworks/*.dyl
   [ -e "$f" ] && [ "$f" != "$SPARKLE" ] && sign "$f"
 done
 sign --identifier "$DAEMON_ID" "$APP/Contents/Helpers/fondationd"
+VITALS_HELPER="$APP/Contents/Helpers/fondation-vitals"
+[ -f "$VITALS_HELPER" ] || { echo "fondation-vitals is missing in Contents/Helpers" >&2; exit 1; }
+# A fixed identifier, for the same reason as fondationd. No entitlement: it only reads counters.
+sign --identifier com.ultra.fondation.vitals "$VITALS_HELPER"
 # Nested app before the outer one: its own identifier, entitlements and hardened runtime.
 COMPUTER_HELPER="$APP/Contents/Helpers/FondationComputerHelper.app"
 if [ -d "$COMPUTER_HELPER" ]; then

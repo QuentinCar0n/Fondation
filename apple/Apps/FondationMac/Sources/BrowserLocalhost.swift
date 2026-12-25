@@ -126,8 +126,8 @@ struct LocalhostForwardButton: View {
             let on = forwards.isForwarding(port)
             Button { toggle(port) } label: {
                 Image(systemName: on ? "point.3.filled.connected.trianglepath.dotted" : "point.3.connected.trianglepath.dotted")
-                    .font(.system(size: 13))
-                    .foregroundStyle(on ? Color.accentColor : FStyle.textMuted(scheme))
+                    .glyphFont(13)
+                    .foregroundStyle(on ? FStyle.accentAuto : FStyle.textMuted(scheme))
                     .frame(width: 24, height: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -135,7 +135,7 @@ struct LocalhostForwardButton: View {
             .help(on ? "Forwarded to localhost:\(port) on this machine. Click to stop." : "Forward localhost:\(port)")
             .accessibilityLabel(on ? "Forwarded to localhost:\(port) on this machine. Click to stop." : "Forward localhost:\(port)")
             .popover(isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-                Text(message ?? "").font(.system(size: 12)).padding(12).frame(maxWidth: 280).fixedSize(horizontal: false, vertical: true)
+                Text(message ?? "").textFont(12).padding(12).frame(maxWidth: 280).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -169,7 +169,7 @@ struct CloseAgentBrowsersButton: View {
     var body: some View {
         if !tabs.isEmpty {
             Button { asking = true } label: {
-                Image(systemName: "xmark.rectangle").font(.system(size: 13))
+                Image(systemName: "xmark.rectangle").glyphFont(13)
                     .foregroundStyle(FStyle.textMuted(scheme)).frame(width: 24, height: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -202,7 +202,7 @@ struct ReconnectingPreviewOverlay: View {
     var body: some View {
         if let c = remote.client, c.frame != nil, c.status != .streaming {
             Text("Reconnecting preview…")
-                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(FStyle.canvas(scheme).opacity(0.85))
                 .allowsHitTesting(false)

@@ -1,0 +1,73 @@
+id: ART6
+title: Mac scroll moves the rows of a long chat by the wheel step only, with 10 artifacts and without
+persona: P2
+lane: [nightly]
+devices: [mac]
+# Issue #30. The same 40 turns twice, without artifacts and with 10: each step of the wheel moves the rows by that step. The
+# chat with artifacts is measured a second time in a fresh app. The frames are not measured here.
+# A chat opens with its last 8 rows, so "Show earlier turns" is pressed three times first. 26 steps of 160 pt then stay below
+# the top of the list: the short last step there would count as a jump.
+steps:
+  - daemon: { create_thread: { title: "ART6 text only ${uid}" }, as: plain }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${plain}", "long", "0"]
+  - daemon: { create_thread: { title: "ART6 ten artifacts ${uid}" }, as: cards }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${cards}", "long", "10"]
+  - mac: { launch: true, env: { FONDATION_THREAD: "${plain}" } }
+  - mac: { visible: "fd.message.assistant", timeout_ms: 20000 }
+  - sleep: 4000
+  - mac: { wheel: "fd.thread.view", by: 15, events: 200 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000 }
+  - sleep: 700
+  - mac: { wheel: "fd.thread.view", by: 15, events: 200 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000 }
+  - sleep: 700
+  - mac: { wheel: "fd.thread.view", by: 15, events: 200 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000 }
+  - sleep: 700
+  - mac: { wheel: "fd.thread.view", by: -15, events: 400 }
+  - sleep: 1500
+  - mac: { scroll_probe: { target: "fd.thread.view", steps: 26, dy: 160, max_jump: 24, every_step: true } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${cards}" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 4000
+  # The way to the button draws the pictures of the newest cards. The rows are measured on the way up again.
+  - mac: { wheel: "fd.thread.view", by: 15, events: 200 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000 }
+  - sleep: 700
+  - mac: { wheel: "fd.thread.view", by: 15, events: 200 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000 }
+  - sleep: 700
+  - mac: { wheel: "fd.thread.view", by: 15, events: 200 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000 }
+  - sleep: 700
+  - mac: { wheel: "fd.thread.view", by: -15, events: 400 }
+  - sleep: 1500
+  - mac: { screenshot: "ART6-end" }
+  - mac: { scroll_probe: { target: "fd.thread.view", steps: 26, dy: 160, max_jump: 24, every_step: true } }
+  - mac: { screenshot: "ART6-middle" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${cards}" } }
+  - mac: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 4000
+  - mac: { wheel: "fd.thread.view", by: 15, events: 200 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000 }
+  - sleep: 700
+  - mac: { wheel: "fd.thread.view", by: 15, events: 200 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000 }
+  - sleep: 700
+  - mac: { wheel: "fd.thread.view", by: 15, events: 200 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000 }
+  - sleep: 700
+  - mac: { wheel: "fd.thread.view", by: -15, events: 400 }
+  - sleep: 1500
+  - mac: { scroll_probe: { target: "fd.thread.view", steps: 26, dy: 160, max_jump: 24, every_step: true } }
+teardown:
+  - mac: { launch: true, env: {} }

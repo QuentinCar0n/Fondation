@@ -139,10 +139,14 @@ public struct AppNotice: Codable, Equatable, Identifiable, Sendable {
     public var alert: Bool
     /// A thread to open from the inbox.
     public var threadId: String?
+    /// The code to compare with the one on the other device. A card shows it on its own line
+    /// under `sentence`; `body` keeps it inside the text, for the system notification.
+    public var code: String?
 
     public init(id: String, kind: AppNoticeKind, title: String, body: String = "", source: String? = nil,
                 actions: [AppNoticeAction]? = nil, createdAt: Date = Date(), expiresAt: Date? = nil,
-                state: AppNoticeState = .pending, alert: Bool = true, threadId: String? = nil) {
+                state: AppNoticeState = .pending, alert: Bool = true, threadId: String? = nil,
+                code: String? = nil) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -154,7 +158,13 @@ public struct AppNotice: Codable, Equatable, Identifiable, Sendable {
         self.state = state
         self.alert = alert
         self.threadId = threadId
+        self.code = code
     }
+
+    static func compareBody(_ code: String) -> String { "Approve only if it shows code \(code)." }
+
+    /// The text of a card: without the code, which is on the next line.
+    var sentence: String { code == nil ? body : "Approve only if it shows this code." }
 
     /// Waits for the user: pending with at least one button.
     public var needsAnswer: Bool { state == .pending && !actions.isEmpty }
@@ -170,6 +180,7 @@ public struct AppNotice: Codable, Equatable, Identifiable, Sendable {
             case AppNoticeAction.deny.id: return ApprovalWords.outcome(.decline)
             case AppNoticeAction.allowOnce.id: return "Allowed once"
             case AppNoticeAction.alwaysAllow.id: return "Always allowed"
+            case ApprovalScope.session.decision: return ApprovalWords.outcome(.session)
             case nil: return kind == .connection ? "Back online" : "Answered elsewhere"
             default: return "Done"
             }
@@ -179,7 +190,8 @@ public struct AppNotice: Codable, Equatable, Identifiable, Sendable {
 
 /// Stable ids, so a source and the other surfaces agree on which notice is which.
 public enum AppNoticeID {
-    public static func accountDevice(_ deviceId: String) -> String { "device:\(deviceId)" }
+    /// `code`: the one the notice shows. A device whose keys changed is another request.
+    public static func accountDevice(_ deviceId: String, code: String) -> String { "device:\(deviceId):\(code)" }
     public static func pairRequest(_ requestId: String) -> String { "pair:\(requestId)" }
     public static func remoteDesktop(_ requestId: String) -> String { "desktop:\(requestId)" }
     public static func connection(_ machine: String) -> String { "connection:\(machine)" }

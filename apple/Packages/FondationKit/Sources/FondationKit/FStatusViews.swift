@@ -64,11 +64,11 @@ public struct FStatusLabel: View {
             case .dot:
                 if status.isNeedsYou { Circle().fill(status.color).frame(width: 6, height: 6) }
             case .symbol:
-                Image(systemName: status.symbol).font(.system(size: size - 1, weight: .semibold))
+                Image(systemName: status.symbol).glyphFont(size - 1, weight: .semibold)
             }
             Text(text ?? status.label).lineLimit(1)
         }
-        .font(.system(size: size, weight: status.isNeedsYou ? .semibold : .regular))
+        .textFont(size, weight: status.isNeedsYou ? .semibold : .regular)
         .foregroundStyle(status.color)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(text.map { "\(status.label), \($0)" } ?? status.label)

@@ -183,6 +183,7 @@ mod tests {
         rt.dispatch(CommandEnvelope {
             idempotency_key: "q".into(),
             command: OrchestrationCommand::QueueTurn {
+                choices: Default::default(),
                 thread_id: "t1".into(),
                 run_id: "r1".into(),
                 text: "from the planner".into(),

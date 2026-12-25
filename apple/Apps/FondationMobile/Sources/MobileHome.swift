@@ -15,8 +15,11 @@ import UIKit
     private(set) var visible = false
     private(set) var frame: CGRect = .zero
 
-    /// A pop from the tabbed chat list can leave the old safe area in place.
-    /// Measure the remaining overlap, never add the keyboard's full height twice.
+    /// The keyboard's own curve, measured on a recording: a spring without bounce. An ease-out over the
+    /// duration UIKit announces left the composer behind the keyboard for a quarter of a second.
+    nonisolated static let motion = Animation.spring(duration: 0.25, bounce: 0)
+
+    /// The part of the page under the keyboard. A floating keyboard covers nothing.
     static func overlap(_ home: CGRect, keyboard: CGRect) -> CGFloat {
         guard keyboard.maxY >= home.maxY, keyboard.intersects(home) else { return 0 }
         return home.intersection(keyboard).height
@@ -32,19 +35,34 @@ import UIKit
         c.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { note in
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
-            MainActor.assumeIsolated {
-                withAnimation(duration > 0 ? .easeOut(duration: duration) : nil) { MobileKeyboard.shared.frame = frame }
+            let screen = note.object as? UIScreen
+            Self.afterUIKit { keyboard in
+                // A keyboard that leaves ends below the screen: gone, in this one change.
+                let gone = screen.map { frame.minY >= $0.bounds.maxY } ?? false
+                keyboard.move(to: gone ? .zero : frame, animated: duration > 0)
             }
         }
         c.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { MobileKeyboard.shared.visible = true }
+            Self.afterUIKit { $0.visible = true }
         }
-        c.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated {
-                MobileKeyboard.shared.visible = false
-                MobileKeyboard.shared.frame = .zero
+        c.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { note in
+            let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
+            Self.afterUIKit { keyboard in
+                keyboard.visible = false
+                keyboard.move(to: .zero, animated: duration > 0)
             }
         }
+    }
+
+    /// UIKit posts these notifications inside its own animation of the keyboard. A page changed in there was animated
+    /// twice on the way down: its field first leapt a whole keyboard too high. One turn later only `motion` moves it.
+    nonisolated private static func afterUIKit(_ change: @escaping @MainActor (MobileKeyboard) -> Void) {
+        DispatchQueue.main.async { change(.shared) }
+    }
+
+    private func move(to new: CGRect, animated: Bool) {
+        guard new != frame else { return }
+        withAnimation(animated ? Self.motion : nil) { frame = new }
     }
 }
 
@@ -70,7 +88,7 @@ struct MobileHomeScreen: View {
         MobileShellView(store: store, voice: voice, embeddedProjectId: projectId, embedded: true, homeDraft: true, covered: covered,
                          landing: onOpenList != nil, onOpenRecent: onOpenThread, focusOnArrival: focusComposer)
             .mobileFadingHeader() // the app's one header (MobileFadingHeader.swift)
-            .mobileConnectionStatus(store) // the connection chip under the header (MobileConnectionStatus.swift)
+            .mobileConnectionStatus(store, newChat: true) // the connection chip under the header (MobileConnectionStatus.swift)
             .toolbar {
                 if let onOpenList {
                     MobileLandingToolbar(onOpenList: onOpenList, hidden: chatOnTop)
@@ -129,9 +147,9 @@ struct MobilePageTitle: View {
     var menu = false
     var body: some View {
         HStack(spacing: 6) {
-            Text(text).font(.scaled(24, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text(text).textFont(24, weight: .semibold).foregroundStyle(MStyle.fg)
             if menu {
-                Image(systemName: "chevron.down").font(.scaled(11, weight: .semibold)).foregroundStyle(MStyle.muted)
+                Image(systemName: "chevron.down").glyphFont(11, weight: .semibold).foregroundStyle(MStyle.muted)
             }
         }
         .fixedSize()

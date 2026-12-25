@@ -6,6 +6,7 @@
 # - SUFeedURL: overridden by FONDATION_APPCAST_URL (local release rehearsals).
 # - FONDATION_EMBED_DAEMON=<path>: copies that fondationd into Contents/Helpers.
 # - FONDATION_EMBED_COMPUTER_HELPER=<path>: copies FondationComputerHelper.app into Contents/Helpers.
+# - FONDATION_EMBED_VITALS_HELPER=<path>: copies fondation-vitals into Contents/Helpers.
 set -euo pipefail
 
 ROOT="$(cd "$SRCROOT/../../.." && pwd)"
@@ -76,4 +77,16 @@ else
   # Not asked for: drop a copy an earlier build left in the same DerivedData, so a stale helper
   # never ships.
   rm -rf "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/FondationComputerHelper.app"
+fi
+
+# FONDATION_EMBED_VITALS_HELPER=<path to fondation-vitals> (scripts/release/build-vitals-helper.sh):
+# copied next to fondationd, which lists the Vitals extension only when it is there. Removed first
+# in every case: a new inode (see fondationd above), and no stale copy of an earlier build.
+rm -f "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/fondation-vitals"
+if [ -n "${FONDATION_EMBED_VITALS_HELPER:-}" ]; then
+  HELPERS="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers"
+  mkdir -p "$HELPERS"
+  cp "$FONDATION_EMBED_VITALS_HELPER" "$HELPERS/fondation-vitals"
+  chmod 755 "$HELPERS/fondation-vitals"
+  echo "embedded $FONDATION_EMBED_VITALS_HELPER"
 fi

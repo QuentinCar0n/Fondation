@@ -33,6 +33,33 @@ pub struct CodexAppServerAdapter {
 }
 
 impl CodexAppServerAdapter {
+    /// The turn a message can join, with its Codex thread and turn ids. The daemon announces a
+    /// turn before its process runs and Codex names it later still: a message sent in these first
+    /// seconds waits for the name (#11).
+    async fn steerable_turn(
+        &self,
+        thread_id: &str,
+    ) -> Result<(CodexLive, String, String), ProviderError> {
+        let started = std::time::Instant::now();
+        loop {
+            let live = self.live.lock().get(thread_id).cloned();
+            let (refusal, wait) = match live {
+                None => ("no running Codex turn", CODEX_SPAWN_WAIT),
+                Some(l) if l.cancelled.load(std::sync::atomic::Ordering::SeqCst) => {
+                    ("the Codex turn is stopping", std::time::Duration::ZERO)
+                }
+                Some(l) => match (l.codex_thread.clone(), l.turn_id.clone()) {
+                    (Some(codex_thread), Some(turn_id)) => return Ok((l, codex_thread, turn_id)),
+                    _ => ("the Codex turn has not started yet", CODEX_STEER_WAIT),
+                },
+            };
+            if started.elapsed() >= wait {
+                return Err(ProviderError::Unavailable(refusal.into()));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+
     pub fn new(id: impl Into<String>, binary: Option<PathBuf>) -> Self {
         Self {
             id: id.into(),
@@ -285,6 +312,9 @@ impl CodexAppServerAdapter {
                 if let Some(tier) = codex_service_tier(req.model_options.as_ref()) {
                     turn["params"]["serviceTier"] = json!(tier);
                 }
+                if let Some(sandbox) = codex_turn_sandbox(req.runtime_mode, &v) {
+                    turn["params"]["sandboxPolicy"] = sandbox;
+                }
                 // A dead agent fails the turn: the read below ends and `finished` stays false.
                 claude_permissions::write_line(&stdin, &format!("{turn}\n")).await;
                 sent_turn = true;
@@ -435,6 +465,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
             can_steer_mid_turn: true,
             can_stream_reasoning: true,
             can_inject_mcp: true,
+            mcp_unchecked: false,
             supported_runtime_modes: vec![
                 RuntimeMode::Supervised,
                 RuntimeMode::AutoAcceptEdits,
@@ -564,19 +595,7 @@ impl ProviderAdapter for CodexAppServerAdapter {
         steer_id: &str,
         text: &str,
     ) -> Result<(), ProviderError> {
-        let Some(live) = self.live.lock().get(thread_id).cloned() else {
-            return Err(ProviderError::Unavailable("no running Codex turn".into()));
-        };
-        if live.cancelled.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(ProviderError::Unavailable(
-                "the Codex turn is stopping".into(),
-            ));
-        }
-        let (Some(codex_thread), Some(turn_id)) = (live.codex_thread, live.turn_id) else {
-            return Err(ProviderError::Unavailable(
-                "the Codex turn has not started yet".into(),
-            ));
-        };
+        let (live, codex_thread, turn_id) = self.steerable_turn(thread_id).await?;
         let rpc_id = format!("steer-{steer_id}");
         let (answer_tx, answer_rx) = oneshot::channel();
         live.waiters.lock().insert(rpc_id.clone(), answer_tx);
@@ -874,6 +893,9 @@ pub fn codex_steer_request(
     })
 }
 
+/// How long `steer_turn` waits for the process of a turn that was just announced.
+const CODEX_SPAWN_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// How long `steer_turn` waits for Codex to accept a steered message.
 pub(crate) const CODEX_STEER_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -972,13 +994,32 @@ impl CodexAppServerAdapter {
                 .await;
             return;
         }
-        if !codex_approvals::is_approval_method(method) {
+        if !codex_approvals::opens_card(method, &params) {
             tracing::info!(thread_id = %req.thread_id, method, "codex_server_request_unsupported");
             claude_permissions::write_line(
                 stdin,
                 &codex_approvals::unsupported_answer_line(rpc_id, method),
             )
             .await;
+            if !cancelled.load(std::sync::atomic::Ordering::SeqCst)
+                && let Some(message) = codex_approvals::refused_notice(method, &params)
+            {
+                let now = now_ms();
+                let _ = tx
+                    .send(ProviderEvent::ItemUpserted(TurnItem {
+                        id: format!("itm_{}", uuid::Uuid::now_v7().simple()),
+                        thread_id: req.thread_id.clone(),
+                        run_id: req.run_id.clone(),
+                        ordinal: 0,
+                        created_at_ms: now,
+                        updated_at_ms: now,
+                        kind: TurnItemKind::SystemNotice {
+                            level: "warning".into(),
+                            message,
+                        },
+                    }))
+                    .await;
+            }
             return;
         }
         if cancelled.load(std::sync::atomic::Ordering::SeqCst) {

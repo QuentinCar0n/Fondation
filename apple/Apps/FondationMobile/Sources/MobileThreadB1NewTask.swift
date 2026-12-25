@@ -243,7 +243,7 @@ enum MobileThreadB1Projects {
         guard http.statusCode == 200, let np = try? JSONDecoder().decode(NoProject.self, from: data) else {
             let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return .failure(.init(title: title, message: text.isEmpty
-                ? "The folder for threads without a project could not be created (HTTP \(http.statusCode))." : text))
+                ? "The folder for chats without a project could not be created (HTTP \(http.statusCode))." : text))
         }
         await store.refreshShell()
         return .success(np.project_id)
@@ -266,19 +266,19 @@ struct MobileThreadB1NoProjectsCard: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Text("No projects found").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
+            Text("No projects found").textFont(18, weight: .bold).foregroundStyle(MStyle.fg)
             Text("The connected environment did not report any projects.")
-                .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
             Button(action: onAdd) {
-                Text("Add new project").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.inverseFg)
-                    .padding(.horizontal, 20).frame(height: 44).background(MStyle.fg, in: Capsule())
+                Text("Add new project").textFont(16, weight: .semibold).foregroundStyle(MStyle.inverseFg)
+                    .padding(.horizontal, 20).frame(minHeight: 44).background(MStyle.fg, in: Capsule())
             }
             .buttonStyle(.plain).padding(.top, 4)
             .accessibilityIdentifier("fd.empty.addProject") // E2E contract
             if canStartScratch {
                 Button(action: onScratch) {
-                    Text("Start without a project").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
-                        .padding(.horizontal, 20).frame(height: 44).background(MStyle.chipStrong, in: Capsule())
+                    Text("Start without a project").textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
+                        .padding(.horizontal, 20).frame(minHeight: 44).background(MStyle.chipStrong, in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
@@ -292,9 +292,9 @@ struct MobileThreadB1NoProjectsCard: View {
 struct MobileThreadB1NoMatchingProjects: View {
     var body: some View {
         VStack(spacing: 8) {
-            Text("No matching projects").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
+            Text("No matching projects").textFont(18, weight: .bold).foregroundStyle(MStyle.fg)
             Text("Try a different project name or workspace path.")
-                .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
         }
         .padding(.vertical, 32).padding(.horizontal, 24).frame(maxWidth: .infinity)
     }
@@ -320,12 +320,12 @@ enum MobileThreadB1Draft {
         }
         if let env = environmentId,
            let t = context.compactMap(\.record).first(where: { $0.kind == "thread" && ($0.environmentId ?? env) != env }) {
-            let title = t.title ?? "Thread"
+            let title = t.title ?? "Chat"
             if let owner = t.environmentId.flatMap(environmentLabel) {
-                return .init(title: "Attached thread unavailable",
+                return .init(title: "Attached chat unavailable",
                              message: "\"\(title)\" is on another machine. Switch back to \(owner) or remove it from the draft.")
             }
-            return .init(title: "Attached thread unavailable",
+            return .init(title: "Attached chat unavailable",
                          message: "\"\(title)\" is on another machine. Switch back to its machine or remove it from the draft.")
         }
         return nil
@@ -336,7 +336,7 @@ enum MobileThreadB1Draft {
     static func setupBlockReason(store: FondationStoreViewModel, projectId: String?, submitting: Bool) -> String? {
         if MobileThreadB1ShareInbox.shared.importing { return "Wait for shared content to finish importing." }
         if let pid = projectId, MobileThreadB1Clone.shared.blocks(pid) { return "Wait for the project clone to finish." }
-        if submitting { return "Starting the thread…" }
+        if submitting { return "Starting the chat…" }
         let ctx = MobileDraftContext.shared
         if ctx.worktree, projectId != nil, store.gitStatus != nil,
            ctx.branch == nil, !store.gitRefs.contains(where: { $0.isCurrent && !$0.isRemote }) {
@@ -429,8 +429,8 @@ struct MobileThreadB1CloneBanner: View {
                     HStack(spacing: 12) {
                         ProgressView()
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Cloning \(project.name)").font(.scaled(14, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
-                            Text("Receiving objects").font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                            Text("Cloning \(project.name)").textFont(14, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(1)
+                            Text("Receiving objects").textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         action("Cancel") { await run("Failed to cancel clone", "api/projects/\(project.id)/clone/cancel") }
@@ -442,9 +442,9 @@ struct MobileThreadB1CloneBanner: View {
                     let cancelled = s.phase == "cancelled"
                     VStack(alignment: .leading, spacing: 2) {
                         Text(cancelled ? "Cancelled cloning \(project.name)" : "Failed to clone \(project.name)")
-                            .font(.scaled(14, weight: .medium)).foregroundStyle(cancelled ? MStyle.warning : MStyle.danger).lineLimit(1)
+                            .textFont(14, weight: .medium).foregroundStyle(cancelled ? MStyle.warning : MStyle.danger).lineLimit(1)
                         if let m = s.message, !cancelled {
-                            Text(m).font(.scaled(12)).foregroundStyle(MStyle.danger).lineLimit(3)
+                            Text(m).textFont(12).foregroundStyle(MStyle.danger).lineLimit(3)
                         }
                         HStack(spacing: 8) {
                             Spacer()
@@ -472,8 +472,8 @@ struct MobileThreadB1CloneBanner: View {
 
     private func action(_ label: String, _ run: @escaping () async -> Void) -> some View {
         Button { Task { await run() } } label: {
-            Text(label).font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.fg)
-                .padding(.horizontal, 12).frame(height: 32).background(MStyle.chipStrong, in: Capsule())
+            Text(label).textFont(14, weight: .semibold).foregroundStyle(MStyle.fg)
+                .padding(.horizontal, 12).frame(minHeight: 32).background(MStyle.chipStrong, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -505,7 +505,7 @@ struct MobileThreadB1SwitchingBranch: View {
     var body: some View {
         VStack {
             Spacer()
-            Text("Switching branch...").font(.scaled(16)).foregroundStyle(MStyle.fg)
+            Text("Switching branch...").textFont(16).foregroundStyle(MStyle.fg)
             Spacer()
         }
         .frame(maxWidth: .infinity)
@@ -534,9 +534,9 @@ struct MobileThreadB1NoModelDraft: View {
                     Text("Your draft is saved on this device. Connect to an environment to choose its first model.")
                 }
             }
-            .font(.scaled(15)).foregroundStyle(MStyle.muted)
+            .textFont(15).foregroundStyle(MStyle.muted)
             TextField("Ask anything", text: $text, axis: .vertical)
-                .font(.scaled(16)).foregroundStyle(MStyle.fg)
+                .textFont(16).foregroundStyle(MStyle.fg)
                 .lineLimit(3...8)
                 .padding(12)
                 .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 18))

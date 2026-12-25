@@ -90,7 +90,7 @@ struct MobileThreadMergeBackMenuItem: View {
         if let tid = store.selectedThread?.id, merge.infos[tid]?.available == true {
             Button { merge.confirming = tid } label: {
                 Label("Merge back to source", systemImage: "arrow.triangle.merge")
-                Text("Bring this thread's latest turn into its source")
+                Text("Bring this chat's latest turn into its source")
             }
         }
     }
@@ -115,7 +115,7 @@ struct MobileThreadMergeBackHost: ViewModifier {
                 }
                 Button("Cancel", role: .cancel) { merge.confirming = nil }
             } message: {
-                Text("Its latest turn goes to the source thread with its next message. Files and branches stay as they are.")
+                Text("Its latest turn goes to the source chat with its next message. Files and branches stay as they are.")
             }
     }
 

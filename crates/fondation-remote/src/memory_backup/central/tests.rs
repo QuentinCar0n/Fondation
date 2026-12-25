@@ -20,7 +20,7 @@ fn runtime(dir: &Path) -> Arc<FondationRuntime> {
     FondationRuntime::new(id, store, assets, Arc::new(ProviderRegistry::default()), 0)
 }
 
-async fn call(
+pub(super) async fn call(
     app: &axum::Router,
     method: &str,
     uri: &str,
@@ -156,7 +156,8 @@ async fn routes_cover_the_memory_page() {
     .await;
     assert_eq!(v["config"]["inject"], false);
     let (_, v) = call(&app, "GET", "/api/memories/export", None).await;
-    assert_eq!(v["memories"].as_array().unwrap().len(), 1);
+    assert!(v["memories"].as_array().unwrap().is_empty(), "{v}");
+    c.write(agent("project:p1", "Use make.")).unwrap();
     let (_, v) = call(&app, "DELETE", "/api/memories?scope=project:p1", None).await;
     assert_eq!(v["deleted"], 1);
 }

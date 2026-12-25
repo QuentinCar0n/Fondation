@@ -14,7 +14,7 @@ public enum BotSettingsItem: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .autonomy: "Autonomy"
+        case .autonomy: "Permissions"
         case .canUse: "Can use"
         case .limits: "Limits"
         case .checksIn: "Checks in"

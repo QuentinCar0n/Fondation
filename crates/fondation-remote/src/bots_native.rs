@@ -406,6 +406,7 @@ impl NativeRunHost for RemoteNativeRunHost {
                 started,
             },
         );
+        crate::bot_queue::take_files(&rt, &thread_id, &run_id); // one message less waits
         let sent = rt.dispatch_bot_runtime(CommandEnvelope {
             idempotency_key: format!("{BOT_TURN_KEY_PREFIX}{}", uuid::Uuid::now_v7().simple()),
             command: OrchestrationCommand::SendTurn {

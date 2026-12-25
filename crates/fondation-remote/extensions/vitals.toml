@@ -1,0 +1,26 @@
+# Vitals: the Mac's CPU, memory, disk, network and sensors, on the Mac and on the user's other
+# devices. The program is apple/Tools/FondationVitals; the Mac app ships it next to `fondationd`.
+id = "dev.fondation.vitals"
+name = "Vitals"
+version = "1.0.0"
+summary = "Shows how your Mac is doing."
+publisher = "Fondation"
+min_core = ">=0.2.0"
+tier = "declarative"
+default_enabled = true
+removable = false
+
+[resources]
+max_memory_mb = 100
+idle_shutdown_s = 30
+
+[daemon]
+command = "fondation-vitals"
+activation = ["on_ui_open:vitals"]
+
+[[contributes.surface]]
+id = "vitals"
+title = "Mac vitals"
+icon = "gauge"
+refresh_s = 2
+platforms = ["macos", "ios", "ipados"]

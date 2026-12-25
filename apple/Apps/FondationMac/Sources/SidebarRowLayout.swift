@@ -19,7 +19,7 @@ struct SidebarRowLayout: Codable, Equatable {
 
     /// Jetons (`jL`) et libellés exacts.
     static let tokens: [(id: String, label: String)] = [
-        ("title", "Thread title"), ("projectIcon", "Project icon"), ("projectName", "Project name"),
+        ("title", "Chat title"), ("projectIcon", "Project icon"), ("projectName", "Project name"),
         ("environment", "Environment"), ("branch", "Branch and worktree"), ("terminals", "Running terminals"),
         ("pullRequest", "Pull request"), ("issues", "Linked issues"), ("agents", "Provider"),
         ("subagents", "Running subagents"), ("time", "Time and status"), ("spacer", "Spacer"),
@@ -137,7 +137,8 @@ struct SidebarRowLayout: Codable, Equatable {
 /// Données d'une carte : chaque jeton reçoit sa vue, ou rien quand il n'a pas de contenu.
 struct SidebarCardContent {
     var projectIcon: AnyView
-    var projectName: String
+    /// nil: not shown, with its icon (with a single project, its name on every row says nothing).
+    var projectName: String?
     var title: (_ wrap: Bool) -> AnyView
     /// Machine name, nil when only one machine is connected (then the token draws nothing).
     var environment: String?
@@ -153,12 +154,14 @@ struct SidebarCardContent {
 /// Rendu des lignes d'une carte selon la mise en page (`YL` : sans hauteur fixe, une ligne
 /// Middle / Bottom sans contenu disparaît et son logo de provider rejoint la ligne du titre).
 struct SidebarCardLines: View {
+    @Environment(\.appFonts) private var fonts
     @Environment(\.colorScheme) private var scheme
     let layout: SidebarRowLayout
     let content: SidebarCardContent
 
     private func hasContent(_ token: String) -> Bool {
         switch SidebarRowLayout.id(token) {
+        case "projectIcon", "projectName": content.projectName != nil
         case "environment": content.environment != nil
         case "branch": (content.branch ?? "").isEmpty == false
         case "terminals": content.terminals > 0
@@ -193,7 +196,7 @@ struct SidebarCardLines: View {
             ForEach(lines, id: \.0) { line, tokens in
                 HStack(spacing: 6) {
                     ForEach(Array(tokens.enumerated()), id: \.offset) { i, token in
-                        tokenView(token, afterProjectName: i > 0 && SidebarRowLayout.id(tokens[i - 1]) == "projectName")
+                        tokenView(token, afterProjectName: content.projectName != nil && i > 0 && SidebarRowLayout.id(tokens[i - 1]) == "projectName")
                     }
                     if !tokens.contains(where: { SidebarRowLayout.id($0) == "spacer" }) { Spacer(minLength: 0) }
                 }
@@ -206,18 +209,18 @@ struct SidebarCardLines: View {
     private func tokenView(_ token: String, afterProjectName: Bool) -> some View {
         let muted = FStyle.textMuted(scheme)
         switch SidebarRowLayout.id(token) {
-        case "projectIcon": content.projectIcon
-        case "projectName": Text(content.projectName).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1)
-        case "title": content.title(SidebarRowLayout.form(token) == "wrap")
+        case "projectIcon": if content.projectName != nil { content.projectIcon }
+        case "projectName": if let name = content.projectName { Text(name).textFont(12).foregroundStyle(muted).lineLimit(1) }
+        case "title": content.title(SidebarRowLayout.form(token) == "wrap" || (token == "title" && fonts.wrapsListTitles))
         case "environment":
             if let env = content.environment {
                 if afterProjectName && SidebarRowLayout.form(token) != "compact" {
                     // Suffix of the project name: "fondation · Studio".
-                    Text("· \(env)").font(.system(size: 12)).foregroundStyle(muted).lineLimit(1).layoutPriority(-1).help(env)
+                    Text("· \(env)").textFont(12).foregroundStyle(muted).lineLimit(1).layoutPriority(-1).help(env)
                 } else {
                     HStack(spacing: 6) {
                         FIcon(name: .laptop, size: 12, color: muted)
-                        if SidebarRowLayout.form(token) != "compact" { Text(env).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1) }
+                        if SidebarRowLayout.form(token) != "compact" { Text(env).textFont(12).foregroundStyle(muted).lineLimit(1) }
                     }
                     .help(env)
                 }
@@ -226,7 +229,7 @@ struct SidebarCardLines: View {
             if let b = content.branch, !b.isEmpty {
                 HStack(spacing: 4) {
                     FIcon(name: .branch, size: 11, color: muted)
-                    if SidebarRowLayout.form(token) != "compact" { Text(b).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1) }
+                    if SidebarRowLayout.form(token) != "compact" { Text(b).textFont(12).foregroundStyle(muted).lineLimit(1) }
                 }
                 .help(b)
             }
@@ -234,7 +237,7 @@ struct SidebarCardLines: View {
             if content.terminals > 0 { counter(.squareTerminal, content.terminals, "Running terminals") }
         case "pullRequest":
             if let pr = content.pullRequest {
-                HStack(spacing: 3) { FIcon(name: .gitPullRequest, size: 11, color: muted); Text(pr).font(.system(size: 12)).foregroundStyle(muted).lineLimit(1).fixedSize() }
+                HStack(spacing: 3) { FIcon(name: .gitPullRequest, size: 11, color: muted); Text(pr).textFont(12).foregroundStyle(muted).lineLimit(1).fixedSize() }
             }
         case "issues":
             if content.issues > 0 { counter(.issues, content.issues, "Linked issues") }
@@ -251,7 +254,7 @@ struct SidebarCardLines: View {
     private func counter(_ icon: FIconName, _ n: Int, _ help: String) -> some View {
         HStack(spacing: 3) {
             FIcon(name: icon, size: 11, color: FStyle.textMuted(scheme))
-            Text("\(n)").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+            Text("\(n)").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
         }
         .help(help)
     }

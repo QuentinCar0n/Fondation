@@ -8,6 +8,46 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 
 ## [Unreleased]
 
+### Added
+
+- **Start a chat with the Action button.** One press opens a new chat that is already listening. New
+  "Dictate Chat" and "New Chat" controls also go in Control Center and on the Lock Screen.
+- **Fondation in Siri and Shortcuts.** Open a chat, send a message, start a task, allow or decline a
+  request, and read what is running, on the iPhone, the iPad and the Mac. Allowing or declining always
+  asks that it is you. Every action and link is in the help page "Siri, Shortcuts and the Action button".
+- **The plan stays with you when you write.** Send a message while the agent still has steps to do,
+  and its plan moves under your message as "Plan from before your last message" until the agent posts
+  a new one. The plan card has a new design: every step in view on the Mac, one row that opens with a
+  tap on the iPhone.
+- **Claude shows its plan too.** Claude's own task list appears as the plan of the chat, as Codex's
+  already did.
+- **See how your Mac is doing.** The new Vitals extension shows its CPU, memory, disk, network and
+  sensors, live. Open "Mac vitals" from New tab on the Mac, or from the chats list on the iPhone and
+  the iPad. It measures only while its screen is open. Turn it off in Settings > Extensions.
+- **Clean what agents leave on your Mac.** With the Salvor app installed, its extension shows the space
+  that agents and apps leave behind, on the Mac, the iPhone and the iPad. Nothing goes before you
+  approve the list.
+
+### Changed
+
+- **Settings are easier to scan.** Explanations moved behind one info button at the top of each
+  page, on the Mac, the iPhone and the iPad, and subtitles that only repeated the title are gone.
+  States, errors, consequences and where your data goes stay on the page.
+
+### Fixed
+
+- **The Dock and app icon badge counts only what is left to read.** A request you already answered,
+  and the notices of an archived or deleted chat or of a closed pull request, no longer stay in
+  the count.
+- **The plan is there when you open a long chat.** An agent that works for long on one step no longer
+  leaves its plan above the part of the chat that opens first, with Claude and with Codex.
+- **Code is monospaced again in replies on the iPhone and the iPad.** The font setting replaced it.
+- **Usage fills the iPhone screen when there is no limit to show.** Black bands stood on both sides.
+- **"Relaunch Mac app" on the iPhone tells the right state at the end.** It could say for a moment
+  that the relaunch was done and the app closed.
+- **Settings fits a small window on the Mac.** The General page no longer pushes the sidebar and the
+  Close button out of view.
+
 ## [0.2.0] - 2026-12-21
 
 First public release.
@@ -32,9 +72,6 @@ your iPhone or iPad. Everything stays on your machines: no account is required.
   and AGENTS.md, and the conversation backup keeps an encrypted copy. Search finds memories by
   meaning, in every language, with a small model downloaded once (about 135 MB); on Intel Macs
   it finds them by their words only.
-- **The agent's plan stays in view.** The steps of Claude and Codex show as one card that follows the
-  work. Send a message while steps are left, and the plan moves under it until the agent posts a new
-  one. Every step on the Mac, one row that opens with a tap on the iPhone.
 - **Coordinator chats.** Turn on Coordinator Mode in a chat's menu and the agent can start
   sub-agents that work in the background. Each sub-agent has a live card in the chat, answers its
   questions above the composer, and opens as a chat of its own.

@@ -196,9 +196,9 @@ final class MSEnvSpeech {
 /// Glyphe « téléchargé » (DownloadedGlyph).
 private struct MSDownloadedGlyph: View {
     var body: some View {
-        Image(systemName: "tray.and.arrow.down").font(.scaled(20)).foregroundStyle(MStyle.fg)
+        Image(systemName: "tray.and.arrow.down").glyphFont(20).foregroundStyle(MStyle.fg)
             .overlay(alignment: .bottomTrailing) {
-                Image(systemName: "checkmark").font(.scaled(7, weight: .bold)).foregroundStyle(MStyle.onPrimary)
+                Image(systemName: "checkmark").glyphFont(7, weight: .bold).foregroundStyle(MStyle.onPrimary)
                     .frame(width: 13, height: 13).background(MStyle.primary, in: Circle()).offset(x: 5, y: 4)
             }
             .frame(width: 24, height: 24)
@@ -221,7 +221,7 @@ struct MSVoiceModelRow: View {
                     HStack(spacing: 12) {
                         MSDownloadedGlyph()
                         texts(model.description)
-                        if model.active { Image(systemName: "checkmark").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.primary) }
+                        if model.active { Image(systemName: "checkmark").glyphFont(16, weight: .semibold).foregroundStyle(MStyle.primary) }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12).contentShape(Rectangle())
                 }
@@ -235,7 +235,7 @@ struct MSVoiceModelRow: View {
             } else if model.isDownloading || voice.requested == model.id {
                 Button { voice.cancel(model, store: store) } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "xmark").font(.scaled(17)).frame(width: 24, height: 24)
+                        Image(systemName: "xmark").glyphFont(17).frame(width: 24, height: 24)
                         texts(model.state == "verifying" ? "Verifying download…" : "\(model.percent)% downloaded · Tap to cancel")
                     }
                     .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 6).contentShape(Rectangle())
@@ -254,7 +254,7 @@ struct MSVoiceModelRow: View {
             } else {
                 Button { onDownload(model) } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "tray.and.arrow.down").font(.scaled(18)).frame(width: 24, height: 24)
+                        Image(systemName: "tray.and.arrow.down").glyphFont(18).frame(width: 24, height: 24)
                         texts(model.description, meta: MSBytes.format(model.size))
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12).contentShape(Rectangle())
@@ -268,9 +268,9 @@ struct MSVoiceModelRow: View {
 
     private func texts(_ description: String?, meta: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(model.name).font(MSType.body).lineLimit(1)
-            if let description { Text(description).font(MSType.footnote).foregroundStyle(MStyle.muted) }
-            if let meta { Text(meta).font(MSType.footnote).foregroundStyle(MStyle.muted).monospacedDigit() }
+            Text(model.name).textFont(MSType.body).lineLimit(1)
+            if let description { Text(description).textFont(MSType.footnote).foregroundStyle(MStyle.muted) }
+            if let meta { Text(meta).textFont(MSType.footnote).foregroundStyle(MStyle.muted).monospacedDigit() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

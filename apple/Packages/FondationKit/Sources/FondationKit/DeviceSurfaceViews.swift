@@ -36,8 +36,8 @@ struct DevOutlineButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).font(.system(size: small ? 10 : 11.5, weight: .medium)) }
-                Text(title).font(.system(size: small ? 12 : 13.5, weight: .medium))
+                if let icon { Image(systemName: icon).glyphFont(small ? 10 : 11.5, weight: .medium) }
+                Text(title).textFont(small ? 12 : 13.5, weight: .medium)
             }
             .foregroundStyle(FStyle.textStrong(scheme))
             .lineLimit(1)
@@ -149,9 +149,9 @@ public struct DeviceSurfaceView: View {
     @ViewBuilder private var banners: some View {
         if let t = toolchain, !t.input {
             HStack(spacing: 8) {
-                Image(systemName: "hand.tap").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
+                Image(systemName: "hand.tap").glyphFont(11).foregroundStyle(FStyle.textMuted(scheme))
                 Text(t.agentDevice.reason ?? "Device input needs agent-device.")
-                    .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(2)
+                    .textFont(12).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(2)
                 Spacer(minLength: 8)
                 Button(installing ? "Installing device tools…" : "Install") {
                     installing = true
@@ -161,7 +161,7 @@ public struct DeviceSurfaceView: View {
                         installing = false
                     }
                 }
-                .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                .buttonStyle(.plain).textFont(12, weight: .medium).foregroundStyle(FStyle.text(scheme))
                 .disabled(installing)
                 .help("Install agent-device \(t.agentDevice.version ?? "") with npm")
             }
@@ -170,23 +170,23 @@ public struct DeviceSurfaceView: View {
         }
         if let w = store.deviceDiscoveryWarning, w != warningDismissed {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(FondationPalette.amber)
+                Image(systemName: "exclamationmark.triangle").glyphFont(11).foregroundStyle(FondationPalette.amber)
                     .padding(.top, 1)
                 Text("Device discovery on This machine reported a warning.")
-                    .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                    .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                 Spacer(minLength: 8)
                 Button(retrying ? "Retrying…" : "Retry") {
                     retrying = true
                     Task { await store.refreshDevices(); retrying = false }
                 }
-                .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                .buttonStyle(.plain).textFont(12, weight: .medium).foregroundStyle(FStyle.text(scheme))
                 .disabled(retrying)
                 .help("Retry device discovery on This machine")
                 Button("Details") { showDetails.toggle() }
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                    .buttonStyle(.plain).textFont(12, weight: .medium).foregroundStyle(FStyle.text(scheme))
                     .help("Details for This machine")
                 Button { warningDismissed = w; showDetails = false } label: {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+                    Image(systemName: "xmark").glyphFont(10, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 .buttonStyle(.plain).help("Dismiss device warning for This machine")
             }
@@ -194,7 +194,7 @@ public struct DeviceSurfaceView: View {
             .overlay(alignment: .bottom) { Rectangle().fill(FStyle.border(scheme)).frame(height: 1) }
             if showDetails {
                 ScrollView {
-                    Text(w).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text(w).textFont(11.5, design: .monospaced).foregroundStyle(FStyle.textMuted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                 }
                 .frame(maxHeight: 128)
@@ -206,7 +206,7 @@ public struct DeviceSurfaceView: View {
         }
         if !starting.isEmpty {
             Text("Starting \(starting.joined(separator: ", "))… This can take a minute.")
-                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .overlay(alignment: .bottom) { Rectangle().fill(FStyle.border(scheme)).frame(height: 1) }
@@ -214,15 +214,15 @@ public struct DeviceSurfaceView: View {
         if let e = error {
             let readable = DeviceErrorText.readable(e)
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.circle").font(.system(size: 11)).padding(.top, 1)
-                Text(readable).font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "exclamationmark.circle").glyphFont(11).padding(.top, 1)
+                Text(readable).textFont(12).frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("fd.panel.device.errorBanner")
                 if readable != e.trimmingCharacters(in: .whitespacesAndNewlines) {
                     Button(showErrorDetails ? "Hide details" : "Details") { showErrorDetails.toggle() }
-                        .buttonStyle(.plain).font(.system(size: 12, weight: .medium))
+                        .buttonStyle(.plain).textFont(12, weight: .medium)
                         .help("Show what the device host answered")
                 }
-                Button { error = nil; showErrorDetails = false } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .medium)) }
+                Button { error = nil; showErrorDetails = false } label: { Image(systemName: "xmark").glyphFont(10, weight: .medium) }
                     .buttonStyle(.plain).help("Dismiss device error")
             }
             .foregroundStyle(FStyle.removed)
@@ -231,7 +231,7 @@ public struct DeviceSurfaceView: View {
             .overlay(alignment: .bottom) { Rectangle().fill(FStyle.border(scheme)).frame(height: 1) }
             if showErrorDetails {
                 ScrollView {
-                    Text(e).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text(e).textFont(11.5, design: .monospaced).foregroundStyle(FStyle.textMuted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                 }
                 .frame(maxHeight: 128)
@@ -257,12 +257,12 @@ public struct DeviceSurfaceView: View {
                     }
                     HStack {
                         Label("iOS Simulators", systemImage: "iphone")
-                            .font(.system(size: 14))
+                            .textFont(14)
                             .foregroundStyle(FStyle.text(scheme))
                         Spacer()
                         // "Device host": the machine whose simulators are listed.
                         Label("This machine", systemImage: "desktopcomputer")
-                            .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                            .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                             .help("Device host")
                             .accessibilityLabel("Device host")
                             .accessibilityValue("This machine")
@@ -305,7 +305,7 @@ public struct DeviceSurfaceView: View {
         if !store.deviceDiscoveryDone {
             VStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text("Looking for simulators…").font(.system(size: 13))
+                Text("Looking for simulators…").textFont(13)
             }
             .foregroundStyle(FStyle.textMuted(scheme))
             .frame(maxWidth: .infinity)
@@ -314,10 +314,10 @@ public struct DeviceSurfaceView: View {
             .accessibilityIdentifier("fd.panel.device.loading")
         } else if store.deviceDiscoveryFailed {
             VStack(spacing: 8) {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: 20)).foregroundStyle(FondationPalette.amber)
-                Text("Can't reach the device hub").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
+                Image(systemName: "exclamationmark.triangle").glyphFont(20).foregroundStyle(FondationPalette.amber)
+                Text("Can't reach the device hub").textFont(13, weight: .medium).foregroundStyle(FStyle.textStrong(scheme))
                 Text("The Fondation server on this Mac did not answer. Check that it is running, then refresh.")
-                    .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).multilineTextAlignment(.center)
+                    .textFont(12).foregroundStyle(FStyle.textMuted(scheme)).multilineTextAlignment(.center)
                     .frame(maxWidth: 300)
             }
             .frame(maxWidth: .infinity)
@@ -326,10 +326,10 @@ public struct DeviceSurfaceView: View {
             .accessibilityIdentifier("fd.panel.device.error")
         } else {
             VStack(spacing: 8) {
-                Image(systemName: "iphone").font(.system(size: 20)).foregroundStyle(FStyle.textMuted(scheme)).opacity(0.7)
-                Text("No simulators on this Mac").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
+                Image(systemName: "iphone").glyphFont(20).foregroundStyle(FStyle.textMuted(scheme)).opacity(0.7)
+                Text("No simulators on this Mac").textFont(13, weight: .medium).foregroundStyle(FStyle.textStrong(scheme))
                 Text("Install Xcode and an iOS runtime (Xcode > Settings > Components), then refresh.")
-                    .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).multilineTextAlignment(.center)
+                    .textFont(12).foregroundStyle(FStyle.textMuted(scheme)).multilineTextAlignment(.center)
                     .frame(maxWidth: 300)
             }
             .frame(maxWidth: .infinity)
@@ -343,19 +343,19 @@ public struct DeviceSurfaceView: View {
         let booted = dev.state == "Booted"
         let isBusy = busy.contains(dev.id)
         return HStack(spacing: 12) {
-            Image(systemName: "iphone").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+            Image(systemName: "iphone").glyphFont(13).foregroundStyle(FStyle.textMuted(scheme))
                 .frame(width: 30, height: 30)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(FStyle.cardBorder(scheme), lineWidth: 1))
             VStack(alignment: .leading, spacing: 2) {
-                Text(dev.name).font(.system(size: 14)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
+                Text(dev.name).textFont(14).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                 Text("This machine · \(dev.runtime) · \(booted ? "Running" : "Stopped")")
-                    .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
+                    .textFont(12).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
             }
             Spacer()
             if booted {
                 Button { Task { await stop([dev]) } } label: {
                     Group {
-                        if isBusy { ProgressView().controlSize(.mini) } else { Image(systemName: "square").font(.system(size: 11)) }
+                        if isBusy { ProgressView().controlSize(.mini) } else { Image(systemName: "square").glyphFont(11) }
                     }
                     .foregroundStyle(FStyle.text(scheme))
                     .frame(width: 28, height: 28)
@@ -375,7 +375,7 @@ public struct DeviceSurfaceView: View {
             .accessibilityIdentifier(booted ? "fd.panel.device.open" : "fd.panel.device.start")
         }
         .padding(.horizontal, 14)
-        .frame(height: 60)
+        .frame(minHeight: 60)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("fd.panel.device.row")
     }
@@ -384,10 +384,10 @@ public struct DeviceSurfaceView: View {
         let dev = store.devices.first { $0.id == id }
         return VStack(spacing: 10) {
             ProgressView().controlSize(.small)
-            Text(dev?.name ?? "Devices").font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
-            if let dev { Text("This machine · \(dev.runtime)").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)) }
+            Text(dev?.name ?? "Devices").textFont(14, weight: .medium).foregroundStyle(FStyle.textStrong(scheme))
+            if let dev { Text("This machine · \(dev.runtime)").textFont(12).foregroundStyle(FStyle.textMuted(scheme)) }
             Text(dev == nil ? "Finding devices…" : (dev?.state == "Booted" ? "Opening device…" : "Starting device…"))
-                .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
             DevOutlineButton(title: "Back to devices", small: true, ghost: true) { store.openDeviceId = nil }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -532,7 +532,7 @@ private struct DeviceOpenView: View {
     private var stream: some View {
         VStack(spacing: 0) {
             if let e = actionError {
-                Text(DeviceErrorText.readable(e)).font(.system(size: 12)).foregroundStyle(FStyle.removed)
+                Text(DeviceErrorText.readable(e)).textFont(12).foregroundStyle(FStyle.removed)
                     .help(e)
                     .accessibilityIdentifier("fd.panel.device.actionError")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -540,7 +540,7 @@ private struct DeviceOpenView: View {
                     .onTapGesture { actionError = nil }
             }
             if let url = savedTo {
-                Text("Saved \(url.lastPathComponent)").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("Saved \(url.lastPathComponent)").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12).padding(.vertical, 6)
             }
@@ -560,7 +560,7 @@ private struct DeviceOpenView: View {
                 } else {
                     VStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text(videoAnswered ? "Waiting for device video…" : "Connecting video…").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                        Text(videoAnswered ? "Waiting for device video…" : "Connecting video…").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("fd.panel.device.connecting")
@@ -633,7 +633,7 @@ private struct DeviceOpenView: View {
                             pressed: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .regular))
+                .glyphFont(13, weight: .regular)
                 .foregroundStyle(FStyle.text(scheme))
                 .frame(width: 28, height: 28)
                 .background(RoundedRectangle(cornerRadius: 6).fill(pressed ? FStyle.pill(scheme) : Color.clear))
@@ -663,14 +663,14 @@ private struct DeviceOpenView: View {
             action()
         } label: {
             HStack(spacing: 8) {
-                if let icon { Image(systemName: icon).font(.system(size: 12)).frame(width: 16) }
-                Text(title).font(.system(size: 13))
+                if let icon { Image(systemName: icon).glyphFont(12).frame(width: 16) }
+                Text(title).textFont(13)
                 Spacer(minLength: 16)
-                if checked { Image(systemName: "checkmark").font(.system(size: 10.5, weight: .semibold)) }
+                if checked { Image(systemName: "checkmark").glyphFont(10.5, weight: .semibold) }
             }
             .foregroundStyle(destructive ? FStyle.removed : FStyle.text(scheme))
             .padding(.horizontal, 8)
-            .frame(height: 28)
+            .frame(minHeight: 28)
             .contentShape(Rectangle())
         }
         .buttonStyle(DevMenuRowStyle())
@@ -782,23 +782,23 @@ private struct DeviceToolsSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text("Tools").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
+                Text("Tools").textFont(13, weight: .medium).foregroundStyle(FStyle.textStrong(scheme))
                 if pending { ProgressView().controlSize(.mini) }
                 Spacer()
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+                    Image(systemName: "xmark").glyphFont(10, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
                         .frame(width: 22, height: 22).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).help("Close tools")
             }
-            .padding(.horizontal, 12).frame(height: 36)
+            .padding(.horizontal, 12).frame(minHeight: 36)
             .overlay(alignment: .bottom) { divider }
             ScrollView {
                 VStack(spacing: 0) {
                     if detail == nil {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.mini)
-                            Text("Reading device settings…").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                            Text("Reading device settings…").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                     }
@@ -833,7 +833,7 @@ private struct DeviceToolsSheet: View {
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+            Text(title).textFont(12, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -843,7 +843,7 @@ private struct DeviceToolsSheet: View {
 
     private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 12) {
-            Text(label).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize()
+            Text(label).textFont(12).foregroundStyle(FStyle.textMuted(scheme)).fixedSize()
             Spacer(minLength: 0)
             content()
         }
@@ -869,10 +869,10 @@ private struct DeviceToolsSheet: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(label ?? placeholder).font(.system(size: 12))
+                Text(label ?? placeholder).textFont(12)
                     .foregroundStyle(label == nil ? FStyle.textMuted(scheme) : FStyle.text(scheme)).lineLimit(1)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8.5, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+                Image(systemName: "chevron.up.chevron.down").glyphFont(8.5, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
             }
             .padding(.horizontal, 8).frame(width: width, height: 24)
             .background(RoundedRectangle(cornerRadius: 6).fill(FStyle.cardBg(scheme)))
@@ -890,9 +890,9 @@ private struct DeviceToolsSheet: View {
             ForEach(Array(options.enumerated()), id: \.element.0) { i, opt in
                 if i > 0 { Rectangle().fill(FStyle.cardBorder(scheme)).frame(width: 1) }
                 Button { if opt.0 != value { onChange(opt.0) } } label: {
-                    Text(opt.1).font(.system(size: 12, weight: .medium))
+                    Text(opt.1).textFont(12, weight: .medium)
                         .foregroundStyle(opt.0 == value ? FStyle.textStrong(scheme) : FStyle.textMuted(scheme))
-                        .padding(.horizontal, 10).frame(height: 24)
+                        .padding(.horizontal, 10).frame(minHeight: 24)
                         .background(opt.0 == value ? FStyle.pill(scheme) : Color.clear)
                         .contentShape(Rectangle())
                 }
@@ -909,9 +909,9 @@ private struct DeviceToolsSheet: View {
     private func field(_ placeholder: String, text: Binding<String>, disabled: Bool = false) -> some View {
         TextField(placeholder, text: text)
             .textFieldStyle(.plain)
-            .font(.system(size: 12, design: .monospaced))
+            .textFont(12, design: .monospaced)
             .foregroundStyle(FStyle.text(scheme))
-            .padding(.horizontal, 8).frame(height: 24)
+            .padding(.horizontal, 8).frame(minHeight: 24)
             .background(RoundedRectangle(cornerRadius: 6).fill(FStyle.cardBg(scheme)))
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(FStyle.cardBorder(scheme), lineWidth: 1))
             .disabled(disabled)
@@ -941,7 +941,7 @@ private struct DeviceToolsSheet: View {
     private var appSection: some View {
         section("App") {
             row("Foreground") {
-                Text(foreground ?? "-").font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.text(scheme))
+                Text(foreground ?? "-").textFont(12, design: .monospaced).foregroundStyle(FStyle.text(scheme))
                     .lineLimit(1).truncationMode(.middle)
             }
             if let fg = foreground {
@@ -1043,7 +1043,7 @@ private struct DeviceToolsSheet: View {
                 return await run(["type": "sendPush", "appId": fg, "payload": text])
             }
             if foreground == nil {
-                Text("Open an app first.").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("Open an app first.").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
             }
         }
     }
@@ -1052,9 +1052,9 @@ private struct DeviceToolsSheet: View {
         VStack(spacing: 0) {
             Button { logOpen.toggle() } label: {
                 HStack(spacing: 6) {
-                    Text("Event log").font(.system(size: 12, weight: .medium))
+                    Text("Event log").textFont(12, weight: .medium)
                     Spacer()
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium))
+                    Image(systemName: "chevron.down").glyphFont(10, weight: .medium)
                         .rotationEffect(.degrees(logOpen ? 180 : 0))
                 }
                 .foregroundStyle(FStyle.textMuted(scheme))
@@ -1077,7 +1077,7 @@ private struct DeviceToolsSheet: View {
                         }
                     }
                 }
-                .font(.system(size: 11, design: .monospaced))
+                .textFont(11, design: .monospaced)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12).padding(.vertical, 8)
             }

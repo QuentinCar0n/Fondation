@@ -1,0 +1,102 @@
+id: MD2
+title: Mac media sent by an agent while the chat is open (two pictures, a video and a sound seen, opened and played)
+persona: P2
+lane: [nightly]
+devices: [mac]
+# Issue #29, the Mac side of MD1. No simulator or audit step here: both need the iPhone driver.
+steps:
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "make", "${root}/media-mac"]
+  - daemon: { settings: { theme: "light" } }
+  - daemon: { create_thread: { title: "MD2 media" } }
+  - daemon: { send: "/echo Two drafts, the film and a voice note." }
+  - daemon: { settle: true }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "fd.message.assistant", timeout_ms: 20000 }
+  # The chat is open: the pictures arrive by themselves.
+  - daemon:
+      post: "/mcp"
+      as: images
+      body:
+        jsonrpc: "2.0"
+        id: 1
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments:
+            thread_id: "${thread}"
+            files:
+              - { path: "${root}/media-mac/draft-a.png", alt: "The home screen in dark mode", caption: "Draft A" }
+              - { path: "${root}/media-mac/draft-b.png", alt: "The home screen in light mode", caption: "Draft B" }
+  - let: { refused: "vars.images.json && vars.images.json.error ? vars.images.json.error.message : ''" }
+  - check: { daemon: "vars.refused === ''", blocking: true }
+  - mac: { visible: "fd.media.image", timeout_ms: 5000 }
+  - mac: { count: "fd.media.image", equals: 2 }
+  - sleep: 1200
+  - mac: { screenshot: "MD2-images-light" }
+  # Quick Look, out of the picture and back into it. A real click: the panel looks for its files in the
+  # window that has the keyboard, and `press` leaves the app behind the others.
+  - mac: { tap: "fd.media.image" }
+  - mac: { visible: "AXStaticText||||Draft A", timeout_ms: 5000 }
+  - sleep: 800
+  - mac: { dump: "MD2-viewer" }
+  - mac: { key: "right" }
+  - mac: { visible: "AXStaticText||||Draft B", timeout_ms: 3000 }
+  - mac: { esc: true }
+  - mac: { gone: "AXStaticText||||Draft B", timeout_ms: 3000 }
+  # One call, two items: a video and a sound never share a card.
+  - daemon:
+      post: "/mcp"
+      as: played
+      body:
+        jsonrpc: "2.0"
+        id: 2
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments:
+            thread_id: "${thread}"
+            files:
+              - { path: "${root}/media-mac/film.mp4", alt: "The home screen in motion" }
+              - { path: "${root}/media-mac/note.m4a", caption: "Voice note" }
+  - let: { refused: "vars.played.json && vars.played.json.error ? vars.played.json.error.message : ''" }
+  - check: { daemon: "vars.refused === ''", blocking: true }
+  - wait: { daemon: "count(items where kind=='media') == 3", timeout_ms: 5000 }
+  - mac: { visible: "fd.media.audio.play", timeout_ms: 5000 }
+  - sleep: 1200
+  - mac: { screenshot: "MD2-feed-light" }
+  - mac: { visible: "Play Voice note" }
+  - mac: { press: "fd.media.audio.play" }
+  - mac: { visible: "Pause Voice note", timeout_ms: 5000 }
+  - mac: { value: "fd.media.audio.play", equals: "Audio", timeout_ms: 5000 }
+  - mac: { visible: "Pause Voice note" }
+  - sleep: 1500
+  - mac: { screenshot: "MD2-sound-playing-light" }
+  # Its own button stops it where it is, then goes on.
+  - mac: { press: "fd.media.audio.play" }
+  - mac: { visible: "Play Voice note", timeout_ms: 3000 }
+  - mac: { screenshot: "MD2-sound-paused-light" }
+  - sleep: 2500
+  - mac: { screenshot: "MD2-sound-paused-later-light" }
+  - mac: { press: "fd.media.audio.play" }
+  - mac: { visible: "Pause Voice note", timeout_ms: 5000 }
+  # The video pauses the sound, and its still picture is back at the end.
+  - mac: { press: "fd.media.video.play" }
+  - mac: { gone: "fd.media.video.play", timeout_ms: 8000 }
+  - mac: { visible: "Play Voice note", timeout_ms: 2000 }
+  - mac: { screenshot: "MD2-video-playing-light" }
+  - mac: { visible: "fd.media.video.play", timeout_ms: 20000 }
+  # A tall film is narrow in its card, and the system leaves its full screen button out: "Full screen" is in the actions
+  # of the card. What the press answers is not what is checked: a window of the app covers a display.
+  - mac: { menu: "fd.media.video.play", choose: "Full screen" }
+  - mac: { full_screen: "MD2-video-full-screen", timeout_ms: 12000 }
+  - mac: { esc: true }
+  - mac: { visible: "fd.media.video.play", timeout_ms: 20000 }
+  - mac: { count: "fd.media.retry", equals: 0 }
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", E2E_TEXT_SIZE: "20" } }
+  - mac: { visible: "fd.media.audio.play", timeout_ms: 20000 }
+  - sleep: 2500
+  - mac: { screenshot: "MD2-feed-dark-largest" }
+teardown:
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { launch: true, env: {} }

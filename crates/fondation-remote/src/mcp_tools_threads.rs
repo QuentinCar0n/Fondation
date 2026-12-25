@@ -32,6 +32,7 @@ use fondation_protocol::{
 };
 use serde_json::{Value, json};
 
+use crate::chat_family::delegated_below;
 use crate::{FondationRuntime, now_ms};
 
 pub fn handles(tool: &str) -> bool {
@@ -137,27 +138,6 @@ fn current_run_id(state: &RunState) -> Option<String> {
     serde_json::to_value(state)
         .ok()
         .and_then(|v| v.get("run_id").and_then(Value::as_str).map(String::from))
-}
-
-/// Every descendant of `root` (children, grandchildren, ...), without `root`.
-fn descendants(state: &OrchestratorState, root: &str) -> HashSet<String> {
-    let mut family: HashSet<String> = HashSet::from([root.to_string()]);
-    for _ in 0..64 {
-        let before = family.len();
-        for t in state.threads.values() {
-            if t.parent_thread_id
-                .as_ref()
-                .is_some_and(|p| family.contains(p))
-            {
-                family.insert(t.id.clone());
-            }
-        }
-        if family.len() == before {
-            break;
-        }
-    }
-    family.remove(root);
-    family
 }
 
 fn parse_runtime_mode(s: &str) -> Result<RuntimeMode, String> {
@@ -311,7 +291,7 @@ fn wait_targets(state: &OrchestratorState, args: &Value) -> Result<Vec<String>, 
         if !state.threads.contains_key(parent) {
             return Err(format!("thread not found: {parent}"));
         }
-        let mut kids: Vec<String> = descendants(state, parent).into_iter().collect();
+        let mut kids: Vec<String> = delegated_below(state, parent).into_iter().collect();
         kids.sort();
         if kids.is_empty() {
             return Err(format!("thread {parent} has no delegated tasks"));
@@ -635,7 +615,7 @@ fn pending_request(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, St
         // Inspect: the thread's own requests and those of its descendants (all when unscoped).
         let scope = thread_arg(args).or(caller_arg(args));
         let family: Option<HashSet<String>> = scope.map(|t| {
-            let mut f = descendants(&state, t);
+            let mut f = delegated_below(&state, t);
             f.insert(t.to_string());
             f
         });
@@ -677,11 +657,19 @@ fn pending_request(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, St
     let caller = caller_arg(args).ok_or_else(|| {
         "answering needs sender_thread_id: the thread whose delegated task asked".to_string()
     })?;
-    if !descendants(&state, caller).contains(&item.thread_id) {
+    // The main chat shows the questions of every chat; its agent answers none (#28).
+    if caller == fondation_protocol::main_chat::MAIN_CHAT_ID {
+        return Err("the person answers the questions and approvals of other chats".into());
+    }
+    if !delegated_below(&state, caller).contains(&item.thread_id) {
         return Err(format!(
             "request {req_id} belongs to thread {}, which is not a delegated task of {caller}; the user answers it",
             item.thread_id
         ));
+    }
+    // A saved secret is the user's to give, never a parent agent's.
+    if req_id.starts_with(fondation_protocol::SECRET_APPROVAL_PREFIX) {
+        return Err("a request to use a saved secret is answered by the user, not an agent".into());
     }
     let command = match &item.kind {
         TurnItemKind::ApprovalRequest { .. } => {
@@ -1157,6 +1145,7 @@ fn thread_import(rt: &Arc<FondationRuntime>, args: &Value) -> Result<Value, Stri
             is_side_chat: false,
         },
     })?;
+    crate::chat_family::note_started(rt, &tid);
     let now = now_ms();
     let count = messages.len();
     rt.commit_projection(

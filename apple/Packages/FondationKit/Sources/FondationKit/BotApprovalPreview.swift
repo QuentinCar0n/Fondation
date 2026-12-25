@@ -59,7 +59,7 @@ public struct BotApprovalPreview: View {
                     .accessibilityLabel("Screen preview of the action")
             } else if unavailable {
                 Label("Preview unavailable", systemImage: "eye.slash")
-                    .font(.system(size: 11))
+                    .textFont(11)
                     .foregroundStyle(.secondary)
             } else if !failed {
                 RoundedRectangle(cornerRadius: 6)

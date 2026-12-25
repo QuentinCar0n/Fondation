@@ -1,0 +1,61 @@
+id: MC3
+title: The main chat sends, stops and starts chats when the person asks
+persona: P4
+lane: [nightly]
+devices: [ios]
+optional_devices: [mac]
+# Issue #28. The test agent does what each line after "/chats" says with the tools of the main chat, the line itself as
+# the person's words. A real model chooses the tools by itself: that is not shown here.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { default_provider_instance_id: "replay", theme: "light" } }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.mainChat.row", timeout_ms: 20000 }
+  - ios: { tap: "fd.mainChat.row" }
+  - ios: { value: "fd.thread.view", equals: "thr_main_chat", timeout_ms: 10000 }
+  - daemon: { create_thread: { title: "Write the notes ${uid}", project: "notes-app" }, as: notes }
+  - daemon: { send: "/echo The notes are written.", thread: "${notes}" }
+  - daemon: { create_thread: { title: "Index the site ${uid}", project: "long-docs" }, as: index }
+  - daemon: { send: "/hang", thread: "${index}" }
+  - set: { thread: "${index}" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 10000 }
+  - set: { thread: "${notes}" }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 10000 }
+  - sleep: 1500
+  - daemon: { send: "/chats\nTell Write the notes ${uid}: /echo Use the short title.\nStop Index the site ${uid}.\nStart Check the links ${uid} in notes-app: /echo No dead link.", thread: "thr_main_chat" }
+  - set: { thread: "thr_main_chat" }
+  - wait: { daemon: "count(items where kind=='assistant_message' && text.includes('Sent to Write the notes ${uid}.') && text.includes('Stopped Index the site ${uid}.') && text.includes('Started Check the links ${uid}.')) == 1", timeout_ms: 20000 }
+  - ios: { visible: "Started Check the links ${uid}", timeout_ms: 8000 }
+  # The request of another chat, if one waits, gives its place to the answer.
+  - ios: { tap: "fd.mainChat.request.fold", optional: true }
+  - sleep: 2500
+  - ios: { screenshot: "MC3-main-chat-light" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "thr_main_chat" } }
+  - mac: { visible: "Started Check the links ${uid}", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { screenshot: "MC3-main-chat-light" }
+  # What the three chats got.
+  - set: { thread: "${index}" }
+  - wait: { daemon: "run.state == 'cancelled'", timeout_ms: 8000 }
+  - set: { thread: "${notes}" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.includes('Use the short title') && !!sender && sender.thread_id == 'thr_main_chat') == 1", timeout_ms: 8000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${notes}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Use the short title.", timeout_ms: 15000 }
+  - sleep: 1200
+  - ios: { screenshot: "MC3-told-light" }
+  - ios: { launch: ["-FONDATION_THREAD", "${index}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.message.user", timeout_ms: 15000 }
+  - ios: { count: "fd.composer.stop", equals: 0 }
+  - sleep: 1200
+  - ios: { screenshot: "MC3-stopped-light" }
+  - daemon: { find_thread: { title: "Check the links ${uid}" }, as: links }
+  - ios: { launch: ["-FONDATION_THREAD", "${links}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "No dead link.", timeout_ms: 10000 }
+  - sleep: 1200
+  - ios: { screenshot: "MC3-started-light" }
+  - mac: { press: "Check the links ${uid}" }
+  - sleep: 2000
+  - mac: { screenshot: "MC3-started-light" }
+teardown:
+  - daemon: { settings: { theme: "dark" } }
+  - simulator: { appearance: "dark", content_size: "large" }

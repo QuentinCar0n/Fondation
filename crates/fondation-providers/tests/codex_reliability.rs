@@ -13,6 +13,10 @@ use fondation_providers::{
 };
 use serde_json::json;
 
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const FAKE_CODEX: &str = r#"#!/usr/bin/env python3
 import json, os, sys
 mode = os.environ.get("FAKE_MODE", "ok")
@@ -88,9 +92,7 @@ fn temp_dir() -> TempDir {
 
 fn adapter(dir: &Path) -> Arc<CodexAppServerAdapter> {
     let p = dir.join("codex");
-    std::fs::write(&p, FAKE_CODEX).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&p, FAKE_CODEX);
     Arc::new(CodexAppServerAdapter::new("codex", Some(p)))
 }
 
@@ -187,6 +189,30 @@ async fn a_steer_goes_to_the_live_turn_with_turn_steer() {
             .any(|e| matches!(e, ProviderEvent::TurnCompleted { .. }))
     );
     assert!(a.steer_turn("t", "s2", "late").await.is_err());
+}
+
+/// The turn is announced before its Codex process runs: a correction sent then still reaches it.
+#[tokio::test]
+async fn a_steer_sent_as_the_turn_starts_waits_for_codex() {
+    let dir = temp_dir();
+    let a = adapter(&dir.0);
+    let (tx, mut rx) = fondation_providers::event_channel();
+    let runner = Arc::clone(&a);
+    let req = request(&dir.0, "steer");
+    let task = tokio::spawn(async move { runner.run_turn(req, tx).await });
+    let first = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await;
+    assert!(matches!(
+        first.unwrap().unwrap(),
+        ProviderEvent::TurnStarted { .. }
+    ));
+    a.steer_turn("t", "s1", "use tabs")
+        .await
+        .expect("Codex accepted the steer");
+    tokio::time::timeout(Duration::from_secs(20), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
 }
 
 #[test]

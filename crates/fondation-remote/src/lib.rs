@@ -4,15 +4,18 @@ pub(crate) mod agent_browser;
 pub(crate) mod agent_devices;
 pub(crate) mod agent_tokens;
 pub mod apple_mail;
+pub(crate) mod artifacts;
 pub mod assembly;
 pub(crate) mod auto_settle;
 pub(crate) mod automations_glue;
 pub mod boot_recovery;
 pub(crate) mod bot_channels;
+mod bot_queue;
 pub mod bots_glue;
 mod bots_journal_sweep;
 pub mod bots_native;
 pub mod bots_team_host;
+mod chat_family;
 pub(crate) mod checkpoint_revert;
 pub(crate) mod child_approvals;
 pub(crate) mod clone_to_machine;
@@ -25,6 +28,7 @@ pub(crate) mod composer;
 pub(crate) mod connection_scopes;
 pub(crate) mod coordinator;
 pub(crate) mod coordinator_mcp;
+pub mod daemon_cards;
 pub(crate) mod device_approval;
 pub mod device_connectors;
 pub mod device_hosts;
@@ -48,18 +52,22 @@ mod item_ordinal;
 pub(crate) mod linked_threads;
 pub mod local_guard;
 pub(crate) mod long_poll;
+pub(crate) mod main_chat;
 pub(crate) mod managed_policy;
 pub(crate) mod mcp_bridge;
 pub(crate) mod mcp_oauth;
+pub(crate) mod mcp_servers;
 mod mcp_tools_attachments;
 mod mcp_tools_issues;
 mod mcp_tools_prs;
 mod mcp_tools_threads;
 pub(crate) mod media;
+mod media_send;
 pub(crate) mod memory_backup;
 pub use memory_backup::central::{
     disable_background_work as disable_memory_background_work, model_dir as memory_model_dir,
 };
+pub(crate) mod mcp_wait;
 pub(crate) mod merge_conflicts;
 pub(crate) mod mobile_pr;
 pub(crate) mod mobile_push;
@@ -80,6 +88,7 @@ pub mod presence;
 pub(crate) mod preview_browser;
 pub(crate) mod preview_control;
 pub(crate) mod preview_host;
+pub(crate) mod preview_login;
 pub(crate) mod preview_stream;
 pub(crate) mod project_clone;
 pub(crate) mod project_icon;
@@ -95,10 +104,12 @@ pub(crate) mod review_guide;
 pub mod schedule_options;
 pub(crate) mod scm_discovery;
 pub(crate) mod screens_extras;
+pub(crate) mod secret_mcp;
 pub mod secret_providers;
 pub(crate) mod secret_requests;
 pub mod self_update;
 pub(crate) mod session_hooks;
+mod session_notes;
 pub(crate) mod settings_extras;
 pub mod settings_import;
 mod settings_import_legacy;
@@ -108,6 +119,8 @@ pub(crate) mod speech_models;
 mod store_reads;
 pub mod store_unavailable;
 pub(crate) mod stream_deltas;
+#[cfg(all(test, unix))]
+mod test_script;
 pub(crate) mod thread_bulk;
 pub(crate) mod thread_goals;
 pub(crate) mod thread_handoff;
@@ -125,11 +138,13 @@ pub(crate) mod turn_retry;
 pub(crate) mod turn_watchdog;
 pub mod usage_limit;
 pub(crate) mod usage_limit_codex_targets;
+pub(crate) mod usage_limit_reset;
 pub(crate) mod usage_limit_sources;
 pub(crate) mod usage_limits;
 pub(crate) mod usage_limits_test_config;
 pub(crate) mod usage_prices;
 pub mod usage_summary;
+pub(crate) mod visual_mcp;
 pub(crate) mod voice;
 pub(crate) mod voice_openrouter;
 pub(crate) mod webhook_deliveries;
@@ -164,11 +179,11 @@ use fondation_git::GitError;
 use fondation_protocol::{
     AssetRef, AuthScope, CommandEnvelope, CommandReceipt, ContentSearchMatch, DeviceInfo,
     DiagnosticsReport, EnvironmentDescriptor, FileContent, FileEntry, FramePayload, GitBranchRef,
-    GitCommitInfo, GitStatusInfo, InteractionMode, IssueSummary, McpServerConfig,
-    OrchestrationCommand, OutboxEffect, PROTOCOL_VERSION, PreviewTabInfo, ProviderInstanceConfig,
-    ProviderInstanceStatus, PullRequestDetail, PullRequestSummary, ReviewComment, ScheduledTask,
-    SearchHit, ServerSettings, ShellSnapshot, TerminalSnapshot, ThreadSummary, TimelinePage,
-    TurnItem, TurnItemKind, WireFrame, WorktreeInfo,
+    GitCommitInfo, GitStatusInfo, InteractionMode, IssueSummary, OrchestrationCommand,
+    OutboxEffect, PROTOCOL_VERSION, PreviewTabInfo, ProviderInstanceConfig, ProviderInstanceStatus,
+    PullRequestDetail, PullRequestSummary, ReviewComment, ScheduledTask, SearchHit, ServerSettings,
+    ShellSnapshot, TerminalSnapshot, ThreadSummary, TimelinePage, TurnItem, TurnItemKind,
+    WireFrame, WorktreeInfo,
 };
 use fondation_providers::{ProviderEvent, ProviderRegistry, TurnRequest, default_acp_registry};
 use fondation_store::FondationStore;
@@ -184,7 +199,7 @@ use crate::local_guard::keep_auth;
 pub(crate) use fondation_runtime::now_ms;
 pub use fondation_runtime::{
     CommandOutputHub, CoreRuntime, ONE_TIME_SCHEDULES_CAPABILITY, current_rss_kb,
-    detect_tailscale_ip_passive, environment_capabilities,
+    detect_tailscale_ip_passive, environment_capabilities, secrets,
 };
 
 /// fondationd shutdown: stop the detached `agent-device` daemon of this data dir. Left running,
@@ -255,10 +270,13 @@ impl std::ops::Deref for FondationRuntime {
 }
 
 impl FondationRuntime {
-    /// Values typed in `request_secret` cards still held in RAM: the conversation backup masks
-    /// them wherever an agent may have echoed one (memory_backup::redact).
+    /// Values typed in `request_secret` cards still held in RAM, and those this daemon handed over
+    /// since its start: the conversation backup masks them wherever an agent may have echoed one
+    /// (memory_backup::redact).
     pub(crate) fn secret_values_in_memory(&self) -> Vec<String> {
-        self.secret_vault.lock().values().cloned().collect()
+        let mut values = fondation_runtime::secrets::given_values();
+        values.extend(self.secret_vault.lock().values().cloned());
+        values
     }
 
     pub fn new(
@@ -287,6 +305,7 @@ impl FondationRuntime {
             session_hooks::install(&rt, hooks);
             fondation_bots::guard::install(hooks);
             dispatch_hooks::install(&rt, hooks);
+            main_chat::install(&rt, hooks);
         });
         // #12: the sub-agent and running-turn limits of Settings.
         coordinator::apply_limits(&rt.store.get_settings().unwrap_or_default());
@@ -983,6 +1002,9 @@ impl FondationRuntime {
                 // A coordinator chat (#12): the reports of sub-agents that ended since its last turn.
                 let handoff_context =
                     coordinator::take_context(&self.store, &thread_id, handoff_context);
+                // The main chat (#28): what changed in the other chats.
+                let handoff_context =
+                    main_chat::tools::take_context(&self, &thread_id, handoff_context);
                 // Bot home threads: a webhook turn gets no primary Fondation MCP server, and a
                 // bot turn reaches it on its own path (bots_glue.rs, C-1 and C-3).
                 // A native bot turn runs inside the daemon (bots_native.rs): no MCP session,
@@ -1004,7 +1026,8 @@ impl FondationRuntime {
                 // or webhook turn (no primary endpoint), whose input may not be the user's.
                 // On the blocking pool: the lookup reads SQLite and waits for the embedding model,
                 // which a backfill can hold for a whole batch.
-                let memory_context = if mcp_endpoint_url.is_some() {
+                let with_memory = mcp_endpoint_url.is_some();
+                let memory_context = if with_memory {
                     let (rt, tid, prompt) = (Arc::clone(&self), thread_id.clone(), text.clone());
                     let fresh_session = provider_session_id.is_none();
                     tokio::task::spawn_blocking(move || {
@@ -1018,7 +1041,7 @@ impl FondationRuntime {
                 } else {
                     None
                 };
-                let req = TurnRequest {
+                let mut req = TurnRequest {
                     thread_id: thread_id.clone(),
                     run_id: run_id.clone(),
                     cwd,
@@ -1040,8 +1063,15 @@ impl FondationRuntime {
                     lost_session_replay: Some({
                         let rt = Arc::clone(&self);
                         let (tid, rid) = (thread_id.clone(), run_id.clone());
+                        let prompt = with_memory.then(|| text.clone());
                         fondation_providers::ReplayContext::new(move || {
-                            timeline::lost_session_context_for(&rt.store, &tid, &rid)
+                            let replay = timeline::lost_session_context_for(&rt.store, &tid, &rid);
+                            match &prompt {
+                                Some(p) => memory_backup::central::inject::with_replay(
+                                    &rt, &tid, p, replay,
+                                ),
+                                None => replay,
+                            }
                         })
                     }),
                 };
@@ -1054,23 +1084,28 @@ impl FondationRuntime {
                 );
                 // B13: a force stop (or any end) that landed while the environment resolved:
                 // the CLI must not start and write into the chat.
-                let still_waiting = self
-                    .store
-                    .load_orchestrator_state()
-                    .ok()
-                    .and_then(|st| st.threads.get(&thread_id).map(|t| t.run_state.clone()))
-                    .is_some_and(|s| turn_watchdog::run_is_waiting(&s, &run_id));
+                let state = self.store.load_orchestrator_state().ok();
+                let still_waiting = state
+                    .and_then(|st| {
+                        let t = st.threads.get(&thread_id)?;
+                        // A stricter mode picked while the turn waited holds for it too (#12).
+                        req.runtime_mode = req.runtime_mode.min(t.runtime_mode);
+                        Some(turn_watchdog::run_is_waiting(&t.run_state, &run_id))
+                    })
+                    .unwrap_or(false);
                 if !still_waiting {
                     info!(thread_id = %thread_id, run_id = %run_id, "provider_turn_skipped_run_ended");
+                    memory_backup::central::inject::turn_not_started(&self.store, &thread_id);
                     if let Some(w) = watchdog {
                         w.abort();
                     }
                     drop(req);
                     drop(tx);
                     let _ = feeder.await;
-                    drop(awake_guard);
+                    awake_guard.release();
                     return;
                 }
+                session_notes::restore(&self.store, &*adapter, &req);
                 let result = adapter.run_turn(req, tx).await;
                 if let Some(w) = watchdog {
                     w.abort();
@@ -1095,6 +1130,10 @@ impl FondationRuntime {
                 if let Err(e) = feeder.await {
                     error!(thread_id = %thread_id, run_id = %run_id, error = %e, "provider_event_feeder_panicked");
                 }
+                session_notes::save(&self.store, &*adapter, &thread_id);
+                if with_memory {
+                    memory_backup::central::inject::turn_ended(&self.store, &thread_id);
+                }
                 // B5: the adapter returned and every event was handled; a run still open now
                 // would stay "working" forever. A native bot turn is closed by its run host
                 // (bots_native.rs), which cancels a lost job itself.
@@ -1108,7 +1147,7 @@ impl FondationRuntime {
                     // Late rows of a stopped process close once it is gone (boot_recovery.rs).
                     boot_recovery::close_rows_after_process_end(&self, &thread_id, &run_id);
                 }
-                drop(awake_guard);
+                awake_guard.release();
             }
             OutboxEffect::DeliverSteer {
                 thread_id,
@@ -1120,7 +1159,11 @@ impl FondationRuntime {
                     .thread_provider(&thread_id)
                     .and_then(|pid| self.providers.get(&pid));
                 let delivered = match adapter {
-                    Some(a) => a.steer_turn(&thread_id, &steer_id, &text).await,
+                    Some(a) => {
+                        // As the text of a turn: the agent reads the quotes, not their links (#11).
+                        let read = screens_extras::expand_citations_for_provider(&text);
+                        a.steer_turn(&thread_id, &steer_id, &read).await
+                    }
                     None => Err(fondation_providers::ProviderError::Unavailable(
                         "no provider for this thread".into(),
                     )),
@@ -1156,9 +1199,18 @@ impl FondationRuntime {
                 text,
                 answers,
             } => {
-                // An Apple Mail send card goes back to the waiting `mail_send` call.
-                if request_id.starts_with(apple_mail::REQUEST_PREFIX) {
-                    apple_mail::resolve(&request_id, approved);
+                // A card of a daemon tool (an email, a widget) goes back to the waiting call.
+                if daemon_cards::is_one(&request_id) {
+                    daemon_cards::resolve(&request_id, approved);
+                    return;
+                }
+                // The use of a saved secret goes back to the request that waits for it.
+                if fondation_runtime::secrets::resolve_card(
+                    &request_id,
+                    approved,
+                    text.as_deref(),
+                    &answers,
+                ) {
                     return;
                 }
                 // A bot card is answered to the waiting `fondation-computer` call, never to the
@@ -1273,7 +1325,16 @@ impl FondationRuntime {
                 parent_thread_id,
                 child_thread_id,
                 outcome,
-            } => coordinator::write_report(&self, &parent_thread_id, &child_thread_id, &outcome),
+                run_id,
+            } => coordinator::write_report(
+                &self,
+                coordinator::Ended {
+                    parent: parent_thread_id,
+                    child: child_thread_id,
+                    run_id,
+                    outcome,
+                },
+            ),
             OutboxEffect::CancelProviderTurn { thread_id, .. } => {
                 let adapter = self
                     .thread_provider(&thread_id)
@@ -1343,6 +1404,7 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let triage = triage::triage_router(Arc::clone(&rt));
     let usage_limit = usage_limit::usage_limit_router(Arc::clone(&rt));
     auto_settle::spawn_ticker(Arc::clone(&rt));
+    main_chat::spawn(&rt);
     let force_stop = force_stop::force_stop_router(Arc::clone(rt.core()));
     let restart_resume_routes = restart_resume::restart_resume_router(Arc::clone(&rt));
     let turn_retry_routes = turn_retry::turn_retry_router(Arc::clone(rt.core()));
@@ -1378,7 +1440,9 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
     let widgets_routes = widgets::widgets_router(Arc::clone(&rt));
     let health_routes = health::health_router(Arc::clone(&rt));
     let apple_mail_routes = apple_mail::apple_mail_router(Arc::clone(&rt));
-    let media_routes = media::media_router(Arc::clone(&rt));
+    let media_routes = media::media_router(Arc::clone(&rt))
+        .merge(media_send::media_send_router(Arc::clone(&rt)))
+        .merge(artifacts::artifacts_router(Arc::clone(&rt)));
     // `/api/extensions` and each extension's routes (`/ext/{id}`, legacy routes).
     let extension_routes = rt.extensions.routes();
     ext_host_glue::spawn_policy_watch(&rt);
@@ -1542,9 +1606,12 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .route("/api/import/settings/undo", post(api_import_settings_undo))
         .route(
             "/api/mcp-servers",
-            get(api_list_mcp_servers).post(api_upsert_mcp_server),
+            get(mcp_servers::api_list).post(mcp_servers::api_save),
         )
-        .route("/api/mcp-servers/{name}", delete(api_delete_mcp_server))
+        .route(
+            "/api/mcp-servers/{name}",
+            delete(mcp_servers::api_delete).put(mcp_servers::api_replace),
+        )
         .route(
             "/api/schedules",
             get(api_list_schedules).post(api_upsert_schedule),
@@ -1617,6 +1684,9 @@ pub fn build_router(rt: Arc<FondationRuntime>) -> Router {
         .merge(workspace_folder::workspace_folder_router().with_state(Arc::clone(rt.core())))
         .merge(turn_queue::turn_queue_router())
         .merge(coordinator_mcp::router())
+        .merge(secret_mcp::router())
+        .merge(visual_mcp::router())
+        .merge(main_chat::router())
         .merge(follow_up_api::follow_up_router())
         .merge(notice_presence::notice_presence_router())
         .merge(accounts::accounts_router(Arc::clone(&rt)))
@@ -1851,6 +1921,7 @@ async fn api_dispatch(
     if let Some(refused) = connection_scopes::refusal(&env.command) {
         return Err(refused.into_response());
     }
+    coordinator::ask_agent(&rt, &env.command).await;
     rt.dispatch(env)
         .map(Json)
         .map_err(|e| (bots_glue::dispatch_error_status(&e), e).into_response())
@@ -3136,6 +3207,21 @@ async fn api_get_settings(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
+/// Saves the settings and, when one changed, tells the apps that are open (#11): a live
+/// `settings_updated` with all of them, sequence 0. An app that connects later reads them then.
+pub(crate) fn save_settings(
+    rt: &FondationRuntime,
+    before: &ServerSettings,
+    s: &ServerSettings,
+) -> Result<(), fondation_store::StoreError> {
+    rt.store.save_settings(s, now_ms())?;
+    if s != before {
+        let event = fondation_protocol::DomainEvent::SettingsUpdated(s.clone());
+        let _ = rt.events_tx.send((0, event));
+    }
+    Ok(())
+}
+
 async fn api_put_settings(
     State(rt): State<Arc<FondationRuntime>>,
     Json(patch): Json<Value>,
@@ -3148,53 +3234,11 @@ async fn api_put_settings(
     let s = stored
         .with_patch(patch)
         .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
-    rt.store
-        .save_settings(&s, now_ms())
+    save_settings(&rt, &stored, &s)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     coordinator::apply_limits(&s);
+    coordinator::release_waiting(&rt);
     Ok(Json(s))
-}
-
-async fn api_list_mcp_servers(
-    State(rt): State<Arc<FondationRuntime>>,
-) -> Result<Json<Vec<McpServerConfig>>, (StatusCode, String)> {
-    rt.store
-        .list_mcp_servers()
-        .map(|v| Json(v.iter().map(McpServerConfig::redacted).collect()))
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
-}
-
-async fn api_upsert_mcp_server(
-    State(rt): State<Arc<FondationRuntime>>,
-    Json(mut cfg): Json<McpServerConfig>,
-) -> Result<Json<Value>, (StatusCode, String)> {
-    if let Some(stored) = rt
-        .store
-        .list_mcp_servers()
-        .unwrap_or_default()
-        .into_iter()
-        .find(|s| s.name == cfg.name)
-    {
-        cfg.keep_secrets_from(&stored);
-    }
-    rt.store
-        .upsert_mcp_server(&cfg, now_ms())
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "saved": cfg.name })))
-}
-
-async fn api_delete_mcp_server(
-    State(rt): State<Arc<FondationRuntime>>,
-    AxumPath(name): AxumPath<String>,
-) -> Result<Json<Value>, (StatusCode, String)> {
-    mcp_oauth::shared(rt.store.data_dir())
-        .sign_out(&name)
-        .await
-        .ok();
-    rt.store
-        .delete_mcp_server(&name)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(json!({ "deleted": name })))
 }
 
 async fn api_list_schedules(
@@ -3264,25 +3308,18 @@ async fn api_upload_asset(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
+/// By ranges, like the media files: a large attachment starts before its end and a cut download
+/// resumes.
 async fn api_get_asset(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(hash): AxumPath<String>,
-) -> Result<impl IntoResponse, (StatusCode, String)> {
-    let bytes = rt
-        .assets
-        .get_bytes(&hash)
-        .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
-    // Content addressed: the bytes behind a hash never change.
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/octet-stream"),
-            (
-                header::CACHE_CONTROL,
-                "private, max-age=31536000, immutable",
-            ),
-        ],
-        bytes,
-    ))
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    if !fondation_auth::is_blake3_hex(&hash) {
+        return (StatusCode::NOT_FOUND, "not an asset hash").into_response();
+    }
+    let path = rt.assets.blob_path(&hash);
+    media_send::blob(&path, &hash, "application/octet-stream", &headers).await
 }
 
 async fn api_list_devices() -> Json<Vec<DeviceInfo>> {

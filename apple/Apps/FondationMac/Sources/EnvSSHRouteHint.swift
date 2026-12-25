@@ -24,7 +24,7 @@ struct EnvSSHRouteHintRow: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         Text(EnvSSHRoute.hint(environment))
-            .font(.system(size: 13))
+            .textFont(13)
             .foregroundStyle(FStyle.fgMuted(scheme))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10).padding(.vertical, 7)

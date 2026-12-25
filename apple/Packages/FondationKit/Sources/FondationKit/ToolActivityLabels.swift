@@ -82,6 +82,7 @@ public enum ToolActivity {
         "preview_recording_stop": f("Stopping recording the preview browser", "Stopped recording the preview browser", "stop recording the preview browser"),
         "fondation_preview_close": f("Closing a preview tab", "Closed a preview tab", "close a preview tab"),
         "html_preview": f("Previewing an HTML page", "Previewed an HTML page", "preview an HTML page"),
+        "media_send": f("Sending media", "Sent media", "send media"),
         // Devices.
         "device_list": f("Listing simulators and emulators", "Listed simulators and emulators", "list simulators and emulators"),
         // Scheduled tasks and workflows.
@@ -90,9 +91,9 @@ public enum ToolActivity {
         "run_scheduled_task_now": f("Running a scheduled task", "Requested a run of a scheduled task", "run a scheduled task"),
         "fondation_workflow_stop": f("Stopping a workflow", "Requested a stop for a workflow", "stop a workflow"),
         // Threads.
-        "create_threads": f("Creating threads", "Created threads", "create threads"),
-        "fondation_thread_transfer": f("Using thread transfers", "Used thread transfers", "use thread transfers"),
-        "fondation_thread_organize": f("Organizing a thread", "Organized a thread", "organize a thread"),
+        "create_threads": f("Creating chats", "Created chats", "create chats"),
+        "fondation_thread_transfer": f("Using chat transfers", "Used chat transfers", "use chat transfers"),
+        "fondation_thread_organize": f("Organizing a chat", "Organized a chat", "organize a chat"),
         "fondation_pending_request": f("Answering pending questions", "Answered pending questions", "answer pending questions"),
         "fondation_thread_send_attachments": f("Sending attachments", "Sent attachments", "send attachments"),
         "fondation_project_read": f("Reading a project", "Read a project", "read a project"),

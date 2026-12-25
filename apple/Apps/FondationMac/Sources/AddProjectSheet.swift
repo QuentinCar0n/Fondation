@@ -154,7 +154,7 @@ struct AddProjectSheet: View {
                 .padding(.horizontal, 8)
                 .padding(.bottom, 9)
             if let error {
-                Text(error).font(.system(size: 12)).foregroundStyle(FStyle.stop).textSelection(.enabled)
+                Text(error).textFont(12).foregroundStyle(FStyle.stop).textSelection(.enabled)
                     .padding(.horizontal, 16).padding(.bottom, 10)
             }
             footer
@@ -209,7 +209,7 @@ struct AddProjectSheet: View {
     private var inputBar: some View {
         HStack(spacing: 8) {
             Button(action: back) {
-                Image(systemName: "arrow.left").font(.system(size: 12, weight: .regular))
+                Image(systemName: "arrow.left").glyphFont(12, weight: .regular)
                     .foregroundStyle(PaletteColor.strong(scheme))
                     .frame(width: 16, height: 16)
                     .contentShape(Rectangle())
@@ -219,7 +219,7 @@ struct AddProjectSheet: View {
             .accessibilityLabel("Back")
             TextField(placeholder, text: choosingDestination ? $destination : $query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .textFont(14)
                 .foregroundStyle(PaletteColor.strong(scheme))
                 .focused($inputFocused)
                 .onSubmit { Task { await advance() } }
@@ -238,9 +238,9 @@ struct AddProjectSheet: View {
             } else if let chip = actionChip {
                 Button { Task { await advance() } } label: {
                     HStack(spacing: 0) {
-                        Text(chip).font(.system(size: 12, weight: .regular)).foregroundStyle(PaletteColor.strong(scheme))
+                        Text(chip).textFont(12, weight: .regular).foregroundStyle(PaletteColor.strong(scheme))
                             .padding(.horizontal, 8)
-                        Text("Enter").font(.system(size: 12, weight: .regular)).foregroundStyle(PaletteColor.muted(scheme))
+                        Text("Enter").textFont(12, weight: .regular).foregroundStyle(PaletteColor.muted(scheme))
                             .padding(.horizontal, 6).frame(maxHeight: .infinity)
                             .background(PaletteColor.kbd(scheme))
                     }
@@ -276,14 +276,14 @@ struct AddProjectSheet: View {
     }
 
     private func groupLabel(_ s: String) -> some View {
-        Text(s).font(.system(size: 12, weight: .regular)).foregroundStyle(PaletteColor.muted(scheme))
+        Text(s).textFont(12, weight: .regular).foregroundStyle(PaletteColor.muted(scheme))
             .padding(.horizontal, 8)
             .frame(height: 28, alignment: .center)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func hint(_ s: String) -> some View {
-        Text(s).font(.system(size: 14)).foregroundStyle(PaletteColor.muted(scheme))
+        Text(s).textFont(14).foregroundStyle(PaletteColor.muted(scheme))
             .frame(maxWidth: .infinity)
             .padding(.top, 48).padding(.bottom, 32)
     }
@@ -302,7 +302,7 @@ struct AddProjectSheet: View {
                 PaletteRow(icon: s.icon, title: s.shownTitle, subtitle: s.subtitle, highlighted: highlighted == i) { open(s) }
             }
             if filteredSources.isEmpty {
-                Text("No results").font(.system(size: 14)).foregroundStyle(PaletteColor.muted(scheme))
+                Text("No results").textFont(14).foregroundStyle(PaletteColor.muted(scheme))
                     .frame(maxWidth: .infinity).padding(.vertical, 20)
             }
         }
@@ -417,7 +417,7 @@ struct AddProjectSheet: View {
                         if choosingDestination { destination = abbreviate((p as NSString).appendingPathComponent(leafName ?? "")) } else { query = abbreviate(p) }
                     }
                 } label: {
-                    Text("Open in Finder").font(.system(size: 12, weight: .medium)).foregroundStyle(PaletteColor.strong(scheme))
+                    Text("Open in Finder").textFont(12, weight: .medium).foregroundStyle(PaletteColor.strong(scheme))
                         .padding(.horizontal, 8).frame(height: 24)
                         .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(PaletteColor.chipBorder(scheme), lineWidth: 1))
                 }
@@ -431,7 +431,7 @@ struct AddProjectSheet: View {
     }
 
     private func footLabel(_ s: String) -> some View {
-        Text(s).font(.system(size: 14, weight: .regular)).foregroundStyle(PaletteColor.muted(scheme))
+        Text(s).textFont(14, weight: .regular).foregroundStyle(PaletteColor.muted(scheme))
     }
 
     // ── Navigation ──
@@ -590,7 +590,7 @@ struct AddProjectSheet: View {
 // ── Éléments de palette (mesurés sur la palette) ──
 
 enum PaletteColor {
-    static func panel(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0x010101) : FStyle.hex(0xFFFFFF) }
+    static func panel(_ s: ColorScheme) -> Color { s == .dark ? FStyle.surfaceDark : FStyle.hex(0xFFFFFF) }
     static func panelBorder(_ s: ColorScheme) -> Color { s == .dark ? FStyle.hex(0xFFFFFF, 0.08) : FStyle.border(s) }
     static func strong(_ s: ColorScheme) -> Color { OnbColor.strong(s) }
     static func muted(_ s: ColorScheme) -> Color { OnbColor.muted(s) }
@@ -614,12 +614,12 @@ struct PaletteRow: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: icon).font(.system(size: 12.5)).foregroundStyle(PaletteColor.muted(scheme))
+                Image(systemName: icon).glyphFont(12.5).foregroundStyle(PaletteColor.muted(scheme))
                     .frame(width: 16, height: 16).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title).font(.system(size: 14)).foregroundStyle(PaletteColor.strong(scheme)).lineLimit(1)
+                    Text(title).textFont(14).foregroundStyle(PaletteColor.strong(scheme)).lineLimit(1)
                         .frame(height: 20)
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(PaletteColor.subtitle(scheme)).lineLimit(1)
+                    Text(subtitle).textFont(12).foregroundStyle(PaletteColor.subtitle(scheme)).lineLimit(1)
                         .frame(height: 16)
                 }
                 Spacer(minLength: 0)
@@ -644,8 +644,8 @@ struct PaletteFolderRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: icon).font(.system(size: 12.5)).foregroundStyle(PaletteColor.strong(scheme)).frame(width: 16, height: 16)
-                Text(name).font(.system(size: 14)).foregroundStyle(PaletteColor.strong(scheme)).lineLimit(1)
+                Image(systemName: icon).glyphFont(12.5).foregroundStyle(PaletteColor.strong(scheme)).frame(width: 16, height: 16)
+                Text(name).textFont(14).foregroundStyle(PaletteColor.strong(scheme)).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)
@@ -668,9 +668,9 @@ struct PaletteKbd: View {
     var body: some View {
         Group {
             if let symbol {
-                Image(systemName: symbol).font(.system(size: 9, weight: .semibold)).frame(width: 20)
+                Image(systemName: symbol).glyphFont(9, weight: .semibold).frame(width: 20)
             } else if let text {
-                Text(text).font(.system(size: 12, weight: .regular)).padding(.horizontal, 5)
+                Text(text).textFont(12, weight: .regular).padding(.horizontal, 5)
             }
         }
         .foregroundStyle(PaletteColor.strong(scheme))

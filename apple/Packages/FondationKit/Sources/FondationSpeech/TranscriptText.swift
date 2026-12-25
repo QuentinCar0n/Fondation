@@ -33,6 +33,18 @@ public enum TranscriptText {
         join(confirmed + [words(preview, from: confirmedUntil)])
     }
 
+    /// The live words that a stretch too quiet to be sent can show. `end`: its end. `next`: what the engine wrote of the
+    /// stretch after it. Two kinds of words stay out, because they would show twice: one across `end` that also begins
+    /// `next`, and one without a length. The older recognizer guesses where its words are until the end of the take, so
+    /// that one can belong to the stretch before.
+    static func quiet(_ words: [TimedWord], until end: Double, next: String?) -> [TimedWord] {
+        let first = next?.split(separator: " ").first.map { bare(String($0)) }
+        return words.filter { $0.end > $0.start && !($0.end > end && bare($0.text) == first) }
+    }
+
+    /// Letters and digits only: the same words compare equal whatever their case and punctuation.
+    private static func bare(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+
     // ── Nettoyage ──
 
     private static let fillers: [DictationLanguage: [String]] = [
@@ -102,12 +114,19 @@ public enum TranscriptText {
         return f.uppercased() + s.dropFirst()
     }
 
-    /// Nettoyage final d'un segment : hallucinations, remplissage, vocabulaire, majuscule initiale.
+    /// Nettoyage final d'un segment : ponctuation seule, remplissage, vocabulaire, majuscule initiale.
     public static func finish(_ text: String, language: DictationLanguage, vocabulary: [String], removeFillers: Bool) -> String {
         var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if isHallucination(t) { return "" }
+        if t.trimmingCharacters(in: CharacterSet(charactersIn: ".!? ")).isEmpty { return "" }
         t = applyVocabulary(t, vocabulary)
         if removeFillers { t = Self.removeFillers(t, language: language) }
         return capitalizeFirst(t)
+    }
+
+    /// Texte final de la réponse d'un moteur. Une phrase que Whisper ou le cloud invente est retirée, sauf si les mots
+    /// en direct du même segment (`live`) disent la même chose : quelqu'un a pu dire « Thank you ». Apple n'en invente pas.
+    static func finish(_ answer: ChunkTranscript, live: String = "", language: DictationLanguage, vocabulary: [String], removeFillers: Bool) -> String {
+        if answer.engine != "apple", isHallucination(answer.text), bare(answer.text) != bare(live) { return "" }
+        return finish(answer.text, language: language, vocabulary: vocabulary, removeFillers: removeFillers)
     }
 }

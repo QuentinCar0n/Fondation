@@ -7,6 +7,7 @@ pub mod error;
 pub mod extension;
 pub mod host;
 pub mod model;
+mod places;
 pub mod prompt;
 pub mod report;
 pub mod runner;

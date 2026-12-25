@@ -111,10 +111,13 @@ struct MSManagedProviderRow<Destination: View>: View {
             HStack(spacing: 12) {
                 NavigationLink { destination.modifier(MobileHidesDock()) } label: {
                     HStack(spacing: MSMetrics.rowIconGap) {
-                        Image(systemName: icon).font(.scaled(17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
-                        Text(label).font(MSType.body).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(ready ? (detail ?? "") : "Not installed").font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+                        Image(systemName: icon).glyphFont(17).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                        TextStack(spacing: 4) { // the state goes under the name at the accessibility sizes (#21)
+                            Text(label).textFont(MSType.body).textLines(1, large: 3)
+                            Spacer(minLength: 0)
+                            Text(ready ? (detail ?? "") : "Not installed").textFont(MSType.footnote).foregroundStyle(MStyle.muted).textLines(1, large: 3)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         MSChevron()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -140,21 +143,23 @@ struct MobileSourceControlProviderPage: View {
     let kind: String
     let label: String
     let environmentLabel: String
+    @State private var reached = false
 
     var body: some View {
         MSPage(spacing: 21) {
-            if !store.isConnected {
+            if MobileReconnectRules.replacesPage(connected: store.isConnected, loaded: reached) {
                 MSNote(msUnavailableText)
             } else if let c = MSHostCredentials.of(kind) {
                 MSSourceControlSignInSection(store: store, kind: kind)
                 // Sous un Sign in d'app (GitHub), la section du jeton devient « Or use your own credentials ».
                 MSSection(kind == "github" ? "Or use your own credentials" : "Token") {
-                    MSSourceControlTokenForm(kind: kind, label: label, credentials: c)
+                    MSSourceControlTokenForm(kind: kind, label: label, credentials: c, canSave: store.isConnected)
                 }
             } else {
                 MSNote("\(label) on \(environmentLabel) has no credentials to set here.")
             }
         }
+        .mobileKeepsPage(store, reached: $reached)
         .msPageChrome("Provider")
     }
 }
@@ -164,6 +169,8 @@ struct MSSourceControlTokenForm: View {
     let kind: String
     let label: String
     let credentials: MSHostCredentials
+    /// False during a cut: the token being typed stays, only Save waits.
+    var canSave = true
     @State private var host = ""
     @State private var draft = ""
     @State private var savedHosts: [String] = []
@@ -177,7 +184,7 @@ struct MSSourceControlTokenForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Host").font(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
+                Text("Host").textFont(MSType.footnoteMedium).foregroundStyle(MStyle.muted)
                 TextField(credentials.publicHost, text: $host)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(.horizontal, 12).frame(minHeight: 44)
@@ -190,16 +197,16 @@ struct MSSourceControlTokenForm: View {
                 .msInnerField()
                 .accessibilityLabel("\(label) token")
                 .accessibilityHint("Needs \(credentials.tokenAccess).")
-                .onSubmit { if !draft.trimmingCharacters(in: .whitespaces).isEmpty { save(draft) } }
+                .onSubmit { if canSave, !draft.trimmingCharacters(in: .whitespaces).isEmpty { save(draft) } }
             if !savedHosts.isEmpty {
                 Text("Saved for \(savedHosts.joined(separator: ", ")).")
-                    .font(MSType.footnote).foregroundStyle(MStyle.muted)
+                    .textFont(MSType.footnote).foregroundStyle(MStyle.muted)
             }
-            if let failure { Text(failure).font(MSType.footnote).foregroundStyle(MStyle.danger).textSelection(.enabled) }
+            if let failure { Text(failure).textFont(MSType.footnote).foregroundStyle(MStyle.danger).textSelection(.enabled) }
             HStack(spacing: 8) {
                 Spacer()
                 if let url = URL(string: "https://\(target.isEmpty ? credentials.publicHost : target)\(credentials.newTokenPath)") {
-                    Link("Create a token", destination: url).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.primary)
+                    Link("Create a token", destination: url).textFont(15, weight: .medium).foregroundStyle(MStyle.primary)
                         .padding(.horizontal, 8).frame(minHeight: 36)
                 }
                 if saved {
@@ -208,7 +215,7 @@ struct MSSourceControlTokenForm: View {
                 }
                 Button("Save") { save(draft) }
                     .fAccentProminentButton(glass: false)
-                    .disabled(saving || target.isEmpty || draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(saving || !canSave || target.isEmpty || draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .padding(MSMetrics.innerPad)
@@ -270,25 +277,27 @@ struct MobileIssueTrackerPage: View {
     let label: String
     @State private var count = 0
     @State private var refresh = 0
+    @State private var reached = false
 
     var body: some View {
         MSPage(spacing: 21) {
-          if !store.isConnected {
+          if MobileReconnectRules.replacesPage(connected: store.isConnected, loaded: reached) {
             MSNote(msUnavailableText)
           } else {
             MSSection(MSTrackerCredential.label(kind), footer: "Stays in this device's keychain.") {
-                MSIssueTrackerCredentialForm(kind: kind, index: 0, addAccount: false) { count = MSTrackerCredential.savedCount(kind); refresh += 1 }
+                MSIssueTrackerCredentialForm(kind: kind, index: 0, addAccount: false, canSave: store.isConnected) { count = MSTrackerCredential.savedCount(kind); refresh += 1 }
             }
             if count > 0 {
                 MSIssueTrackerProjectsSection(store: store, kind: kind, label: label, refreshKey: refresh)
             }
             if count > 0 {
                 MSSection("Another account") {
-                    MSIssueTrackerCredentialForm(kind: kind, index: count, addAccount: true) { count = MSTrackerCredential.savedCount(kind) }
+                    MSIssueTrackerCredentialForm(kind: kind, index: count, addAccount: true, canSave: store.isConnected) { count = MSTrackerCredential.savedCount(kind) }
                 }
             }
           }
         }
+        .mobileKeepsPage(store, reached: $reached)
         .msPageChrome(label)
         .onAppear { count = MSTrackerCredential.savedCount(kind) }
     }
@@ -299,6 +308,7 @@ struct MSIssueTrackerCredentialForm: View {
     let kind: String
     let index: Int
     let addAccount: Bool
+    var canSave = true
     let onChange: () -> Void
     @State private var draft = ""
     @State private var failure: String?
@@ -315,13 +325,13 @@ struct MSIssueTrackerCredentialForm: View {
                 .padding(.horizontal, 12).frame(minHeight: 44)
                 .msInnerField()
                 .accessibilityLabel(credential)
-                .onSubmit { if !draft.trimmingCharacters(in: .whitespaces).isEmpty { submit(draft) } }
+                .onSubmit { if canSave, !draft.trimmingCharacters(in: .whitespaces).isEmpty { submit(draft) } }
                 .disabled(busy)
-            if let failure { Text(failure).font(MSType.footnote).foregroundStyle(MStyle.danger).textSelection(.enabled) }
+            if let failure { Text(failure).textFont(MSType.footnote).foregroundStyle(MStyle.danger).textSelection(.enabled) }
             HStack(spacing: 8) {
                 Spacer()
                 if let url = MSTrackerCredential.helpURL(kind) {
-                    Link("Create one", destination: url).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.primary)
+                    Link("Create one", destination: url).textFont(15, weight: .medium).foregroundStyle(MStyle.primary)
                         .padding(.horizontal, 8).frame(minHeight: 36)
                 }
                 if replacing {
@@ -329,7 +339,7 @@ struct MSIssueTrackerCredentialForm: View {
                 }
                 Button(replacing ? "Replace" : "Connect") { submit(draft) }
                     .fAccentProminentButton(glass: false)
-                    .disabled(busy || draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(busy || !canSave || draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .padding(MSMetrics.innerPad)

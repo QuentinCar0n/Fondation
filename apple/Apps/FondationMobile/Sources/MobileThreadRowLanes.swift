@@ -79,10 +79,10 @@ struct MobileRowLaneItem: View {
         case "provider":
             HStack(spacing: 4) {
                 MobileInstanceLogo(instanceId: t.providerInstanceId, size: size + 2).opacity(0.75)
-                if providerStyle == "icon-name" { MobileInstanceName(instanceId: t.providerInstanceId).font(.scaled(size)).foregroundStyle(MStyle.muted).lineLimit(1) }
+                if providerStyle == "icon-name" { MobileInstanceName(instanceId: t.providerInstanceId).textFont(size).foregroundStyle(MStyle.muted).lineLimit(1) }
             }
         case "projectName":
-            if let n = data.projectName, t.projectId != Project.noProjectId { Text(n).font(.scaled(size)).foregroundStyle(MStyle.muted).lineLimit(1) }
+            if let n = data.projectName, t.projectId != Project.noProjectId { Text(n).textFont(size).foregroundStyle(MStyle.muted).lineLimit(1) }
         case "branch":
             if let b = data.branch { label(b, data.worktree ? "folder" : "arrow.triangle.branch").truncationMode(.middle) }
         case "subagents":
@@ -98,8 +98,8 @@ struct MobileRowLaneItem: View {
 
     private func label(_ text: String, _ symbol: String) -> some View {
         HStack(spacing: 3) {
-            Image(systemName: symbol).font(.scaled(size - 2))
-            Text(text).font(.scaled(size)).lineLimit(1)
+            Image(systemName: symbol).glyphFont(size - 2)
+            Text(text).textFont(size).lineLimit(1)
         }
         .foregroundStyle(MStyle.muted)
     }
@@ -122,7 +122,7 @@ struct MobileRowPullRequestChip: View {
     var body: some View {
         HStack(spacing: 3) {
             MobileTabGlyph.pullRequest.resizable().scaledToFit().frame(width: size - 2, height: size - 2)
-            Text("\(number)").font(.scaled(size).monospacedDigit())
+            Text("\(number)").textFont(size).monospacedDigit()
         }
         .foregroundStyle(state == "merged" ? MStyle.indigo : state == "closed" ? MStyle.danger : MStyle.emerald)
         .padding(.vertical, 8).padding(.horizontal, 4)

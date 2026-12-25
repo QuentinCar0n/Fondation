@@ -631,9 +631,9 @@ fn try_init_runtime(data_dir: &Path, port: u16) -> Result<Arc<FondationRuntime>,
     // Model manifest: our cached copy wins over the bundled one and the legacy copy when newer.
     fondation_providers::model_catalog::set_cache_path(data_dir.join("model-manifest.json"));
     // Claude sessions get deny rules for the daemon's credential files (SEC1).
-    fondation_providers::claude_permissions::protect_files(
-        fondation_remote::local_guard::credential_files(data_dir),
-    );
+    let mut private = fondation_remote::local_guard::credential_files(data_dir);
+    private.push(fondation_providers::claude_config_file::folder(data_dir));
+    fondation_providers::claude_permissions::protect_files(private);
     let flag = |k: &str| std::env::var(k).is_ok_and(|v| v == "1");
     let replay = replay_policy(
         data_dir,
@@ -780,6 +780,9 @@ async fn async_main() {
         }
         Commands::Up { host, port, share } => {
             let bind_host = if share { "0.0.0.0".to_string() } else { host };
+            // First, whatever happens next: secret values a crashed daemon left in files.
+            fondation_remote::secrets::claim_files(&data_dir);
+            fondation_providers::claude_config_file::claim(&data_dir);
             let rt = match try_init_runtime(&data_dir, port) {
                 Ok(rt) => rt,
                 Err(reason) => {
@@ -897,6 +900,8 @@ async fn async_main() {
                         report.interrupted.len(),
                         report.elapsed_ms
                     );
+                    fondation_remote::secrets::close_files();
+                    fondation_providers::claude_config_file::clear();
                     // Release the simulators this daemon's agent-device drove.
                     fondation_remote::stop_agent_device_daemon(&data_dir);
                     lock.remove_sidecar();

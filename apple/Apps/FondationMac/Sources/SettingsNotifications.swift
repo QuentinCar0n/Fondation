@@ -18,7 +18,7 @@ struct NotificationsSettingsPage: View {
 
     var body: some View {
         SSection("Delivery") {
-            SRow("System notifications", "Alerts in Notification Center when Fondation is in the background or you are away from this Mac. While you use another device, it gets them instead.") {
+            SRow("System notifications", info: "Alerts in Notification Center when Fondation is in the background or you are away from this Mac. While you use another device, it gets them instead.") {
                 SPicker(value: $mode, options: [("off", "Off"), ("notifications", "Notifications only"), ("sound", "Sound only"), ("notifications-and-sound", "Notifications with sound")], width: 224, label: "System notifications")
             }
             .onChange(of: mode) { _, v in
@@ -29,22 +29,22 @@ struct NotificationsSettingsPage: View {
                     SSmallButton("Open System Settings") { openSystemSettings() }
                 }
             }
-            SRow("Sound", "Play a sound with system notifications.") {
+            SRow("Sound") {
                 SSwitch(isOn: Binding(
                     get: { ThreadNotifier.playsSound(mode) },
                     set: { on in mode = Self.mode(banner: ThreadNotifier.showsBanner(mode), sound: on) }),
                         label: "Sound")
             }
-            SRow("In-app banners", "A compact banner above the composer when another thread needs you, finishes or fails while Fondation is in front. The thread on screen never notifies.") {
+            SRow("In-app banners", info: "A compact banner above the composer when another chat needs you, finishes or fails while Fondation is in front. The chat on screen never notifies.") {
                 SSwitch(isOn: $inApp, label: "In-app banners")
             }
-            SRow("Dock badge", "Number of unread notifications on the Dock icon.") {
+            SRow("Dock badge") {
                 SSwitch(isOn: Binding(get: { dockBadge }, set: { dockBadge = $0; NoticeCenter.shared.refreshBadge() }), label: "Dock badge")
             }
         }
         SSection("Notify me about") {
             ForEach(NoticeSetting.allCases) { s in
-                SRow(s.title, s.detail) {
+                SRow(s.title, info: s.detail) {
                     SSwitch(isOn: Binding(
                         get: { UserDefaults.standard.object(forKey: Pref.notifyCategory(s)) as? Bool ?? s.defaultEnabled },
                         set: { UserDefaults.standard.set($0, forKey: Pref.notifyCategory(s)) }),
@@ -52,7 +52,7 @@ struct NotificationsSettingsPage: View {
                 }
             }
         }
-        SSection("Other devices", subtitle: "Repeats of the same event are grouped into one notice with a count. Reading a thread on one device clears its notifications on the others.") {
+        SSection("Other devices", info: "Repeats of the same event are grouped into one notice with a count. Reading a chat on one device clears its notifications on the others.") {
             let peers = center.peers
             if peers.isEmpty {
                 SRow("No other device", "Your iPhone or iPad shows up here while Fondation is open on it.") { EmptyView() }
@@ -63,7 +63,7 @@ struct NotificationsSettingsPage: View {
                 }
             }
         }
-        SSection("History", subtitle: "Recent notices on this Mac. Click one to open its thread.", accessory: {
+        SSection("History", info: "Recent notices on this Mac. Click one to open its chat.", accessory: {
             HStack(spacing: 6) {
                 SSmallButton("Mark all as read") { center.markAllRead() }
                     .disabled(center.unreadCount == 0)

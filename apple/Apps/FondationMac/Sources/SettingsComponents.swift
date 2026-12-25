@@ -48,30 +48,12 @@ enum SettingsColors {
     static func themeCard(_ s: ColorScheme) -> Color { FStyle.themed(s, \.cardBg) ?? (s == .dark ? FStyle.hex(0x242424) : FStyle.hex(0xF7F7F7)) }
     static func themeCardBorder(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.09 : 0.1) }
     static func kbd(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.08 : 0.06) }
-    /// Interrupteurs, curseurs et boutons principaux : bleu des réglages, ou accent du thème
-    /// Claude / Codex quand l'un d'eux est actif. Couleur dynamique AppKit (apparence dessinée).
-    static var switchOn: Color {
-        _ = FStyle.theme
-        return Color(nsColor: NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let v = FondationThemeStore.shared.palette(dark ? .dark : .light)?.accent ?? (dark ? 0x2B71D6 : 0x2A6FDB)
-            return NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
-                           blue: CGFloat(v & 0xFF) / 255, alpha: 1)
-        })
-    }
+    /// Interrupteurs, curseurs et boutons principaux : l'accent de l'app, le même que partout ailleurs.
+    static var switchOn: Color { FStyle.accentAuto }
     static func switchOff(_ s: ColorScheme) -> Color { strong(s).opacity(s == .dark ? 0.2 : 0.14) }
     static func switchThumbOff(_ s: ColorScheme) -> Color { FStyle.hex(0xFFFFFF) }
-    /// Pastille d'un interrupteur activé : couleur « sur accent » du thème, pour rester visible
-    /// quand l'accent est clair (Codex sombre : accent blanc, pastille quasi noire).
-    static var switchThumbOn: Color {
-        _ = FStyle.theme
-        return Color(nsColor: NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let v = FondationThemeStore.shared.palette(dark ? .dark : .light)?.onAccent ?? 0xFFFFFF
-            return NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
-                           blue: CGFloat(v & 0xFF) / 255, alpha: 1)
-        })
-    }
+    /// Texte ou pastille posés sur `switchOn`.
+    static var switchThumbOn: Color { FStyle.onAccentAuto }
 }
 
 /// Bordure intérieure 1 px (comme `border` CSS) : évite le trait à cheval sur deux pixels.
@@ -449,43 +431,60 @@ struct SBadge: View {
 /// Groupe de réglages façon Réglages système : titre de groupe (`FSectionHeader`, casse normale,
 /// secondaire), puis lignes dans un groupe arrondi (`FMetrics.cornerRadius`), séparées par des filets
 /// alignés sur le texte. À plat (`sSectionFlush`) : sans groupe, filets bord à bord.
+///
+/// `info` explains the section: it goes behind the page's info button (PageInfo), never on the
+/// page. `subtitle` stays on the page: a state, or what a person must know before choosing.
 struct SSection<Content: View, Accessory: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.sSectionFlush) private var flush
+    @Environment(\.pageInfoHosted) private var infoHosted
     let title: String
     var subtitle: String = ""
+    var info: String = ""
     var gap: CGFloat = FMetrics.gap
     var icon: AnyView? = nil
     @ViewBuilder var accessory: () -> Accessory
     @ViewBuilder var content: () -> Content
 
-    init(_ title: String, subtitle: String = "", gap: CGFloat = FMetrics.gap, icon: AnyView? = nil, @ViewBuilder accessory: @escaping () -> Accessory, @ViewBuilder content: @escaping () -> Content) {
+    init(_ title: String, subtitle: String = "", info: String = "", gap: CGFloat = FMetrics.gap, icon: AnyView? = nil, @ViewBuilder accessory: @escaping () -> Accessory, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.subtitle = subtitle
+        self.info = info
         self.gap = gap
         self.icon = icon
         self.accessory = accessory
         self.content = content
     }
 
-    var body: some View {
-        // A long subtitle keeps its first sentence here; the full text moves to the page's info
-        // button (PageInfo, issue #14).
+    /// What shows under the title, and what goes to the page's info button (PageInfo, issue #14).
+    /// A long subtitle keeps its first sentence here. Without an info button around (a sheet),
+    /// everything stays here.
+    private var texts: (inline: String?, more: String?) {
+        guard infoHosted else {
+            let all = [subtitle, info].filter { !$0.isEmpty }.joined(separator: " ")
+            return (all.isEmpty ? nil : all, nil)
+        }
         let parts = PageInfo.split(subtitle, limit: PageInfo.inlineLimit + 20)
+        let more = [parts.more ?? "", info].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return (parts.inline, more.isEmpty ? nil : more)
+    }
+
+    var body: some View {
+        let parts = texts
         VStack(alignment: .leading, spacing: 0) {
             // Title row, then the subtitle on its own full-width row: a wrapped subtitle inside the
             // title HStack (next to a Spacer) was measured one line short and slid under the rows.
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .center, spacing: 6) {
                     if let icon { icon.frame(width: 14, height: 14).foregroundStyle(.secondary) }
-                    Text(title).font(FSectionHeader.titleFont).foregroundStyle(.secondary)
+                    Text(title).textFont(FSectionHeader.titleFont).foregroundStyle(.secondary)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
                     accessory()
                 }
                 .frame(minHeight: 22)
                 if let inline = parts.inline {
-                    Text(inline).font(FSectionHeader.footerFont).foregroundStyle(.tertiary)
+                    Text(inline).textFont(FSectionHeader.footerFont).foregroundStyle(.tertiary)
                         .lineLimit(nil)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -500,7 +499,7 @@ struct SSection<Content: View, Accessory: View>: View {
                         sub
                         if i < subs.count - 1 {
                             // Filet fin entre deux lignes, aligné sur la colonne de texte ; bord à bord à plat.
-                            Rectangle().fill(SettingsColors.rowDivider(scheme)).frame(height: flush ? 1 : 0.5)
+                            Rectangle().fill(SettingsColors.rowDivider(scheme)).hairlineHeight(flush ? 1 : 0.5)
                                 .padding(.horizontal, flush ? 0 : FMetrics.hPadding)
                         }
                     }
@@ -509,7 +508,7 @@ struct SSection<Content: View, Accessory: View>: View {
             .modifier(SCardChrome(flush: flush))
         }
         .padding(.bottom, gap)
-        .pageInfoNote(title, parts.more)
+        .pageInfoSection(title, parts.more)
     }
 }
 
@@ -522,8 +521,8 @@ struct SCardChrome: ViewModifier {
 }
 
 extension SSection where Accessory == EmptyView {
-    init(_ title: String, subtitle: String = "", gap: CGFloat = FMetrics.gap, @ViewBuilder content: @escaping () -> Content) {
-        self.init(title, subtitle: subtitle, gap: gap, accessory: { EmptyView() }, content: content)
+    init(_ title: String, subtitle: String = "", info: String = "", gap: CGFloat = FMetrics.gap, @ViewBuilder content: @escaping () -> Content) {
+        self.init(title, subtitle: subtitle, info: info, gap: gap, accessory: { EmptyView() }, content: content)
     }
 }
 
@@ -562,6 +561,20 @@ enum SFont {
         return f
     }
 
+    /// `ui` at the person's text size (Settings > Appearance > Text size).
+    struct Modifier: ViewModifier {
+        let size: CGFloat
+        let weight: Font.Weight
+        private var points = TextPoints()
+
+        init(size: CGFloat, weight: Font.Weight) {
+            self.size = size
+            self.weight = weight
+        }
+
+        func body(content: Content) -> some View { content.font(SFont.ui(points(size), weight)) }
+    }
+
     private static func weightValue(_ weight: Font.Weight) -> CGFloat {
         switch weight {
         case .medium: 1
@@ -587,12 +600,28 @@ enum SFont {
     }
 }
 
+extension View {
+    /// Settings text of `size` points at the default text size.
+    func settingsFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> some View {
+        modifier(SFont.Modifier(size: size, weight: weight))
+    }
+}
+
 /// Texte avec interligne CSS exact (`line-height` en points).
 struct SText: View {
     let text: String
     var size: CGFloat
     var weight: Font.Weight = .regular
     var lineHeight: CGFloat
+    private var points = TextPoints()
+
+    init(text: String, size: CGFloat, weight: Font.Weight = .regular, lineHeight: CGFloat) {
+        self.text = text
+        self.size = size
+        self.weight = weight
+        self.lineHeight = lineHeight
+    }
+
     /// Natural line height by font size, measured once: a new NSLayoutManager on every body was a
     /// visible part of each row's cost while scrolling Settings.
     private static let naturalHeights = Mutex<[CGFloat: CGFloat]>([:])
@@ -604,9 +633,9 @@ struct SText: View {
     }
 
     var body: some View {
-        let natural = Self.naturalLineHeight(size)
-        let extra = max(0, lineHeight - natural)
-        Text(text).font(SFont.ui(size, weight))
+        let shown = points(size)
+        let extra = max(0, lineHeight * shown / size - Self.naturalLineHeight(shown))
+        Text(text).font(SFont.ui(shown, weight))
             .lineSpacing(extra)
             .padding(.top, floor(extra / 2))
             .padding(.bottom, extra - floor(extra / 2))
@@ -614,19 +643,26 @@ struct SText: View {
 }
 
 /// Ligne : titre (badge optionnel) + description à gauche, contrôle aligné à droite.
+///
+/// `info` explains the setting: it goes behind the page's info button (PageInfo) and VoiceOver
+/// reads it as the title's hint. `detail` stays under the title: a state, a value, an error, or
+/// what a person must know before choosing. Never an explanation.
 struct SRow<Trailing: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.sSearchQuery) private var query
+    @Environment(\.pageInfoHosted) private var infoHosted
     let title: String
     var detail: String = ""
+    var info: String = ""
     var titleExtra: AnyView? = nil
     var titleIconName: String? = nil
     var badgeText: String? = nil
     @ViewBuilder var trailing: () -> Trailing
 
-    init(_ title: String, _ detail: String = "", @ViewBuilder trailing: @escaping () -> Trailing) {
+    init(_ title: String, _ detail: String = "", info: String = "", @ViewBuilder trailing: @escaping () -> Trailing) {
         self.title = title
         self.detail = detail
+        self.info = info
         self.trailing = trailing
     }
 
@@ -652,11 +688,12 @@ struct SRow<Trailing: View>: View {
     }
 
     var body: some View {
+        let detail = SRowText.detail(detail, info: info, hosted: infoHosted)
         HStack(alignment: .center, spacing: 24) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
                     if let titleIconName { LucideIcon(name: titleIconName, size: 14).foregroundStyle(SettingsColors.muted(scheme)) }
-                    SRowTitle(text: title, query: query)
+                    SRowTitle(text: title, query: query).accessibilityHint(infoHosted ? info : "")
                     if let badgeText { SBadge(badgeText) }
                     if let titleExtra { titleExtra }
                 }
@@ -671,60 +708,50 @@ struct SRow<Trailing: View>: View {
             trailing().environment(\.sInRow, true)
         }
         .padding(.horizontal, FMetrics.hPadding)
-        .padding(.vertical, FMetrics.rowVPadding)
-        .frame(minHeight: FMetrics.rowMinHeight)
+        .fRowHeight()
         .background(alignment: .top) { Color.clear.frame(height: 1).id(SettingsAnchor.id(title)) }
-    }
-}
-
-/// Titre de ligne (14 pt, normal), surligné quand il contient la recherche.
-struct SRowTitle: View {
-    @Environment(\.colorScheme) private var scheme
-    let text: String
-    var query: String = ""
-    var body: some View {
-        Group {
-            if query.isEmpty || text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) == nil {
-                SText(text: text, size: 14, weight: .regular, lineHeight: 20)
-            } else {
-                SHighlightedText(text: text, query: query).font(SFont.ui(14)).frame(minHeight: 20)
-            }
-        }
-        .foregroundStyle(SettingsColors.strong(scheme))
+        .pageInfoNote(title, infoHosted ? info : nil)
     }
 }
 
 extension SRow where Trailing == EmptyView {
-    init(_ title: String, _ detail: String = "") {
-        self.init(title, detail, trailing: { EmptyView() })
+    init(_ title: String, _ detail: String = "", info: String = "") {
+        self.init(title, detail, info: info, trailing: { EmptyView() })
     }
 }
 
 /// Ligne dont le contenu passe sous le texte (liste, champ pleine largeur). `collapsible` : le titre
 /// devient un bouton qui déplie le contenu (remplace `SDetailsRow` et `SDisclosureRow`).
 /// `insetContent` : marges de ligne autour du contenu (faux quand il est fait de lignes complètes).
+/// `info` et `detail` : comme `SRow`.
 struct SStackRow<Accessory: View, Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.sSearchQuery) private var query
+    @Environment(\.pageInfoHosted) private var infoHosted
     let title: String
     var detail: String = ""
+    var info: String = ""
     var collapsible = false
     var insetContent = true
     @ViewBuilder var accessory: () -> Accessory
     @ViewBuilder var content: () -> Content
     var body: some View {
-        if collapsible {
-            SCollapsibleRow(title: title, detail: detail, query: query, insetContent: insetContent, accessory: accessory, content: content)
-        } else {
-            stacked
+        Group {
+            if collapsible {
+                SCollapsibleRow(title: title, detail: detail, query: query, insetContent: insetContent, accessory: accessory, content: content)
+            } else {
+                stacked
+            }
         }
+        .pageInfoNote(title, infoHosted ? info : nil)
     }
 
     private var stacked: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let detail = SRowText.detail(detail, info: info, hosted: infoHosted)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 24) {
                 VStack(alignment: .leading, spacing: 2) {
-                    SRowTitle(text: title, query: query)
+                    SRowTitle(text: title, query: query).accessibilityHint(infoHosted ? info : "")
                     if !detail.isEmpty {
                         SText(text: detail, size: 13.5, lineHeight: 19).foregroundStyle(SettingsColors.muted(scheme)).frame(maxWidth: 640, alignment: .leading)
                     }
@@ -736,15 +763,15 @@ struct SStackRow<Accessory: View, Content: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, FMetrics.hPadding)
-        .padding(.vertical, FMetrics.rowVPadding + 2)
-        .frame(minHeight: FMetrics.rowMinHeight)
+        .padding(.vertical, 2)
+        .fRowHeight()
         .background(alignment: .top) { Color.clear.frame(height: 1).id(SettingsAnchor.id(title)) }
     }
 }
 
 extension SStackRow where Accessory == EmptyView {
-    init(_ title: String, _ detail: String = "", @ViewBuilder content: @escaping () -> Content) {
-        self.init(title: title, detail: detail, accessory: { EmptyView() }, content: content)
+    init(_ title: String, _ detail: String = "", info: String = "", @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, detail: detail, info: info, accessory: { EmptyView() }, content: content)
     }
 }
 
@@ -764,11 +791,11 @@ private struct SCollapsibleRow<Accessory: View, Content: View>: View {
                 HStack(spacing: 8) {
                     SRowTitle(text: title, query: query)
                     if !detail.isEmpty {
-                        Text(detail).font(SFont.ui(13)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(detail).settingsFont(13).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
+                        .glyphFont(11, weight: .semibold)
                         .foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(open ? 90 : 0))
                 }
@@ -829,7 +856,7 @@ struct SDropdownLabel: View {
                 HStack(spacing: 2) { ForEach(Array(dots.enumerated()), id: \.offset) { _, c in Circle().fill(c).frame(width: 6, height: 6) } }
                     .padding(.trailing, 6)
             }
-            Text(text).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+            Text(text).settingsFont(14).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
             Spacer(minLength: 4)
             LucideIcon(name: "chevron-down", size: 14).foregroundStyle(SettingsColors.strong(scheme).opacity(0.6))
         }
@@ -848,7 +875,7 @@ struct SCompactLabel<Icon: View>: View {
     var body: some View {
         HStack(spacing: 6) {
             icon()
-            Text(text).font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+            Text(text).settingsFont(14).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
         }
         .padding(.horizontal, 9)
         .frame(height: 28)
@@ -866,7 +893,7 @@ struct STimeField: View {
         Button { open.toggle() } label: {
             HStack(spacing: 0) {
                 Text(String(format: "%02d:%02d %@", (minutes / 60 + 11) % 12 + 1, minutes % 60, minutes >= 720 ? "PM" : "AM"))
-                    .font(SFont.ui(14)).foregroundStyle(SettingsColors.strong(scheme))
+                    .settingsFont(14).foregroundStyle(SettingsColors.strong(scheme))
                 Spacer(minLength: 4)
                 LucideIcon(name: "clock", size: 14).foregroundStyle(SettingsColors.strong(scheme))
             }
@@ -923,7 +950,7 @@ struct SPicker: View {
             SSegmented(value: $value, options: options, label: label)
         } else if details.isEmpty, icon == nil, dots.isEmpty {
             Picker(label, selection: $value) {
-                ForEach(shownOptions, id: \.0) { o in Text(o.1).tag(o.0) }
+                ForEach(shownOptions, id: \.0) { o in Text(o.1).tag(o.0) }.controlText()
             }
             .pickerStyle(.menu)
             .labelsHidden()
@@ -954,6 +981,7 @@ struct SPicker: View {
                 }
                 Text(options.first(where: { $0.0 == value })?.1 ?? value).lineLimit(1)
             }
+            .controlText()
         }
         .menuStyle(.button)
         .fixedSize()
@@ -1067,7 +1095,7 @@ struct SButton: View {
 struct SNativeButtonStyle: ViewModifier {
     let prominent: Bool
     func body(content: Content) -> some View {
-        if prominent { content.fAccentProminentButton(glass: false) } else { content.buttonStyle(.bordered) }
+        if prominent { content.fAccentProminentButton(glass: false) } else { content.fBorderedButton() }
     }
 }
 
@@ -1090,6 +1118,7 @@ struct SGhostButton: View {
             .foregroundStyle(.secondary)
         }
         .buttonStyle(.borderless)
+        .controlText()
         .controlSize(.small)
         .fixedSize()
     }
@@ -1128,7 +1157,7 @@ struct STextField: View {
     var body: some View {
         TextField("", text: $text, prompt: Text(placeholder).foregroundColor(SettingsColors.muted(scheme).opacity(0.72)))
             .textFieldStyle(.plain)
-            .font(mono ? .system(size: 13, design: .monospaced) : SFont.ui(14))
+            .textFont(mono ? .scaled(13, design: .monospaced) : .scaled(14))
             .foregroundStyle(SettingsColors.strong(scheme))
             .padding(.horizontal, 11)
             .frame(width: width, height: height)
@@ -1214,7 +1243,7 @@ struct SStepper: View {
             TextField("", value: $value, format: .number)
                 .textFieldStyle(.plain)
                 .multilineTextAlignment(.center)
-                .font(SFont.ui(14))
+                .settingsFont(14)
                 .frame(width: 56)
                 .onChange(of: value) { _, v in value = min(range.upperBound, max(range.lowerBound, v)) }
                 .accessibilityLabel(unit.isEmpty ? label : "\(label.prefix(1).uppercased())\(label.dropFirst()) in \(unit)")
@@ -1227,7 +1256,7 @@ struct SStepper: View {
         .foregroundStyle(SettingsColors.strong(scheme))
         .frame(height: 28)
         .sField()
-            if !unit.isEmpty { Text(unit).font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme)) }
+            if !unit.isEmpty { Text(unit).settingsFont(14).foregroundStyle(SettingsColors.muted(scheme)) }
         }
     }
 }
@@ -1379,8 +1408,8 @@ struct SAdvanced<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10))
-                    Text("Advanced").font(.system(size: 13, weight: .medium))
+                    Image(systemName: open ? "chevron.down" : "chevron.right").glyphFont(10)
+                    Text("Advanced").textFont(13, weight: .medium)
                     Spacer()
                 }
                 .foregroundStyle(FStyle.textMuted(scheme))
@@ -1446,7 +1475,7 @@ struct SScopeBar: View {
             .accessibilityLabel("Environment scope: \(environmentName)")
             Spacer()
         }
-        .font(SFont.ui(14))
+        .settingsFont(14)
         .frame(height: 28)
         .padding(.horizontal, 16)
         .padding(.bottom, 32)
@@ -1461,7 +1490,7 @@ struct SScopeChip: View {
     var body: some View {
         HStack(spacing: 6) {
             if let icon { LucideIcon(name: icon, size: 16).foregroundStyle(SettingsColors.strong(scheme).opacity(0.8)) }
-            Text(text).font(SFont.ui(14, .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
+            Text(text).settingsFont(14, .medium).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1)
             LucideIcon(name: "chevron-down", size: 14).foregroundStyle(SettingsColors.strong(scheme).opacity(0.55))
                 .padding(.trailing, -2)
         }
@@ -1478,8 +1507,8 @@ struct SChip: View {
     let onRemove: () -> Void
     var body: some View {
         HStack(spacing: 5) {
-            Text(text).font(.system(size: 12)).foregroundStyle(.primary).lineLimit(1)
-            Button(action: onRemove) { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
+            Text(text).textFont(12).foregroundStyle(.primary).lineLimit(1)
+            Button(action: onRemove) { Image(systemName: "xmark").glyphFont(8, weight: .bold) }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Remove \(text)")
@@ -1596,7 +1625,7 @@ struct SMuted: View {
         self.mono = mono
     }
     var body: some View {
-        Text(text).font(mono ? .system(size: 12, design: .monospaced) : .system(size: 12.5))
+        Text(text).textFont(mono ? .scaled(12, design: .monospaced) : .scaled(12.5))
             .foregroundStyle(FStyle.textMuted(scheme))
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
@@ -1613,12 +1642,12 @@ struct STextArea: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if text.isEmpty {
-                Text(placeholder).font(SFont.ui(14)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.72))
+                Text(placeholder).settingsFont(14).foregroundStyle(SettingsColors.muted(scheme).opacity(0.72))
                     .padding(.horizontal, 11).padding(.vertical, 8)
                     .allowsHitTesting(false)
             }
             TextEditor(text: $text)
-                .font(SFont.ui(14))
+                .settingsFont(14)
                 .foregroundStyle(SettingsColors.strong(scheme))
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, 6).padding(.vertical, 6)
@@ -1653,7 +1682,7 @@ struct SStepperField: View {
     var body: some View {
         TextField("", text: $draft)
             .textFieldStyle(.plain)
-            .font(SFont.ui(13))
+            .settingsFont(13)
             .foregroundStyle(SettingsColors.strong(scheme))
             .multilineTextAlignment(.center)
             .frame(width: 80, height: 28)
@@ -1668,30 +1697,5 @@ struct SStepperField: View {
     private func commit() {
         if let v = Int(draft.trimmingCharacters(in: .whitespaces)) { value = min(max(v, range.lowerBound), range.upperBound) }
         draft = String(value)
-    }
-}
-
-/// Icône ↺ (`SettingResetButton`) à côté d'un titre de ligne, visible seulement quand la valeur
-/// diffère du défaut ; un clic remet le défaut.
-struct SResetIcon: View {
-    @Environment(\.colorScheme) private var scheme
-    let changed: Bool
-    let label: String
-    let action: () -> Void
-    init(_ changed: Bool, label: String, action: @escaping () -> Void) {
-        self.changed = changed
-        self.label = label
-        self.action = action
-    }
-    var body: some View {
-        if changed {
-            Button(action: action) {
-                LucideIcon(name: "rotate-ccw", size: 12).foregroundStyle(SettingsColors.muted(scheme))
-                    .frame(width: 18, height: 18).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(label)
-            .accessibilityLabel(label)
-        }
     }
 }

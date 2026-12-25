@@ -77,7 +77,7 @@ struct MobileAccountBarButton: View {
             if let testName {
                 ZStack {
                     Circle().fill(MStyle.primary)
-                    Text(FStyle.monogram(testName)).font(.system(size: 16, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
+                    Text(FStyle.monogram(testName)).textFont(16, weight: .semibold).foregroundStyle(MStyle.onPrimary)
                 }
                 .frame(width: MobileRoundGlyph.diameter, height: MobileRoundGlyph.diameter)
             } else if account.isSignedIn {
@@ -128,7 +128,7 @@ struct MobileLandingAccountButton: View {
                 MobileAccountPicture(size: 34)
                 if !typeSize.isAccessibilitySize {
                     Text(MobileBrandTitle.product)
-                        .font(.scaled(22, weight: .semibold))
+                        .textFont(22, weight: .semibold)
                         .kerning(-0.6)
                         .foregroundStyle(MStyle.fg)
                         .fixedSize()
@@ -149,8 +149,8 @@ struct MobileLandingAccountButton: View {
 
     private var chatsLabel: some View {
         HStack(spacing: 4) {
-            Text("Chats").font(.scaled(16, weight: .medium))
-            Image(systemName: "chevron.forward").font(.scaled(12, weight: .semibold))
+            Text("Chats").textFont(16, weight: .medium)
+            Image(systemName: "chevron.forward").glyphFont(12, weight: .semibold)
         }
         .foregroundStyle(MStyle.fg.opacity(0.75))
     }
@@ -168,8 +168,9 @@ struct MobileLandingToolbar: ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             MobileLandingAccountButton(action: onOpenList)
                 .opacity(hidden ? 0 : 1)
-                // Gone at once, with the push: a fade ran behind it and left both titles on screen. Fades in on Back.
-                .animation(hidden ? nil : .easeOut(duration: 0.2), value: hidden)
+                // Gone at once with the push, whole again on the first frame of Back (issue #13): no curve,
+                // not even the one of the navigation that changes it.
+                .animation(nil, value: hidden)
         }.withoutGlass()
         if NoticeCenter.shared.needsYouCount > 0 {
             ToolbarItem(placement: .topBarTrailing) {
@@ -193,22 +194,28 @@ struct MobileHomeRecents: View {
     static func recent(_ store: FondationStoreViewModel, limit: Int) -> [ThreadSummary] {
         let homes = MobileBotsData.homeThreadIds(store)
         let archived = store.archivedThreadIds
-        return (store.shell?.activeThreads ?? [])
+        let threads = store.shell?.activeThreads ?? []
+        let main = threads.filter(MainChatCenter.shared.owns) // #28: first, once
+        return main + threads
             .filter { t in
-                !archived.contains(t.id) && t.isSideChat != true && t.parentThreadId == nil
+                !archived.contains(t.id) && t.isSideChat != true && t.parentThreadId == nil && !MainChatCenter.shared.owns(t)
                     && !MobileBotsData.hidesThread(projectId: t.projectId, threadId: t.id, homeThreadIds: homes)
             }
             .sorted { $0.updatedAtMs > $1.updatedAtMs }
-            .prefix(limit)
-            .map { $0 }
+            .prefix(limit - main.count)
     }
 
     var body: some View {
         let items = Self.recent(store, limit: limit)
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(items) { t in
-                    MobileHomeRecentRow(thread: t) { onOpen(t.id) }
+            Group {
+                if typeSize.isAccessibilitySize {
+                    // Only the rows the screen has room for: squeezed, they ran into each other.
+                    ViewThatFits(in: .vertical) {
+                        ForEach((1...items.count).reversed(), id: \.self) { n in rows(Array(items.prefix(n))) }
+                    }
+                } else {
+                    rows(items)
                 }
             }
             .accessibilityElement(children: .contain)
@@ -217,14 +224,31 @@ struct MobileHomeRecents: View {
             .transition(.opacity)
         }
     }
+
+    private func rows(_ items: [ThreadSummary]) -> some View {
+        let asked = WaitingChats.above(store.shell?.activeThreads ?? [])
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(items) { t in
+                MobileHomeRecentRow(thread: t, childWaits: asked.contains(t.id)) { onOpen(t.id) }
+            }
+        }
+    }
 }
 
 struct MobileHomeRecentRow: View {
     let thread: ThreadSummary
+    /// A sub-agent or a side chat of it waits for an answer (`WaitingChats`, #12).
+    var childWaits = false
     let action: () -> Void
 
-    private var needsYou: Bool { thread.runState.isAwaitingInput || thread.pendingApprovals > 0 }
+    /// The main chat (#28) needs you when any chat does.
+    private var isMain: Bool { MainChatCenter.shared.owns(thread) }
+    private var needsYou: Bool {
+        thread.waitsOnAnswer || childWaits || (isMain && (MainChatCenter.shared.overview?.counts["waiting"] ?? 0) > 0)
+    }
     private var working: Bool { thread.runState.isWorking }
+    /// Text of the person that did not leave (#16).
+    private var unsent: Bool { MessageOutbox.shared.holdsUnsent(thread.id) }
 
     /// The title's first line, trimmed: a title that still holds the prompt's later lines would
     /// otherwise draw a cut second line.
@@ -239,36 +263,41 @@ struct MobileHomeRecentRow: View {
             HStack(spacing: 14) {
                 glyph.frame(width: 18)
                 // Two lines at most: a long title wraps once instead of reading as clipped text
-                // (accessibility audit, E2E G3).
+                // (accessibility audit, E2E G3). Six at the accessibility text sizes (issue #21).
                 Text(title)
-                    .font(.scaled(17))
+                    // A chat that waits for you stands out by its weight too, not only by the dot's color.
+                    .textFont(ReadingMetrics.mobileListTitle, weight: needsYou ? .medium : .regular)
                     .foregroundStyle(MStyle.fg)
-                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .textLines(2, large: 6)
                     .truncationMode(.tail)
                     // Never squeezed by the greeting above: the audit read a compressed row as clipped text.
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 26)
-            .frame(minHeight: 44)
+            .textRow(height: 44)
+            .fixedSize(horizontal: false, vertical: true)
             .contentShape(Rectangle())
             // [motion] The chat grows out of the home composer, not the row (MobileComposerZoom).
         }
         .buttonStyle(MobileRowPressStyle())
         .accessibilityLabel(title)
-        .accessibilityValue(needsYou ? "Needs you" : (working ? "Working" : ""))
+        .accessibilityValue(unsent ? "Not sent" : needsYou ? "Needs you" : (working ? "Working" : ""))
         .accessibilityHint("Opens the chat")
         .accessibilityIdentifier("fd.home.recent.\(thread.id)")
     }
 
     @ViewBuilder private var glyph: some View {
-        if needsYou {
+        if unsent {
+            Image(systemName: "exclamationmark.circle").glyphFont(14, weight: .medium).foregroundStyle(MStyle.danger)
+        } else if needsYou {
             Circle().fill(MStyle.warning).frame(width: 8, height: 8)
         } else if working {
             Circle().fill(MStyle.primary).frame(width: 8, height: 8)
         } else {
-            Image(systemName: "bubble.left")
-                .font(.scaled(14, weight: .regular))
+            Image(systemName: isMain ? MobileMainChat.symbol : "bubble.left")
+                .glyphFont(14, weight: .regular)
                 .foregroundStyle(MStyle.fg.opacity(0.55))
         }
     }
@@ -295,7 +324,7 @@ struct MobileChatsPageToolbar: ToolbarContent {
         }.withoutGlass()
         ToolbarItem(placement: .principal) {
             Text(MobileAccountName.current)
-                .font(.scaled(17, weight: .semibold))
+                .textFont(17, weight: .semibold)
                 .foregroundStyle(MStyle.fg)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
@@ -310,7 +339,7 @@ struct MobileChatsPageToolbar: ToolbarContent {
     }
 }
 
-/// One destination row at the top of the full list (Bots, Health, Mac screen, Archived chats, Search).
+/// One destination row at the top of the full list (Bots, Health, Mac screen, Archived chats).
 struct MobileChatsDestinationRow: View {
     let icon: String
     let title: String
@@ -324,12 +353,12 @@ struct MobileChatsDestinationRow: View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon)
-                    .font(.scaled(18, weight: .regular))
+                    .glyphFont(18, weight: .regular)
                     .foregroundStyle(MStyle.fg)
                     .frame(width: 24)
-                Text(title).font(.scaled(17)).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(title).textFont(17).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1)
                 if let value {
-                    Text(value).font(.scaled(15).monospacedDigit()).foregroundStyle(MStyle.fg.opacity(0.7))
+                    Text(value).textFont(15).monospacedDigit().foregroundStyle(MStyle.fg.opacity(0.7))
                 }
                 if let status {
                     Circle().fill(status.color).frame(width: 7, height: 7)
@@ -337,7 +366,7 @@ struct MobileChatsDestinationRow: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
-            .frame(minHeight: 46)
+            .textRow(height: 46)
             .contentShape(Rectangle())
         }
         .buttonStyle(MobileRowPressStyle())
@@ -350,11 +379,10 @@ struct MobileChatsDestinationRow: View {
 }
 
 /// The destinations of the full list, in the order of the old More menu: Bots, Health, the Mac
-/// screen (when on), Archived chats and Search.
+/// screen (when on), the screens of declarative extensions and Archived chats. Search is the field above them (MobileChatsSearch).
 struct MobileChatsDestinations: View {
     @Bindable var store: FondationStoreViewModel
     let onArchived: () -> Void
-    let onSearch: () -> Void
     @State private var desktop = MobileRemoteDesktop.shared
 
     var body: some View {
@@ -372,10 +400,10 @@ struct MobileChatsDestinations: View {
             }
             .accessibilityHint("Connect to \(MobileRemoteDesktop.name(s))")
         }
+        MobileExtensionSurfaceRows()
         MobileChatsDestinationRow(icon: "archivebox", title: "Archived chats",
                                   value: store.archivedThreadIds.isEmpty ? nil : "\(store.archivedThreadIds.count)",
                                   identifier: "fd.chats.more.archived", action: onArchived)
-        MobileChatsDestinationRow(icon: "magnifyingglass", title: "Search", identifier: "fd.sidebar.search", action: onSearch)
     }
 }
 
@@ -401,7 +429,7 @@ struct MobileChatsRecentMenu: View {
             }
         } label: {
             Image(systemName: "line.3.horizontal.decrease")
-                .font(.scaled(14, weight: .medium))
+                .glyphFont(14, weight: .medium)
                 .foregroundStyle(MStyle.fg)
                 .frame(width: 32, height: 32)
                 .background(MStyle.fg.opacity(0.06), in: Circle())

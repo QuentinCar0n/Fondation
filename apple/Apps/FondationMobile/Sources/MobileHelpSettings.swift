@@ -36,7 +36,8 @@ struct MobileHelpPage: View {
                         .accessibilityIdentifier("fd.help.topic.\(t.id)")
                 }
             }
-            MSSection("Support", footer: "The report is the Export diagnostics zip: app versions, the connection state, your Mac's health summary and recent errors. Tokens, keys, passwords, email addresses and names are removed. Nothing is sent until you send it.") {
+            MSSection("Support", footer: "Nothing is sent until you send it.",
+                      info: "The report is the Export diagnostics zip: app versions, the connection state, your Mac's health summary and recent errors. Tokens, keys, passwords, email addresses and names are removed. Nothing is sent until you send it.") {
                 MSActionRow(icon: "exclamationmark.bubble", label: preparing ? "Preparing report…" : "Report a problem",
                             disabled: preparing, chevron: false) { Task { await report() } }
                     .accessibilityIdentifier("fd.help.report")

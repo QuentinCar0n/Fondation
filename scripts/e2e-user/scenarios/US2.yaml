@@ -53,12 +53,12 @@ steps:
   - daemon: { restart: "SIGTERM" }
   - sleep: 3000
   - ios: { visible: "Segment 2, Claude Team", timeout_ms: 8000 }
-  - ios: { count: "Could not load limits", equals: 0 }
+  - ios: { count: "Couldn't load limits", equals: 0 }
   # ── No provider reports limits: said in words, no empty cards.
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-FONDATION_USAGE_FIXTURE", "empty"] }
   - ios: { visible: "fd.chats.list.close", timeout_ms: 15000 }
   - ios: { tap: "#chart.bar" }
-  - ios: { visible: "None of the selected computers reports usage limits.", timeout_ms: 8000 }
+  - ios: { visible: "No limits reported", timeout_ms: 8000 }
   - ios: { count: "Segment 1", equals: 0 }
   # ── Quick period switches (advanced view, Cost): no failure of a cancelled period shows.
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.ui.mode", "advanced", "-activity.usage.agentConsent", "denied"] }

@@ -100,7 +100,7 @@ final class BackgroundActivity {
     }
 }
 
-/// Ligne « Background activity » (Maintenance) : profil, description, ↺, ⓘ et ⚙ en mode advanced.
+/// Ligne « Background activity » (Maintenance) : profil, ↺, et ⚙ en mode advanced.
 struct BackgroundActivityRow: View {
     @Environment(\.colorScheme) private var scheme
     /// Projet de la barre de portée : la politique vaut pour tout l'environnement.
@@ -110,18 +110,22 @@ struct BackgroundActivityRow: View {
     @AppStorage(BackgroundActivity.activeIntervalKey) private var activeSecs = BackgroundActivity.defaultActive
     @AppStorage(BackgroundActivity.idleIntervalKey) private var idleSecs = BackgroundActivity.defaultIdle
     @AppStorage(Pref.providerHealthInterval) private var healthSecs = BackgroundActivity.defaultHealth
-    @State private var info = false
     @State private var advanced = false
 
     private var option: String { profile == "saver" ? "battery-saver" : profile }
     private var advancedLabel: String { scopeProject.isEmpty ? "Advanced" : "Advanced (one environment)" }
 
     private var detail: String {
-        if option == "advanced" {
-            let name = BackgroundActivity.profiles.first { $0.0 == policy }?.1 ?? "Balanced"
-            return "Uses custom intervals. Shared policy: \(name)."
-        }
-        return BackgroundActivity.descriptions[option] ?? BackgroundActivity.descriptions["balanced"]!
+        guard option == "advanced" else { return "" }
+        let name = BackgroundActivity.profiles.first { $0.0 == policy }?.1 ?? "Balanced"
+        return "Uses custom intervals. Shared policy: \(name)."
+    }
+
+    /// What the chosen profile does; the advanced mode shows its state under the title instead.
+    private var profileInfo: String {
+        let shared = "This shared policy gates background work such as Git refreshes and provider health probes after their individual intervals elapse."
+        guard option != "advanced" else { return shared }
+        return (BackgroundActivity.descriptions[option] ?? BackgroundActivity.descriptions["balanced"]!) + " " + shared
     }
 
     private var changed: Bool {
@@ -130,7 +134,7 @@ struct BackgroundActivityRow: View {
     }
 
     var body: some View {
-        SRow("Background activity", detail) {
+        SRow("Background activity", detail, info: profileInfo) {
             HStack(spacing: 8) {
                 SPicker(value: Binding(get: { option }, set: { v in
                     profile = v
@@ -148,18 +152,7 @@ struct BackgroundActivityRow: View {
             }
         }
         .titleExtra {
-            HStack(spacing: 2) {
-                Button { info.toggle() } label: {
-                    LucideIcon(name: "info", size: 14).foregroundStyle(SettingsColors.muted(scheme)).frame(width: 20, height: 20).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Background policy details")
-                .popover(isPresented: $info) {
-                    Text("This shared policy gates background work such as Git refreshes and provider health probes after their individual intervals elapse.")
-                        .font(.system(size: 12.5)).padding(12).frame(width: 300)
-                }
-                SResetIcon(changed, label: "Reset background activity to default") { BackgroundActivity.reset() }
-            }
+            SResetIcon(changed, label: "Reset background activity to default") { BackgroundActivity.reset() }
         }
         .sheet(isPresented: $advanced) { BackgroundActivityAdvancedSheet { advanced = false } }
         .task { BackgroundActivity.shared.startMonitor() }
@@ -178,9 +171,9 @@ struct BackgroundActivityAdvancedSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Background Activity").font(.system(size: 16, weight: .semibold))
+                Text("Background Activity").textFont(16, weight: .semibold)
                 Text("Tune the shared power policy and the background intervals that feed it.")
-                    .font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
             }
             item("Shared policy", "Controls whether background work may run after a subscribed interval fires.") {
                 SPicker(value: $policy, options: BackgroundActivity.profiles, width: 160, label: "Shared background policy")
@@ -205,13 +198,14 @@ struct BackgroundActivityAdvancedSheet: View {
         }
         .padding(20)
         .frame(width: 520)
+        .pageInfoHost("Background activity")
     }
 
     private func item<C: View>(_ title: String, _ detail: String, @ViewBuilder _ control: () -> C) -> some View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                Text(detail).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
+                Text(title).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
+                SNote(title, detail)
             }
             Spacer(minLength: 8)
             control()
@@ -277,12 +271,12 @@ struct ThemeImportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add a theme").font(.system(size: 16, weight: .semibold))
+            Text("Add a theme").textFont(16, weight: .semibold)
             VStack(spacing: 6) {
                 LucideIcon(name: "upload", size: 18).foregroundStyle(SettingsColors.muted(scheme))
-                Text("Drop Fondation or VS Code .json files").font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
+                Text("Drop Fondation or VS Code .json files").settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
                 Button("or import a file") { pick() }
-                    .buttonStyle(.link).font(SFont.ui(12))
+                    .buttonStyle(.link).settingsFont(12)
             }
             .frame(maxWidth: .infinity).padding(.vertical, 18)
             .background(RoundedRectangle(cornerRadius: 10).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4]))
@@ -295,16 +289,16 @@ struct ThemeImportSheet: View {
                 }
                 return true
             }
-            Text("Theme JSON").font(SFont.ui(12, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Theme JSON").settingsFont(12, .medium).foregroundStyle(SettingsColors.muted(scheme))
             TextEditor(text: $json)
-                .font(.system(size: 12, design: .monospaced))
+                .textFont(12, design: .monospaced)
                 .scrollContentBackground(.hidden)
                 .padding(6).frame(height: 160).sField()
                 .accessibilityLabel("Theme JSON")
             if conflict {
-                Toggle("Update existing", isOn: $updateExisting).toggleStyle(.switch).controlSize(.small).font(SFont.ui(13))
+                Toggle("Update existing", isOn: $updateExisting).toggleStyle(.switch).controlSize(.small).settingsFont(13)
             }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.hex(0xF87171)).fixedSize(horizontal: false, vertical: true) }
+            if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.hex(0xF87171)).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onClose() }
@@ -412,7 +406,7 @@ struct FontFamilyPicker: View {
                         entry(placeholder) { family = ""; open = false }
                         let list = families
                         if list.isEmpty {
-                            Text("No fonts found.").font(SFont.ui(12)).foregroundStyle(.secondary).padding(8)
+                            Text("No fonts found.").settingsFont(12).foregroundStyle(.secondary).padding(8)
                         }
                         ForEach(list, id: \.self) { f in entry(f) { choose(f) } }
                     }
@@ -427,9 +421,9 @@ struct FontFamilyPicker: View {
     private func entry(_ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
-                Text(title).font(SFont.ui(13)).lineLimit(1)
+                Text(title).settingsFont(13).lineLimit(1)
                 Spacer()
-                if (title == placeholder && family.isEmpty) || title == family { Image(systemName: "checkmark").font(.system(size: 10)) }
+                if (title == placeholder && family.isEmpty) || title == family { Image(systemName: "checkmark").glyphFont(10) }
             }
             .padding(.horizontal, 8).frame(height: 26).contentShape(Rectangle())
         }
@@ -462,28 +456,28 @@ struct OpenSourceLicensesSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Open source licenses").font(.system(size: 16, weight: .semibold))
+                Text("Open source licenses").textFont(16, weight: .semibold)
                 Spacer()
                 SButton("Done") { onClose() }
             }
             switch phase {
             case .loading:
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading open-source notices…").font(SFont.ui(13)) }
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading open-source notices…").settingsFont(13) }
             case .failed(let why):
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Open-source notices are unavailable").font(SFont.ui(13, .medium))
-                    Text(why).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("Open-source notices are unavailable").settingsFont(13, .medium)
+                    Text(why).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 }
             case .loaded(let all):
                 STextField(placeholder: "Search licenses", text: $query, width: nil).accessibilityLabel("Search licenses")
                 let list = all.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.license.localizedCaseInsensitiveContains(query) }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
-                        if list.isEmpty { Text("No licenses match that search.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
+                        if list.isEmpty { Text("No licenses match that search.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)) }
                         ForEach(list) { e in
                             VStack(alignment: .leading, spacing: 2) {
-                                HStack { Text(e.name).font(SFont.ui(13, .medium)); Spacer(); Text(e.license).font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme)) }
-                                if !e.notice.isEmpty { Text(e.notice).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)).textSelection(.enabled) }
+                                HStack { Text(e.name).settingsFont(13, .medium); Spacer(); Text(e.license).textFont(11, design: .monospaced).foregroundStyle(SettingsColors.muted(scheme)) }
+                                if !e.notice.isEmpty { Text(e.notice).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)).textSelection(.enabled) }
                             }
                         }
                     }

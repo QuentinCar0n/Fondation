@@ -4,6 +4,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import { sleep, waitFor } from "./daemon.mjs";
 
 // E2E_SIM picks the simulator of a second lane; only the existing family devices are allowed.
@@ -86,6 +87,16 @@ export class IOSDriver {
     try { simctl("uninstall", SIMULATOR, IOS_BUNDLE); } catch { /* not installed */ }
   }
 
+  /// What a first launch does not have: the chat list and the chats kept on the phone. Its settings stay. Simulator only.
+  async forgetCaches() {
+    if (this.device) return { ok: false, error: "fresh: simulator only" };
+    await this.terminate();
+    const dir = path.join(simctl("get_app_container", SIMULATOR, IOS_BUNDLE, "data").trim(), "Library/Caches");
+    const kept = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^fondation-(shell|providers|thread)-cache/.test(f)) : [];
+    for (const f of kept) fs.rmSync(path.join(dir, f), { recursive: true });
+    return { ok: true, value: kept };
+  }
+
   /// Deletes one of the app's saved defaults (simulator only, app terminated first by the caller).
   deleteDefault(key) {
     if (this.device) return false;
@@ -100,8 +111,34 @@ export class IOSDriver {
       return fs.readFileSync(`${dir}/Library/Caches/relay-tunnel.log`, "utf8");
     } catch { return null; }
   }
+  /// Memory of the app, in MB: what the system counts against it (`footprint`), files read from the disk left out.
+  async footprint() {
+    if (this.device) return { ok: false, error: "footprint: simulator only" };
+    try {
+      const pid = execFileSync("pgrep", ["-f", `${this.udid}/data/Containers/Bundle/Application/.*/FondationMobile( |$)`], { encoding: "utf8" }).trim().split("\n")[0];
+      const m = /Footprint: ([\d.]+) (KB|MB|GB)/.exec(execFileSync("footprint", [pid], { encoding: "utf8" }));
+      return m ? { ok: true, value: Math.round(Number(m[1]) * { KB: 1 / 1024, MB: 1, GB: 1024 }[m[2]]) } : { ok: false, error: "footprint: no number" };
+    } catch (e) { return { ok: false, error: `footprint: ${String(e.stderr || e.message).trim()}` }; }
+  }
   setAppearance(mode) { if (!this.device) simctl("ui", SIMULATOR, "appearance", mode); }
+  /// A push as the account service writes it, given to the app by the simulator (AP2). No Apple server is asked.
+  push({ title, body, category, thread, occurrence }) {
+    if (this.device) return { ok: false, error: "push: simulator only" };
+    const payload = { aps: { alert: { title, body }, category, "thread-id": thread }, kind: "approval", threadId: thread, noticeKey: `attention:${thread}`, occurrence };
+    try { execFileSync("xcrun", ["simctl", "push", SIMULATOR, IOS_BUNDLE, "-"], { input: JSON.stringify(payload), encoding: "utf8" }); return { ok: true }; }
+    catch (e) { return { ok: false, error: `push: ${String(e.stderr ?? e.message).trim()}` }; }
+  }
   setContentSize(size) { if (!this.device) simctl("ui", SIMULATOR, "content_size", size); }
+
+  /// What runs is what was built: the settings of a scheme in a project generated long ago (this checkout) would win
+  /// otherwise, and Xcode filmed every run into the simulator again (#26).
+  testRun() {
+    const dir = path.join(this.derivedData, "Build/Products");
+    const sdk = this.device ? "iphoneos" : "iphonesimulator";
+    const files = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => f.startsWith(`${this.scheme}_`) && f.includes(`_${sdk}`) && f.endsWith(".xctestrun"))
+      .map((f) => path.join(dir, f)).sort((x, y) => fs.statSync(y).mtimeMs - fs.statSync(x).mtimeMs);
+    return files.length ? ["-xctestrun", files[0]] : ["-project", this.project, "-scheme", this.scheme, "E2E_BUNDLE_SUFFIX=.e2e"];
+  }
 
   /// Starts the command server (xcodebuild test-without-building in the background).
   async start({ direct = true, extraArgs = [] } = {}) {
@@ -118,10 +155,8 @@ export class IOSDriver {
     }
     const fd = fs.openSync(this.logPath, "a");
     this.runner = spawn("xcodebuild", [
-      "test-without-building", "-project", this.project, "-scheme", this.scheme,
-      "-destination", this.destination, "-derivedDataPath", this.derivedData,
+      "test-without-building", ...this.testRun(), "-destination", this.destination, "-derivedDataPath", this.derivedData,
       "-only-testing:FondationMobileUITests/CommandServer/testCommandServer",
-      "E2E_BUNDLE_SUFFIX=.e2e",
     ], { env, stdio: ["ignore", fd, fd] });
     let exited = null;
     this.runner.on("exit", (c) => { exited = c; });
@@ -156,8 +191,10 @@ export class IOSDriver {
 
   // Normalized actions (same names as MacDriver).
   press(target) { return this.tap(target); }
-  tap(target, timeout_ms = 5000) { return this.cmd({ op: "tap", ...sel(target), timeout_ms }); }
+  tap(target, timeout_ms = 5000, edge = undefined) { return this.cmd({ op: "tap", ...sel(target), timeout_ms, edge }); }
   doubleTap(target, timeout_ms = 5000) { return this.cmd({ op: "doubleTap", ...sel(target), timeout_ms }); }
+  /// Long presses `target` and chooses `item` in its context menu, by its exact words.
+  menu(target, item) { return this.cmd({ op: "longPress", ...sel(target), choose: item, timeout_ms: 5000 }); }
   type(target, text, clear = false) { return this.cmd({ op: "type", ...sel(target), text, clear }); }
   key(k) { return this.cmd({ op: "key", key: k === "cmd+return" ? "return" : k }); }
   async wait(target, ms) { return this.cmd({ op: "wait", ...sel(target), timeout_ms: ms }); }

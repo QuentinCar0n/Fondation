@@ -149,7 +149,7 @@ struct MobileToastView: View {
     var body: some View {
         HStack(alignment: toast.message == nil ? .center : .top, spacing: 12) {
             Image(systemName: toast.symbol)
-                .font(.system(size: 16, weight: .semibold))
+                .glyphFont(16, weight: .semibold)
                 .foregroundStyle(tint)
                 .symbolEffect(.bounce, options: .nonRepeating, value: toast.id)
             VStack(alignment: .leading, spacing: 2) {
@@ -173,11 +173,11 @@ struct MobileToastView: View {
             } else if toast.kind == .failure {
                 Button(action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
+                        .glyphFont(12, weight: .semibold)
                         .foregroundStyle(MStyle.muted)
                         .frame(width: 44, height: 44)
                 }
-                .buttonStyle(.plain)
+                .iconTouch(44)
                 .accessibilityLabel("Dismiss")
             }
         }

@@ -60,11 +60,11 @@ struct NotebookPreview: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 12) {
                             Text("Saved outputs only. Code is never executed.")
-                                .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                                .textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
                             ForEach(Array(cells.prefix(shown).enumerated()), id: \.offset) { i, c in cell(c, number: i + 1) }
                             if cells.count > shown {
                                 Button("Show more cells (\(cells.count - shown) remaining)") { shown += Self.page }
-                                    .buttonStyle(.plain).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                                    .buttonStyle(.plain).textFont(12.5, weight: .medium).foregroundStyle(FStyle.text(scheme))
                             }
                         }
                         .padding(16)
@@ -80,10 +80,10 @@ struct NotebookPreview: View {
     @ViewBuilder private func cell(_ c: NotebookCell, number: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if c.kind == "markdown" {
-                MarkdownView(c.source, fontSize: 13.5).textSelection(.enabled)
+                MarkdownView(c.source, textSize: 13.5).textSelection(.enabled)
             } else {
                 Text(c.source.isEmpty ? " " : c.source)
-                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.text(scheme))
+                    .textFont(12, design: .monospaced).foregroundStyle(FStyle.text(scheme))
                     .textSelection(.enabled)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(FStyle.pill(scheme).opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
@@ -91,12 +91,12 @@ struct NotebookPreview: View {
             ForEach(Array(c.outputs.enumerated()), id: \.offset) { _, o in
                 switch o {
                 case .text(let t):
-                    Text(t).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text(t).textFont(11.5, design: .monospaced).foregroundStyle(FStyle.textMuted(scheme))
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityLabel("Cell \(number) output")
                 case .html(let h):
                     // Saved HTML stays inert: shown as text, not run.
-                    Text(h).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text(h).textFont(11.5, design: .monospaced).foregroundStyle(FStyle.textMuted(scheme))
                         .lineLimit(12).textSelection(.enabled)
                         .accessibilityLabel("Cell \(number) HTML output")
                 case .image(let d):
@@ -131,7 +131,7 @@ struct FontFilePreview: View {
             if let font {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text(CTFontCopyFullName(font) as String).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+                        Text(CTFontCopyFullName(font) as String).textFont(13, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
                         ForEach([40, 28, 18, 13], id: \.self) { size in
                             Text("The quick brown fox jumps over the lazy dog 0123456789")
                                 .font(Font(CTFontCreateCopyWithAttributes(font, CGFloat(size), nil, nil)))
@@ -188,15 +188,15 @@ struct BinaryHexPreview: View {
         ScrollView([.vertical, .horizontal]) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if data.isEmpty {
-                    Text("0 bytes").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("0 bytes").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 ForEach(Array(hexRows(data, from: 0, count: rows).enumerated()), id: \.offset) { _, line in
-                    Text(line).font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.text(scheme))
+                    Text(line).textFont(12, design: .monospaced).foregroundStyle(FStyle.text(scheme))
                         .frame(height: 18, alignment: .leading)
                 }
                 if total > rows {
                     Button("Next rows") { rows += Self.page }
-                        .buttonStyle(.plain).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                        .buttonStyle(.plain).textFont(12.5, weight: .medium).foregroundStyle(FStyle.text(scheme))
                         .padding(.top, 8)
                 }
             }

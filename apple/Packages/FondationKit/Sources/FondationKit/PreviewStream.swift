@@ -452,7 +452,7 @@ public struct PreviewStreamView: View {
                     if client.status != .streaming { statusOverlay }
                     if client.notDrawing && client.frame == nil && !compact {
                         Text("The server's browser loaded this page but is not drawing it. Try reloading, or open the page in a browser on this computer.")
-                            .font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .textFont(13).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             .frame(maxWidth: 360).padding(24)
                     }
                     if mobileChrome { mobileOverlay }
@@ -475,11 +475,14 @@ public struct PreviewStreamView: View {
                 HStack(spacing: 8) {
                     if let host = client.lastDownloadHost {
                         Text("\(Text(dl.name).bold()) from \(host) was downloaded instead.")
-                            .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                            .textFont(12).foregroundStyle(.secondary).lineLimit(2)
                     }
                     Spacer(minLength: 0)
                     Link(destination: dl.url) { Label("Download \(dl.name)", systemImage: "arrow.down.circle") }
-                        .font(.system(size: 12))
+                        #if os(macOS)
+                        .buttonStyle(.link) // The button style of the window would draw a bordered button.
+                        #endif
+                        .textFont(12)
                 }
                 .padding(8)
             }
@@ -575,19 +578,19 @@ public struct PreviewStreamView: View {
         HStack(spacing: 8) {
             if client.control?.controller == "agent" {
                 // [chat-ui] "Agent has control" : pastille animée, le spectateur voit que l'agent pilote la page.
-                Image(systemName: "sparkles").font(.system(size: 11, weight: .semibold)).foregroundStyle(FondationPalette.workingBlue)
+                Image(systemName: "sparkles").glyphFont(11, weight: .semibold).foregroundStyle(FondationPalette.workingBlue)
                     .symbolEffect(.pulse, options: .repeating)
             } else if client.control?.controller == "you" {
-                Image(systemName: "hand.tap").font(.system(size: 11)).foregroundStyle(FondationPalette.doneGreen)
+                Image(systemName: "hand.tap").glyphFont(11).foregroundStyle(FondationPalette.doneGreen)
             }
-            Text(client.control?.label ?? "Connecting...").font(.system(size: 12, weight: client.control?.controller == "agent" ? .medium : .regular))
+            Text(client.control?.label ?? "Connecting...").textFont(12, weight: client.control?.controller == "agent" ? .medium : .regular)
                 .foregroundStyle(client.control?.controller == "agent" ? Color.primary : Color.secondary)
                 .accessibilityIdentifier("previewStreamControlLabel")
             Spacer()
             if let c = client.control, c.canOperate {
                 if c.controller == "you" {
                     Button("Release control") { client.releaseControl() }
-                        .buttonStyle(.bordered).controlSize(.small)
+                        .fBorderedButton().controlSize(.small)
                         .accessibilityIdentifier("previewStreamRelease")
                 } else {
                     Button("Take control") { client.takeControl() }
@@ -664,10 +667,10 @@ public struct PreviewStreamView: View {
             switch client.status {
             case .connecting:
                 ProgressView()
-                if !compact { Text("Connecting to browser...").font(.system(size: 14)).foregroundStyle(.secondary) }
+                if !compact { Text("Connecting to browser...").textFont(14).foregroundStyle(.secondary) }
             case .error(let e):
                 if !compact {
-                    Text(e).font(.system(size: 14)).foregroundStyle(.secondary).multilineTextAlignment(.center).textSelection(.enabled)
+                    Text(e).textFont(14).foregroundStyle(.secondary).multilineTextAlignment(.center).textSelection(.enabled)
                     if let cmd = client.hostSetupCommand {
                         Button {
                             #if canImport(UIKit)
@@ -676,14 +679,14 @@ public struct PreviewStreamView: View {
                             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(cmd, forType: .string)
                             #endif
                         } label: {
-                            HStack { Text(cmd).font(.system(size: 13, design: .monospaced)); Spacer(); Text("Copy").font(.system(size: 12)).foregroundStyle(.secondary) }
+                            HStack { Text(cmd).textFont(13, design: .monospaced); Spacer(); Text("Copy").textFont(12).foregroundStyle(.secondary) }
                                 .padding(12).background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.06)))
                         }
                         .buttonStyle(.plain).accessibilityLabel("Copy \(cmd)")
                     }
                     if !client.gone {
                         Button(client.hostSetupCommand != nil ? "Try again" : "Reconnect") { client.stop(); client.start(maxWidth: 1280, maxHeight: 1280) }
-                            .buttonStyle(.bordered)
+                            .fBorderedButton()
                     }
                 }
             case .streaming: EmptyView()
@@ -695,7 +698,7 @@ public struct PreviewStreamView: View {
     private func dialogPanel(_ d: PreviewStreamDialog) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(d.message.isEmpty ? (d.type == "auth" ? "Sign in" : "The page shows a dialog.") : d.message)
-                .font(.system(size: 14)).textSelection(.enabled)
+                .textFont(14).textSelection(.enabled)
             if client.control?.controller == "you" {
                 if d.type == "prompt" || d.type == "auth" {
                     TextField(d.type == "auth" ? "Username" : "", text: $promptText).textFieldStyle(.roundedBorder)
@@ -714,10 +717,10 @@ public struct PreviewStreamView: View {
                                             password: d.type == "auth" ? password : nil)
                         password = ""
                     }
-                    .buttonStyle(.bordered)
+                    .fBorderedButton()
                 }
             } else {
-                Text("Take control to respond.").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("Take control to respond.").textFont(12).foregroundStyle(.secondary)
             }
         }
         .padding(12)
@@ -726,12 +729,12 @@ public struct PreviewStreamView: View {
 
     private var fileChooserPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(client.fileChooser?.multiple == true ? "The page asks for files." : "The page asks for a file.").font(.system(size: 14))
-            if let e = uploadError { Text(e).font(.system(size: 12)).foregroundStyle(.red) }
+            Text(client.fileChooser?.multiple == true ? "The page asks for files." : "The page asks for a file.").textFont(14)
+            if let e = uploadError { Text(e).textFont(12).foregroundStyle(.red) }
             HStack {
                 Spacer()
                 Button("Cancel") { Task { uploadError = await client.upload([]) } }.buttonStyle(.plain)
-                Button(client.fileChooser?.multiple == true ? "Choose files" : "Choose file") { picking = true }.buttonStyle(.bordered)
+                Button(client.fileChooser?.multiple == true ? "Choose files" : "Choose file") { picking = true }.fBorderedButton()
                     .accessibilityHint("Choose files for the page")
             }
         }
@@ -762,11 +765,44 @@ public struct PreviewStreamView: View {
 /// row but does not detect captchas or sign-in pages. The card appears on every connected device.
 struct BrowserInterventionCard: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     let item: TurnItem
     let callbacks: TurnItemCallbacks
 
     private var reasons: [String] { item.kind.reasons ?? [] }
     private var resolved: Bool { item.kind.status == "resolved" }
+
+    /// Same looks and order as the buttons of an approval (ApprovalActions).
+    @ViewBuilder private func actions(_ tab: String) -> some View {
+        if ApprovalActions.stacks(size: .regular, typeSize: typeSize) {
+            VStack(spacing: 8) {
+                takeButton(tab)
+                handBackButton(tab)
+            }
+        } else {
+            HStack(spacing: 8) {
+                if ApprovalActions.hugs(size: .regular) { Spacer(minLength: 0) }
+                handBackButton(tab)
+                takeButton(tab)
+            }
+        }
+    }
+
+    private func takeButton(_ tab: String) -> some View {
+        actionButton("Take control", tab: tab, take: true).accessibilityIdentifier("browserInterventionTake")
+    }
+
+    private func handBackButton(_ tab: String) -> some View {
+        actionButton("Hand back", tab: tab, take: false).accessibilityIdentifier("browserInterventionRelease")
+    }
+
+    private func actionButton(_ title: String, tab: String, take: Bool) -> some View {
+        Button { callbacks.onRequestAction(.browserControl(tabId: tab, take: take)) } label: {
+            Text(title).lineLimit(1).minimumScaleFactor(0.85)
+                .frame(maxWidth: ApprovalActions.hugs(size: .regular) ? nil : .infinity)
+        }
+        .buttonStyle(ApprovalButtonStyle(kind: take ? .primary : .secondary, size: .regular))
+    }
 
     private func reasonText(_ r: String) -> String {
         switch r {
@@ -774,6 +810,7 @@ struct BrowserInterventionCard: View {
         case "password": return "Password"
         case "two_factor": return "Verification code (2FA)"
         case "dialog": return "Dialog"
+        case "onepass": return "Saved in OnePass"
         default: return r
         }
     }
@@ -784,32 +821,24 @@ struct BrowserInterventionCard: View {
                 Image(systemName: resolved ? "checkmark.shield" : "hand.raised.fill")
                     .foregroundStyle(resolved ? Color.secondary : Color.orange)
                 Text(resolved ? "Done, thank you" : "This website needs you")
-                    .font(.system(size: 14, weight: .medium))
+                    .textFont(14, weight: .medium)
                     .accessibilityIdentifier("browserInterventionTitle")
             }
             if !item.kind.title.isNilOrEmpty || !(item.kind.url ?? "").isEmpty {
                 Text(item.kind.title.isNilOrEmpty ? (item.kind.url ?? "") : (item.kind.title ?? ""))
-                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    .textFont(12).foregroundStyle(.secondary).lineLimit(1)
             }
             if !reasons.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(reasons, id: \.self) { r in
-                        Text(reasonText(r)).font(.system(size: 11, weight: .medium))
+                        Text(reasonText(r)).textFont(11, weight: .medium)
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(Capsule().fill(Color.orange.opacity(0.14)))
                     }
                 }
             }
             if !resolved, let tab = item.kind.tabId {
-                HStack(spacing: 8) {
-                    Button("Take control") { callbacks.onRequestAction(.browserControl(tabId: tab, take: true)) }
-                        // Its own orange (the app accent can be white), the label picked by contrast.
-                        .fProminentButton(fill: 0xFF9500, glass: false)
-                        .accessibilityIdentifier("browserInterventionTake")
-                    Button("Hand back") { callbacks.onRequestAction(.browserControl(tabId: tab, take: false)) }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("browserInterventionRelease")
-                }
+                actions(tab)
             }
         }
         .padding(14)
@@ -864,7 +893,7 @@ public final class BrowserInterventionNotifier {
             let tid = item["thread_id"] as? String ?? ""
             let title = store.shell?.activeThreads.first(where: { $0.id == tid })?.title ?? ""
             let reasons = (item["reasons"] as? [String] ?? []).map {
-                switch $0 { case "captcha": "captcha"; case "password": "password"; case "two_factor": "verification code"; case "dialog": "dialog"; default: $0 }
+                switch $0 { case "captcha": "captcha"; case "password": "password"; case "two_factor": "verification code"; case "dialog": "dialog"; case "onepass": "saved in OnePass"; default: $0 }
             }
             let c = UNMutableNotificationContent()
             c.title = "A website needs you"

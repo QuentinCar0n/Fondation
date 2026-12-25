@@ -1,11 +1,11 @@
 import SwiftUI
 
-// Questionnaire laid out in one card (Claude Code `AskUserQuestion`, Codex `requestUserInput`):
-// one section per question with its header chip, options as radio or checkbox rows with their
-// description, the preview of the chosen option, an "Other" field, then Skip and Submit. Submit is
-// enabled once every required question has an answer (`PendingUserInput.answers`). Shared by the
-// Mac composer drawer and the iPhone / iPad timeline card; `QuestionFormSummary` is the read-only
-// record once the form is answered, skipped or closed.
+// Questionnaire of an agent (Claude Code `AskUserQuestion`, Codex `requestUserInput`), one question
+// at a time: the question, its options as radio or checkbox rows with their description, the preview
+// of the chosen option, an "Other" field, then Back, Skip and Next. The last question submits. A
+// single choice moves on by itself. Shared by the Mac composer drawer and the iPhone / iPad timeline
+// card, which draw `QuestionStepTitle` in their header; `QuestionFormSummary` is the read-only record
+// once the form is answered, skipped or closed.
 
 /// `answer` the daemon writes when a form is skipped (fondation_protocol::USER_INPUT_DISMISSED).
 public let questionFormDismissedAnswer = "The user dismissed the question without answering."
@@ -19,11 +19,43 @@ public enum QuestionFormLayout: Sendable {
     case phone
 }
 
+/// What the main button does on the question shown.
+public enum QuestionFormStep: Equatable, Sendable {
+    /// Goes to this question.
+    case show(Int)
+    /// Every question has its answer: sends them.
+    case submit
+    /// The question shown needs an answer first.
+    case wait
+
+    /// Step after question `i`: the next one, in order, then Submit. A question left open earlier (the
+    /// Mac arrow keys move freely) comes back before Submit.
+    public static func after(_ i: Int, _ qs: [UserInputQuestionDTO], _ drafts: [String: PendingUserInputDraft]) -> QuestionFormStep {
+        func open(_ q: UserInputQuestionDTO) -> Bool { q.required != false && PendingUserInput.answer(q, drafts[q.id]) == nil }
+        guard qs.indices.contains(i), !open(qs[i]) else { return .wait }
+        if i + 1 < qs.count { return .show(i + 1) }
+        return qs.firstIndex(where: open).map { .show($0) } ?? .submit
+    }
+
+    /// A single choice shows the next question by itself, except on the last one (Submit stays a
+    /// decision) and for an option with a preview, which is there to be read first.
+    public static func movesOnPick(_ i: Int, _ qs: [UserInputQuestionDTO], _ option: UserInputOptionDTO) -> Bool {
+        qs.indices.contains(i) && i + 1 < qs.count && !qs[i].multiSelect && option.preview == nil
+    }
+
+    /// Time the mark of the option picked stays in view before the next question.
+    public static let pickDelay: Duration = .milliseconds(200)
+}
+
 public struct QuestionFormCard: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.requestCardPlace) private var place
     let questions: [UserInputQuestionDTO]
     @Binding var drafts: [String: PendingUserInputDraft]
-    /// Question the keyboard acts on (number keys, the composer's text on the Mac).
+    /// Question shown.
     @Binding var active: Int
     let layout: QuestionFormLayout
     let locked: Bool
@@ -34,12 +66,20 @@ public struct QuestionFormCard: View {
     let onDismiss: () -> Void
     /// Whether an "Other" field has focus (the Mac drawer leaves number keys to it).
     var otherFocused: Binding<Bool>?
+    /// Drawn instead of the question's text (a plain question is Markdown with blocks).
+    var prompt: AnyView?
+    /// The app's own free answer field (iPhone: it takes attachments), instead of "Other".
+    var answerField: (@MainActor (_ text: Binding<String>, _ disabled: Bool) -> AnyView)?
     @State private var hovered: String?
+    @State private var moving: Task<Void, Never>?
     @FocusState private var focusedOther: String?
+    @AccessibilityFocusState private var readsQuestion: Bool
 
     public init(questions: [UserInputQuestionDTO], drafts: Binding<[String: PendingUserInputDraft]>,
                 active: Binding<Int>, layout: QuestionFormLayout, locked: Bool = false, responding: Bool = false,
                 error: String? = nil, dismissible: Bool = true, otherFocused: Binding<Bool>? = nil,
+                prompt: AnyView? = nil,
+                answerField: (@MainActor (_ text: Binding<String>, _ disabled: Bool) -> AnyView)? = nil,
                 onSubmit: @escaping ([String: UserInputAnswerDTO]) -> Void, onDismiss: @escaping () -> Void) {
         self.questions = questions
         self._drafts = drafts
@@ -50,100 +90,80 @@ public struct QuestionFormCard: View {
         self.error = error
         self.dismissible = dismissible
         self.otherFocused = otherFocused
+        self.prompt = prompt
+        self.answerField = answerField
         self.onSubmit = onSubmit
         self.onDismiss = onDismiss
     }
 
     private var phone: Bool { layout == .phone }
-    private var answers: [String: UserInputAnswerDTO]? { PendingUserInput.answers(questions, drafts) }
-    private var answeredCount: Int { questions.filter { PendingUserInput.answer($0, drafts[$0.id]) != nil }.count }
+    private var index: Int { min(max(active, 0), max(questions.count - 1, 0)) }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: phone ? 20 : 14) {
-            if questions.count > 1 { progress }
-            ForEach(Array(questions.enumerated()), id: \.element.id) { i, q in
-                section(i, q)
-                if i < questions.count - 1 {
-                    Rectangle().fill(FStyle.hairline(scheme)).frame(height: 1)
+        RequestCardStack(spacing: phone ? 16 : 12) {
+            if questions.indices.contains(index) {
+                // A stack, so the question leaving and the one coming fade over each other.
+                ZStack(alignment: .topLeading) {
+                    section(index, questions[index])
+                        .id(questions[index].id)
+                        .transition(.opacity)
                 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: index)
             }
             if let error {
                 Text(error)
-                    .font(phone ? .footnote : .system(size: 12))
+                    .textFont(phone ? .native(.footnote) : .scaled(12))
                     .foregroundStyle(FondationPalette.diffRed)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        } actions: {
             footer
         }
         .onChange(of: focusedOther) { _, f in otherFocused?.wrappedValue = f != nil }
+        .onChange(of: index) { _, _ in if voiceOver { readsQuestion = true } }
+        .onDisappear { moving?.cancel() }
         .haptic(.select, trigger: drafts.mapValues(\.selectedOptionValues))
-    }
-
-    // MARK: Progress
-
-    private var progress: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 4) {
-                ForEach(Array(questions.enumerated()), id: \.element.id) { i, q in
-                    let done = PendingUserInput.answer(q, drafts[q.id]) != nil
-                    Capsule()
-                        .fill(done ? FStyle.accent(scheme) : FStyle.fg(scheme).opacity(i == active ? 0.35 : 0.12))
-                        .frame(width: i == active ? 18 : 8, height: 4)
-                }
-            }
-            .accessibilityHidden(true)
-            Text("\(answeredCount) of \(questions.count) answered")
-                .font(phone ? .footnote : .system(size: 11.5))
-                .monospacedDigit()
-                .foregroundStyle(FStyle.fgMuted(scheme))
-            Spacer(minLength: 0)
-        }
     }
 
     // MARK: Question
 
     private func section(_ i: Int, _ q: UserInputQuestionDTO) -> some View {
         let draft = drafts[q.id]
-        let isActive = i == active && !phone && questions.count > 1
         return VStack(alignment: .leading, spacing: phone ? 10 : 7) {
-            HStack(spacing: 6) {
-                if !q.header.isEmpty { QuestionHeaderChip(text: q.header, phone: phone) }
-                if q.multiSelect && !q.options.isEmpty {
-                    Text(q.minSelections.map { $0 > 1 ? "Select at least \($0)" : "Select all that apply" } ?? "Select all that apply")
-                        .font(phone ? .footnote : .system(size: 11.5))
-                        .foregroundStyle(FStyle.fgMuted(scheme))
-                }
-                Spacer(minLength: 0)
-                if PendingUserInput.answer(q, draft) != nil {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(phone ? .footnote : .system(size: 12))
-                        .foregroundStyle(FStyle.accent(scheme))
-                        .accessibilityLabel("Answered")
+            Group {
+                if let prompt {
+                    prompt
+                } else {
+                    Text(markdown(q.question))
+                        .textFont(phone ? .native(.body.weight(.semibold)) : .scaled(14, weight: .medium))
+                        .foregroundStyle(FStyle.fg(scheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .accessibilityAddTraits(.isHeader)
                 }
             }
-            Text(markdown(q.question))
-                .font(phone ? .body.weight(.semibold) : .system(size: 14, weight: .medium))
-                .foregroundStyle(FStyle.fg(scheme))
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+            .accessibilityFocused($readsQuestion)
+            if q.multiSelect && !q.options.isEmpty {
+                Text(q.minSelections.map { $0 > 1 ? "Select at least \($0)" : "Select all that apply" } ?? "Select all that apply")
+                    .textFont(phone ? .native(.footnote) : .scaled(11.5))
+                    .foregroundStyle(FStyle.fgMuted(scheme))
+            }
             VStack(spacing: phone ? 8 : 2) {
                 ForEach(Array(q.options.enumerated()), id: \.offset) { n, opt in
-                    optionRow(i, n, q, opt, on: PendingUserInput.isSelected(q, draft, opt.answerValue), keyHint: isActive)
+                    optionRow(i, n, q, opt, on: PendingUserInput.isSelected(q, draft, opt.answerValue))
                 }
             }
             if let preview = preview(q, draft) {
                 QuestionOptionPreview(text: preview, phone: phone)
             }
-            if q.allowsCustomAnswer { otherField(i, q) }
-        }
-        .padding(.leading, isActive ? 10 : 0)
-        .overlay(alignment: .leading) {
-            if isActive {
-                Capsule().fill(FStyle.accent(scheme)).frame(width: 2).padding(.vertical, 2)
+            if q.allowsCustomAnswer {
+                if let answerField {
+                    answerField(customText(q), locked || responding)
+                } else {
+                    otherField(i, q)
+                }
             }
         }
-        .contentShape(Rectangle())
-        .onTapGesture { if !phone { active = i } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(q.header.isEmpty ? "Question \(i + 1)" : q.header)
     }
@@ -157,40 +177,39 @@ public struct QuestionFormCard: View {
         return q.options.first { PendingUserInput.isSelected(q, draft, $0.answerValue) && $0.preview != nil }?.preview
     }
 
-    private func optionRow(_ i: Int, _ n: Int, _ q: UserInputQuestionDTO, _ opt: UserInputOptionDTO,
-                           on: Bool, keyHint: Bool) -> some View {
+    private func optionRow(_ i: Int, _ n: Int, _ q: UserInputQuestionDTO, _ opt: UserInputOptionDTO, on: Bool) -> some View {
         let key = q.id + "\u{1}" + opt.answerValue
         let shape = RoundedRectangle(cornerRadius: phone ? 14 : 7, style: .continuous)
         return Button {
-            active = i
             drafts[q.id] = PendingUserInput.toggle(q, drafts[q.id], opt.answerValue)
-            if !q.multiSelect { advanceIfAnswered(from: i) }
+            moveAfterPick(i, opt)
         } label: {
             HStack(alignment: .top, spacing: phone ? 12 : 10) {
                 QuestionChoiceMark(multi: q.multiSelect, on: on, phone: phone)
-                    .padding(.top, phone ? 2 : 1)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(opt.label)
-                        .font(phone ? .callout.weight(.semibold) : .system(size: 13, weight: .medium))
+                        .textFont(phone ? .native(.callout.weight(.semibold)) : .scaled(13, weight: .medium))
                         .foregroundStyle(FStyle.fg(scheme).opacity(on ? 1 : 0.85))
+                        .fixedSize(horizontal: false, vertical: true)
                     if let d = opt.shownDescription {
                         Text(d)
-                            .font(phone ? .subheadline : .system(size: 12))
+                            .textFont(phone ? .native(.subheadline) : .scaled(12))
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if opt.preview != nil {
                     Image(systemName: "eye")
-                        .font(phone ? .footnote : .system(size: 10.5))
+                        .textFont(phone ? .native(.footnote) : .scaled(10.5))
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.top, phone ? 3 : 2)
                         .accessibilityLabel("Has a preview")
                 }
-                if !phone && keyHint && n < 9 {
+                if !phone && n < 9 {
                     Text("\(n + 1)")
-                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                        .glyphFont(10.5, weight: .medium).monospacedDigit()
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(width: 18, height: 18)
                         .background(RoundedRectangle(cornerRadius: 4).fill(FStyle.pill(scheme)))
@@ -209,31 +228,39 @@ public struct QuestionFormCard: View {
         .disabled(locked || responding)
         .onHover { hovered = $0 ? key : (hovered == key ? nil : hovered) }
         .accessibilityLabel(opt.shownDescription.map { "\(opt.label), \($0)" } ?? opt.label)
+        .accessibilityIdentifier("fd.question.option.\(n + 1)") // E2E contract
         .accessibilityValue(q.multiSelect ? (on ? "checked" : "unchecked") : "")
         .accessibilityAddTraits(on ? [.isSelected] : [])
         .accessibilityHint(!phone && n < 9 ? "Press \(n + 1)" : "")
     }
 
+    private func customText(_ q: UserInputQuestionDTO) -> Binding<String> {
+        Binding(get: { drafts[q.id]?.customAnswer ?? q.initialAnswer ?? "" },
+                set: { drafts[q.id] = PendingUserInput.setCustom(q, drafts[q.id], $0) })
+    }
+
+    /// The options come first: the field is the way out of them, or the answer when there are none.
+    public static func freeAnswerPlaceholder(_ q: UserInputQuestionDTO) -> String { q.options.isEmpty ? "Your answer" : "Other…" }
+
     private func otherField(_ i: Int, _ q: UserInputQuestionDTO) -> some View {
-        let text = drafts[q.id]?.customAnswer ?? q.initialAnswer ?? ""
-        let typed = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let text = customText(q)
+        let typed = !text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let shape = RoundedRectangle(cornerRadius: phone ? 14 : 7, style: .continuous)
         return HStack(spacing: phone ? 12 : 10) {
             Image(systemName: "pencil")
-                .font(phone ? .callout : .system(size: 11))
+                .textFont(phone ? .native(.callout) : .scaled(11))
                 .foregroundStyle(typed ? FStyle.accent(scheme) : FStyle.fgMuted(scheme))
                 .frame(width: phone ? 22 : 16)
-            TextField(q.options.isEmpty ? "Your answer" : "Other…", text: Binding(
-                get: { drafts[q.id]?.customAnswer ?? q.initialAnswer ?? "" },
-                set: { drafts[q.id] = PendingUserInput.setCustom(q, drafts[q.id], $0); active = i }
-            ), axis: .vertical)
-            .textFieldStyle(.plain)
-            .font(phone ? .callout : .system(size: 13))
-            .lineLimit(1...4)
-            .focused($focusedOther, equals: q.id)
-            .onSubmit { advanceIfAnswered(from: i) }
-            .disabled(locked || responding)
-            .accessibilityLabel(q.options.isEmpty ? "Your answer" : "Other answer")
+                .accessibilityHidden(true)
+            TextField(Self.freeAnswerPlaceholder(q), text: text, axis: .vertical)
+                .textFieldStyle(.plain)
+                .textFont(phone ? .native(.callout) : .scaled(13))
+                .lineLimit(1...4)
+                .fieldHeightFollowsTextSize()
+                .focused($focusedOther, equals: q.id)
+                .onSubmit { if case .show(let n) = QuestionFormStep.after(i, questions, drafts) { active = n } }
+                .disabled(locked || responding)
+                .accessibilityLabel(q.options.isEmpty ? "Your answer" : "Other answer")
         }
         .padding(.horizontal, phone ? 14 : 8)
         .padding(.vertical, phone ? 12 : 6)
@@ -242,64 +269,136 @@ public struct QuestionFormCard: View {
         .overlay(shape.strokeBorder(typed ? FStyle.accent(scheme).opacity(0.7) : (phone ? FStyle.border(scheme) : .clear), lineWidth: 1))
     }
 
-    /// Single choice picked or Other confirmed: the next unanswered question becomes the active one.
-    private func advanceIfAnswered(from i: Int) {
-        guard PendingUserInput.answer(questions[i], drafts[questions[i].id]) != nil else { return }
-        if let next = Self.nextUnanswered(questions, drafts, after: i) { active = next }
-    }
-
-    /// First unanswered required question after `i` (wrapping), nil when all are answered.
-    public static func nextUnanswered(_ qs: [UserInputQuestionDTO], _ drafts: [String: PendingUserInputDraft], after i: Int) -> Int? {
-        guard !qs.isEmpty else { return nil }
-        for k in 1...qs.count {
-            let j = (i + k) % qs.count
-            if PendingUserInput.answer(qs[j], drafts[qs[j].id]) == nil && qs[j].required != false { return j }
+    /// VoiceOver keeps the choice and the move apart: the person presses Next.
+    private func moveAfterPick(_ i: Int, _ opt: UserInputOptionDTO) {
+        moving?.cancel()
+        guard !voiceOver, QuestionFormStep.movesOnPick(i, questions, opt) else { return }
+        moving = Task { @MainActor in
+            try? await Task.sleep(for: QuestionFormStep.pickDelay)
+            guard !Task.isCancelled, active == i, !responding else { return }
+            active = i + 1
         }
-        return nil
     }
 
     // MARK: Footer
 
     private var footer: some View {
-        HStack(spacing: 10) {
-            if !phone, questions.count > 1 {
-                Text("1–9 pick · Tab next question · Return in the composer submits")
-                    .font(.system(size: 11))
-                    .foregroundStyle(FStyle.fgMuted(scheme).opacity(0.8))
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            if dismissible {
-                Button(action: onDismiss) {
-                    Text("Skip")
-                        .font(phone ? .body : .system(size: 13))
-                        .frame(minWidth: phone ? 72 : nil)
-                        .padding(.vertical, phone ? 4 : 0)
+        let step = QuestionFormStep.after(index, questions, drafts)
+        let large = phone && typeSize.isAccessibilitySize
+        let bar = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return bar {
+            if !phone { Spacer(minLength: 0) }
+            if large, place != nil { // two rows at most: the question needs the height
+                HStack(spacing: 10) {
+                    if index > 0 { backButton }
+                    if dismissible { skipButton }
                 }
-                .modifier(QuestionGlassButton(prominent: false, glass: phone))
-                .disabled(responding || locked)
-                .help("Skip these questions: the agent continues without answers")
-                .accessibilityLabel("Skip questions")
+            } else {
+                if index > 0 { backButton }
+                if dismissible { skipButton }
             }
-            Button {
-                if let answers { onSubmit(answers) }
-            } label: {
-                HStack(spacing: 6) {
-                    if responding { ProgressView().controlSize(.small) }
-                    Text(questions.count > 1 ? "Submit answers" : "Submit")
-                }
-                .font(phone ? .body.weight(.semibold) : .system(size: 13, weight: .medium))
-                .frame(maxWidth: phone ? .infinity : nil)
-                .padding(.vertical, phone ? 4 : 0)
-            }
-            .modifier(QuestionGlassButton(prominent: true, glass: phone))
-            .disabled(answers == nil || responding || locked)
-            .accessibilityLabel(questions.count > 1 ? "Submit answers" : "Submit answer")
+            mainButton(step)
         }
+    }
+
+    private var backButton: some View {
+        Button { moving?.cancel(); active = index - 1 } label: {
+            Text("Back")
+                .textFont(phone ? .native(.body) : .scaled(13))
+                .padding(.vertical, phone ? 4 : 0)
+        }
+        .modifier(QuestionGlassButton(prominent: false, glass: phone))
+        .disabled(responding || locked)
+        .accessibilityLabel("Back to the previous question")
+        .accessibilityIdentifier("fd.question.back")
+    }
+
+    /// Closes the whole form, so its label says "all" when there are several questions.
+    private var skipButton: some View {
+        Button(action: onDismiss) {
+            Text(questions.count > 1 ? "Skip all" : "Skip")
+                .textFont(phone ? .native(.body) : .scaled(13))
+                .padding(.vertical, phone ? 4 : 0)
+        }
+        .modifier(QuestionGlassButton(prominent: false, glass: phone))
+        .disabled(responding || locked)
+        .help("The agent continues without answers")
+        .accessibilityIdentifier("fd.question.skip")
+    }
+
+    private func mainButton(_ step: QuestionFormStep) -> some View {
+        Button {
+            moving?.cancel()
+            switch step {
+            case .show(let n): active = n
+            case .submit: if let answers = PendingUserInput.answers(questions, drafts) { onSubmit(answers) }
+            case .wait: break
+            }
+        } label: {
+            HStack(spacing: 6) {
+                if responding { ProgressView().controlSize(.small) }
+                Text(Self.mainLabel(step, index: index, count: questions.count))
+            }
+            .textFont(phone ? .native(.body.weight(.semibold)) : .scaled(13, weight: .medium))
+            .frame(maxWidth: phone ? .infinity : nil)
+            .padding(.vertical, phone ? 4 : 0)
+        }
+        .modifier(QuestionGlassButton(prominent: true, glass: phone))
+        .disabled(step == .wait || responding || locked)
+        .accessibilityIdentifier(Self.submits(step, index: index, count: questions.count) ? "fd.question.submit" : "fd.question.next")
+    }
+
+    private static func submits(_ step: QuestionFormStep, index: Int, count: Int) -> Bool {
+        step == .submit || (step == .wait && index == count - 1)
+    }
+
+    /// "Next" until the last question, then "Submit answers" ("Submit answer" for one question).
+    public static func mainLabel(_ step: QuestionFormStep, index: Int, count: Int) -> String {
+        guard submits(step, index: index, count: count) else { return "Next" }
+        return count > 1 ? "Submit answers" : "Submit answer"
     }
 
     private func markdown(_ s: String) -> AttributedString {
         (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+    }
+}
+
+/// Where the person is in the questionnaire, for the header of the card: "Question 2 of 3" with one
+/// mark per question, "Question" when there is one.
+public struct QuestionStepTitle: View {
+    @Environment(\.colorScheme) private var scheme
+    let count: Int
+    let index: Int
+    let layout: QuestionFormLayout
+
+    public init(count: Int, index: Int, layout: QuestionFormLayout) {
+        self.count = count
+        self.index = min(max(index, 0), max(count - 1, 0))
+        self.layout = layout
+    }
+
+    public static func text(count: Int, index: Int) -> String {
+        count > 1 ? "Question \(min(max(index, 0), count - 1) + 1) of \(count)" : "Question"
+    }
+
+    public var body: some View {
+        HStack(spacing: 8) {
+            Text(Self.text(count: count, index: index))
+                .textFont(layout == .phone ? .native(.subheadline.weight(.medium)) : .scaled(14))
+                .monospacedDigit()
+                .foregroundStyle(FStyle.fgMuted(scheme))
+                .lineLimit(1)
+            if count > 1 {
+                HStack(spacing: 4) {
+                    ForEach(0..<count, id: \.self) { i in
+                        Capsule()
+                            .fill(i <= index ? FStyle.accent(scheme) : FStyle.fg(scheme).opacity(0.14))
+                            .frame(width: i == index ? 18 : 8, height: 4)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+        }
     }
 }
 
@@ -309,34 +408,46 @@ struct QuestionHeaderChip: View {
     @Environment(\.colorScheme) private var scheme
     let text: String
     let phone: Bool
+    var wraps = false
 
     var body: some View {
-        Text(text.uppercased())
-            .font(phone ? .caption2.weight(.bold) : .system(size: 10, weight: .semibold))
-            .tracking(0.8)
+        Text(text)
+            .textFont(phone ? .native(.caption.weight(.semibold)) : .scaled(11, weight: .semibold))
             .foregroundStyle(FStyle.accent(scheme))
             .padding(.horizontal, phone ? 8 : 7)
             .padding(.vertical, phone ? 3 : 2)
-            .background(Capsule().fill(FStyle.accent(scheme).opacity(0.12)))
-            .lineLimit(1)
+            .background((wraps ? AnyShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) : AnyShape(Capsule())).fill(FStyle.accent(scheme).opacity(0.12)))
+            .lineLimit(wraps ? nil : 1)
+            .fixedSize(horizontal: false, vertical: wraps)
     }
 }
 
+/// Radio or checkbox of an option, centered on the first line of its label at every text size.
 struct QuestionChoiceMark: View {
     @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .callout) private var scale: CGFloat = 1
     let multi: Bool
     let on: Bool
     let phone: Bool
 
     var body: some View {
-        let size: CGFloat = phone ? 20 : 15
+        let grow = phone ? min(max(scale, 1), 1.6) : 1
+        let size: CGFloat = (phone ? 20 : 15) * grow
+        Text(verbatim: " ")
+            .textFont(phone ? .native(.callout.weight(.semibold)) : .scaled(13, weight: .medium))
+            .frame(width: size)
+            .overlay { mark(size, grow) }
+            .accessibilityHidden(true)
+    }
+
+    private func mark(_ size: CGFloat, _ grow: CGFloat) -> some View {
         ZStack {
             if multi {
                 RoundedRectangle(cornerRadius: phone ? 5 : 4, style: .continuous)
                     .strokeBorder(on ? FStyle.accent(scheme) : FStyle.fg(scheme).opacity(0.4), lineWidth: 1.2)
                 if on {
                     RoundedRectangle(cornerRadius: phone ? 5 : 4, style: .continuous).fill(FStyle.accent(scheme))
-                    Image(systemName: "checkmark").font(.system(size: phone ? 11 : 8.5, weight: .bold)).foregroundStyle(.white)
+                    Image(systemName: "checkmark").font(.system(size: (phone ? 11 : 8.5) * grow, weight: .bold)).foregroundStyle(FStyle.onAccent(scheme))
                 }
             } else {
                 Circle().strokeBorder(on ? FStyle.accent(scheme) : FStyle.fg(scheme).opacity(0.4), lineWidth: 1.2)
@@ -344,7 +455,6 @@ struct QuestionChoiceMark: View {
             }
         }
         .frame(width: size, height: size)
-        .accessibilityHidden(true)
     }
 }
 
@@ -357,10 +467,10 @@ struct QuestionOptionPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Preview")
-                .font(phone ? .caption.weight(.semibold) : .system(size: 10.5, weight: .semibold))
+                .textFont(phone ? .native(.caption.weight(.semibold)) : .scaled(10.5, weight: .semibold))
                 .foregroundStyle(FStyle.fgMuted(scheme))
             Text(text)
-                .font(.system(size: phone ? 13 : 11.5, design: .monospaced))
+                .textFont(phone ? 13 : 11.5, design: .monospaced)
                 .foregroundStyle(FStyle.fg(scheme).opacity(0.9))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -375,7 +485,7 @@ struct QuestionOptionPreview: View {
 
 /// iPhone / iPad: system Liquid Glass buttons (iOS 26), bordered before. Mac: native bordered push
 /// buttons (they take the macOS 26 look themselves inside the drawer). The prominent one takes the
-/// theme accent.
+/// theme accent, Back and Skip stay neutral: one colored button in the card.
 struct QuestionGlassButton: ViewModifier {
     let prominent: Bool
     var glass = true
@@ -384,11 +494,11 @@ struct QuestionGlassButton: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if !glass {
-            if prominent { content.fAccentProminentButton(glass: false) } else { content.buttonStyle(.bordered) }
+            if prominent { content.fAccentProminentButton(glass: false) } else { content.fBorderedButton() }
         } else if #available(macOS 26.0, iOS 26.0, *) {
-            if prominent { content.fAccentProminentButton() } else { content.buttonStyle(.glass) }
+            if prominent { content.fAccentProminentButton() } else { content.fGlassButton().tint(.primary) }
         } else {
-            if prominent { content.fAccentProminentButton(glass: false) } else { content.buttonStyle(.bordered) }
+            if prominent { content.fAccentProminentButton(glass: false) } else { content.fBorderedButton().tint(.primary) }
         }
     }
 }
@@ -399,6 +509,7 @@ struct QuestionGlassButton: ViewModifier {
 /// closed. Used by the Mac timeline and the iPhone / iPad card.
 public struct QuestionFormSummary: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     let item: TurnItem
     let layout: QuestionFormLayout
 
@@ -408,6 +519,11 @@ public struct QuestionFormSummary: View {
     }
 
     private var phone: Bool { layout == .phone }
+
+    /// On the phone, above the default text size, the label stands above the question: next to it, it was cut.
+    static func labelAbove(_ size: DynamicTypeSize, layout: QuestionFormLayout) -> Bool {
+        layout == .phone && size > .large
+    }
 
     /// "Skipped", "Closed", or nil when answered.
     public static func outcome(_ answer: String?, answers: [String: UserInputAnswerDTO]?) -> String? {
@@ -421,35 +537,38 @@ public struct QuestionFormSummary: View {
         let questions = item.kind.questions ?? []
         let saved = item.kind.answers ?? [:]
         let outcome = Self.outcome(item.kind.answer, answers: saved)
+        let above = Self.labelAbove(typeSize, layout: layout)
+        let row = above ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         VStack(alignment: .leading, spacing: phone ? 10 : 6) {
             HStack(spacing: 6) {
                 Image(systemName: outcome == nil ? "checkmark.bubble" : "bubble.left")
-                    .font(phone ? .footnote : .system(size: 11))
+                    .textFont(phone ? .native(.footnote) : .scaled(11))
                     .foregroundStyle(FStyle.fgMuted(scheme))
                 Text(outcome == nil ? (questions.count > 1 ? "Answered \(questions.count) questions" : "Answered question")
                      : (questions.count > 1 ? "\(questions.count) questions · \(outcome!)" : "Question · \(outcome!)"))
-                    .font(phone ? .footnote.weight(.semibold) : .system(size: 12, weight: .medium))
+                    .textFont(phone ? .native(.footnote.weight(.semibold)) : .scaled(12, weight: .medium))
                     .foregroundStyle(FStyle.fgMuted(scheme))
             }
             ForEach(questions) { q in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                row {
                     if !q.header.isEmpty {
-                        QuestionHeaderChip(text: q.header, phone: phone)
+                        QuestionHeaderChip(text: q.header, phone: phone, wraps: above)
                             .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(q.question)
-                            .font(phone ? .subheadline : .system(size: 12))
+                            .textFont(phone ? .native(.subheadline) : .scaled(12))
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                         if let a = saved[q.id] {
-                            Text(a.display)
-                                .font(phone ? .callout.weight(.semibold) : .system(size: 12.5, weight: .medium))
+                            Text(a.display(q.options))
+                                .textFont(phone ? .native(.callout.weight(.semibold)) : .scaled(12.5, weight: .medium))
                                 .foregroundStyle(FStyle.fg(scheme))
                                 .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
                         } else if outcome != nil {
-                            Text("—").font(phone ? .callout : .system(size: 12.5)).foregroundStyle(FStyle.fgMuted(scheme))
+                            Text("No answer").textFont(phone ? .native(.callout) : .scaled(12.5)).foregroundStyle(FStyle.fgMuted(scheme))
                         }
                     }
                 }
@@ -457,7 +576,7 @@ public struct QuestionFormSummary: View {
             }
             if outcome == "Answered in the chat", let a = item.kind.answer, !a.isEmpty {
                 Text(a)
-                    .font(phone ? .callout : .system(size: 12.5))
+                    .textFont(phone ? .native(.callout) : .scaled(12.5))
                     .foregroundStyle(FStyle.fg(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }

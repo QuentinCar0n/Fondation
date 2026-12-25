@@ -118,7 +118,7 @@ struct MacMergeBackButton: View {
         Button { confirm = true } label: {
             Group {
                 if merging { ProgressView().controlSize(.mini) } else {
-                    Image(systemName: "arrow.triangle.merge").font(.system(size: 12, weight: .medium))
+                    Image(systemName: "arrow.triangle.merge").glyphFont(12, weight: .medium)
                 }
             }
             .foregroundStyle(ready ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
@@ -135,7 +135,7 @@ struct MacMergeBackButton: View {
             Button("Merge back") { Task { await merge() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Its latest turn goes to the source thread with its next message. Files and branches stay as they are.")
+            Text("Its latest turn goes to the source chat with its next message. Files and branches stay as they are.")
         }
     }
 
@@ -190,16 +190,16 @@ struct MacMissingWorkspaceCard: View {
         VStack(spacing: 0) {
             if let w = info, !w.exists {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Workspace folder missing").font(.system(size: 13, weight: .medium)).foregroundStyle(FondationPalette.amber)
+                    Text("Workspace folder missing").textFont(13, weight: .medium).foregroundStyle(FondationPalette.amber)
                         .accessibilityAddTraits(.isHeader)
-                    Text(w.path).font(.system(size: 11, design: .monospaced)).foregroundStyle(FondationPalette.amber).textSelection(.enabled)
+                    Text(w.path).textFont(11, design: .monospaced).foregroundStyle(FondationPalette.amber).textSelection(.enabled)
                     HStack(spacing: 8) {
                         if thread.linkOrigin != "subagent" {
                             Button(w.change_project ? "Change project folder" : "Choose folder") { choosing = true }
                             Button("Continue without project") { Task { await continueWithoutProject() } }
                         }
                         Button(checking ? "Checking…" : "Check again") { Task { await check() } }
-                            .buttonStyle(.borderless).disabled(checking)
+                            .buttonStyle(.borderless).controlText().disabled(checking)
                     }
                     .controlSize(.small)
                 }
@@ -257,13 +257,13 @@ struct MacWorkspaceFolderSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(changeProject ? "Change project folder" : "Choose a workspace folder").font(.system(size: 15, weight: .semibold))
-            Text(store.shell?.environment.name ?? store.baseURL.host() ?? "Environment").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
-            if let error { Text(error).font(.system(size: 12)).foregroundStyle(FStyle.removed) }
+            Text(changeProject ? "Change project folder" : "Choose a workspace folder").textFont(15, weight: .semibold)
+            Text(store.shell?.environment.name ?? store.baseURL.host() ?? "Environment").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
+            if let error { Text(error).textFont(12).foregroundStyle(FStyle.removed) }
             TextField("~/projects/my-app", text: $path)
-                .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                .textFieldStyle(.roundedBorder).textFont(12, design: .monospaced)
                 .accessibilityLabel("Folder path")
-            Text("Browse folders").font(.system(size: 11, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
+            Text("Browse folders").textFont(11, weight: .semibold).foregroundStyle(FStyle.fgMuted(scheme))
             List {
                 if let l = listing, l.exists {
                     if let parent = l.parent, parent != l.path {

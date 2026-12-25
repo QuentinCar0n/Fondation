@@ -467,31 +467,6 @@ pub fn retry_status(msg: &Value, label: &str) -> Option<String> {
     Some(text)
 }
 
-/// Whether a non-text `session/update` ends the answer text written so far: a tool call (or its
-/// update) or a plan. The text the agent writes after it is a new paragraph, not glued to the
-/// previous sentence ("la compilation.La fiche", iPhone 2026-12-17).
-pub fn ends_text_segment(msg: &Value) -> bool {
-    msg.pointer("/params/update/sessionUpdate")
-        .and_then(Value::as_str)
-        .is_some_and(|k| k.starts_with("tool_call") || k == "plan")
-}
-
-/// Appends a message chunk to the answer text. `new_segment`: a tool call or plan came between the
-/// previous chunk and this one, so the chunk starts a paragraph. Streaming chunks of one segment
-/// are appended as they are.
-pub fn append_answer_chunk(acc: &mut String, chunk: &str, new_segment: bool) {
-    if new_segment && !chunk.trim().is_empty() && !acc.trim().is_empty() {
-        let kept = acc.trim_end_matches([' ', '\t']).len();
-        acc.truncate(kept);
-        if !acc.ends_with("\n\n") {
-            acc.push_str(if acc.ends_with('\n') { "\n" } else { "\n\n" });
-        }
-        acc.push_str(chunk.trim_start_matches([' ', '\t', '\n']));
-        return;
-    }
-    acc.push_str(chunk);
-}
-
 async fn send(stdin: &mut tokio::process::ChildStdin, v: &Value) -> std::io::Result<()> {
     stdin.write_all(format!("{v}\n").as_bytes()).await?;
     stdin.flush().await
@@ -530,26 +505,16 @@ pub async fn probe(command: &str, args: &[String], cwd: &Path) -> Option<AcpMode
 
 /// [`probe`] that also tells a sign-in request and a silent agent apart.
 pub async fn probe_outcome(command: &str, args: &[String], cwd: &Path) -> ProbeOutcome {
-    probe_with_mcp(command, args, cwd).await.0
+    probe_with_mcp(command, args, cwd, &|_| {}).await
 }
 
-/// [`probe_outcome`], with whether the agent takes HTTP MCP servers
-/// (`agentCapabilities.mcpCapabilities.http`); `None` when it did not answer `initialize`.
+/// [`probe_outcome`], saying as soon as the agent answers `initialize` whether it takes HTTP MCP
+/// servers (`agentCapabilities.mcpCapabilities.http`): the model list can take much longer.
 pub async fn probe_with_mcp(
     command: &str,
     args: &[String],
     cwd: &Path,
-) -> (ProbeOutcome, Option<bool>) {
-    let mut mcp_http = None;
-    let outcome = probe_inner(command, args, cwd, &mut mcp_http).await;
-    (outcome, mcp_http)
-}
-
-async fn probe_inner(
-    command: &str,
-    args: &[String],
-    cwd: &Path,
-    mcp_http: &mut Option<bool>,
+    mcp_http: &(dyn Fn(bool) + Send + Sync),
 ) -> ProbeOutcome {
     let Ok(mut child) = Command::new(crate::exe(Path::new(command)))
         .args(args)
@@ -593,7 +558,7 @@ async fn probe_inner(
             let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
             if v.get("id") == Some(&json!(1)) && v.get("method").is_none() {
                 v.get("result")?;
-                *mcp_http = Some(
+                mcp_http(
                     v.pointer("/result/agentCapabilities/mcpCapabilities/http") == Some(&json!(true)),
                 );
                 can_delete = v.pointer("/result/agentCapabilities/sessionCapabilities/delete").is_some();
@@ -855,38 +820,5 @@ mod tests {
         );
         let plain = json!({ "method": "session/update", "params": { "update": { "sessionUpdate": "session_info_update", "title": "x" } } });
         assert!(retry_status(&plain, "OpenCode").is_none());
-    }
-
-    #[test]
-    fn answer_text_segments_split_by_tool_calls_are_paragraphs() {
-        let tool = json!({ "method": "session/update", "params": { "update": { "sessionUpdate": "tool_call", "toolCallId": "1" } } });
-        let tool_update = json!({ "method": "session/update", "params": { "update": { "sessionUpdate": "tool_call_update" } } });
-        let usage = json!({ "method": "session/update", "params": { "update": { "sessionUpdate": "usage_update" } } });
-        assert!(ends_text_segment(&tool));
-        assert!(ends_text_segment(&tool_update));
-        assert!(!ends_text_segment(&usage));
-
-        let mut acc = String::new();
-        // Streaming deltas of one segment are never split, even mid-word or after a period.
-        append_answer_chunk(&mut acc, "Je lance ", false);
-        append_answer_chunk(&mut acc, "la compilation.", false);
-        append_answer_chunk(&mut acc, "La", true);
-        append_answer_chunk(&mut acc, " fiche avait", false);
-        assert_eq!(acc, "Je lance la compilation.\n\nLa fiche avait");
-
-        // Already a paragraph break, or whitespace around it: one blank line, no more.
-        let mut acc = "Fin.\n".to_string();
-        append_answer_chunk(&mut acc, " Suite", true);
-        assert_eq!(acc, "Fin.\n\nSuite");
-        let mut acc = "Fin.\n\n".to_string();
-        append_answer_chunk(&mut acc, "Suite", true);
-        assert_eq!(acc, "Fin.\n\nSuite");
-
-        // First text of the turn, or an empty chunk: nothing added.
-        let mut acc = String::new();
-        append_answer_chunk(&mut acc, "Bonjour", true);
-        assert_eq!(acc, "Bonjour");
-        append_answer_chunk(&mut acc, "", true);
-        assert_eq!(acc, "Bonjour");
     }
 }

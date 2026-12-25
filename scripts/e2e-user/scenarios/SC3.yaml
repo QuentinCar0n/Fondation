@@ -1,0 +1,114 @@
+id: SC3
+title: Mac chat of short turns moves by the wheel only, shows its earlier turns with the button, and scrolls up again after a return to the end
+persona: P2
+lane: [nightly]
+devices: [mac]
+# Issue #30. Short turns: the first rows of the chat are less high than the distance at which earlier turns join, so the
+# reader presses "Show earlier turns". Then the end: a reader who came back to it could not leave it with a wheel.
+# "Response text||": the marks at the left of the chat carry the words of the messages too.
+steps:
+  # 41 turns, two times from a fresh app: a step of the wheel threw the reader ten turns up and all the loaded turns
+  # joined at once. `every_step`: a step after which no row of the last look is left on screen fails too.
+  - daemon: { create_thread: { title: "SC3 41 turns ${uid}" } }
+  - daemon: { send: "/echo SC3 far first message" }
+  - daemon: { settle: true }
+  - daemon: { seed_turns: 40 }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "Response text||turn 41", timeout_ms: 20000 }
+  - sleep: 2000
+  - mac: { gone: "Scroll to end", timeout_ms: 3000 }
+  # The few rows of the opening are less high than the window: the button is there, and nothing joins by itself.
+  - mac: { wheel: "fd.thread.view", by: 15, events: 60 }
+  - sleep: 800
+  - mac: { visible: "Show earlier turns", timeout_ms: 3000 }
+  - mac: { count: "Response text||turn 30", equals: 0 }
+  # Two presses, then the wheel from the end: one more step joins on the way, and the rows move by the wheel only.
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000, optional: true }
+  - sleep: 500
+  - mac: { wheel: "fd.thread.view", by: 15, events: 160 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000, optional: true }
+  - sleep: 500
+  - mac: { wheel: "fd.thread.view", by: -15, events: 300 }
+  - sleep: 1000
+  - mac: { gone: "Scroll to end", timeout_ms: 3000 }
+  - mac: { scroll_probe: { target: "fd.thread.view", steps: 8, dy: 160, max_jump: 24, every_step: true } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "Response text||turn 41", timeout_ms: 20000 }
+  - sleep: 2000
+  - mac: { gone: "Scroll to end", timeout_ms: 3000 }
+  # The few rows of the opening are less high than the window: the button is there, and nothing joins by itself.
+  - mac: { wheel: "fd.thread.view", by: 15, events: 60 }
+  - sleep: 800
+  - mac: { visible: "Show earlier turns", timeout_ms: 3000 }
+  - mac: { count: "Response text||turn 30", equals: 0 }
+  # Two presses, then the wheel from the end: one more step joins on the way, and the rows move by the wheel only.
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000, optional: true }
+  - sleep: 500
+  - mac: { wheel: "fd.thread.view", by: 15, events: 160 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000, optional: true }
+  - sleep: 500
+  - mac: { wheel: "fd.thread.view", by: -15, events: 300 }
+  - sleep: 1000
+  - mac: { gone: "Scroll to end", timeout_ms: 3000 }
+  - mac: { scroll_probe: { target: "fd.thread.view", steps: 8, dy: 160, max_jump: 24, every_step: true } }
+  - mac: { screenshot: "SC3-41-top" }
+  # A chat that the first page of the daemon holds: the button brings the reader to its first turn.
+  - daemon: { create_thread: { title: "SC3 short turns ${uid}" } }
+  - daemon: { send: "/echo SC3 first message" }
+  - daemon: { settle: true }
+  # 15 turns of 5 items: the first page of the daemon (80 items) holds the whole chat. Past it stands "Load earlier turns".
+  - daemon: { seed_turns: 14 }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
+  - mac: { visible: "Response text||turn 15", timeout_ms: 5000 }
+  - sleep: 1500
+  - mac: { gone: "Scroll to end", timeout_ms: 3000 }
+  - mac: { screenshot: "SC3-end" }
+  - mac: { wheel: "fd.thread.view", by: 15, events: 160 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000, optional: true }
+  - sleep: 500
+  - mac: { wheel: "fd.thread.view", by: 15, events: 160 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000, optional: true }
+  - sleep: 500
+  - mac: { wheel: "fd.thread.view", by: 15, events: 160 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000, optional: true }
+  - sleep: 500
+  - mac: { wheel: "fd.thread.view", by: 15, events: 160 }
+  - sleep: 500
+  - mac: { tap: "Show earlier turns", timeout_ms: 1000, optional: true }
+  - sleep: 500
+  - mac: { wheel: "fd.thread.view", by: 15, events: 500 }
+  - sleep: 800
+  - mac: { visible: "Response text||SC3 first message", timeout_ms: 3000 }
+  - mac: { count: "Show earlier turns", equals: 0 }
+  - mac: { screenshot: "SC3-first-message" }
+  # Down to the end and up again, three times, without a change of chat.
+  - mac: { wheel: "fd.thread.view", by: -15, events: 700 }
+  - sleep: 1000
+  - mac: { gone: "Scroll to end", timeout_ms: 3000 }
+  - mac: { wheel: "fd.thread.view", by: 6, events: 60 }
+  - sleep: 600
+  - mac: { visible: "Scroll to end", timeout_ms: 2000 }
+  - mac: { wheel: "fd.thread.view", by: -15, events: 60 }
+  - sleep: 1000
+  - mac: { gone: "Scroll to end", timeout_ms: 3000 }
+  - mac: { wheel: "fd.thread.view", by: 6, events: 60 }
+  - sleep: 600
+  - mac: { visible: "Scroll to end", timeout_ms: 2000 }
+  - mac: { screenshot: "SC3-up-again" }
+  - mac: { wheel: "fd.thread.view", by: -15, events: 60 }
+  - sleep: 1000
+  - mac: { gone: "Scroll to end", timeout_ms: 3000 }
+  # A reply that is written does not hold the reader.
+  - daemon: { send: "/longturn 12" }
+  - mac: { visible: "Step 2 done", timeout_ms: 8000 }
+  - mac: { wheel: "fd.thread.view", by: 6, events: 80 }
+  - mac: { visible: "Scroll to end", timeout_ms: 2000 }
+  - check: { daemon: "run.state == 'running'" }
+  - daemon: { settle: true }
+  - mac: { visible: "Scroll to end", timeout_ms: 2000 }
+  - mac: { screenshot: "SC3-reply-while-reading" }

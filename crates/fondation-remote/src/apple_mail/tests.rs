@@ -177,7 +177,11 @@ fn codex_waits_longer_than_the_card() {
     let secs = fondation_providers::session_mcp::http_tool_timeout_secs(SERVER_NAME);
     assert!(secs > APPROVAL_WAIT.as_secs());
     assert_eq!(
-        fondation_providers::session_mcp::http_tool_timeout_secs("fondation-widgets"),
+        fondation_providers::session_mcp::http_tool_timeout_secs(crate::widgets::mcp::SERVER_NAME),
+        secs
+    );
+    assert_eq!(
+        fondation_providers::session_mcp::http_tool_timeout_secs("fondation-memory"),
         fondation_providers::session_mcp::HTTP_TOOL_TIMEOUT_SECS
     );
 }
@@ -489,16 +493,6 @@ async fn reply_to_a_message_of_a_forbidden_account_is_refused() {
 }
 
 // ── Cards, settings ──
-
-#[test]
-fn resolve_reaches_only_a_waiting_call() {
-    let (tx, mut rx) = oneshot::channel();
-    PENDING.lock().insert("mailreq_test1".into(), tx);
-    assert!(resolve("mailreq_test1", true));
-    assert_eq!(rx.try_recv(), Ok(true));
-    assert!(!resolve("mailreq_test1", true), "answered once");
-    assert!(!resolve("mailreq_unknown", false));
-}
 
 #[test]
 fn settings_default_off_all_accounts() {

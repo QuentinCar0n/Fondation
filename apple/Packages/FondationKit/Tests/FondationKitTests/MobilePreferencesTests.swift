@@ -55,6 +55,11 @@ import Testing
         d.removePersistentDomain(forName: "MobilePreferencesTests.fonts")
     }
 
+    @Test func settingsShowThePointsOfAMessage() {
+        #expect(MobilePref.messagePoints(baseFontSize: 16) == Double(ReadingMetrics.mobileMessage))
+        #expect(MobilePref.messagePoints(baseFontSize: 20) == 21.25)
+    }
+
     @Test func replyScaleFollowsTextSizeWithinItsRange() {
         #expect(MobilePref.replyScale(baseFontSize: 16) == 1)
         #expect(MobilePref.replyScale(baseFontSize: 20) == 1.25)

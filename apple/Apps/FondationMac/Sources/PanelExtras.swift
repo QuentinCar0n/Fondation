@@ -11,7 +11,7 @@ struct PanelTabCloseButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Image(systemName: "xmark").font(.system(size: 8, weight: .semibold))
+            Image(systemName: "xmark").glyphFont(8, weight: .semibold)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(width: 14, height: 14)
                 .contentShape(Rectangle())
@@ -157,7 +157,7 @@ struct ThreadDetailsChooseMenu: View {
     @Binding var itemsCSV: String
     @Binding var orderCSV: String
     var body: some View {
-        Section("Show in thread details") {
+        Section("Show in chat details") {
             ForEach(ThreadDetailsItem.allCases) { item in
                 Toggle(item.label, isOn: Binding(get: { ThreadDetailsLayout.isVisible(item, csv: itemsCSV) },
                                                  set: { _ in itemsCSV = ThreadDetailsLayout.toggled(item, csv: itemsCSV) }))
@@ -225,7 +225,7 @@ struct EnvCardRow<Icon: View, Trailing: View>: View {
                     Text(title).foregroundStyle(FStyle.controlFg(scheme)).lineLimit(1)
                     if let detail { Text(detail).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1) }
                 }
-                .font(.system(size: 13, weight: .medium))
+                .textFont(13, weight: .medium)
                 Spacer(minLength: 6)
                 trailing()
             }
@@ -244,7 +244,7 @@ struct EnvGlyph: View {
     let system: String
     var size: CGFloat = 13
     var body: some View {
-        Image(systemName: system).font(.system(size: size, weight: .regular)).foregroundStyle(FStyle.fgMuted(scheme))
+        Image(systemName: system).glyphFont(size).foregroundStyle(FStyle.fgMuted(scheme))
     }
 }
 
@@ -255,7 +255,7 @@ struct EnvSectionHeader<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
     var body: some View {
         HStack {
-            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+            Text(title).textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
             Spacer()
             trailing()
         }
@@ -487,7 +487,7 @@ struct EnvLineageBlock: View {
             VStack(spacing: 0) {
                 EnvSectionHeader(title: "Lineage") { EmptyView() }
                 if showParent, let p = parent {
-                    EnvCardRow(title: p.title, detail: "Parent", axLabel: "Open parent thread in this chat") {
+                    EnvCardRow(title: p.title, detail: "Parent", axLabel: "Open parent chat here") {
                         EnvGlyph(system: "arrow.turn.left.up")
                     } trailing: { EmptyView() } action: { onOpen(p) }
                 }
@@ -496,23 +496,23 @@ struct EnvLineageBlock: View {
                         FIcon(name: .bot, size: 16, color: FStyle.fgMuted(scheme))
                     } trailing: {
                         HStack(spacing: 8) {
-                            Text("\(subs.count)").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+                            Text("\(subs.count)").textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
                             FIcon(name: expanded ? .chevronDown : .chevronRight, size: 14, color: FStyle.fgMuted(scheme))
                         }
                     } action: { expanded.toggle() }
                     if expanded {
                         ForEach(subs) { c in
                             HStack(spacing: 0) {
-                                EnvCardRow(title: c.title, axLabel: "Open subagent \(c.title)") {
+                                EnvCardRow(title: AgentRunText.cleanTitle(c.title, role: nil), axLabel: "Open subagent \(c.title)") {
                                     EnvGlyph(system: "arrow.turn.down.right", size: 11)
                                 } trailing: {
                                     // Statut du sous-agent ("Working 4m", "Idle · resumable"), lu "<model> subagent: <status>".
                                     TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                                        Text(SubagentStatus.label(c, now: ctx.date)).font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
+                                        Text(SubagentStatus.label(c, now: ctx.date)).textFont(11).foregroundStyle(FStyle.fgMuted(scheme))
                                             .accessibilityLabel(SubagentStatus.accessibility(c, now: ctx.date))
                                     }
                                 } action: { onOpen(c) }
-                                if c.runState.isWorking {
+                                if AgentRunState(c).canStop {
                                     Button { onStop(c) } label: { EnvGlyph(system: "stop.circle", size: 12).frame(width: 24, height: 32).contentShape(Rectangle()) }
                                         .buttonStyle(FRowButtonStyle())
                                         .help("Stop subagent")
@@ -529,7 +529,7 @@ struct EnvLineageBlock: View {
                     EnvCardRow(title: title, axLabel: title) {
                         FIcon(name: .messages, size: 16, color: FStyle.fgMuted(scheme))
                     } trailing: {
-                        Text("\(chats.count)").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text("\(chats.count)").textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
                     } action: {}
                 }
                 ForEach(chats) { c in
@@ -561,16 +561,16 @@ struct EnvAgentTasksBlock: View {
             } action: { expanded.toggle() }
             if expanded {
                 if entries.isEmpty {
-                    Text("No tasks yet").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text("No tasks yet").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 36).frame(height: 26)
                 }
                 ForEach(Array((showAll ? entries : Array(entries.prefix(Self.cap))).enumerated()), id: \.offset) { _, e in
                     HStack(spacing: 8) {
                         Image(systemName: e.status == "completed" ? "checkmark.circle.fill" : (e.status == "in_progress" ? "circle.dotted" : "circle"))
-                            .font(.system(size: 11)).foregroundStyle(e.status == "completed" ? FStyle.done : FStyle.fgMuted(scheme))
-                        Text(e.title).font(.system(size: 12)).foregroundStyle(FStyle.controlFg(scheme)).lineLimit(1)
+                            .glyphFont(11).foregroundStyle(e.status == "completed" ? FStyle.done : FStyle.fgMuted(scheme))
+                        Text(e.title).textFont(12).foregroundStyle(FStyle.controlFg(scheme)).lineLimit(1)
                         Spacer()
-                        Text(Self.statusLabel(e.status)).font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text(Self.statusLabel(e.status)).textFont(11).foregroundStyle(FStyle.fgMuted(scheme))
                     }
                     .padding(.leading, 14).padding(.trailing, 8).frame(height: 24)
                 }
@@ -599,9 +599,9 @@ struct EnvUsageBlock: View {
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.controlFg(scheme))
+                    Text(title).textFont(13, weight: .medium).foregroundStyle(FStyle.controlFg(scheme))
                     Spacer()
-                    Text(detail).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text(detail).textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                 }
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
@@ -698,9 +698,9 @@ struct EnvMachineLoadBlock: View {
     private func meter(_ label: String, value: String, fill: Double?, note: String?, hot: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.controlFg(scheme))
+                Text(label).textFont(12, weight: .medium).foregroundStyle(FStyle.controlFg(scheme))
                 Spacer()
-                Text(value).font(.system(size: 11)).foregroundStyle(hot ? Color.orange : FStyle.fgMuted(scheme)).lineLimit(1)
+                Text(value).textFont(11).foregroundStyle(hot ? Color.orange : FStyle.fgMuted(scheme)).lineLimit(1)
             }
             GeometryReader { g in
                 ZStack(alignment: .leading) {
@@ -709,7 +709,7 @@ struct EnvMachineLoadBlock: View {
                 }
             }
             .frame(height: 3)
-            if let note { Text(note).font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(2) }
+            if let note { Text(note).textFont(11).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(2) }
         }
         .padding(.horizontal, 10).padding(.vertical, 3)
         .accessibilityElement(children: .combine)
@@ -757,7 +757,7 @@ struct EnvRepositoriesBlock: View {
                     FIcon(name: .folderGit, size: 15, color: FStyle.fgMuted(scheme))
                 } trailing: { EmptyView() } action: { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
                 .contextMenu {
-                    Button("Remove from this thread") { ThreadRepositories.set(threadId, extras.filter { $0 != path }); revision += 1 }
+                    Button("Remove from this chat") { ThreadRepositories.set(threadId, extras.filter { $0 != path }); revision += 1 }
                 }
             }
             if extras.count > Self.cap {
@@ -799,7 +799,7 @@ struct EnvPullRequestRow: View {
                 FIcon(name: .gitPullRequest, size: 15, color: pr.isDraft ? FStyle.fgMuted(scheme) : Color.green)
             } trailing: { EmptyView() } action: { onOpen() }
             Menu {
-                if pr.reviewDecision == "CHANGES_REQUESTED" { Button("Fix in this thread") { onFix() } }
+                if pr.reviewDecision == "CHANGES_REQUESTED" { Button("Fix in this chat") { onFix() } }
                 Button("Resolve") { if let u = URL(string: pr.url + "/conflicts") { NSWorkspace.shared.open(u) } }
                 if pr.isDraft { Button("Ready") { onReady() } } else { Button("Merge") { Task { shownHead = await loadHead(); confirmMerge = true } } }
                 Divider()

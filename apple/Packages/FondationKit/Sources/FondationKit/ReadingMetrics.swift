@@ -8,12 +8,18 @@ public enum ReadingMetrics {
     public static let macMessage: CGFloat = 15
     /// iPhone and iPad: message and reply text before Dynamic Type, the system body size.
     public static let mobileMessage: CGFloat = 17
+    /// iPhone and iPad: chat title in every list (home, Chats, search), the size of a message.
+    public static let mobileListTitle: CGFloat = 17
     /// Mac: thread title in the sidebar.
     public static let macListTitle: CGFloat = 14
     /// Space between two timeline rows (messages, tool groups, cards) on both platforms.
-    public static let timelineGap: CGFloat = 22
+    public static let timelineGap: CGFloat = 24
+    /// Space added between two lines of a message or a reply, as a part of its size.
+    public static let lineSpacing: CGFloat = 0.5
     /// Space between a reply and its action bar.
     public static let replyActionsGap: (mobile: CGFloat, mac: CGFloat) = (12, 8)
+    /// Height of the action bar of a reply, and of the live line that stands in its place while the turn runs (#23).
+    public static let answerBar: (mobile: CGFloat, mac: CGFloat) = (32, 20)
 }
 
 /// Point size of message text in a timeline row: the Mac Text size setting on the Mac, Dynamic

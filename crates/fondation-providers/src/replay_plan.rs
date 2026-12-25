@@ -80,6 +80,7 @@ pub(super) async fn play(req: &TurnRequest, tx: &mpsc::Sender<ProviderEvent>, cl
                     cwd: None,
                     exit_code: Some(0),
                     duration_ms: Some(1),
+                    background: false,
                 },
             };
             let _ = tx.send(ProviderEvent::ItemUpserted(row)).await;

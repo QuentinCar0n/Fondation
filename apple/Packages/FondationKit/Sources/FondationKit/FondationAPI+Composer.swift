@@ -84,20 +84,11 @@ extension FondationStoreViewModel {
     }
 
     /// Télécharge une pièce jointe dans un fichier temporaire portant son nom (pour QuickLook).
+    /// Demande toujours à l'hôte : nil veut aussi dire qu'il ne l'a pas (collage venu d'une autre machine).
+    /// Pour lire d'abord le fichier déjà sur l'appareil : `AttachmentFiles.file`.
     public func downloadAssetForPreview(_ asset: AssetRef) async -> URL? {
         guard let (data, resp) = try? await DaemonClient.shared.data(from: assetURL(hash: asset.hashBlake3), via: composerSession),
               (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("fondation-preview", isDirectory: true)
-            .appendingPathComponent(asset.hashBlake3, isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let safeName = asset.filename.replacingOccurrences(of: "/", with: "_")
-        let file = dir.appendingPathComponent(safeName.isEmpty ? "attachment" : safeName)
-        do {
-            try data.write(to: file, options: .atomic)
-            return file
-        } catch {
-            return nil
-        }
+        return await AttachmentFiles.keep(data, as: asset)
     }
 }

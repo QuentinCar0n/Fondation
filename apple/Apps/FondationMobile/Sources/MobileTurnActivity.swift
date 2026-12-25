@@ -22,7 +22,7 @@ final class MSTurnActivity {
     var lastSent: FondationTurnAttributes.ContentState?
     var lastStepUpdate = Date.distantPast
     /// [IOS-4] Open approval of a thread that is not the open one, read from its page.
-    var fetchedApproval: (threadId: String, requestId: String, target: String?)?
+    var fetchedApproval: (threadId: String, requestId: String, target: ApprovalExcerpt?)?
     var approvalFetch: Task<Void, Never>?
     weak var store: FondationStoreViewModel?
     private var task: Task<Void, Never>?
@@ -82,7 +82,7 @@ final class MSTurnActivity {
             // observation after the app comes back starts it.
             guard UIApplication.shared.applicationState != .background else { return }
             endCurrent(phase: threads.first { $0.id == threadID }?.runState.kind ?? "completed", startedAt: started)
-            let attrs = FondationTurnAttributes(threadID: t.id, threadTitle: t.title.isEmpty ? "Untitled thread" : t.title,
+            let attrs = FondationTurnAttributes(threadID: t.id, threadTitle: t.title.isEmpty ? "Untitled chat" : t.title,
                                                 environment: msHostLabel(store))
             do {
                 let content = ActivityContent(state: state, staleDate: .now.addingTimeInterval(30 * 60))

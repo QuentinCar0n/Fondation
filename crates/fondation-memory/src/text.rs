@@ -17,6 +17,62 @@ pub fn normalize_subject(s: &str) -> String {
     out.trim_end().chars().take(120).collect()
 }
 
+/// Link words that do not change what a subject names (English and French).
+const LINK_WORDS: &[&str] = &[
+    "a", "an", "the", "of", "for", "to", "in", "on", "le", "la", "les", "l", "un", "une", "de",
+    "du", "des", "d", "pour",
+];
+
+/// What two subjects must share to be the same one: their words without link words, final `s`
+/// and order. "Test command", "the tests command" and "command for tests" are one subject;
+/// "staging port" and "production port" are two.
+pub fn subject_key(s: &str) -> String {
+    let subject = normalize_subject(s);
+    let mut words: Vec<&str> = subject
+        .split(' ')
+        .filter(|w| !w.is_empty() && !LINK_WORDS.contains(w))
+        .map(|w| match w.strip_suffix('s') {
+            Some(one) if one.chars().count() >= 3 && !one.ends_with('s') => one,
+            _ => w,
+        })
+        .collect();
+    if words.is_empty() {
+        return subject;
+    }
+    words.sort_unstable();
+    words.dedup();
+    words.join(" ")
+}
+
+/// Two texts that share most of their words, a hint that one may correct the other. Only ever a
+/// question to the writer, never a reason to drop or close a memory.
+pub fn share_most_words(a: &str, b: &str) -> bool {
+    let (a, b) = (words(a), words(b));
+    let shared = a.intersection(&b).count();
+    shared >= 2 && 10 * shared >= 3 * (a.len() + b.len())
+}
+
+/// How many words of three letters or more two texts share, common words left out.
+pub fn shared_words(a: &str, b: &str) -> usize {
+    words(a)
+        .intersection(&words(b))
+        .filter(|w| w.chars().count() >= 3 && !STOP.contains(&w.as_str()))
+        .count()
+}
+
+fn words(s: &str) -> std::collections::HashSet<String> {
+    let clean: String = s
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    clean
+        .to_lowercase()
+        .split_whitespace()
+        .filter(|w| !matches!(*w, "the" | "le" | "la" | "les" | "with"))
+        .map(str::to_string)
+        .collect()
+}
+
 /// Same text for dedup: case, spaces and the final period ignored.
 pub fn normalize_text(s: &str) -> String {
     s.split_whitespace()
@@ -70,6 +126,18 @@ pub fn fts_query(text: &str) -> Option<String> {
             .collect::<Vec<_>>()
             .join(" OR "),
     )
+}
+
+/// FTS5 query of what a person types in a search field: every word, by its start, short ones too.
+/// `None` when there is no word.
+pub fn search_query(text: &str) -> Option<String> {
+    let words: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .take(24)
+        .map(|w| format!("\"{}\"*", w.to_lowercase()))
+        .collect();
+    (!words.is_empty()).then(|| words.join(" AND "))
 }
 
 /// Rough token count of a text (4 characters a token), enough for a budget.

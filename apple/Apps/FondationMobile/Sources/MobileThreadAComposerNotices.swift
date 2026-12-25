@@ -27,7 +27,7 @@ struct MobileThreadAFeedbackSubmission: Identifiable, Equatable {
     var description: String? {
         switch status {
         case .uploading: nil
-        case let .sent(id): "Thread ID: \(id)"
+        case let .sent(id): "Chat ID: \(id)"
         case let .failed(msg): msg
         }
     }
@@ -58,12 +58,16 @@ final class MobileThreadAComposerState {
         return providerId?.split(separator: "-").first.map(String.init)
     }
 
-    func sendFeedback(store: FondationStoreViewModel, threadId: String, command: String, reason: String) {
+    /// Called as the field empties. When it does not reach the provider, the command comes back to its draft,
+    /// before what was typed since, with the audio of its dictations (#18).
+    @discardableResult
+    func sendFeedback(store: FondationStoreViewModel, threadId: String, command: String, reason: String) -> Task<Void, Never> {
         let vendor = Self.vendor(for: store.selectedThread?.providerInstanceId, providers: store.providers)
         var sub = MobileThreadAFeedbackSubmission(command: command, vendor: vendor, status: .uploading)
         feedback[threadId, default: []].append(sub)
         let id = sub.id
-        Task { @MainActor in
+        let takes = DictationDraftTakes.shared.setAside(threadId)
+        return Task { @MainActor in
             var req = URLRequest(url: store.baseURL.appendingPathComponent("api/threads/\(threadId)/provider-feedback"))
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -71,14 +75,18 @@ final class MobileThreadAComposerState {
             let result = try? await DaemonClient.shared.data(for: req)
             let code = (result?.1 as? HTTPURLResponse)?.statusCode ?? 0
             let body = result?.0 ?? Data()
+            var sent = false
             if code == 200, let j = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
                let fid = j["feedback_id"] as? String {
                 sub.vendor = (j["vendor"] as? String) ?? vendor
                 sub.status = .sent(fid)
+                sent = true
             } else {
                 let msg = String(data: body, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 sub.status = .failed(msg.isEmpty ? "The request failed." : msg)
+                MessageOutbox.shared.reject(threadId, RejectedMessage(text: command, reason: "")) // the notice says why
             }
+            DictationDraftTakes.shared.settle(takes, delivered: sent, backTo: threadId)
             if let i = feedback[threadId]?.firstIndex(where: { $0.id == id }) { feedback[threadId]?[i] = sub }
         }
     }
@@ -150,27 +158,27 @@ struct MobileThreadAComposerFeedbackNotice: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 Text(submission.title)
-                    .font(.scaled(14)).foregroundStyle(FStyle.fg(scheme))
+                    .textFont(14).foregroundStyle(FStyle.fg(scheme))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.updatesFrequently)
                 if submission.status != .uploading {
                     Button(action: onDismiss) {
-                        Image(systemName: "xmark").font(.scaled(14)).foregroundStyle(FStyle.fgMuted(scheme))
-                            .padding(4).contentShape(Rectangle())
+                        Image(systemName: "xmark").glyphFont(14).foregroundStyle(FStyle.fgMuted(scheme))
+                            .frame(minWidth: 22, minHeight: 22)
                     }
-                    .buttonStyle(.plain)
+                    .iconTouch(22)
                     .accessibilityLabel("Dismiss feedback notice")
                 }
             }
             if let d = submission.description {
-                Text(d).font(.scaled(12)).foregroundStyle(FStyle.fgMuted(scheme)).textSelection(.enabled)
+                Text(d).textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).textSelection(.enabled)
             }
             if case let .sent(fid) = submission.status {
                 Button {
                     MobileCopy.copy(fid)
                 } label: {
-                    Text("Copy ID").font(.scaled(16, weight: .medium))
-                        .foregroundStyle(scheme == .dark ? FStyle.hex(0x4B7CF3) : FStyle.hex(0x1B4ED8))
+                    Text("Copy ID").textFont(16, weight: .medium)
+                        .foregroundStyle(MStyle.primary)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.plain)
@@ -192,10 +200,10 @@ struct MobileThreadAComposerUsageLimits: View {
 
     private var close: some View {
         Button(action: onClose) {
-            Image(systemName: "xmark").font(.scaled(14)).foregroundStyle(FStyle.fgMuted(scheme))
-                .padding(4).contentShape(Rectangle())
+            Image(systemName: "xmark").glyphFont(14).foregroundStyle(FStyle.fgMuted(scheme))
+                .frame(minWidth: 22, minHeight: 22)
         }
-        .buttonStyle(.plain)
+        .iconTouch(22)
         .accessibilityLabel("Dismiss usage limits")
     }
 
@@ -208,14 +216,14 @@ struct MobileThreadAComposerUsageLimits: View {
                     }
                 } else {
                     HStack(spacing: 12) {
-                        Text("Usage limits").font(.scaled(16)).foregroundStyle(FStyle.fg(scheme))
+                        Text("Usage limits").textFont(16).foregroundStyle(FStyle.fg(scheme))
                             .frame(maxWidth: .infinity, alignment: .leading)
                         close
                     }
                     .padding(.horizontal, 16).padding(.top, 12)
                 }
                 ForEach(report.notices, id: \.self) { n in
-                    Text(n).font(.scaled(12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text(n).textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.horizontal, 16).padding(.vertical, 12)
                 }
             }
@@ -230,10 +238,10 @@ struct MobileThreadAComposerUsageLimits: View {
     private func account(_ acc: MobileScreensLimitAccount, pool: MobileScreensLimitPool, first: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "sparkle").font(.scaled(14)).foregroundStyle(FStyle.fg(scheme))
-                Text(pool.label).font(.scaled(15, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                Image(systemName: "sparkle").glyphFont(14).foregroundStyle(FStyle.fg(scheme))
+                Text(pool.label).textFont(15, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                 if acc.label != pool.label {
-                    Text("· \(acc.label)").font(.scaled(13)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
+                    Text("· \(acc.label)").textFont(13).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if first { close }
@@ -242,9 +250,9 @@ struct MobileThreadAComposerUsageLimits: View {
                 TimelineView(.periodic(from: .now, by: 30)) { ctx in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(w.label).font(.scaled(14)).foregroundStyle(FStyle.fg(scheme))
+                            Text(w.label).textFont(14).foregroundStyle(FStyle.fg(scheme))
                             Spacer()
-                            Text("\(w.remaining)% left").font(.scaled(14)).monospacedDigit().foregroundStyle(FStyle.fg(scheme))
+                            Text("\(w.remaining)% left").textFont(14).monospacedDigit().foregroundStyle(FStyle.fg(scheme))
                         }
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
@@ -254,7 +262,7 @@ struct MobileThreadAComposerUsageLimits: View {
                         }
                         .frame(height: 6)
                         if let reset = w.resetLabel(now: ctx.date) {
-                            Text(reset).font(.scaled(12)).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
+                            Text(reset).textFont(12).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
                         }
                     }
                     .accessibilityElement(children: .combine)
@@ -325,12 +333,12 @@ struct MobileThreadAManagedModeNotice: View {
             if let target = limits.target(for: permission), let org = limits.organization {
                 let label = MobileThreadAManagedLimits.label(target)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("\(org) limits threads to \(label). Switch this thread's mode to continue.")
+                    Text("\(org) limits chats to \(label). Switch this chat's mode to continue.")
                         .font(.footnote)
                         .foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button { permission = target } label: {
-                        Text("Switch to \(label)").font(.scaled(15, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 44)
+                        Text("Switch to \(label)").textFont(15, weight: .semibold).frame(maxWidth: .infinity).frame(minHeight: 44)
                     }
                     .fAccentProminentButton(glass: false)
                 }

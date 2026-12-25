@@ -26,12 +26,14 @@ struct MobilePendingTask: Codable, Identifiable, Equatable {
     var sendKey: String?
     /// The thread exists on the host: only the message is left to send.
     var created: Bool?
+    /// Of a draft, the same until it is empty: the message it becomes carries it (`OutboxMessage.draftIds`, #16).
+    var draftId: String?
     var id: String { key }
 
     /// Première ligne non vide du texte.
     var title: String {
         let line = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
-        return line.isEmpty ? "New task" : String(line.prefix(80))
+        return line.isEmpty ? "New chat" : String(line.prefix(80))
     }
 }
 
@@ -42,10 +44,20 @@ final class MobilePendingTasks {
     private(set) var tasks: [MobilePendingTask] = []
     private(set) var flushing = false
     private let storeKey = "fondation.mobile.pendingTasks"
+    /// A file, as the drafts of the other chats: UserDefaults can stop saving without an error (DeviceStore).
+    private let disk: DeviceStore
 
-    init() {
-        if let data = UserDefaults.standard.data(forKey: storeKey),
-           let list = try? JSONDecoder().decode([MobilePendingTask].self, from: data) { tasks = list }
+    /// `sent`: drafts whose message the last run of the app wrote in the outbox.
+    init(disk: DeviceStore = DeviceStore(), sent: Set<String> = MessageOutbox.shared.draftIdsAtLaunch) {
+        self.disk = disk
+        tasks = disk.read(storeKey) ?? []
+        // A draft whose message is in the outbox: the app was killed between the two writes.
+        let left = tasks.filter { $0.draftId.map(sent.contains) == true }
+        if !left.isEmpty {
+            tasks.removeAll { left.contains($0) }
+            for t in left { ComposerDraftStore.shared.artifacts.set(nil, for: MobileVoiceKey.draft(t.projectId)) }
+            persist()
+        }
         #if DEBUG
         // Test hooks: seed a draft or a queued task without a real offline send.
         if let t = UserDefaults.standard.string(forKey: "FONDATION_TEST_PENDING_DRAFT"), !t.isEmpty {
@@ -60,7 +72,7 @@ final class MobilePendingTasks {
     }
 
     private func persist() {
-        if let data = try? JSONEncoder().encode(tasks) { UserDefaults.standard.set(data, forKey: storeKey) }
+        disk.write(storeKey, tasks)
     }
 
     private static func draftKey(_ projectId: String?) -> String { "draft:\(projectId ?? "none")" }
@@ -73,6 +85,8 @@ final class MobilePendingTasks {
         tasks.first { $0.key == Self.draftKey(projectId) }?.text
     }
 
+    func draftId(projectId: String?) -> String? { tasks.first { $0.key == Self.draftKey(projectId) }?.draftId }
+
     /// Texte du composer d'un nouveau fil : gardé tant qu'il n'est pas vide.
     func saveDraft(projectId: String?, text: String) {
         let key = Self.draftKey(projectId)
@@ -84,18 +98,22 @@ final class MobilePendingTasks {
             guard tasks[i].text != text else { return }
             tasks[i].text = text
             tasks[i].updatedAtMs = Self.nowMs
+            tasks[i].draftId = tasks[i].draftId ?? ComposerDraftStore.newId()
         } else {
-            tasks.append(MobilePendingTask(key: key, kind: .draft, projectId: projectId, text: text, updatedAtMs: Self.nowMs))
+            tasks.append(MobilePendingTask(key: key, kind: .draft, projectId: projectId, text: text, updatedAtMs: Self.nowMs,
+                                           draftId: ComposerDraftStore.newId()))
         }
         persist()
     }
 
+    @discardableResult
     func enqueue(projectId: String?, text: String, provider: String?, model: String?, runtimeMode: String,
-                 useWorktree: Bool, baseBranch: String?) {
+                 useWorktree: Bool, baseBranch: String?) -> String {
         tasks.append(MobilePendingTask(key: "queued:\(UUID().uuidString)", kind: .queued, projectId: projectId, text: text,
                                        provider: provider, model: model, runtimeMode: runtimeMode,
                                        useWorktree: useWorktree, baseBranch: baseBranch, updatedAtMs: Self.nowMs))
         persist()
+        return tasks.last?.key ?? ""
     }
 
     func remove(_ key: String) {
@@ -104,7 +122,7 @@ final class MobilePendingTasks {
     }
 
     /// The ids of a queued task, made once and saved before the first try.
-    private func ensureIds(_ key: String) -> MobilePendingTask? {
+    func ensureIds(_ key: String) -> MobilePendingTask? {
         guard let i = tasks.firstIndex(where: { $0.key == key }) else { return nil }
         if tasks[i].threadId == nil || tasks[i].createKey == nil || tasks[i].runId == nil || tasks[i].sendKey == nil {
             tasks[i].threadId = tasks[i].threadId ?? "thr_\(UUID().uuidString.prefix(8).lowercased())"
@@ -154,7 +172,7 @@ final class MobilePendingTasks {
             switch OutboxSendOutcome.of(status: store.lastSendTurnStatus) {
             case .retryLater: waiting = true
             case .refused:
-                MobileThreadOutbox.shared.rejected[tid] = (task.text, store.sendTurnFailure ?? "An error occurred.")
+                MobileThreadOutbox.shared.reject(tid, RejectedMessage(text: task.text, reason: store.sendTurnFailure ?? "An error occurred."))
                 remove(task.key)
             case .sent: remove(task.key)
             }
@@ -185,18 +203,18 @@ struct MobilePendingTaskRow: View {
                     else { NoProjectGlyph(size: 20) }
                 }
                 .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 5 }
-                Text(task.title).font(.scaled(17, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
+                Text(task.title).textFont(17, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if task.kind == .draft {
                     HStack(spacing: 4) {
-                        Image(systemName: "square.and.pencil").font(.scaled(13, weight: .semibold))
-                        Text("Draft").font(.scaled(12, weight: .bold))
+                        Image(systemName: "square.and.pencil").glyphFont(13, weight: .semibold)
+                        Text("Draft").textFont(12, weight: .bold)
                     }
                     .foregroundStyle(MStyle.warning)
                 }
             }
             if task.kind == .queued {
-                Text("Sends on reconnect").font(.scaled(12)).foregroundStyle(MStyle.tertiary)
+                Text("Sends on reconnect").textFont(12).foregroundStyle(MStyle.tertiary)
                     .padding(.leading, 28)
             }
         }
@@ -209,7 +227,7 @@ struct MobilePendingTaskRow: View {
 /// Séparateur « Unsent » au-dessus des tâches (ThreadListV2SectionDivider).
 struct MobilePendingDivider: View {
     var body: some View {
-        Text("Unsent").font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.muted)
+        Text("Unsent").textFont(13, weight: .medium).foregroundStyle(MStyle.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 2)
             .accessibilityAddTraits(.isHeader)

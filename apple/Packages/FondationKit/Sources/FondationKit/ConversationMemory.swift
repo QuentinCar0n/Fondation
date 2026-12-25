@@ -63,6 +63,8 @@ public struct MemoryBackupStatus: Codable, Equatable, Sendable {
     public var github: MemoryGitHub
     public var accessLog: [MemoryAccessEntry]
     public var syncError: String?
+    /// Why the encrypted copy of the memories cannot be read or written.
+    public var memoriesProblem: String?
 }
 
 public struct MemoryRepo: Codable, Equatable, Sendable, Identifiable {
@@ -262,6 +264,8 @@ public struct ConversationMemorySettingsView: View {
     @State private var showOther = false
     @State private var confirmDisconnect = false
     @State private var showAllLog = false
+    /// Where the page has an info button, explanations go behind it.
+    @Environment(\.pageInfoHosted) private var infoHosted
 
     public init(model: ConversationMemoryModel, baseURL: URL, projects: [Project], compact: Bool = false) {
         self.model = model
@@ -283,6 +287,8 @@ public struct ConversationMemorySettingsView: View {
                     logCard(s)
                 } else {
                     connectCard(s)
+                    // Agents read memories with or without a backup.
+                    if !s.accessLog.isEmpty { logCard(s) }
                 }
             } else {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, alignment: .center).padding(30)
@@ -295,20 +301,23 @@ public struct ConversationMemorySettingsView: View {
 
     // MARK: Cartes
 
-    private func card<C: View>(_ title: String?, footer: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    /// `footer` stays on the page. `info` explains: behind the info button, or under the card without one.
+    private func card<C: View>(_ title: String?, footer: String? = nil, info: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
+        let under = [footer, infoHosted ? nil : info].compactMap { $0 }.joined(separator: " ")
+        return VStack(alignment: .leading, spacing: 8) {
             if let title {
-                Text(title).font(.system(size: compact ? 13 : 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+                Text(title).textFont(compact ? 13 : 12, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.horizontal, 4)
             }
             VStack(alignment: .leading, spacing: 0) { content() }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .policySurface(shape, fallback: FStyle.cardBg(scheme), border: FStyle.cardBorder(scheme))
-            if let footer {
-                Text(footer).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+            if !under.isEmpty {
+                Text(under).textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
             }
         }
+        .pageInfoSection(title ?? "", infoHosted ? info : nil)
     }
 
     private func row<C: View>(@ViewBuilder _ content: () -> C) -> some View {
@@ -317,7 +326,7 @@ public struct ConversationMemorySettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var divider: some View { Rectangle().fill(FStyle.cardBorder(scheme).opacity(0.6)).frame(height: 0.5).padding(.leading, 14) }
+    private var divider: some View { CentralMemoryDivider() }
 
     private func toneColor(_ t: ConversationMemoryModel.StatusTone) -> Color {
         switch t {
@@ -328,21 +337,23 @@ public struct ConversationMemorySettingsView: View {
         }
     }
 
+    private static let about = "Every chat, as Markdown, in a private git repository your agents can search."
+
     private func statusCard(_ s: MemoryBackupStatus) -> some View {
         card(nil) {
-            row {
-                Image(systemName: "externaldrive.badge.icloud").font(.system(size: 17, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Conversation backup").font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
-                    Text("Every thread, as Markdown, in a private git repository your agents can search.")
-                        .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+            // The page's title names this card. The card says where the conversations go; once a
+            // repository is connected, the rows below name it.
+            if !s.config.enabled || !infoHosted {
+                row {
+                    Image(systemName: "externaldrive.badge.icloud").glyphFont(17, weight: .medium).foregroundStyle(FStyle.fg(scheme))
+                    Text(Self.about).textFont(13).foregroundStyle(FStyle.text(scheme)).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 8)
+                divider
             }
-            divider
             row {
                 Circle().fill(toneColor(model.statusTone)).frame(width: 7, height: 7)
-                Text(model.statusLine).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                Text(model.statusLine).textFont(13, weight: .medium).foregroundStyle(FStyle.text(scheme))
                     .accessibilityIdentifier("memory-status-line")
                 Spacer(minLength: 8)
                 if model.busy != nil { ProgressView().controlSize(.small) }
@@ -350,9 +361,9 @@ public struct ConversationMemorySettingsView: View {
             if s.config.enabled {
                 divider
                 row {
-                    Text("Repository").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("Repository").textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                     Spacer(minLength: 8)
-                    Text(s.config.repoFullName ?? s.config.remoteUrl).font(.system(size: 13, design: .monospaced))
+                    Text(s.config.repoFullName ?? s.config.remoteUrl).textFont(13, design: .monospaced)
                         .foregroundStyle(FStyle.text(scheme)).lineLimit(1).truncationMode(.middle)
                         .accessibilityIdentifier("memory-repo")
                 }
@@ -360,27 +371,32 @@ public struct ConversationMemorySettingsView: View {
                     divider
                     row {
                         Label("Fondation cannot check that this remote is private. Make sure it is.", systemImage: "exclamationmark.triangle")
-                            .font(.system(size: 12)).foregroundStyle(.orange)
+                            .textFont(12).foregroundStyle(.orange)
                     }
                 }
                 divider
                 row {
-                    Text("Threads in backup").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("Chats in backup").textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                     Spacer()
-                    Text("\(s.state.threadsInBackup)").font(FStyle.status(13)).foregroundStyle(FStyle.text(scheme))
+                    Text("\(s.state.threadsInBackup)").textFont(FStyle.status(13)).foregroundStyle(FStyle.text(scheme))
                 }
                 if s.state.pendingCommits > 0 || s.dirtyThreads > 0 {
                     divider
                     row {
-                        Text("Waiting").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme))
+                        Text("Waiting").textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                         Spacer()
-                        Text("\(s.dirtyThreads) thread\(s.dirtyThreads == 1 ? "" : "s"), \(s.state.pendingCommits) commit\(s.state.pendingCommits == 1 ? "" : "s")")
-                            .font(FStyle.status(13)).foregroundStyle(FStyle.text(scheme))
+                        Text("\(s.dirtyThreads) chat\(s.dirtyThreads == 1 ? "" : "s"), \(s.state.pendingCommits) commit\(s.state.pendingCommits == 1 ? "" : "s")")
+                            .textFont(FStyle.status(13)).foregroundStyle(FStyle.text(scheme))
                     }
                 }
                 if let e = model.error ?? s.state.lastError, !s.state.offline {
                     divider
-                    row { Text(e).font(.system(size: 12)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                    row { Text(e).textFont(12).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                }
+                if let e = s.memoriesProblem {
+                    divider
+                    row { Text(e).textFont(12).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                        .accessibilityIdentifier("memories-backup-problem")
                 }
                 divider
                 buttonsRow(s)
@@ -430,12 +446,12 @@ public struct ConversationMemorySettingsView: View {
 
     private func connectCard(_ s: MemoryBackupStatus) -> some View {
         VStack(alignment: .leading, spacing: compact ? 18 : 16) {
-            card("GitHub", footer: "Fondation creates and pushes to a private repository only. Public repositories are refused.") {
+            card("GitHub", info: "Fondation creates and pushes to a private repository only. Public repositories are refused.") {
                 row {
                     Image(systemName: s.github.signedIn == true ? "checkmark.circle.fill" : "person.crop.circle.badge.questionmark")
                         .foregroundStyle(s.github.signedIn == true ? .green : FStyle.textMuted(scheme))
                     Text(s.github.signedIn == true ? "Signed in as \(s.github.login ?? "GitHub")" : "Uses your GitHub sign-in (Source control), GH_TOKEN or the gh login.")
-                        .font(.system(size: 13)).foregroundStyle(FStyle.text(scheme)).fixedSize(horizontal: false, vertical: true)
+                        .textFont(13).foregroundStyle(FStyle.text(scheme)).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
                 divider
@@ -460,15 +476,15 @@ public struct ConversationMemorySettingsView: View {
                 repoList
                 if let e = model.error {
                     divider
-                    row { Text(e).font(.system(size: 12)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                    row { Text(e).textFont(12).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
                         .accessibilityIdentifier("memory-error")
                 }
                 if let b = model.busy {
                     divider
-                    row { ProgressView().controlSize(.small); Text(b).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)) }
+                    row { ProgressView().controlSize(.small); Text(b).textFont(12).foregroundStyle(FStyle.textMuted(scheme)) }
                 }
             }
-            card("Any git remote", footer: "SSH or HTTPS, on any host. The daemon pushes with this machine's git credentials.") {
+            card("Any git remote", info: "SSH or HTTPS, on any host. The daemon pushes with this machine's git credentials.") {
                 row {
                     field("Remote", $otherRemote, prompt: "git@host:you/memory.git")
                     pill("Connect", icon: "link") { Task { await model.connect(remoteURL: otherRemote) } }
@@ -481,22 +497,22 @@ public struct ConversationMemorySettingsView: View {
 
     @ViewBuilder private var repoList: some View {
         if !model.reposLoaded {
-            row { ProgressView().controlSize(.small); Text("Loading your repositories…").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)) }
+            row { ProgressView().controlSize(.small); Text("Loading your repositories…").textFont(12).foregroundStyle(FStyle.textMuted(scheme)) }
         } else if model.repos.isEmpty {
-            row { Text("No repository listed. Create one above, or connect any git remote below.").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)) }
+            row { Text("No repository listed. Create one above, or connect any git remote below.").textFont(12).foregroundStyle(FStyle.textMuted(scheme)) }
         } else {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Or use an existing repository").font(.system(size: 11, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("Or use an existing repository").textFont(11, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
                 ForEach(model.repos.prefix(12)) { r in
                     Button {
                         if r.private { Task { await model.connect(repo: r.fullName) } }
                     } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: r.private ? "lock" : "globe").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme)).frame(width: 14)
-                            Text(r.fullName).font(.system(size: 13, design: .monospaced)).foregroundStyle(r.private ? FStyle.text(scheme) : FStyle.textMuted(scheme))
+                            Image(systemName: r.private ? "lock" : "globe").glyphFont(11).foregroundStyle(FStyle.textMuted(scheme)).frame(width: 14)
+                            Text(r.fullName).textFont(13, design: .monospaced).foregroundStyle(r.private ? FStyle.text(scheme) : FStyle.textMuted(scheme))
                             Spacer(minLength: 6)
-                            Text(r.private ? "Use" : "Public, not allowed").font(.system(size: 11, weight: .medium))
+                            Text(r.private ? "Use" : "Public, not allowed").textFont(11, weight: .medium)
                                 .foregroundStyle(r.private ? FStyle.accent(scheme) : FStyle.textMuted(scheme))
                         }
                         .padding(.horizontal, 14).padding(.vertical, 7)
@@ -520,43 +536,45 @@ public struct ConversationMemorySettingsView: View {
     private func toggleRow(_ title: String, _ detail: String?, _ b: Binding<Bool>, id: String) -> some View {
         row {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
-                if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true) }
+                Text(title).textFont(13, weight: .medium).foregroundStyle(FStyle.text(scheme))
+                if let detail, !infoHosted { Text(detail).textFont(12).foregroundStyle(FStyle.textMuted(scheme)).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 8)
             memorySwitch(b).accessibilityIdentifier(id)
         }
+        .pageInfoNote(title, infoHosted ? detail : nil)
     }
 
     private func syncCard(_ s: MemoryBackupStatus) -> some View {
-        card("Sync", footer: "Fondation commits at the end of each turn, and at most every \(s.config.intervalMinutes) min while a turn runs. Offline, commits wait and go out when the remote is back.") {
+        card("Sync", info: "Fondation commits at the end of each turn, and at most every \(s.config.intervalMinutes) min while a turn runs. Offline, commits wait and go out when the remote is back.") {
             row {
-                Text("Back up running turns every").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                Text("Back up running turns every").textFont(13, weight: .medium).foregroundStyle(FStyle.text(scheme))
                 Spacer(minLength: 8)
                 if Self.offscreen {
-                    Text("\(s.config.intervalMinutes) min  −  +").font(FStyle.status(13)).foregroundStyle(FStyle.text(scheme))
+                    Text("\(s.config.intervalMinutes) min  −  +").textFont(FStyle.status(13)).foregroundStyle(FStyle.text(scheme))
                 } else {
                     Stepper("\(s.config.intervalMinutes) min", value: Binding(
                         get: { model.status?.config.intervalMinutes ?? 5 },
                         set: { v in Task { await model.update(["intervalMinutes": v]) } }), in: 1...120)
-                        .font(FStyle.status(13)).fixedSize()
+                        .textFont(FStyle.status(13)).fixedSize()
                 }
             }
             divider
-            toggleRow("Full JSON export", "One .json per thread next to its Markdown, for a future re-import.", binding({ $0.includeJson }, "includeJson"), id: "memory-include-json")
+            toggleRow("Full JSON export", "One .json per chat next to its Markdown, for a future re-import.", binding({ $0.includeJson }, "includeJson"), id: "memory-include-json")
         }
     }
 
     private func privacyCard(_ s: MemoryBackupStatus) -> some View {
-        card("Privacy", footer: "Secrets are masked before anything is written: API keys, tokens, passwords, Authorization headers, private keys and values from secret tools. Attachments and tool output are never backed up.") {
+        card("Privacy", footer: "Secrets are masked before anything is written.",
+             info: "Secrets: API keys, tokens, passwords, Authorization headers, private keys and values from secret tools. Attachments and tool output are never backed up.") {
             toggleRow("Leave out Health and Finances", "Results of these connectors never reach the repository.", binding({ $0.excludeSensitiveConnectors }, "excludeSensitiveConnectors"), id: "memory-exclude-sensitive")
             if !projects.isEmpty {
                 divider
-                Text("Projects").font(.system(size: 11, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("Projects").textFont(11, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
                     .padding(.horizontal, 14).padding(.top, 10)
                 ForEach(projects) { p in
                     row {
-                        Text(p.name).font(.system(size: 13)).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
+                        Text(p.name).textFont(13).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
                         Spacer(minLength: 8)
                         memorySwitch(Binding(
                             get: { !(model.status?.config.excludedProjects.contains(p.id) ?? false) },
@@ -573,7 +591,7 @@ public struct ConversationMemorySettingsView: View {
             if !s.config.excludedThreads.isEmpty {
                 divider
                 row {
-                    Text("\(s.config.excludedThreads.count) thread\(s.config.excludedThreads.count == 1 ? "" : "s") excluded").font(.system(size: 13)).foregroundStyle(FStyle.text(scheme))
+                    Text("\(s.config.excludedThreads.count) chat\(s.config.excludedThreads.count == 1 ? "" : "s") excluded").textFont(13).foregroundStyle(FStyle.text(scheme))
                     Spacer()
                     pill("Include all", icon: "arrow.uturn.backward") { Task { await model.update(["excludedThreads": [String]()]) } }
                 }
@@ -582,24 +600,24 @@ public struct ConversationMemorySettingsView: View {
     }
 
     private func memoryCard(_ s: MemoryBackupStatus) -> some View {
-        card("Memory", footer: "Agents get the fondation-memory tools (search, get, recent, note). MEMORY.md holds the durable facts of a project; with “Use memory in new threads”, it is given to the agent at the start of each turn.") {
+        card("Memory", info: "Agents get the fondation-memory tools (search, get, recent, note). MEMORY.md holds the durable facts of a project; with “Use memory in new chats”, it is given to the agent at the start of each turn.") {
             toggleRow("Memory for agents", "Claude, Codex and ACP agents can search past conversations.", binding({ $0.agentMemory }, "agentMemory"), id: "memory-agent-toggle")
             divider
-            toggleRow("Use memory in new threads", "Adds the project's MEMORY.md as a short note to each turn. Off by default.", binding({ $0.injectMemory }, "injectMemory"), id: "memory-inject-toggle")
+            toggleRow("Use memory in new chats", "Adds the project's MEMORY.md as a short note to each turn. Off by default.", binding({ $0.injectMemory }, "injectMemory"), id: "memory-inject-toggle")
             if !projects.isEmpty {
                 divider
                 row {
-                    Text("MEMORY.md").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.text(scheme))
+                    Text("MEMORY.md").textFont(13, weight: .medium).foregroundStyle(FStyle.text(scheme))
                     Spacer(minLength: 8)
                     Picker("Project", selection: Binding(
                         get: { model.memoryProjectId.isEmpty ? (projects.first?.id ?? "") : model.memoryProjectId },
                         set: { id in Task { await model.loadMemory(projectId: id) } })) {
-                        ForEach(projects) { Text($0.name).tag($0.id) }
+                        ForEach(projects) { Text($0.name).tag($0.id) }.controlText()
                     }
                     .labelsHidden().pickerStyle(.menu).fixedSize()
                 }
                 memoryEditor
-                    .font(.system(size: 12.5, design: .monospaced))
+                    .textFont(12.5, design: .monospaced)
                     .padding(8)
                     .frame(minHeight: compact ? 140 : 120, maxHeight: 260)
                     .background(FStyle.codeBg(scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -607,7 +625,7 @@ public struct ConversationMemorySettingsView: View {
                     .accessibilityIdentifier("memory-md-editor")
                 row {
                     Text(model.memorySaved ? "Saved. Pushed with the next backup." : (model.memoryPath.isEmpty ? " " : model.memoryPath))
-                        .font(.system(size: 11, design: model.memorySaved ? .default : .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
+                        .textFont(11, design: model.memorySaved ? .default : .monospaced).foregroundStyle(FStyle.textMuted(scheme))
                     Spacer()
                     pill("Save", icon: "checkmark", prominent: true) { Task { await model.saveMemory() } }
                 }
@@ -619,18 +637,18 @@ public struct ConversationMemorySettingsView: View {
     }
 
     private func logCard(_ s: MemoryBackupStatus) -> some View {
-        card("What agents read", footer: s.accessLog.isEmpty ? "Nothing yet. Every memory search, read, note and MEMORY.md injection is listed here." : nil) {
+        card("What agents read", info: "Every memory search, read, note and MEMORY.md injection is listed here.") {
             if s.accessLog.isEmpty {
-                row { Text("No memory access yet").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme)) }
+                row { Text("No memory access yet").textFont(13).foregroundStyle(FStyle.textMuted(scheme)) }
             } else {
                 ForEach(Array(s.accessLog.prefix(showAllLog ? 50 : 6).enumerated()), id: \.element.id) { i, e in
                     if i > 0 { divider }
                     row {
-                        Image(systemName: icon(e.tool)).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)).frame(width: 16)
+                        Image(systemName: icon(e.tool)).glyphFont(12).foregroundStyle(FStyle.textMuted(scheme)).frame(width: 16)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(e.detail).font(.system(size: 12.5)).foregroundStyle(FStyle.text(scheme)).lineLimit(2)
+                            Text(e.detail).textFont(12.5).foregroundStyle(FStyle.text(scheme)).lineLimit(2)
                             Text("\(e.tool) · \(e.results) result\(e.results == 1 ? "" : "s") · \(ConversationMemoryModel.relative(e.atMs))")
-                                .font(FStyle.status(11)).foregroundStyle(FStyle.textMuted(scheme))
+                                .textFont(FStyle.status(11)).foregroundStyle(FStyle.textMuted(scheme))
                         }
                         Spacer(minLength: 0)
                     }
@@ -639,11 +657,11 @@ public struct ConversationMemorySettingsView: View {
                 row {
                     if s.accessLog.count > 6 {
                         Button(showAllLog ? "Show fewer" : "Show all \(s.accessLog.count)") { showAllLog.toggle() }
-                            .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.accent(scheme))
+                            .buttonStyle(.plain).textFont(12, weight: .medium).foregroundStyle(FStyle.accent(scheme))
                     }
                     Spacer()
                     Button("Clear") { Task { await model.clearAccessLog() } }
-                        .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.textMuted(scheme))
+                        .buttonStyle(.plain).textFont(12, weight: .medium).foregroundStyle(FStyle.textMuted(scheme))
                 }
             }
         }
@@ -653,11 +671,13 @@ public struct ConversationMemorySettingsView: View {
     /// Debug builds only: a Release build always draws the real controls.
     static var offscreen: Bool {
         #if DEBUG
-        ProcessInfo.processInfo.environment["FONDATION_RENDER_DIR"] != nil
+        drawnForTest || ProcessInfo.processInfo.environment["FONDATION_RENDER_DIR"] != nil
         #else
         false
         #endif
     }
+    /// A test that compares pictures needs the drawn controls without a render folder.
+    @TaskLocal static var drawnForTest = false
 
     @ViewBuilder private func memorySwitch(_ b: Binding<Bool>) -> some View {
         if Self.offscreen {
@@ -684,7 +704,7 @@ public struct ConversationMemorySettingsView: View {
                     #endif
             }
         }
-        .font(.system(size: 13, design: .monospaced))
+        .textFont(13, design: .monospaced)
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background(FStyle.codeBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
@@ -710,7 +730,7 @@ public struct ConversationMemorySettingsView: View {
     private func pill(_ title: String, icon: String, prominent: Bool = false, destructive: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.system(size: 12, weight: .semibold))
+                .textFont(12, weight: .semibold)
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
                 .padding(.horizontal, 11).padding(.vertical, 6)

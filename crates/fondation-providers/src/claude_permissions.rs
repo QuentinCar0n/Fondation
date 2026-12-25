@@ -202,10 +202,7 @@ pub fn card_text(tool_name: &str, input: &Value) -> (String, Option<String>) {
         "WebSearch" => ("Search the web".to_string(), s("query")),
         other => (format!("Use {other}"), None),
     };
-    let detail = detail.or_else(|| {
-        let raw = input.to_string();
-        (raw != "{}" && raw != "null").then(|| cut(&raw))
-    });
+    let detail = detail.or_else(|| crate::secret_arguments::text(input));
     (title, detail.map(|d| cut(&d)))
 }
 

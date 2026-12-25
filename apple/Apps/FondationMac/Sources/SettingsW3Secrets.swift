@@ -88,7 +88,7 @@ struct SecretsSettingsPage: View {
     @State private var removing: SecretProvidersModel.Entry?
 
     var body: some View {
-        SSection("Secret providers", subtitle: "Provider variables can read their values from these accounts when an agent starts.", accessory: {
+        SSection("Secret providers", info: "Provider variables can read their values from these accounts when an agent starts.", accessory: {
             SButton("Add provider", systemImage: "plus") { adding = true }
         }) {
             if model.loadFailed {
@@ -105,7 +105,7 @@ struct SecretsSettingsPage: View {
                 }
             }
             if model.loaded && !model.opInstalled {
-                SMuted("The 1Password CLI (op) is not installed on this environment. Variables that read from it stay unset until it is.")
+                SNote("1Password", "The 1Password CLI (op) is not installed on this environment. Variables that read from it stay unset until it is.")
                     .padding(.horizontal, 16).padding(.bottom, 10)
             }
         }
@@ -149,17 +149,17 @@ struct SecretProviderSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(existing == nil ? "Add a 1Password provider" : "Edit \(existing?.label ?? "")")
-                .font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+                .settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
             VStack(alignment: .leading, spacing: 6) {
-                Text("Name").font(SFont.ui(12, .medium))
+                Text("Name").settingsFont(12, .medium)
                 STextField(placeholder: "Work", text: $label, width: nil)
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Account").font(SFont.ui(12, .medium))
+                Text("Account").settingsFont(12, .medium)
                 STextField(placeholder: "my.1password.com", text: $account, width: nil, mono: true)
                 SMuted("The account shorthand, sign-in address without https://, or ID that op account list shows.")
             }
-            if let error { Text(error).font(SFont.ui(12)).foregroundStyle(FStyle.removed) }
+            if let error { Text(error).settingsFont(12).foregroundStyle(FStyle.removed) }
             HStack {
                 Spacer()
                 SButton("Cancel") { onClose() }
@@ -203,7 +203,7 @@ struct ProviderSecretSource: View {
         VStack(alignment: .leading, spacing: 3) {
             row
             if rejected {
-                Text("Enter a valid secret reference.").font(SFont.ui(11)).foregroundStyle(FStyle.removed)
+                Text("Enter a valid secret reference.").settingsFont(11).foregroundStyle(FStyle.removed)
                     .accessibilityAddTraits(.isStaticText)
             }
         }
@@ -229,7 +229,7 @@ struct ProviderSecretSource: View {
             .help(secret.flatMap { s in model.entries.first { $0.id == s.provider }?.label } ?? "Value")
             if secret != nil {
                 TextField("op://Vault/Item/field", text: $reference)
-                    .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                    .textFieldStyle(.roundedBorder).textFont(12, design: .monospaced)
                     .accessibilityLabel("\(label) reference")
                     .onSubmit(commit)
                 if !rejected && !(secret?.reference.isEmpty ?? true) {

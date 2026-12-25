@@ -26,7 +26,7 @@ public struct NoticeInboxSheet: View {
         let needsYou = !pending.isEmpty || !approvals.isEmpty
         let hasRecent = !recent.isEmpty || !history.isEmpty
         NavigationStack {
-            List {
+            FGroupedList {
                 if needsYou {
                     Section {
                         ForEach(pending) { NoticeRequestRow(notice: $0, center: center) }
@@ -43,8 +43,8 @@ public struct NoticeInboxSheet: View {
                         HStack(spacing: 12) {
                             NoticeSymbolTile(symbol: "checkmark", tint: FStyle.done)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text("All clear").font(.body.weight(.medium)).foregroundStyle(.primary)
-                                Text("Requests and approvals show up here.").font(.subheadline).foregroundStyle(FStyle.fgMuted(scheme))
+                                Text("All clear").textFont(.style(.body, weight: .medium)).foregroundStyle(.primary)
+                                Text("Requests and approvals show up here.").textFont(.style(.subheadline)).foregroundStyle(FStyle.fgMuted(scheme))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -75,7 +75,7 @@ public struct NoticeInboxSheet: View {
                                 Button(r.read ? "Unread" : "Read", systemImage: r.read ? "envelope.badge" : "envelope.open") {
                                     center.setRead(r.key, !r.read)
                                 }
-                                .tint(.blue)
+                                .tint(FStyle.accent(scheme))
                             }
                             .contextMenu {
                                 Button(r.read ? "Mark as unread" : "Mark as read", systemImage: r.read ? "envelope.badge" : "envelope.open") {
@@ -85,19 +85,28 @@ public struct NoticeInboxSheet: View {
                             }
                     }
                     if !hasRecent {
-                        Text("No recent notifications").font(.subheadline).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text("No recent notifications").textFont(.style(.subheadline)).foregroundStyle(FStyle.fgMuted(scheme))
                     }
                 } header: {
                     sectionTitle("Recent")
                 }
             }
-            .listStyle(.insetGrouped)
             .animation(FMotion.snappy, value: pending.map(\.id) + approvals.map(\.key))
             .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if #available(iOS 26.0, *) {
+                        Button(role: .close) { close() }
+                            .accessibilityIdentifier("fd.notices.close")
+                    } else {
+                        Button { close() } label: { Image(systemName: "xmark") }
+                            .accessibilityLabel("Close")
+                            .accessibilityIdentifier("fd.notices.close")
+                    }
+                }
                 if hasRecent {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button("Mark all as read", systemImage: "envelope.open") { center.markAllRead() }
                                 .disabled(center.unreadCount == 0)
@@ -112,30 +121,20 @@ public struct NoticeInboxSheet: View {
                         .accessibilityIdentifier("fd.notices.more")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if #available(iOS 26.0, *) {
-                        Button(role: .close) { close() }
-                            .accessibilityIdentifier("fd.notices.close")
-                    } else {
-                        Button { close() } label: { Image(systemName: "xmark") }
-                            .accessibilityLabel("Close")
-                            .accessibilityIdentifier("fd.notices.close")
-                    }
-                }
             }
         }
         // Full height: the list reads at once and nothing sits under a half-sheet edge.
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
-        .presentationBackground(Color(uiColor: .systemGroupedBackground))
+        .presentationBackground(FStyle.canvas(scheme))
     }
 
     private func close() { center.inboxPresented = false }
 
-    /// Section title in sentence case, muted at 5.9:1 (light) and 7:1 (dark) on the grouped background.
+    /// Section title in sentence case, muted at 5.9:1 (light) and 7:1 (dark) on the page.
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
-            .font(.subheadline.weight(.semibold))
+            .textFont(.style(.subheadline, weight: .semibold))
             .foregroundStyle(FStyle.fgMuted(scheme))
             .textCase(nil)
             .accessibilityAddTraits(.isHeader)
@@ -181,7 +180,7 @@ struct NoticeRecentRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 NoticeSymbolTile(symbol: symbol, tint: tint)
                 VStack(alignment: .leading, spacing: 2) {
                     // Time on the title line; at accessibility sizes it moves under the full title.
@@ -196,7 +195,7 @@ struct NoticeRecentRow: View {
                         }
                     }
                     Text(detail)
-                        .font(.subheadline)
+                        .textFont(.style(.subheadline))
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         // The whole sentence, at its full height: a cut or squeezed line reads as
                         // clipped text in the accessibility audit (host-pressure notice, NT1).
@@ -204,8 +203,9 @@ struct NoticeRecentRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Circle()
-                    .fill(unread ? Color.blue : Color.clear)
+                    .fill(unread ? FStyle.accent(scheme) : Color.clear)
                     .frame(width: 9, height: 9)
+                    .padding(.top, 6) // on the title line, like the icon
                     .accessibilityHidden(true)
             }
             .padding(.vertical, 2)
@@ -214,16 +214,16 @@ struct NoticeRecentRow: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityValue(unread ? "Unread" : "")
-        .accessibilityHint(opens ? "Opens the thread." : "")
+        .accessibilityHint(opens ? "Opens the chat." : "")
     }
 
     private var titleText: some View {
-        Text(title).font(.body.weight(unread ? .semibold : .regular)).foregroundStyle(.primary)
+        Text(title).textFont(.style(.body, weight: unread ? .semibold : .regular)).foregroundStyle(.primary)
     }
 
     private var timeText: some View {
-        Text(date, format: .relative(presentation: .named, unitsStyle: .abbreviated))
-            .font(.subheadline).monospacedDigit()
+        NoticeTime(date)
+            .textFont(.style(.subheadline).monospacedDigit())
             .foregroundStyle(FStyle.fgMuted(scheme))
     }
 }
@@ -243,14 +243,20 @@ struct NoticeRequestRow: View {
             HStack(alignment: .top, spacing: 12) {
                 NoticeSymbolTile(symbol: notice.kind.systemImage, tint: tint)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(notice.title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                    Text(notice.title).textFont(.style(.body, weight: .semibold)).foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !notice.body.isEmpty {
-                        Text(notice.body).font(.subheadline).foregroundStyle(FStyle.fgMuted(scheme))
+                    if !notice.sentence.isEmpty {
+                        Text(notice.sentence).textFont(.style(.subheadline)).foregroundStyle(FStyle.fgMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if let code = notice.code {
+                        ApprovalCodeText(code)
+                            .textFont(.style(.title3, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.primary)
+                            .padding(.top, 4)
+                    }
                     if let error = center.answerErrors[notice.id] {
-                        Text(error).font(.subheadline).foregroundStyle(.red)
+                        Text(error).textFont(.style(.subheadline)).foregroundStyle(.red)
                     }
                     // At accessibility sizes the time goes under the text: beside it, it squeezed the title.
                     if typeSize.isAccessibilitySize { requestTime }
@@ -280,7 +286,7 @@ struct NoticeRequestRow: View {
         if busy { ProgressView().controlSize(.small) }
         ForEach(AppNoticeAction.displayOrder(notice.actions)) { a in
             Button { Task { await center.perform(a.id, on: notice.id) } } label: {
-                Text(a.title).font(.subheadline.weight(.semibold))
+                Text(a.title).textFont(.style(.subheadline, weight: .semibold))
                     .lineLimit(oneLine ? 1 : nil)
                     .fixedSize(horizontal: oneLine, vertical: false)
                     .frame(maxWidth: .infinity).frame(minHeight: 30)
@@ -291,8 +297,8 @@ struct NoticeRequestRow: View {
     }
 
     private var requestTime: some View {
-        Text(notice.createdAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
-            .font(.subheadline).foregroundStyle(FStyle.fgMuted(scheme))
+        NoticeTime(notice.createdAt)
+            .textFont(.style(.subheadline)).foregroundStyle(FStyle.fgMuted(scheme))
     }
 
     private struct RequestButtonStyle: ViewModifier {
@@ -302,11 +308,9 @@ struct NoticeRequestRow: View {
             let base = content.buttonBorderShape(.capsule).controlSize(.regular)
             switch role {
             case .primary: base.fAccentProminentButton(glass: false)
-            case .secondary: base.buttonStyle(.bordered).tint(.primary)
-            // The system red on its own pale fill reads near 3:1: a deeper red in light (#B00010,
-            // as the bell badge) and a lighter one in dark keep the label above 4.5:1.
-            case .destructive: base.buttonStyle(.bordered).tint(.red)
-                .foregroundStyle(scheme == .dark ? FStyle.hex(0xFF8A80) : FStyle.hex(0xB00010))
+            case .secondary: base.fBorderedButton().tint(.primary)
+            // "Not now" refuses, it destroys nothing: the same grey as in a chat (ApprovalCard).
+            case .destructive: base.fBorderedButton().tint(.primary)
             }
         }
     }

@@ -16,7 +16,7 @@ public struct HelpTopic: Identifiable, Sendable, Equatable {
 }
 
 public enum HelpTopics {
-    public static let all: [HelpTopic] = [gettingStarted, pairing, bots, connection, privacy]
+    public static let all: [HelpTopic] = [gettingStarted, pairing, bots, shortcuts, connection, privacy]
 
     public static let gettingStarted = HelpTopic(
         id: "getting-started", title: "Getting started", symbol: "flag",
@@ -25,7 +25,7 @@ public enum HelpTopics {
             "**1. Install an agent.** In the welcome guide, choose **Set up** next to Claude Code or Codex. You can also run the install command in Terminal, for example `npm install -g @anthropic-ai/claude-code` or `npm install -g @openai/codex`.",
             "**2. Sign in.** Choose **Sign in** next to the agent. Fondation uses your own Claude or ChatGPT account; it never sees your password.",
             "**3. Add a project.** Choose the folder the agent should work in.",
-            "**4. Start a chat.** Type what you want done and press Return. Fondation asks before the agent does anything risky, unless you change the autonomy level.",
+            "**4. Start a chat.** Type what you want done and press Return. Fondation asks before the agent does anything risky, unless you change its permissions.",
             "You can open the guide again at any time from **Help > Welcome** on the Mac.",
         ],
         page: "getting-started")
@@ -35,7 +35,7 @@ public enum HelpTopics {
         paragraphs: [
             "Your iPhone talks to your Mac. Nothing runs on the phone itself.",
             "**On the Mac:** open **Settings > About > Mobile app** and click **iPhone and iPad**, or open the **Phone** step of the welcome guide. A QR code appears.",
-            "**On the iPhone:** open Fondation, tap **Pair this iPhone**, then **Scan the code on your Mac**. If the Mac asks you to approve the device, check that both screens show the same code.",
+            "**On the iPhone:** open Fondation, tap **Pair with a code**, then **Scan the code**. If the Mac asks you to approve the device, check that both screens show the same code.",
             "Away from home, sign in to **Fondation Connect** on both devices, or use Tailscale, to reach the Mac from anywhere.",
         ],
         page: "pairing")
@@ -48,6 +48,15 @@ public enum HelpTopics {
             "Stop every bot at once with **Bots > Stop All Bots** or the stop shortcut in Settings.",
         ],
         page: "bots")
+
+    public static let shortcuts = HelpTopic(
+        id: "shortcuts", title: "Siri and Shortcuts", symbol: "mic",
+        paragraphs: [
+            "**Dictate with one press.** On the iPhone, open **Settings > Action Button**, swipe to **Controls** and pick **Dictate Chat**. Each press opens a new chat that is already listening.",
+            "**In the iPhone Control Center or Lock Screen**, add the **Dictate Chat** or **New Chat** control.",
+            "**In Shortcuts**, on the iPhone, the iPad and the Mac, Fondation can open a chat, send a message, start a task, and allow or decline a request.",
+        ],
+        page: "shortcuts")
 
     public static let connection = HelpTopic(
         id: "connection", title: "Connection problems", symbol: "wifi.exclamationmark",

@@ -1,19 +1,40 @@
 id: I2
-title: A thread paused on a usage limit continues with another account
+title: A chat paused on a usage limit says until when in the message field, and continues with another account
 persona: P1
 lane: [nightly]
 steps:
+  - simulator: { appearance: "dark", content_size: "large" }
   - daemon: { settings: { account_limit_action: "offer" } }
   - daemon: { post: "/api/accounts", body: { provider: "replay", label: "Backup" }, as: backup }
+  # The Mac looks at another chat: the notice names the limit and its end.
+  - daemon: { create_thread: { title: "I2 other" } }
+  - mac: { tap: "fd.sidebar.thread.${thread}" }
   - daemon: { create_thread: { title: "I2 limit" } }
   # Replay `/usagelimit`: the turn hits a usage limit after 6 s.
   - daemon: { send: "/usagelimit" }
   - wait: { daemon: "run.state == 'paused_usage_limit'", timeout_ms: 20000 }
+  - mac: { visible: "Usage limit until", timeout_ms: 8000 }
+  - mac: { screenshot: "I2-mac-notice" }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}"] }
   - ios: { visible: "fd.limit.continueWith.${backup.json.id}", timeout_ms: 10000 }
+  # One message, not two: the feed's failure row stays out while the card shows.
+  - ios: { count: "fd.limit.card", equals: 1 }
+  - ios: { count: "fd.error.card", equals: 0 }
+  - ios: { visible: "Usage limit, Resumes at", timeout_ms: 3000 }
   - ios: { screenshot: "I2-ios-offer" }
+  # Largest text, then light: the button goes under the words, nothing overlaps.
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { visible: "fd.limit.continueWith.${backup.json.id}", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { screenshot: "I2-ios-AX5-dark" }
+  - simulator: { appearance: "light", content_size: "large" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.limit.continueWith.${backup.json.id}", timeout_ms: 10000 }
+  - sleep: 800
+  - ios: { screenshot: "I2-ios-light" }
   - mac: { tap: "fd.sidebar.thread.${thread}" }
   - mac: { visible: "fd.limit.continueWith.${backup.json.id}", timeout_ms: 8000 }
+  - mac: { count: "fd.error.card", equals: 0 }
   - mac: { screenshot: "I2-mac-offer" }
   - ios: { tap: "fd.limit.continueWith.${backup.json.id}" }
   - wait: { daemon: "thread.provider_instance_id == vars.backup.json.instance_id", timeout_ms: 10000 }
@@ -21,4 +42,5 @@ steps:
   - check: { daemon: "count(items where kind=='system_notice') >= 1" }
   - ios: { screenshot: "I2-ios-continued" }
 teardown:
+  - simulator: { appearance: "light", content_size: "large" }
   - daemon: { delete: "/api/accounts/${backup.json.id}", optional: true }

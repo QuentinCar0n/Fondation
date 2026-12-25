@@ -36,12 +36,12 @@ struct BotTodayTab: View {
                 } else {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("Loading today…").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+                        Text("Loading today…").textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
                     }
                     .frame(maxWidth: .infinity).padding(.top, 48)
                 }
                 if let actionError {
-                    Text(actionError).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
+                    Text(actionError).textFont(12).foregroundStyle(FondationPalette.diffRed)
                 }
             }
             .padding(.horizontal, compact ? 20 : DataMetrics.pageMargin).padding(.top, 24).padding(.bottom, 32)
@@ -107,9 +107,9 @@ struct BotTodayTab: View {
         HStack(alignment: .top, spacing: 14) {
             TodayTile(symbol: BotProactiveStyle.sparkle, tint: DataHue.accent.mark(scheme), size: 36)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Let \(bot.name) speak first").font(.system(size: 14, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
-                Text("A proactive bot checks in on its own every 30 minutes, outside quiet hours, and only writes when something deserves you. Everything else stays a quiet check.")
-                    .font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("Let \(bot.name) speak first").textFont(14, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
+                Text("It checks in on its own and writes only when something deserves you.")
+                    .textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     TodayButton("Turn on proactive", primary: true, busy: enabling) { enable() }
@@ -151,8 +151,8 @@ struct BotTodayTab: View {
                     TodayTile(symbol: "hand.raised.fill", tint: BotStyle.amber)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(inChat == 1 ? "An action waits in the conversation" : "\(inChat) actions wait in the conversation")
-                            .font(.system(size: 13.5, weight: .semibold)).foregroundStyle(DataSurface.primary(scheme))
-                        Text("\(bot.name) waits for your OK.").font(.system(size: 12.5)).foregroundStyle(DataSurface.secondary(scheme))
+                            .textFont(13.5, weight: .semibold).foregroundStyle(DataSurface.primary(scheme))
+                        Text("\(bot.name) waits for your OK.").textFont(12.5).foregroundStyle(DataSurface.secondary(scheme))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     TodayButton("Open", primary: items.isEmpty) { openConversation() }
@@ -204,10 +204,10 @@ struct BotTodayTab: View {
                         HStack(spacing: 10) {
                             Image(systemName: "calendar.badge.clock").symbolRenderingMode(.hierarchical)
                                 .foregroundStyle(FStyle.textMuted(scheme)).frame(width: 18)
-                            Text(s.title).font(.system(size: 12.5)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                            Text(s.title).textFont(12.5).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                             Spacer()
                             if let at = s.nextRunAt {
-                                Text(BotProactiveText.clock(at)).font(.system(size: 12).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme))
+                                Text(BotProactiveText.clock(at)).textFont(12).monospacedDigit().foregroundStyle(FStyle.textMuted(scheme))
                             }
                         }
                         .padding(.horizontal, 14).frame(height: 36)
@@ -237,8 +237,8 @@ private struct NeedsYouCard: View {
         HStack(alignment: .center, spacing: 12) {
             TodayTile(symbol: tile.symbol, tint: tile.tint)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(FStyle.fg(scheme)).lineLimit(2)
-                detail.font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(3)
+                Text(title).textFont(13.5, weight: .semibold).foregroundStyle(FStyle.fg(scheme)).lineLimit(2)
+                detail.textFont(12.5).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -277,7 +277,7 @@ private struct NeedsYouCard: View {
                 TodayButton("Open") { openConversation() }
                 // [CORE-1] The card's verbs: Not now, Allow (once, as on the bot's
                 // card) and More. A refused answer keeps the card (UI audit Mac #3): the request still waits.
-                ApprovalActions(subject: .bot, disabled: false, size: .compact) { answer in
+                ApprovalActions(subject: .bot, requestId: c.requestId, disabled: false, size: .compact) { answer in
                     run {
                         await store.respondApproval(threadId: c.threadId, requestId: c.requestId, mode: answer.scope.mode, feedback: answer.feedback)
                             ? nil : (answer.scope.approves ? "Could not allow the request." : "Could not decline the request.")
@@ -303,7 +303,7 @@ private struct NeedsYouCard: View {
                     Button("Tomorrow morning (09:00)") { snooze(l, nil) }
                     Button("Next week") { snooze(l, Date().addingTimeInterval(7 * 86400)) }
                 } label: {
-                    Text("Snooze").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                    Text("Snooze").textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                 } primaryAction: { snooze(l, nil) }
                     .menuStyle(.button).buttonStyle(TodayButtonStyle(primary: false))
                     .menuIndicator(.hidden).fixedSize()
@@ -352,9 +352,9 @@ struct TodayHeader: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(title).font(DataType.section).foregroundStyle(DataSurface.primary(scheme))
+            Text(title).textFont(DataType.section).foregroundStyle(DataSurface.primary(scheme))
             if let count, count > 0 {
-                Text("\(count)").font(DataType.smallNumber).foregroundStyle(DataSurface.secondary(scheme))
+                Text("\(count)").textFont(DataType.smallNumber).foregroundStyle(DataSurface.secondary(scheme))
                     .contentTransition(.numericText())
             }
         }
@@ -390,11 +390,11 @@ private struct StatTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
-                Image(systemName: symbol).font(.system(size: 10.5, weight: .medium)).symbolRenderingMode(.hierarchical)
-                Text(label).font(.system(size: 11.5)).lineLimit(1)
+                Image(systemName: symbol).glyphFont(10.5, weight: .medium).symbolRenderingMode(.hierarchical)
+                Text(label).textFont(11.5).lineLimit(1)
             }
             .foregroundStyle(FStyle.textMuted(scheme))
-            Text(value).font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundStyle(FStyle.fg(scheme))
+            Text(value).textFont(15, weight: .semibold).monospacedDigit().foregroundStyle(FStyle.fg(scheme))
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .contentTransition(.numericText())
         }
@@ -413,7 +413,7 @@ private struct TodayEmptyRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: symbol).symbolRenderingMode(.hierarchical).foregroundStyle(FStyle.textMuted(scheme))
-            Text(text).font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+            Text(text).textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
             Spacer()
         }
         .padding(.horizontal, 14).frame(height: 44)
@@ -430,9 +430,9 @@ private struct TodayEmpty: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 28)).symbolRenderingMode(.hierarchical).foregroundStyle(FStyle.textMuted(scheme))
-            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
-            Text(detail).font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme)).multilineTextAlignment(.center)
+            Image(systemName: symbol).glyphFont(28).symbolRenderingMode(.hierarchical).foregroundStyle(FStyle.textMuted(scheme))
+            Text(title).textFont(14, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
+            Text(detail).textFont(12.5).foregroundStyle(FStyle.textMuted(scheme)).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity).padding(.top, 56)
     }
@@ -471,7 +471,7 @@ struct TodayButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: primary ? .semibold : .medium))
+            .textFont(12, weight: primary ? .semibold : .medium)
             .foregroundStyle(primary ? (scheme == .dark ? Color.black : Color.white) : DataSurface.primary(scheme))
             .padding(.horizontal, 12)
             .frame(height: 26)
@@ -515,7 +515,7 @@ struct ProactiveMessageBadge: View {
 
     var body: some View {
         Text("On its own")
-            .font(.system(size: 11.5, weight: .medium))
+            .textFont(11.5, weight: .medium)
             .foregroundStyle(FStyle.textMuted(scheme))
             .padding(.bottom, -8)
             .accessibilityLabel("Written by the bot on its own initiative")

@@ -21,13 +21,14 @@ mod tests {
 
     /// Adapter that keeps the last `TurnRequest` it received.
     struct Recorder {
+        id: &'static str,
         seen: Arc<Mutex<Option<TurnRequest>>>,
     }
 
     #[async_trait]
     impl ProviderAdapter for Recorder {
         fn instance_id(&self) -> &str {
-            "rec"
+            self.id
         }
         fn label(&self) -> &str {
             "Recorder"
@@ -81,6 +82,7 @@ mod tests {
         let registry = Arc::new(ProviderRegistry::default());
         let seen = Arc::new(Mutex::new(None));
         registry.register(Arc::new(Recorder {
+            id: "rec",
             seen: Arc::clone(&seen),
         }));
         let rt = FondationRuntime::new(id, store, assets, registry, 0);
@@ -154,6 +156,7 @@ mod tests {
         let registry = Arc::new(ProviderRegistry::default());
         let seen = Arc::new(Mutex::new(None));
         registry.register(Arc::new(Recorder {
+            id: "rec",
             seen: Arc::clone(&seen),
         }));
         let rt = FondationRuntime::new(id, store, assets, registry, 0);
@@ -274,5 +277,86 @@ mod tests {
         }
         run.abort();
         assert!(found, "replay reasoning card");
+    }
+
+    /// The account is full and the turn waits for a place. A stricter mode picked meanwhile holds
+    /// for it, a wider one does not (#12).
+    #[tokio::test]
+    async fn a_turn_that_waits_for_a_place_starts_with_the_stricter_mode() {
+        mode_after_a_wait("rec-stricter", "full_access", "supervised").await;
+        mode_after_a_wait("rec-wider", "supervised", "full_access").await;
+    }
+
+    /// The turn starts in `sent`, `picked` is chosen while it waits, and it runs as Supervised.
+    async fn mode_after_a_wait(account: &'static str, sent: &str, picked: &str) {
+        let dir = tempfile::tempdir().unwrap();
+        let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
+        let store = Arc::new(FondationStore::open(&dir.path().join("db")).unwrap());
+        let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());
+        let registry = Arc::new(ProviderRegistry::default());
+        let seen = Arc::new(Mutex::new(None));
+        registry.register(Arc::new(Recorder {
+            id: account,
+            seen: Arc::clone(&seen),
+        }));
+        let rt = FondationRuntime::new(id, store, assets, registry, 0);
+        let send = |v: serde_json::Value| {
+            let command = serde_json::from_value(v).unwrap();
+            let idempotency_key = uuid::Uuid::now_v7().to_string();
+            rt.dispatch(CommandEnvelope {
+                idempotency_key,
+                command,
+            })
+            .unwrap();
+        };
+        send(
+            serde_json::json!({"type": "create_project", "project_id": "p1", "name": "P",
+            "root_path": dir.path().display().to_string()}),
+        );
+        for t in ["busy", "t1"] {
+            send(
+                serde_json::json!({"type": "create_thread", "thread_id": t, "project_id": "p1",
+                "title": t, "provider_instance_id": account, "model_id": null,
+                "runtime_mode": sent, "interaction_mode": "default",
+                "use_worktree": false, "base_branch": null}),
+            );
+        }
+        // Committed without its effects: the turn of `busy` goes on and holds every place.
+        let turn = |t: &str, run: &str| {
+            fondation_protocol::TurnChoices::default().send_turn(
+                t.into(),
+                run.into(),
+                "hi".into(),
+                vec![],
+                None,
+            )
+        };
+        let st = rt.store.load_orchestrator_state().unwrap();
+        let d = fondation_orchestrator::decide(&st, turn("busy", "r0"), 100).unwrap();
+        rt.store.commit_decision("r0", &d, 100).unwrap();
+        let mut held = Vec::new();
+        while let Some(slot) = crate::coordinator::try_slot(None, account, "busy", "r0") {
+            held.push(slot);
+        }
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: "r1".into(),
+            command: turn("t1", "r1"),
+        })
+        .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        assert!(seen.lock().is_none(), "it waits");
+        send(
+            serde_json::json!({"type": "update_thread", "thread_id": "t1",
+            "runtime_mode": picked}),
+        );
+        drop(held);
+        for _ in 0..500 {
+            if seen.lock().is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let req = seen.lock().clone().expect("adapter received the turn");
+        assert_eq!(req.runtime_mode, RuntimeMode::Supervised, "{account}");
     }
 }

@@ -355,17 +355,13 @@ async fn api_check(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_script::write_script;
 
     fn fake_op(dir: &Path) -> std::path::PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let p = dir.join("op");
-        std::fs::write(
-            &p,
+        write_script(
+            dir.join("op"),
             "#!/bin/sh\n# op read --no-newline --account ACCT REF\n[ \"$4\" = \"acme.1password.com\" ] || { echo '[ERROR] 2026/12/14 10:00:00 account not found' >&2; exit 1; }\n[ \"$5\" = \"op://Dev/api/key\" ] && printf 'v-42' && exit 0\necho '[ERROR] 2026/12/14 10:00:00 could not find item' >&2; exit 1\n",
         )
-        .unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        p
     }
 
     fn dir() -> std::path::PathBuf {

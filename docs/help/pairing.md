@@ -8,8 +8,8 @@ the phone shows chats, approvals and changes, and sends your messages.
 1. **On your Mac**, open Fondation and show the pairing code. Either:
    - open the **Phone** step of the welcome guide (**Help > Welcome**) and click **Show code**, or
    - open **Settings > About > Mobile app** and click **iPhone and iPad**.
-2. **On your iPhone**, open Fondation and tap **Pair this iPhone**, then
-   **Scan the code on your Mac**. Allow camera access when asked.
+2. **On your iPhone**, open Fondation and tap **Pair with a code**, then
+   **Scan the code**. Allow camera access when asked.
 3. If your Mac requires approval for new devices, both screens show the same four-digit code.
    Check that they match, then approve on the Mac.
 
@@ -40,7 +40,7 @@ On the Mac, open the list of paired devices and remove the phone. The phone then
 |---|---|
 | "This code is not a Fondation pairing code" | Scan the code from Fondation on your Mac, not another app. |
 | "Camera access needed" | Open iOS Settings > Fondation and allow the camera, or paste the link. |
-| The phone keeps saying "Connecting to your Mac…" | Check that the Mac is awake with Fondation open, and on the same network. Then scan again. |
+| The phone keeps saying "Connecting to your computer" | Check that the Mac is awake with Fondation open, and on the same network. Then scan again. |
 | The code expired | Codes are valid for a short time. Show a new code on the Mac. |
 
 More in [Connection problems](troubleshooting-connection.md).

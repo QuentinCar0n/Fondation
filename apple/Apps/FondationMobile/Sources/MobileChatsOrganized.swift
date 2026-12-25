@@ -79,17 +79,32 @@ struct MobileChatsSections {
 
 /// Fixed row heights (constant list cell heights while scrolling): one title line by default,
 /// two only with Settings > Thread rows > Title "Wrap to two lines" and a title that does not fit.
+/// 56 pt at the default text size; both lines and the row grow with the text (`Font.scaled`). At the
+/// accessibility text sizes the row is as tall as its title, which wraps instead of being cut (#21).
 @MainActor
 enum MobileChatRowMetrics {
-    static let oneLine: CGFloat = 56
-    private static let titleFont = UIFont.systemFont(ofSize: 16)
+    static let titleSize: CGFloat = ReadingMetrics.mobileListTitle
+    static var subtitleHeight: CGFloat { ScaledSize.of(16) }
+    static var oneLine: CGFloat { 56 + ScaledSize.of(titleSize) * 1.2 - titleSize * 1.2 + subtitleHeight - 16 }
+    private static var titleFont: UIFont { .systemFont(ofSize: ScaledSize.of(titleSize)) }
     private static var widthCache: [String: CGFloat] = [:]
 
+    /// The accessibility text sizes, where one line holds two words.
+    static var large: Bool { UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory }
+    /// Two lines when asked in Settings.
     static var wraps: Bool { UserDefaults.standard.string(forKey: MobilePref.titleForm.key) == "wrap" }
+
+    /// Most lines a title may take: six hold a long title at the largest size.
+    static func titleLimit(large: Bool, wraps: Bool) -> Int { large ? 6 : wraps ? 2 : 1 }
 
     static func sized(_ row: MobileListRowData, _ context: MobileChatRowContext) -> MobileListRowData {
         var r = row
-        guard UIDevice.current.userInterfaceIdiom == .phone else { r.rowHeight = nil; r.titleLines = wraps ? 2 : 1; return r }
+        let large = large
+        guard UIDevice.current.userInterfaceIdiom == .phone, !large else {
+            r.rowHeight = nil
+            r.titleLines = titleLimit(large: large, wraps: wraps)
+            return r
+        }
         var lines = 1
         if wraps {
             // Padding 20 + 20, status column, spacing, provider mark 14 + 6, pin and host pressure marks.
@@ -104,10 +119,11 @@ enum MobileChatRowMetrics {
     }
 
     private static func width(_ text: String) -> CGFloat {
-        if let w = widthCache[text] { return w }
+        let font = titleFont, key = "\(font.pointSize)|\(text)"
+        if let w = widthCache[key] { return w }
         if widthCache.count > 4000 { widthCache.removeAll() }
-        let w = ceil((text as NSString).size(withAttributes: [.font: titleFont]).width)
-        widthCache[text] = w
+        let w = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        widthCache[key] = w
         return w
     }
 }
@@ -126,6 +142,7 @@ struct MobileChatRow: View, Equatable {
     @AppStorage(MobilePref.threadRowLayout.key) private var rowLayoutRaw = ""
     private var shows: MSRowLayoutModel { MobileThreadRowShows.layout(rowLayoutRaw) }
     @Environment(\.mobileDefaultProviders) private var defaultProviders
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Provider mark only when the chat runs on another provider than its project's default
     /// (minimal list, 2026-12-19): the same mark on every row said nothing.
@@ -149,7 +166,7 @@ struct MobileChatRow: View, Equatable {
             Group {
                 if selecting {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 18))
+                        .glyphFont(18)
                         .foregroundStyle(selected ? MStyle.primary : MStyle.tertiary)
                 } else {
                     MobileChatStatusGlyph(status: data.status)
@@ -160,13 +177,13 @@ struct MobileChatRow: View, Equatable {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(t.title)
-                        .font(.system(size: 16))
+                        .textFont(MobileChatRowMetrics.titleSize)
                         .foregroundStyle(MStyle.fg)
-                        .lineLimit(selecting ? 2 : data.titleLines)
+                        .lineLimit(selecting ? max(2, data.titleLines) : data.titleLines)
                         .threadTitleFade(t.title)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if t.pinned == true && context != .flat {
-                        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(MStyle.tertiary)
+                        Image(systemName: "pin.fill").glyphFont(10).foregroundStyle(MStyle.tertiary)
                     }
                     if t.runState.isWorking { MobileThreadHostPressureIcon(threadId: t.id) }
                     if showsProvider { MobileInstanceLogo(instanceId: t.providerInstanceId, size: 14).opacity(0.7) }
@@ -177,9 +194,11 @@ struct MobileChatRow: View, Equatable {
         // FADED_CARD_STYLE: Snoozed and Settled shelves stay at 55 %.
         .opacity(data.shelf == .snoozed || data.shelf == .settled ? 0.55 : 1)
         .padding(.leading, hanging ? 4 : 20).padding(.trailing, 20)
+        // A row without a fixed height (iPad, accessibility text sizes) makes its own room.
+        .padding(.vertical, data.rowHeight == nil || typeSize.isAccessibilitySize ? 10 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: selecting ? nil : data.rowHeight)
-        .frame(minHeight: selecting ? MobileChatRowMetrics.oneLine : nil)
+        .frame(minHeight: selecting ? MobileChatRowMetrics.oneLine : data.rowHeight == nil ? 44 : nil)
         .contentShape(Rectangle())
     }
 
@@ -206,7 +225,7 @@ struct MobileChatRow: View, Equatable {
                 }
                 .foregroundStyle(s.color)
             } else if let (text, color) = statusText {
-                Text(text).foregroundStyle(color).lineLimit(1).layoutPriority(-1)
+                Text(text).foregroundStyle(color).textLines(1, large: 3).layoutPriority(-1)
             }
             if data.shelf != .snoozed && data.status?.timerStartMs == nil && shows.shows("time") {
                 if statusText != nil { dot }
@@ -214,14 +233,14 @@ struct MobileChatRow: View, Equatable {
             }
             if context == .flat, let name = data.projectName, t.projectId != Project.noProjectId {
                 dot
-                Text(name).foregroundStyle(MStyle.muted).lineLimit(1)
+                Text(name).foregroundStyle(MStyle.muted).textLines(1, large: 3)
             }
             Spacer(minLength: 0)
             if !data.issues.isEmpty { MobileThreadAIssueChip(links: data.issues, onOpen: onOpenIssues) }
             if let pr = data.pullRequest, shows.shows("pullRequest") { pullRequestChip(pr) }
         }
-        .font(.system(size: 13))
-        .frame(height: 16)
+        .textFont(13)
+        .frame(height: MobileChatRowMetrics.large ? nil : MobileChatRowMetrics.subtitleHeight)
     }
 
     /// Separator only, drawn as a shape: a "·" text was its own accessibility element, too thin for the
@@ -260,7 +279,7 @@ struct MobileChatStatusGlyph: View {
         case FStatus.needsYou.label, "Limited", "Failed":
             Circle().fill(status?.color ?? MStyle.warning).frame(width: 8, height: 8)
         case "Woke":
-            Image(systemName: "alarm").font(.system(size: 10, weight: .semibold)).foregroundStyle(MStyle.sky)
+            Image(systemName: "alarm").glyphFont(10, weight: .semibold).foregroundStyle(MStyle.sky)
         default:
             Color.clear.frame(width: 1, height: 1)
         }
@@ -321,7 +340,7 @@ struct MobileChatsSectionHeader: View {
             // list, 2026-12-19): "Projects 5" above five visible projects said nothing new.
             Text(title).modifier(MobileSectionTitleStyle())
             if let collapsed {
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(MStyle.tertiary)
+                Image(systemName: "chevron.right").glyphFont(10, weight: .semibold).foregroundStyle(MStyle.tertiary)
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
             }
             Spacer(minLength: 0)
@@ -349,11 +368,11 @@ struct MobileProjectGroupRow: View {
             Button { onToggle?() } label: {
                 HStack(spacing: 12) {
                     MobileScreensProjectIcon(projectId: p.id, name: p.name, size: 24)
-                    Text(name).font(.system(size: 16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(1)
+                    Text(name).textFont(ReadingMetrics.mobileListTitle, weight: .medium).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1, large: 3)
                     if let dot { Circle().fill(dot.color).frame(width: 6, height: 6) }
                     Spacer(minLength: 4)
                 }
-                .frame(minHeight: 48)
+                .textRow(height: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -364,7 +383,7 @@ struct MobileProjectGroupRow: View {
             .accessibilityAction(named: "New chat in \(p.name)") { onNewChat() }
             .accessibilityIdentifier("fd.sidebar.project.\(p.id)") // E2E contract
             if onToggle != nil {
-                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                Image(systemName: "chevron.right").glyphFont(11, weight: .semibold).foregroundStyle(MStyle.chevron)
                     .rotationEffect(.degrees(collapsed ? 0 : 90))
                     .frame(width: 16)
                     .accessibilityHidden(true)
@@ -402,8 +421,8 @@ struct MobileChatsShowAllRow: View {
 
     var body: some View {
         Button(action: onPress) {
-            Text(label).font(.system(size: 14)).foregroundStyle(MStyle.muted)
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            Text(label).textFont(14).foregroundStyle(MStyle.muted)
+                .frame(maxWidth: .infinity, minHeight: UIDevice.current.userInterfaceIdiom == .pad ? 44 : 36, alignment: .leading)
                 .padding(.leading, indent)
                 .contentShape(Rectangle())
         }

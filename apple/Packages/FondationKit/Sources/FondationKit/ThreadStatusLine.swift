@@ -8,6 +8,13 @@ public extension Notification.Name {
     static let fondationJumpToThreadEnd = Notification.Name("fondation.thread.jumpToEnd")
 }
 
+public extension ThreadSummary {
+    /// Something to stop: the turn works, or waits for an approval. A card opened outside a turn has none.
+    var hasOpenTurn: Bool { runState.isWorking || (runState.isAwaitingInput && waitsOnApproval) }
+    /// A question card stops the turn that asks. A question asked outside a turn has nothing to stop.
+    var questionHasTurn: Bool { runState.isWorking || runState.isAwaitingInput }
+}
+
 public struct ThreadStatusLine: Equatable, Sendable {
     public enum Kind: String, Equatable, Sendable {
         case working, needsApproval, needsAnswer, failed, readOnly
@@ -125,25 +132,51 @@ public struct ThreadStatusLine: Equatable, Sendable {
         return items.last { $0.threadId == thread.id && $0.runId == run && isOpenQuestion($0) }
     }
 
+    /// The question a chat opens at, its title on screen: the one of the turn, or one asked outside a
+    /// turn while no turn works. The composer stays for the second one. The approval of a saved password
+    /// counts as a question: its item and its site are read before its buttons.
+    public static func openingQuestion(thread: ThreadSummary, items: [TurnItem]) -> TurnItem? {
+        if let card = answerCard(thread: thread, items: items) { return card }
+        guard !thread.runState.isWorking else { return nil }
+        let waiting = thread.runState.isAwaitingInput
+        let run = waiting ? thread.runState.runId : PendingRequest.standaloneRunId
+        return items.last {
+            $0.threadId == thread.id && $0.runId == run
+                && ($0.isSecretApproval && isOpenApproval($0) || !waiting && isOpenQuestion($0))
+        }
+    }
+
     /// The thread waits on a question (the daemon also counts it in pending_approvals).
     static func isQuestion(_ t: ThreadSummary) -> Bool {
         t.pendingRequestKind == "user_input"
     }
 
+    static let approvalPlaceholder = "Answer above, or type to redirect"
+
+    /// The same placeholder at the accessibility text sizes: a few words, or it takes three lines of
+    /// the screen that shows the request (#21).
+    public static func largeTextPlaceholder(_ placeholder: String) -> String {
+        placeholder == approvalPlaceholder ? "Answer above" : placeholder
+    }
+
     /// Composer placeholder while the thread waits for the user ([THR-1]). Nil: keep the usual one.
     public static func composerPlaceholder(_ thread: ThreadSummary?) -> String? {
         guard let t = thread else { return nil }
+        // A request made outside any turn is answered on its card: text typed here is a new message.
+        guard t.runState.isAwaitingInput else { return nil }
         if isQuestion(t) { return "Type your answer" }
-        if t.pendingApprovals > 0 || t.pendingRequestKind == "approval" { return "Answer above, or type to redirect" }
-        if t.runState.isAwaitingInput { return "Type your answer" }
-        return nil
+        return t.pendingApprovals > 0 || t.pendingRequestKind == "approval" ? approvalPlaceholder : "Type your answer"
     }
 
     // MARK: - Items
 
     /// The open approval request of the page (no decision yet), latest first.
     public static func openApproval(_ items: [TurnItem]) -> TurnItem? {
-        items.last { $0.kind.type == "approval_request" && $0.kind.requestId != nil && $0.kind.decision == nil }
+        items.last(where: isOpenApproval)
+    }
+
+    private static func isOpenApproval(_ item: TurnItem) -> Bool {
+        item.kind.type == "approval_request" && item.kind.requestId != nil && item.kind.decision == nil
     }
 
     static func openQuestion(_ items: [TurnItem]) -> TurnItem? {
@@ -155,24 +188,33 @@ public struct ThreadStatusLine: Equatable, Sendable {
             && item.kind.answer == nil && item.kind.answers == nil && item.kind.answered != true
     }
 
-    /// What the approval is for: the command when there is one, else the request's title.
-    public static func approvalTarget(_ item: TurnItem) -> String? {
-        let raw = (item.kind.command?.isEmpty == false ? item.kind.command : item.kind.title) ?? ""
-        return short(raw)
+    /// What the approval is for: the title of the request when it has one of its own, and the command.
+    public static func approvalTarget(_ item: TurnItem) -> String? { approvalExcerpt(item)?.text }
+
+    /// The same, and whether it is the whole request.
+    public static func approvalExcerpt(_ item: TurnItem, room: ApprovalExcerpt.Room = .activity) -> ApprovalExcerpt? {
+        if let secret = item.secretApprovalShortTitle { return ApprovalExcerpt(secret, room: room) }
+        // The action of a bot says it all.
+        if item.isBotRequest, let action = item.kind.command, !action.isEmpty {
+            return ApprovalExcerpt(BotApprovalText.humanize(action), room: room)
+        }
+        return ApprovalExcerpt(title: item.kind.title, command: item.kind.command, path: item.kind.path, room: room)
     }
 
     /// The step the agent is on: the latest work item of the run, in plain words.
     public static func currentStep(_ items: [TurnItem], runId: String?) -> String? {
-        let run = items.reversed().prefix { runId == nil || $0.runId == runId || $0.runId.isEmpty }
+        let run = items.reversed().prefix { runId == nil || $0.runId == runId || $0.runId.isEmpty || $0.hasToolRunId }
         // An in-progress todo is the clearest "what now": prefer it when the run has one.
         if let todo = run.first(where: { $0.kind.type == "todo_list" }),
            let active = todo.kind.items?.first(where: { $0.status == "in_progress" }) {
             return short(active.title)
         }
-        for item in run {
-            if let s = step(item) { return s }
-        }
-        return nil
+        // Two commands at once: the one that still runs, even when the other started after it.
+        if let running = run.first(where: { $0.stepState == .running }) { return step(running) }
+        // A step that ended says nothing about now, nor do the ones before it.
+        guard let latest = run.first(where: { step($0) != nil }) else { return nil }
+        let ended = latest.kind.background == true || latest.stepState != nil && latest.kind.type != "file_change"
+        return ended ? nil : step(latest)
     }
 
     static func step(_ item: TurnItem) -> String? {

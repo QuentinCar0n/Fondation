@@ -27,22 +27,22 @@ struct MobileBotIssueCard: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: issue.symbol)
-                    .font(.scaled(17, weight: .semibold))
+                    .glyphFont(17, weight: .semibold)
                     .foregroundStyle(issue.tint)
                     .frame(width: 40, height: 40)
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(issue.tint.opacity(0.14)))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(issue.title)
-                        .font(.scaled(16, weight: .semibold))
+                        .textFont(16, weight: .semibold)
                         .foregroundStyle(MStyle.fg)
                     Text(issue.message)
-                        .font(.scaled(14))
+                        .textFont(14)
                         .foregroundStyle(MStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     if let detail = issue.detail {
                         Text(detail)
-                            .font(.scaled(12.5))
+                            .textFont(12.5)
                             .foregroundStyle(MStyle.muted)
                             .lineLimit(3)
                             .padding(.top, 2)
@@ -81,8 +81,8 @@ struct MobileBotIssueCard: View {
     private func issueButton(_ title: String, icon: String? = nil, prominent: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).font(.scaled(12, weight: .bold)) }
-                Text(title).font(.scaled(14, weight: .semibold))
+                if let icon { Image(systemName: icon).glyphFont(12, weight: .bold) }
+                Text(title).textFont(14, weight: .semibold)
             }
             .foregroundStyle(prominent ? MStyle.inverseFg : MStyle.fg)
             .padding(.horizontal, 14)
@@ -106,15 +106,15 @@ struct MobileBotIssuePill: View {
             HStack(spacing: 7) {
                 Circle().fill(issue.tint).frame(width: 7, height: 7)
                 Text(issue.title)
-                    .font(.scaled(13, weight: .medium))
+                    .textFont(13, weight: .medium)
                     .foregroundStyle(MStyle.fg)
                     .lineLimit(1)
                 Image(systemName: "chevron.right")
-                    .font(.scaled(10, weight: .bold))
+                    .glyphFont(10, weight: .bold)
                     .foregroundStyle(MStyle.tertiary)
             }
             .padding(.horizontal, 12)
-            .frame(height: 30)
+            .frame(minHeight: 30)
             .mobileGlassCapsule()
         }
         .buttonStyle(.plain)
@@ -131,7 +131,7 @@ struct MobileBotFixSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Image(systemName: permission.symbol)
-                .font(.scaled(26, weight: .medium))
+                .glyphFont(26, weight: .medium)
                 .foregroundStyle(MStyle.warning)
                 .frame(width: 60, height: 60)
                 .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(MStyle.warning.opacity(0.14)))
@@ -139,13 +139,13 @@ struct MobileBotFixSheet: View {
                 .padding(.top, 26)
                 .accessibilityHidden(true)
             Text("Turn on \(permission.title)")
-                .font(.scaled(26, weight: .semibold))
+                .textFont(26, weight: .semibold)
                 .foregroundStyle(MStyle.fg)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 16)
             Text("On your Mac. It takes a few seconds.")
-                .font(.scaled(15))
+                .textFont(15)
                 .foregroundStyle(MStyle.muted)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 6)
@@ -159,7 +159,7 @@ struct MobileBotFixSheet: View {
                     }
                     step(3, "Come back here") {
                         Text("Fondation notices on its own. If the bot does not start, tap Try again.")
-                            .font(.scaled(14))
+                            .textFont(14)
                             .foregroundStyle(MStyle.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -169,7 +169,7 @@ struct MobileBotFixSheet: View {
             .scrollBounceBehavior(.basedOnSize)
             Button(action: onTryAgain) {
                 Text("Try again")
-                    .font(.scaled(17, weight: .semibold))
+                    .textFont(17, weight: .semibold)
                     .foregroundStyle(MStyle.inverseFg)
                     .frame(maxWidth: .infinity, minHeight: 54)
                     .background(MStyle.fg, in: Capsule())
@@ -188,13 +188,13 @@ struct MobileBotFixSheet: View {
     private func step<Content: View>(_ n: Int, _ title: String, @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: .top, spacing: 14) {
             Text("\(n)")
-                .font(.scaled(14, weight: .semibold, design: .rounded))
+                .glyphFont(14, weight: .semibold, design: .rounded)
                 .foregroundStyle(MStyle.fg)
                 .frame(width: 28, height: 28)
                 .background(Circle().fill(MStyle.fg.opacity(0.1)))
             VStack(alignment: .leading, spacing: 9) {
                 Text(title)
-                    .font(.scaled(16, weight: .semibold))
+                    .textFont(16, weight: .semibold)
                     .foregroundStyle(MStyle.fg)
                     .padding(.top, 4)
                 content()
@@ -216,15 +216,15 @@ struct MobileBotFixSheet: View {
             HStack(spacing: 5) {
                 if i > 0 {
                     Image(systemName: "chevron.right")
-                        .font(.scaled(9, weight: .bold))
+                        .glyphFont(9, weight: .bold)
                         .foregroundStyle(MStyle.tertiary)
                 }
                 Text(part)
-                    .font(.scaled(13, weight: .medium))
+                    .textFont(13, weight: .medium)
                     .foregroundStyle(i == chipParts.count - 1 ? MStyle.fg : MStyle.muted)
                     .lineLimit(1)
                     .padding(.horizontal, 10)
-                    .frame(height: 28)
+                    .frame(minHeight: 28)
                     .background(Capsule().fill(MStyle.fg.opacity(i == chipParts.count - 1 ? 0.12 : 0.06)))
             }
         }
@@ -234,12 +234,12 @@ struct MobileBotFixSheet: View {
     private var toggleRow: some View {
         HStack(spacing: 10) {
             Image(systemName: "cursorarrow.rays")
-                .font(.scaled(13, weight: .semibold))
+                .glyphFont(13, weight: .semibold)
                 .foregroundStyle(MStyle.fg)
                 .frame(width: 26, height: 26)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(MStyle.fg.opacity(0.12)))
             Text(BotPermission.helperName)
-                .font(.scaled(14))
+                .textFont(14)
                 .foregroundStyle(MStyle.fg)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
@@ -249,7 +249,7 @@ struct MobileBotFixSheet: View {
                 .overlay(alignment: .trailing) { Circle().fill(.white).padding(2) }
         }
         .padding(.horizontal, 12)
-        .frame(height: 46)
+        .frame(minHeight: 46)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(MStyle.groupedCard))
         .accessibilityHidden(true)
     }

@@ -26,8 +26,13 @@ struct AccountConnectSettingsPage: View {
     private var keepReachableDetail: String {
         if let agentError { return agentError }
         if agentBusy { return "Handing the daemon over to the background agent…" }
-        if !KeepReachableAgent.isAvailable { return "Available in the installed Fondation app." }
-        return keepReachable
+        guard KeepReachableAgent.isAvailable else { return "Available in the installed Fondation app." }
+        // The switch acts at once, without a confirmation: its restart stays on the row.
+        return keepReachable ? "Changing this restarts the daemon." : "Turning this on restarts the daemon."
+    }
+
+    private var keepReachableInfo: String {
+        keepReachable
             ? "The daemon runs in the background and starts at login: your other devices reach this Mac, and can open Fondation, even when the app is closed. Changing this restarts the daemon."
             : "Your other devices reach this Mac only while Fondation is open. Turning this on restarts the daemon."
     }
@@ -51,7 +56,7 @@ struct AccountConnectSettingsPage: View {
                     Spacer()
                     Button("Sign out") { Task { await account.signOut() } }
                         .buttonStyle(.plain)
-                        .font(SFont.ui(12, .medium))
+                        .settingsFont(12, .medium)
                         .foregroundStyle(SettingsColors.muted(scheme))
                         .accessibilityIdentifier("account.signOut")
                     Spacer()
@@ -105,7 +110,10 @@ struct AccountConnectSettingsPage: View {
     // MARK: Account
 
     @ViewBuilder private var accountSection: some View {
-        SSection(uiMode == .advanced ? "Fondation Connect" : "Account", subtitle: account.isSignedIn || account.unavailable != nil ? "" : "Reach this Mac and your other machines from anywhere. Threads stay end-to-end encrypted: the relay only sees sealed traffic.") {
+        let signedOut = !account.isSignedIn && account.unavailable == nil
+        SSection(uiMode == .advanced ? "Fondation Connect" : "Account",
+                 subtitle: signedOut ? "Chats stay end-to-end encrypted: the relay only sees sealed traffic." : "",
+                 info: signedOut ? "Reach this Mac and your other machines from anywhere. Chats stay end-to-end encrypted: the relay only sees sealed traffic." : "") {
             if let error = account.errorMessage, account.unavailable == nil {
                 SRow("Something went wrong", error) {
                     SSmallButton("Dismiss") { account.errorMessage = nil }
@@ -117,9 +125,9 @@ struct AccountConnectSettingsPage: View {
             } else if !account.isSignedIn {
                 signIn
             } else if !account.isApproved {
-                SRow("Waiting for approval", "Approve this device on a device already signed in to your Fondation account. It shows code \(account.approvalCode).") {
+                SRow("Waiting for approval", "Approve this device on a device already signed in to your Fondation account. " + ApprovalCode.waitingHint) {
                     HStack(spacing: 8) {
-                        SMuted(account.approvalCode, mono: true)
+                        codeText(account.approvalCode)
                         SSmallButton("Refresh") { Task { await account.reload() } }
                         SSmallButton("Sign out") { Task { await account.signOut() } }
                     }
@@ -131,7 +139,7 @@ struct AccountConnectSettingsPage: View {
                         ForEach(p.identities) { id in
                             HStack(spacing: 8) {
                                 AccountProviderIcon(id.provider, size: 16).foregroundStyle(SettingsColors.strong(scheme))
-                                Text(AccountProviderStyle.name(id.provider)).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                                Text(AccountProviderStyle.name(id.provider)).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                                 // The e-mail method does not repeat the header address; Apple and
                                 // GitHub always name the connected Apple ID or GitHub account.
                                 if let detail = AccountProviderStyle.detail(id, accountEmail: p.email) {
@@ -171,11 +179,11 @@ struct AccountConnectSettingsPage: View {
     }
 
     @ViewBuilder private var signIn: some View {
-        SRow("Sign in", "Sign in to make this environment available to your other devices through Fondation Connect.") {
+        SRow("Sign in", "Makes this environment available to your other devices.") {
             EmptyView()
         }
         if let pending = account.emailPendingAddress {
-            SRow("Check your e-mail", "We sent a sign-in link and an 8-digit code to \(pending). Open the link on this Mac or type the code.") {
+            SRow("Check your e-mail", "Open the link sent to \(pending), or type the code.", info: "We sent a sign-in link and an 8-digit code to \(pending). Open the link on this Mac or type the code.") {
                 HStack(spacing: 8) {
                     STextField(placeholder: "12345678", text: $code, width: 120, mono: true) { verify() }
                     SButton("Sign in", prominent: true) { verify() }
@@ -183,14 +191,14 @@ struct AccountConnectSettingsPage: View {
                 }
             }
         } else {
-            SRow("Continue with e-mail", "No password: you get a link and a code.") {
+            SRow("Continue with e-mail", info: "No password: you get a link and a code.") {
                 HStack(spacing: 8) {
                     STextField(placeholder: "you@example.com", text: $email, width: 220) { sendLink() }
                     SButton("Send link", prominent: true) { sendLink() }
                 }
             }
         }
-        SStackRow("Other methods", "Your devices keep their own keys; signing in never moves them.") {
+        SStackRow("Other methods", info: "Your devices keep their own keys; signing in never moves them.") {
             HStack(spacing: 8) {
                 if account.providers.apple {
                     // Apple's own button (HIG): its mark and wording, not a custom one.
@@ -251,20 +259,32 @@ struct AccountConnectSettingsPage: View {
     }
 
     private var relayDetail: String {
-        let host = store.shell?.environment.name ?? "this Mac"
         switch connectState {
-        case .unreadable: return "Could not read Fondation Connect link state. On \(host), check Settings > Fondation Connect or run `fondationd connect status`."
-        case .unlinked: return "Sign in to make this environment available to your other devices through Fondation Connect."
-        case .pending: return "Waiting for approval on one of your devices. It shows code \(daemon["code"] as? String ?? "")."
-        case .revoked: return "It's no longer on your Fondation Connect account. Turn Fondation Connect on to add it again."
-        case .outOfSync: return "Fondation Connect is out of sync: this environment and your account disagree, so other devices cannot reach it. Turn Fondation Connect on to repair it."
-        case .off: return "Fondation Connect is off for this environment. It stays on your Fondation Connect account and keeps its host space. Deregister it in Registered servers to free it."
-        case .online: return "This environment is available to your other devices through Fondation Connect. Relay online"
+        case .unreadable: return "Could not read Fondation Connect link state."
+        case .unlinked: return ""
+        case .pending: return "Waiting for approval on one of your devices."
+        case .revoked: return "It's no longer on your Fondation Connect account."
+        case .outOfSync: return "Out of sync: other devices cannot reach this environment."
+        case .off: return "Fondation Connect is off for this environment."
+        case .online: return "Available to your other devices. Relay online"
         case .preparing: return "Preparing Fondation Connect…"
         case .unreachable:
-            return "Fondation Connect is on, but other devices cannot reach this environment"
-                + ((daemon["last_error"] as? String).map { ": \($0)." } ?? ".")
-                + " On \(host), check Settings > Fondation Connect or run `fondationd connect status`."
+            return "Other devices cannot reach this environment" + ((daemon["last_error"] as? String).map { ": \($0)." } ?? ".")
+        }
+    }
+
+    /// What the switch does in this state and how to repair it, for the page's info button.
+    private var relayInfo: String {
+        let host = store.shell?.environment.name ?? "this Mac"
+        return switch connectState {
+        case .unlinked: "Sign in to make this environment available to your other devices through Fondation Connect."
+        case .off: "Fondation Connect is off for this environment. It stays on your Fondation Connect account and keeps its host space. Deregister it in Registered servers to free it."
+        case .unreadable: "Could not read Fondation Connect link state. On \(host), check Settings > Fondation Connect or run `fondationd connect status`."
+        case .revoked: "It's no longer on your Fondation Connect account. Turn Fondation Connect on to add it again."
+        case .outOfSync: "Fondation Connect is out of sync: this environment and your account disagree, so other devices cannot reach it. Turn Fondation Connect on to repair it."
+        case .online: "This environment is available to your other devices through Fondation Connect."
+        case .unreachable: "Fondation Connect is on, but other devices cannot reach this environment. On \(host), check Settings > Fondation Connect or run `fondationd connect status`."
+        case .pending, .preparing: ""
         }
     }
 
@@ -287,15 +307,20 @@ struct AccountConnectSettingsPage: View {
         guard let base = webhooks["relay_base"] as? String else {
             return "Hosted webhooks get a public URL once Fondation Connect reaches the relay."
         }
-        var out = "Webhook tasks are reachable at \(base)/<token>. While this Mac is offline the relay keeps them sealed for 24 hours and replays them in order once it is back."
+        var out = "Webhook tasks are reachable at \(base)/<token>."
         if let held = webhooks["held_on_relay"] as? Int, held > 0 { out += " \(held) held on the relay now." }
         if let n = webhooks["delivered"] as? Int, n > 0 { out += " \(n) delivered through the relay." }
         return out
     }
 
+    private var webhooksInfo: String {
+        guard let base = webhooks["relay_base"] as? String else { return "" }
+        return "Webhook tasks are reachable at \(base)/<token>. While this Mac is offline the relay keeps them sealed for 24 hours and replays them in order once it is back."
+    }
+
     @ViewBuilder private var environmentSection: some View {
         SSection(store.shell?.environment.name ?? "This Mac") {
-            SRow("Enable Fondation Connect", relayDetail) {
+            SRow("Enable Fondation Connect", relayDetail, info: relayInfo) {
                 SSwitch(isOn: Binding(get: { daemonStatus == "linked" && daemonEnabled }, set: { on in
                     Task {
                         relayBusy = true
@@ -310,14 +335,21 @@ struct AccountConnectSettingsPage: View {
                 }), label: "Enable Fondation Connect")
                 .disabled(relayBusy)
             }
+            if connectState == .pending {
+                if let code = ApprovalCode.printed(daemon["code_v2"]) {
+                    SRow("Approval code", ApprovalCode.waitingHint) { codeText(code) }
+                } else {
+                    SRow("Approval code", "This Mac's server is an older version. Update Fondation to see the code.") { EmptyView() }
+                }
+            }
             if [.outOfSync, .unreachable, .revoked, .unreadable].contains(connectState) && daemon["host_id"] != nil {
                 SRow(connectState == .unreachable ? "Retry Fondation Connect" : "Repair Fondation Connect",
-                     connectState == .unreachable ? "Reconnects this environment to the relay." : "Links this environment to your account again with a new certificate.") {
+                     info: connectState == .unreachable ? "Reconnects this environment to the relay." : "Links this environment to your account again with a new certificate.") {
                     SSmallButton(connectState == .unreachable ? "Retry" : "Repair", prominent: true) { Task { await repairConnect() } }
                         .disabled(relayBusy)
                 }
             }
-            SRow("Allow LAN connections", "Your approved devices on this network (or your tailnet) connect straight to this Mac, faster than the relay, and fall back to the relay elsewhere. Same end-to-end encryption and device certificates as the relay.") {
+            SRow("Allow LAN connections", info: "Your approved devices on this network (or your tailnet) connect straight to this Mac, faster than the relay, and fall back to the relay elsewhere. Same end-to-end encryption and device certificates as the relay.") {
                 SSwitch(isOn: Binding(get: { daemon["direct_enabled"] as? Bool ?? true }, set: { on in
                     if !on { confirmLanOff = true; return }
                     Task {
@@ -327,7 +359,7 @@ struct AccountConnectSettingsPage: View {
                 }), label: "Allow LAN connections")
                 .disabled(daemonStatus != "linked")
             }
-            SRow("Keep reachable when Fondation is closed", keepReachableDetail) {
+            SRow("Keep reachable when Fondation is closed", keepReachableDetail, info: keepReachableInfo) {
                 SSwitch(isOn: Binding(get: { keepReachable }, set: { on in
                     Task {
                         agentBusy = true
@@ -345,7 +377,7 @@ struct AccountConnectSettingsPage: View {
                 .disabled(agentBusy || !KeepReachableAgent.isAvailable)
             }
             if daemonStatus == "linked" {
-                SRow("Webhooks while offline", webhooksDetail)
+                SRow("Webhooks while offline", webhooksDetail, info: webhooksInfo)
             }
             // « Require approval for new Fondation Connect devices » n'est plus montré : un appareil
             // vérifié et approuvé sur le compte se connecte sans clic ici (spec
@@ -361,8 +393,12 @@ struct AccountConnectSettingsPage: View {
                 ForEach(account.hostRequests) { h in
                     SStackRow(h.name, "Reported: \(h.os) \(h.arch), Fondation \(h.version)" + (h.requestedIP.map { " · Seen from \($0)" } ?? "") + " · Requested \(h.createdAt.formatted(.relative(presentation: .named)))") {
                         HStack(spacing: 12) {
-                            Text(h.code).font(.system(size: 15, weight: .semibold, design: .monospaced)).foregroundStyle(SettingsColors.strong(scheme))
-                            SMuted("Add it only if the machine shows this code.")
+                            if let code = h.approvalCode {
+                                codeText(code, size: 15)
+                                SMuted(ApprovalCode.machineHint)
+                            } else {
+                                SMuted(h.approvalProblem ?? "")
+                            }
                             Spacer()
                             SSmallButton("Reject", destructive: true) {
                                 guard !HelperEventGuard.ignoresCurrentEvent() else { return }
@@ -375,11 +411,17 @@ struct AccountConnectSettingsPage: View {
                                     await account.approveHostRequest(h)
                                 }
                             }
+                            .disabled(h.approvalCode == nil)
                         }
                     }
                 }
             }
         }
+    }
+
+    private func codeText(_ code: String, size: CGFloat = 13) -> some View {
+        ApprovalCodeText(code).textFont(size, weight: .semibold, design: .monospaced)
+            .foregroundStyle(SettingsColors.strong(scheme)).textSelection(.enabled)
     }
 
     // MARK: Machines (registered servers and app installs, merged)
@@ -401,7 +443,7 @@ struct AccountConnectSettingsPage: View {
                 .titleExtra {
                     if m.isCurrent || m.host?.id == thisHostID {
                         Text(m.isCurrent ? "This device" : "This Mac")
-                            .font(SFont.ui(10.5, .medium))
+                            .settingsFont(10.5, .medium)
                             .foregroundStyle(SettingsColors.muted(scheme))
                             .padding(.horizontal, 6).padding(.vertical, 1.5)
                             .background(SettingsColors.strong(scheme).opacity(0.07), in: Capsule())
@@ -433,7 +475,7 @@ struct AccountConnectSettingsPage: View {
         if let limit = account.hostLimit {
             let used = account.hostsUsed ?? account.hosts.count
             Text("\(used) of \(limit)")
-                .font(SFont.ui(11.5).monospacedDigit())
+                .settingsFont(11.5).monospacedDigit()
                 .foregroundStyle(used >= limit ? Color.orange : SettingsColors.muted(scheme))
                 .help(used >= limit ? "All host spaces are in use. Deregister a server to link another machine." : "Host spaces used")
                 .accessibilityLabel("\(used) of \(limit) host spaces used")
@@ -443,20 +485,21 @@ struct AccountConnectSettingsPage: View {
     @ViewBuilder private func machineActions(_ m: AccountMachine) -> some View {
         if let d = m.device, m.isPending {
             HStack(spacing: 8) {
-                SMuted(d.approvalCode, mono: true)
+                if let code = d.approvalCode { codeText(code) }
                 // [notices] Answered through the notice center: banner, bell and notification follow.
                 SSmallButton(ApprovalVerb.notNow.title(), destructive: true) {
                     guard !HelperEventGuard.ignoresCurrentEvent() else { return }
-                    Task { await NoticeCenter.shared.answer(AppNoticeID.accountDevice(d.id), action: AppNoticeAction.deny.id) { await account.deny(d) } }
+                    Task { await NoticeCenter.shared.answer(d.approvalNoticeID, action: AppNoticeAction.deny.id) { await account.deny(d) } }
                 }
                 SSmallButton(ApprovalVerb.allow.title(), prominent: true) {
                     // Helper or remote desktop click: nothing. Otherwise Touch ID first (NoticeCenter.confirmOwner).
                     guard !HelperEventGuard.ignoresCurrentEvent() else { return }
                     Task {
-                        await NoticeCenter.shared.answer(AppNoticeID.accountDevice(d.id), action: AppNoticeAction.approve.id,
+                        await NoticeCenter.shared.answer(d.approvalNoticeID, action: AppNoticeAction.approve.id,
                                                          kind: .deviceApproval) { await account.approve(d) }
                     }
                 }
+                .disabled(d.approvalCode == nil)
             }
         } else {
             let canRevoke = m.device.map { !$0.isCurrent && $0.id != account.profile?.rootDeviceID } ?? false
@@ -470,7 +513,7 @@ struct AccountConnectSettingsPage: View {
                         Button("Revoke app access", role: .destructive) { Task { await account.revoke(d) } }
                     }
                 } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium))
+                    Image(systemName: "ellipsis").glyphFont(13, weight: .medium)
                         .foregroundStyle(SettingsColors.muted(scheme))
                         .frame(width: 24, height: 24).contentShape(Rectangle())
                 }
@@ -508,7 +551,7 @@ struct MacAccountHeaderRow: View {
                         Circle().fill(.black.opacity(0.35))
                         ProgressView().controlSize(.small)
                     } else if dropTargeted {
-                        Circle().strokeBorder(Color.accentColor, lineWidth: 2.5)
+                        Circle().strokeBorder(FStyle.accentAuto, lineWidth: 2.5)
                     }
                 }
                 .onDrop(of: [.image, .fileURL], isTargeted: $dropTargeted) { providers in
@@ -521,11 +564,11 @@ struct MacAccountHeaderRow: View {
                 .accessibilityLabel(account.avatarImage == nil ? "Add profile photo" : "Change profile photo")
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(SFont.ui(15, .semibold))
+                    .settingsFont(15, .semibold)
                     .foregroundStyle(SettingsColors.strong(scheme))
                     .lineLimit(1).truncationMode(.middle)
                 if !profile.displayName.isEmpty && !profile.email.isEmpty {
-                    Text(profile.email).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(profile.email).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                         .lineLimit(1).truncationMode(.middle)
                 }
                 if !profile.rootFingerprint.isEmpty {
@@ -536,8 +579,8 @@ struct MacAccountHeaderRow: View {
                         Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                     } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: copied ? "checkmark" : "key.horizontal").font(.system(size: 9, weight: .semibold))
-                            Text(copied ? "Copied" : profile.rootFingerprint).font(.system(size: 11, design: .monospaced))
+                            Image(systemName: copied ? "checkmark" : "key.horizontal").glyphFont(9, weight: .semibold)
+                            Text(copied ? "Copied" : profile.rootFingerprint).textFont(11, design: .monospaced)
                         }
                         .foregroundStyle(copied ? Color.green : SettingsColors.muted(scheme))
                     }
@@ -546,7 +589,7 @@ struct MacAccountHeaderRow: View {
                     .accessibilityLabel("Root key \(profile.rootFingerprint), copy")
                 }
                 if let err = account.avatarError {
-                    Text(err).font(SFont.ui(11.5)).foregroundStyle(.red)
+                    Text(err).settingsFont(11.5).foregroundStyle(.red)
                 }
             }
             Spacer(minLength: 12)
@@ -620,21 +663,26 @@ struct MacAccountLinkSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Link a machine").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-            Text("On the machine, run `fondationd connect link`, then type the code it shows. Link it only if the code matches.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Link a machine").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
+            // The code is checked before the choice, so this line says it at that moment.
+            Text(candidate == nil ? "Type the code that `fondationd connect link` shows on the machine." : "Link it only if the code matches.")
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             if let h = candidate {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(h.name).font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text("\(h.os) \(h.arch) · Fondation \(h.version)" + (h.requestedIP.map { " · \($0)" } ?? "") + " · Code \(h.code)")
-                        .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(h.name).settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("\(h.os) \(h.arch) · Fondation \(h.version)" + (h.requestedIP.map { " · \($0)" } ?? ""))
+                        .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
+                    if let shown = h.approvalCode {
+                        ApprovalCodeText(shown).textFont(13, weight: .semibold, design: .monospaced)
+                            .foregroundStyle(SettingsColors.strong(scheme))
+                    }
                 }
             } else {
-                STextField(placeholder: "XXXX-XXXX", text: $code, width: nil, mono: true) { find() }
+                STextField(placeholder: ApprovalCode.placeholder, text: $code, width: nil, mono: true) { find() }
             }
             if let err = account.failureAlert?.message ?? account.errorMessage {
-                Text(err).font(SFont.ui(12)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(err).settingsFont(12).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
@@ -644,7 +692,7 @@ struct MacAccountLinkSheet: View {
                         guard !HelperEventGuard.ignoresCurrentEvent() else { return }
                         Task {
                             guard await OwnerAuthentication.confirm(reason: "add \(h.name) to your Fondation account") else { return }
-                            if await account.approveLinkCode(h) { dismiss() }
+                            if await account.approveLinkCode(h, typed: code) { dismiss() }
                         }
                     }
                     .disabled(account.busy || account.hostSpacesLeft == 0)
@@ -691,9 +739,9 @@ struct MacAccountUnavailableRow: View {
                     if let img = account.cachedAvatarImage {
                         Image(decorative: img, scale: 1).resizable().interpolation(.high).scaledToFill().clipShape(Circle())
                     } else if initials.isEmpty {
-                        Image(systemName: "person.fill").font(.system(size: 18, weight: .medium))
+                        Image(systemName: "person.fill").glyphFont(18, weight: .medium)
                     } else {
-                        Text(initials).font(.system(size: 18, weight: .semibold))
+                        Text(initials).textFont(18, weight: .semibold)
                     }
                 }
                 .foregroundStyle(SettingsColors.strong(scheme))
@@ -701,18 +749,18 @@ struct MacAccountUnavailableRow: View {
                 .opacity(0.5)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 7) {
-                        Text(name).font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme).opacity(0.55))
+                        Text(name).settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme).opacity(0.55))
                             .lineLimit(1).truncationMode(.middle)
                         SBadge("Unavailable")
                     }
                     if let email = account.cachedProfile?.email, !email.isEmpty, email != name {
-                        Text(email).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7))
+                        Text(email).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7))
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
                 Spacer(minLength: 0)
             }
-            Text(why.explanation).font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+            Text(why.explanation).settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 SButton(retrying ? "Checking..." : "Try again") {

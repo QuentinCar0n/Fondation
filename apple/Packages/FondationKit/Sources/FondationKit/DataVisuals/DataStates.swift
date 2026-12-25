@@ -25,21 +25,17 @@ public struct DataEmptyState: View {
 
     public var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(.title2, weight: .semibold))
-                .foregroundStyle(hue.ink(scheme))
-                .frame(width: 56, height: 56)
-                .background(Circle().fill(hue.wash(scheme)))
+            DataSymbolTile(symbol, hue: hue, style: .title2, side: 56)
                 .accessibilityHidden(true)
             VStack(spacing: 4) {
-                Text(title).font(.system(.headline)).foregroundStyle(DataSurface.primary(scheme))
-                Text(message).font(.system(.subheadline)).foregroundStyle(DataSurface.secondary(scheme))
+                Text(title).textFont(.style(.headline)).foregroundStyle(DataSurface.primary(scheme))
+                Text(message).textFont(.style(.subheadline)).foregroundStyle(DataSurface.secondary(scheme))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let actionTitle, let action {
                 Button(action: action) {
-                    Text(actionTitle).font(.system(.subheadline, weight: .semibold))
+                    Text(actionTitle).textFont(.style(.subheadline, weight: .semibold))
                         .padding(.horizontal, 16)
                         .frame(minHeight: DataMetrics.minTarget)
                         .foregroundStyle(FStyle.onAccent(scheme))
@@ -61,7 +57,6 @@ public struct DataEmptyState: View {
 public struct DataSkeleton: View {
     let lines: Int
     let chart: Bool
-    @State private var phase: CGFloat = -1
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dataStill) private var still
@@ -80,18 +75,8 @@ public struct DataSkeleton: View {
         }
         .overlay {
             if !reduceMotion && !still {
-                GeometryReader { geo in
-                    LinearGradient(colors: [.clear, DataSurface.card(scheme).opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: geo.size.width * 0.5)
-                        .offset(x: phase * geo.size.width * 1.5)
-                }
-                .clipped()
-                .allowsHitTesting(false)
+                ShimmerHighlight(DataSurface.card(scheme).opacity(0.55), width: 0.5, from: -1.5, to: 1.5, seconds: 1.4).clipped()
             }
-        }
-        .onAppear {
-            guard !reduceMotion, !still else { return }
-            withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { phase = 1 }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading")
@@ -119,16 +104,16 @@ public struct DataErrorState: View {
     public var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: "exclamationmark.triangle")
-                .font(.system(.subheadline, weight: .semibold))
+                .textFont(.style(.subheadline, weight: .semibold))
                 .foregroundStyle(DataSurface.secondary(scheme))
                 .accessibilityHidden(true)
-            Text(message).font(.system(.subheadline)).foregroundStyle(DataSurface.primary(scheme))
+            Text(message).textFont(.style(.subheadline)).foregroundStyle(DataSurface.primary(scheme))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if let retry {
                 Button("Retry", action: retry)
                     .buttonStyle(.plain)
-                    .font(.system(.subheadline, weight: .semibold))
+                    .textFont(.style(.subheadline, weight: .semibold))
                     .foregroundStyle(DataHue.accent.ink(scheme))
                     .frame(minHeight: DataMetrics.minTarget)
             }

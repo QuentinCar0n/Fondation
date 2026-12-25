@@ -9,13 +9,12 @@ public struct AccountSession: Codable, Sendable, Equatable {
     public var accountID: String
     public var deviceID: String
     public var deviceStatus: String
-    public var approvalCode: String?
     public var obtainedAt: Date?
 
     enum CodingKeys: String, CodingKey {
         case accessToken = "access_token", refreshToken = "refresh_token", expiresIn = "expires_in"
         case accountID = "account_id", deviceID = "device_id", deviceStatus = "device_status"
-        case approvalCode = "approval_code", obtainedAt = "obtained_at"
+        case obtainedAt = "obtained_at"
     }
 
     public var accessExpired: Bool {
@@ -49,8 +48,6 @@ public struct AccountProfile: Codable, Sendable, Equatable {
     public struct CurrentDevice: Codable, Sendable, Equatable {
         public var id: String
         public var status: String
-        public var approvalCode: String
-        enum CodingKeys: String, CodingKey { case id, status, approvalCode = "approval_code" }
     }
     public var id: String
     public var displayName: String
@@ -92,7 +89,6 @@ public struct AccountDeviceRecord: Codable, Sendable, Identifiable, Hashable {
     public var status: String
     public var issuer: String?
     public var certSig: String?
-    public var approvalCode: String
     public var createdAt: Date
     public var approvedAt: Date?
     public var revokedAt: Date?
@@ -100,7 +96,7 @@ public struct AccountDeviceRecord: Codable, Sendable, Identifiable, Hashable {
     public var isCurrent: Bool
     enum CodingKeys: String, CodingKey {
         case id, name, platform, noisePub = "noise_pub", signPub = "sign_pub", status, issuer
-        case certSig = "cert_sig", approvalCode = "approval_code", createdAt = "created_at"
+        case certSig = "cert_sig", createdAt = "created_at"
         case approvedAt = "approved_at", revokedAt = "revoked_at", lastSeenAt = "last_seen_at", isCurrent = "is_current"
     }
 }
@@ -115,7 +111,6 @@ public struct AccountHostRecord: Codable, Sendable, Identifiable, Hashable {
     public var signPub: String
     public var issuer: String?
     public var certSig: String?
-    public var code: String
     public var online: Bool
     public var requestedIP: String?
     public var createdAt: Date
@@ -123,8 +118,29 @@ public struct AccountHostRecord: Codable, Sendable, Identifiable, Hashable {
     public var lastSeenAt: Date?
     enum CodingKeys: String, CodingKey {
         case id, name, os, arch, version, noisePub = "noise_pub", signPub = "sign_pub", issuer
-        case certSig = "cert_sig", code, online, requestedIP = "requested_ip", createdAt = "created_at"
+        case certSig = "cert_sig", online, requestedIP = "requested_ip", createdAt = "created_at"
         case approvedAt = "approved_at", lastSeenAt = "last_seen_at"
+    }
+}
+
+extension AccountHostRecord {
+    /// A machine found by its link code comes without `online`: it is not on the account yet.
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        os = try c.decode(String.self, forKey: .os)
+        arch = try c.decode(String.self, forKey: .arch)
+        version = try c.decode(String.self, forKey: .version)
+        noisePub = try c.decode(String.self, forKey: .noisePub)
+        signPub = try c.decode(String.self, forKey: .signPub)
+        issuer = try c.decodeIfPresent(String.self, forKey: .issuer)
+        certSig = try c.decodeIfPresent(String.self, forKey: .certSig)
+        online = try c.decodeIfPresent(Bool.self, forKey: .online) ?? false
+        requestedIP = try c.decodeIfPresent(String.self, forKey: .requestedIP)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        approvedAt = try c.decodeIfPresent(Date.self, forKey: .approvedAt)
+        lastSeenAt = try c.decodeIfPresent(Date.self, forKey: .lastSeenAt)
     }
 }
 

@@ -81,7 +81,6 @@ struct ProvidersSettingsPage: View {
     @State private var registry: [ProviderInstanceConfig] = []
     @State private var lastChecked = Date()
     @State private var addingProvider = ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SHEET"]?.hasPrefix("addprovider") == true
-    @State private var policyInfo = false
     @State private var envVars: [EnvVar] = []
     @State private var customModels: [String] = []
     @State private var usageSources: [String] = []
@@ -118,7 +117,7 @@ struct ProvidersSettingsPage: View {
         HStack(spacing: 4) {
             // [ui-mode] Simple: "AI providers", each one's status, install or update, and sign-in.
             // Add provider, Update all, runtime, environment, models and the Advanced section are advanced.
-            Text(uiMode == .advanced ? "Providers" : "AI providers").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(uiMode == .advanced ? "Providers" : "AI providers").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
             SIconButton(icon: "plus", label: "Add provider") { addingProvider = true }
                 .opacity(uiMode == .advanced ? 1 : 0)
                 .disabled(uiMode != .advanced)
@@ -179,7 +178,7 @@ struct ProvidersSettingsPage: View {
                         .draggable(p.instanceId) {
                             HStack(spacing: 8) {
                                 AgentLogo(id: p.logoKey, label: p.label, size: 16)
-                                Text(p.label).font(SFont.ui(13, .medium))
+                                Text(p.label).settingsFont(13, .medium)
                             }
                             .padding(8)
                             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
@@ -197,7 +196,7 @@ struct ProvidersSettingsPage: View {
                 Button { addingProvider = true } label: {
                     HStack(spacing: 8) {
                         LucideIcon(name: "plus", size: 16)
-                        Text("Add provider").font(SFont.ui(14))
+                        Text("Add provider").settingsFont(14)
                         Spacer()
                     }
                     .foregroundStyle(SettingsColors.muted(scheme))
@@ -219,7 +218,7 @@ struct ProvidersSettingsPage: View {
             .background(scheme == .dark ? Color.white.opacity(0.012) : Color.black.opacity(0.012))
             Rectangle().fill(SettingsColors.divider(scheme)).frame(width: 1)
             SPaneScroll {
-                if let p = selected { providerDetail(p) }
+                if let p = selected { providerDetail(p).disabled(!store.isConnected) }
             }
         }
         .frame(height: 702)
@@ -236,22 +235,14 @@ struct ProvidersSettingsPage: View {
             TextGeneratorsSection(store: store)
         }
         SSection("Advanced") {
-            SRow("Health check interval", "Refresh provider status, versions, and models in the background. Set to 0 to disable.") {
-                HStack(spacing: 8) {
-                    Button { policyInfo.toggle() } label: { Image(systemName: "info.circle") }
-                        .buttonStyle(.plain).accessibilityLabel("Background policy details")
-                        .popover(isPresented: $policyInfo) {
-                            Text("This interval is configured here, then the shared Background activity policy decides whether provider probes may run when the timer fires. Custom intervals appear as Advanced in Maintenance settings.")
-                                .font(.system(size: 12.5)).padding(12).frame(width: 260)
-                        }
-                    SStepper(value: $healthInterval, range: 0...3600, step: 30, label: "provider health check interval", unit: "seconds")
-                }
+            SRow("Health check interval", info: "Refresh provider status, versions, and models in the background. Set to 0 to disable. The shared Background activity policy decides whether a check may run when the timer fires. A custom interval shows as Advanced in Background activity.") {
+                SStepper(value: $healthInterval, range: 0...3600, step: 30, label: "provider health check interval", unit: "seconds")
             }
-            SRow("Compact idle threads", "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.") {
-                SPicker(value: $compactIdle, options: [("onReturn", "When you return"), ("afterHour", "After 1 hour idle"), ("never", "Never")], label: "Compact idle threads")
+            SRow("Compact idle chats", info: "When to compact an idle Claude chat over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.") {
+                SPicker(value: $compactIdle, options: [("onReturn", "When you return"), ("afterHour", "After 1 hour idle"), ("never", "Never")], label: "Compact idle chats")
             }
-            .titleExtra { SResetIcon(compactIdle != "onReturn", label: "Reset compact idle threads to default") { compactIdle = "onReturn" } }
-            .unwiredSetting("The daemon does not compact idle threads on a schedule yet.")
+            .titleExtra { SResetIcon(compactIdle != "onReturn", label: "Reset compact idle chats to default") { compactIdle = "onReturn" } }
+            .unwiredSetting("The daemon does not compact idle chats on a schedule yet.")
         }
         }
         .advancedOnly()
@@ -298,14 +289,15 @@ struct ProvidersSettingsPage: View {
                 .frame(width: 16, height: 16).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(cfg.label.isEmpty ? p.label : cfg.label).font(p.appearance.fontDesign == nil && !p.appearance.isBold ? SFont.ui(14, .medium) : p.appearance.nameFont(size: 14, base: .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1).layoutPriority(1)
-                        if let v = p.versionTag { Text(v).font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme)) }
+                        Text(cfg.label.isEmpty ? p.label : cfg.label).textFont(p.appearance.nameFont(size: 14, base: .medium)).foregroundStyle(SettingsColors.strong(scheme)).lineLimit(1).layoutPriority(1)
+                        if let v = p.versionTag { Text(v).textFont(11, design: .monospaced).foregroundStyle(SettingsColors.muted(scheme)) }
                     }
                     .frame(height: 20)
                     HStack(alignment: .top, spacing: 6) {
                         Circle().fill(p.available ? FStyle.hex(0x00C950) : FStyle.hex(0xFB2C36)).frame(width: 6, height: 6).padding(.top, 5)
-                        Text(p.available ? "Installed · \(p.modelStatusText)" : "Not found · `\(cfg.binaryPath ?? p.binary ?? p.driverKind)` is not on this Mac's PATH or in the usual install folders. Set its binary path below.")
-                            .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.8)).lineLimit(2).lineSpacing(3)
+                        Text(p.available ? "Installed · \(p.modelStatusText)" : "Not found · Set its binary path below.")
+                            .pageInfoNote(p.label, p.available ? nil : "`\(cfg.binaryPath ?? p.binary ?? p.driverKind)` is not on this Mac's PATH or in the usual install folders.")
+                            .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme).opacity(0.8)).lineLimit(2).lineSpacing(3)
                     }
                 }
                 Spacer(minLength: 8)
@@ -386,11 +378,12 @@ struct ProvidersSettingsPage: View {
                 SText(text: "Status", size: 14, weight: .medium, lineHeight: 20).foregroundStyle(SettingsColors.strong(scheme))
                 HStack(spacing: 6) {
                     Circle().fill(p.available ? FStyle.hex(0x00C950) : FStyle.hex(0xFB2C36)).frame(width: 6, height: 6)
-                    Text(p.available ? "Installed\(p.versionTag.map { " · \($0)" } ?? "")" : "Not found").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(p.available ? "Installed\(p.versionTag.map { " · \($0)" } ?? "")" : "Not found").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 .frame(height: 16)
                 if !p.available {
-                    SText(text: "· `\(binary.isEmpty ? (p.binary ?? p.driverKind) : binary)` was not found on the server's PATH or in the usual install folders (Homebrew, ~/.local/bin, ~/.bun/bin, ~/.opencode/bin). Set its full path in Binary path below.", size: 12, lineHeight: 16)
+                    SText(text: "Set its full path in Binary path below.", size: 12, lineHeight: 16)
+                        .pageInfoNote(p.label, "`\(binary.isEmpty ? (p.binary ?? p.driverKind) : binary)` was not found on the server's PATH or in the usual install folders (Homebrew, ~/.local/bin, ~/.bun/bin, ~/.opencode/bin).")
                         .foregroundStyle(SettingsColors.muted(scheme)).fixedSize(horizontal: false, vertical: true)
                     SSmallButton("Retry", icon: "refresh-cw") { Task { await refresh() } }
                         .padding(.top, 4)
@@ -417,7 +410,7 @@ struct ProvidersSettingsPage: View {
                     }
                 }
             }
-            SRow("Usage access", "Reads its session history.") {
+            SRow("Usage access", info: "Reads its session history.") {
                 SSwitch(isOn: Binding(
                     get: { UserDefaults.standard.object(forKey: Pref.providerUsageAccess(p.instanceId)) as? Bool ?? true },
                     set: { UserDefaults.standard.set($0, forKey: Pref.providerUsageAccess(p.instanceId)) }
@@ -427,15 +420,15 @@ struct ProvidersSettingsPage: View {
             .advancedOnly()
         }
         SSection("Setup", gap: 24) {
-            SRow("Environment", "Device that runs this provider.") { Text(envName).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme)) }
+            SRow("Environment", info: "Device that runs this provider.") { Text(envName).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme)) }
                 .advancedOnly()
             SRow("Runtime", p.driverKind == "codex" && p.available
                  ? (p.version.map { "Using your installed Codex · v\($0.split(separator: " ").last.map(String.init) ?? $0)." } ?? "Using your installed Codex.")
-                 : p.available ? "Install and manage \(p.label). Installed." : "Install and manage \(p.label). Not installed.") {
+                 : p.available ? "Installed." : "Not installed.") {
                 if updates.isUpdating(p.instanceId) {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
-                        Text("Updating").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("Updating").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     }
                     .accessibilityElement(children: .combine)
                 } else if let cmd = p.available ? ProviderRecipes.update(p.driverKind, binary: binary) : ProviderRecipes.install(p.driverKind, binary: binary) {
@@ -467,7 +460,7 @@ struct ProvidersSettingsPage: View {
         }
         Group {
         SSection("Runtime", gap: 24) {
-            SRow("Binary path", "Path to the \(p.label) binary used by this instance.") {
+            SRow("Binary path") {
                 SCommitField(placeholder: p.binary ?? p.driverKind, value: binary, width: 260, mono: true) { v in
                     var c = cfg
                     c.binaryPath = v.isEmpty ? nil : v
@@ -475,7 +468,7 @@ struct ProvidersSettingsPage: View {
                 }
             }
             if p.driverKind == "claude" {
-                SRow("Config folder", "Claude config directory (CLAUDE_CONFIG_DIR) already signed in on \(envName). One folder per Claude account.") {
+                SRow("Config folder", info: "Claude config directory (CLAUDE_CONFIG_DIR) already signed in on \(envName). One folder per Claude account.") {
                     SCommitField(placeholder: "~/.claude", value: cfg.claudeConfigDir ?? "", width: 260, mono: true) { v in
                         var c = cfg
                         c.claudeConfigDir = v
@@ -484,14 +477,14 @@ struct ProvidersSettingsPage: View {
                 }
             }
             if p.driverKind == "codex" {
-                SRow("CODEX_HOME path", "Custom Codex home and config directory.") {
+                SRow("CODEX_HOME path", info: "Custom Codex home and config directory.") {
                     envField("CODEX_HOME", placeholder: "~/.codex", p).accessibilityLabel("Codex home path")
                 }
-                SRow("Shadow home path", "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.") {
+                SRow("Shadow home path", info: "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.") {
                     envField("CODEX_SHADOW_HOME", placeholder: "~/.codex-fondation/personal", p).accessibilityLabel("Codex shadow home path")
                 }
             }
-            SRow("Launch arguments", p.driverKind == "codex" ? "Additional CLI arguments passed to codex app-server on session start." : "Additional CLI arguments passed to the provider on session start.") {
+            SRow("Launch arguments", info: p.driverKind == "codex" ? "Additional CLI arguments passed to codex app-server on session start. One literal argument per row, in launch order." : "Additional CLI arguments passed to the provider on session start. One literal argument per row, in launch order.") {
                 // Un argument littéral par ligne (les espaces restent dans l'argument).
                 // Les entrées CLAUDE_CONFIG_DIR= sont gérées par la ligne Config folder.
                 ProviderArgsEditor(args: cfg.args.filter { !$0.hasPrefix("CLAUDE_CONFIG_DIR=") }) { v in
@@ -505,7 +498,7 @@ struct ProvidersSettingsPage: View {
             AcpNativeSessionsSection(store: store, instanceId: p.instanceId, label: cfg.label.isEmpty ? p.label : cfg.label,
                                      binary: binary, args: cfg.args)
         }
-        SSection("Environment", subtitle: "Variables: API keys, base URLs, and other per-instance CLI settings.", accessory: {
+        SSection("Environment", info: "Variables: API keys, base URLs, and other per-instance CLI settings.", accessory: {
             SButton("Add variable", systemImage: "plus") {
                 envVars.append(EnvVar(name: "", value: ""))
             }
@@ -517,12 +510,13 @@ struct ProvidersSettingsPage: View {
                 }
             }
             if !envVars.isEmpty {
-                SMuted("Sensitive values are stored separately and never returned to the app. Enter a new value to rename a saved one or make it plain text.")
+                SMuted("Sensitive values are stored separately and never returned to the app.")
                     .padding(.horizontal, 16).padding(.bottom, 10)
+                    .pageInfoNote("Environment", "Sensitive values are stored separately and never returned to the app. Enter a new value to rename a saved one or make it plain text.")
             }
         }
         .task(id: p.instanceId) { await loadExtras(p) }
-        SSection("Models", subtitle: p.modelsListedText().map { "\($0). Model preferences and custom models are saved on the selected environment and shared across connected devices." } ?? "Model preferences and custom models are saved on the selected environment and shared across connected devices.", accessory: {
+        SSection("Models", subtitle: p.modelsListedText() ?? "", info: "Model preferences and custom models are saved on the selected environment and shared across connected devices.", accessory: {
             SSmallButton(refreshingModels ? "Refreshing…" : "Refresh models", icon: "refresh-cw") { Task { await refreshModels() } }
                 .disabled(refreshingModels)
                 .accessibilityLabel("Refresh models")
@@ -606,16 +600,16 @@ struct ProvidersSettingsPage: View {
 
     private var addProviderPopover: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Add provider").font(.system(size: 13, weight: .semibold))
+            Text("Add provider").textFont(13, weight: .semibold)
             ForEach(registry) { r in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(r.label).font(.system(size: 13))
-                        Text("\(r.driverKind) · \(r.binaryPath ?? "") \(r.args.joined(separator: " "))").font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                        Text(r.label).textFont(13)
+                        Text("\(r.driverKind) · \(r.binaryPath ?? "") \(r.args.joined(separator: " "))").textFont(11, design: .monospaced).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if store.providers.contains(where: { $0.instanceId == r.instanceId }) {
-                        Text("Added").font(.system(size: 12)).foregroundStyle(.secondary)
+                        Text("Added").textFont(12).foregroundStyle(.secondary)
                     } else {
                         SButton("Add") {
                             var c = r
@@ -632,7 +626,7 @@ struct ProvidersSettingsPage: View {
                     }
                 }
             }
-            if registry.isEmpty { Text("Registry unavailable.").font(.system(size: 12)).foregroundStyle(.secondary) }
+            if registry.isEmpty { Text("Registry unavailable.").textFont(12).foregroundStyle(.secondary) }
         }
         .padding(14)
         .frame(width: 360)
@@ -642,7 +636,9 @@ struct ProvidersSettingsPage: View {
 
     private func refresh() async {
         await store.refreshProviders()
-        configs = await store.fetchProviderConfigs()
+        let fresh = await store.fetchProviderConfigs()
+        guard store.isConnected || configs.isEmpty else { return } // what is loaded stays through a cut (#8)
+        configs = fresh
         configsLoaded = true
         // Couleurs d'accent d'avant (préférence locale du Mac) : passées une fois au démon, partagées avec iOS.
         for c in configs where c.accentColor == nil {

@@ -64,13 +64,13 @@ public enum DeviceConnectorKind: String, CaseIterable, Identifiable, Codable, Se
         case .calendar:
             "Let agents see your events to plan work, find free time or prepare a meeting. Only the calendars you choose are shared."
         case .contacts:
-            "Let agents look up a person by name, email or phone. Each search asks you first, unless you allow it for a thread."
+            "Let agents look up a person by name, email or phone. Each search asks you first, unless you allow it for a chat."
         case .reminders:
             "Let agents read your reminders and lists to plan tasks."
         case .passwords:
-            "Let agents use credentials from the Fondation vault, OnePass and 1Password. Each source has its own switch, and every secret value asks you first. Your iCloud Keychain passwords are never shared."
+            "Let agents use credentials from the Fondation vault, OnePass and 1Password. Each source has its own switch, and every secret value asks you first, unless you always allow it. Your iCloud Keychain passwords are never shared."
         case .health:
-            "Let agents read a daily summary of the health types you choose. Each read asks you first, unless you allow it for a thread."
+            "Let agents read a daily summary of the health types you choose. Each read asks you first, unless you allow it for a chat."
         case .finances:
             "Let agents read account balances and transactions from Apple Wallet with FinanceKit."
         case .location:
@@ -85,7 +85,7 @@ public enum DeviceConnectorKind: String, CaseIterable, Identifiable, Codable, Se
         case .calendar: ["Event title, start and end, all-day flag", "Event location and calendar name", "Not notes, attendees or attachments"]
         case .contacts: ["Name and organization", "Email addresses and phone numbers, if you allow them", "Not addresses, birthdays, notes or photos"]
         case .reminders: ["Reminder title, due date, priority and list", "Completed reminders only when asked", "Not notes or attachments"]
-        case .passwords: ["Secret and item names, never values in a list", "A value only after you approve that use (in Fondation, or in OnePass for OnePass), delivered as a private file or a one-use reference, never shown in the chat"]
+        case .passwords: ["Secret and item names, never values in a list", "A value only after you approve its use", "Given as a private file or a one-use reference", "Never shown in the chat"]
         case .health: ["Daily steps, sleep hours, heart rate and workouts for the types you choose", "Not clinical records or other types"]
         case .finances: ["Nothing until FinanceKit is available"]
         case .location: ["Latitude and longitude, rounded to about 1 km when Approximate", "Not your location history"]
@@ -372,28 +372,41 @@ public struct PasswordSourceInfo: Decodable, Identifiable, Sendable, Equatable {
     public let checkedMs: Int64?
     public let cliInstalled: Bool?
     public let brewInstalled: Bool?
+    /// How many vaults Fondation can see, in the daemon's words ("1 of 5 vaults exposed"). It alone
+    /// knows whether the manager gives a total: the app never counts one.
+    public let vaultsLabel: String?
+    /// Vaults the manager keeps from Fondation, nil when it does not say how many it has.
+    public let vaultsMissing: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, title, enabled, status, items, vaults, message
+        case vaultsLabel = "vaults_label"
+        case vaultsMissing = "vaults_missing"
         case statusLabel = "status_label"
         case checkedMs = "checked_ms"
         case cliInstalled = "cli_installed"
         case brewInstalled = "brew_installed"
     }
 
-    public init(id: String, title: String, enabled: Bool, status: String, statusLabel: String, items: Int? = nil, vaults: Int? = nil, message: String? = nil, checkedMs: Int64? = nil, cliInstalled: Bool? = nil, brewInstalled: Bool? = nil) {
+    public init(id: String, title: String, enabled: Bool, status: String, statusLabel: String, items: Int? = nil, vaults: Int? = nil, message: String? = nil, checkedMs: Int64? = nil, cliInstalled: Bool? = nil, brewInstalled: Bool? = nil, vaultsLabel: String? = nil, vaultsMissing: Int? = nil) {
+        self.vaultsLabel = vaultsLabel; self.vaultsMissing = vaultsMissing
         self.id = id; self.title = title; self.enabled = enabled; self.status = status; self.statusLabel = statusLabel
         self.items = items; self.vaults = vaults; self.message = message; self.checkedMs = checkedMs
         self.cliInstalled = cliInstalled; self.brewInstalled = brewInstalled
     }
 
     public var isConnected: Bool { status == "connected" }
+    /// On, but its password manager is locked: nothing can be used until it is unlocked.
+    public var isLocked: Bool { enabled && status == "locked" }
+    /// The manager has vaults Fondation cannot see.
+    public var hidesVaults: Bool { enabled && isConnected && (vaultsMissing ?? 0) > 0 }
 
     /// Texte de ligne : « 12 items · Connected », ou l'état seul.
     public var line: String {
         if status == "setup" { return "Set up" }
         if !enabled { return status == "connected" || status == "unchecked" ? "Off" : statusLabel }
-        if isConnected, let n = items { return "\(n == 1 ? "1 item" : "\(n) items") · \(statusLabel)" }
+        if isConnected, let n = items { return "\(n == 1 ? "1 item" : "\(n) items") · \(vaultsLabel ?? statusLabel)" }
+        if isConnected, let vaultsLabel { return vaultsLabel }
         return statusLabel
     }
 
@@ -469,20 +482,25 @@ public final class DeviceConnectorService {
     public var lastError: String?
 
     public let deviceID: String
-    public let providers = DeviceConnectorProviders()
+    public let providers: DeviceConnectorProviders
 
-    private var baseURL: URL?
+    public private(set) var baseURL: URL?
     private var loop: Task<Void, Never>?
     private var needsRegister = true
     private var lastRegister = Date.distantPast
     private var lastVaultRefresh = Date.distantPast
     private var approvalWaiters: [String: CheckedContinuation<ApprovalDecision, Never>] = [:]
     private let pollSession: URLSession
+    private let defaults: UserDefaults
+    /// Nil: the session of `DaemonClient`.
+    private let session: URLSession?
     private static let settingsKey = "fondation.deviceConnectors.settings.v1"
     private static let deviceKey = "fondation.deviceConnectors.deviceID"
 
-    init() {
-        let d = UserDefaults.standard
+    init(providers: DeviceConnectorProviders = DeviceConnectorProviders(), defaults d: UserDefaults = .standard, session: URLSession? = nil) {
+        self.providers = providers
+        defaults = d
+        self.session = session
         if let id = d.string(forKey: Self.deviceKey) {
             deviceID = id
         } else {
@@ -520,7 +538,7 @@ public final class DeviceConnectorService {
 
     private func persist() {
         let raw = Dictionary(uniqueKeysWithValues: settings.map { ($0.key.rawValue, $0.value) })
-        if let data = try? JSONEncoder().encode(raw) { UserDefaults.standard.set(data, forKey: Self.settingsKey) }
+        if let data = try? JSONEncoder().encode(raw) { defaults.set(data, forKey: Self.settingsKey) }
     }
 
     public func authorizationChanged() {
@@ -653,17 +671,21 @@ public final class DeviceConnectorService {
         }
     }
 
-    private func register() async -> Bool {
-        let connectors: [[String: Any]] = DeviceConnectorKind.allCases.filter { $0 != .passwords }.map { k in
-            let st = status(for: k)
+    /// What the daemon is told of each connector. One that is off is told as "off", and the system is
+    /// not asked about it: its permission is read when the person opens its page or turns it on.
+    func registration() -> [[String: Any]] {
+        DeviceConnectorKind.allCases.filter { $0 != .passwords }.map { k in
             let s = settings(for: k)
             // Apple Mail is served by the daemon's own `fondation-mail` server, never routed to a device.
-            let mail = k == .email
-            var c: [String: Any] = ["kind": k.rawValue, "enabled": mail ? false : s.enabled, "status": mail ? "off" : st.wire, "precise": k == .location && s.precise]
+            let on = s.enabled && k != .email
+            var c: [String: Any] = ["kind": k.rawValue, "enabled": on, "status": on ? status(for: k).wire : "off", "precise": k == .location && s.precise]
             if let scope = providers.scopeSummary(k, settings: s) { c["scope"] = scope }
             return c
         }
-        let body: [String: Any] = ["name": Self.deviceName, "platform": Self.platform, "connectors": connectors]
+    }
+
+    private func register() async -> Bool {
+        let body: [String: Any] = ["name": Self.deviceName, "platform": Self.platform, "connectors": registration()]
         let (code, data) = await send("PUT", "api/device-connectors/devices/\(deviceID)", body: body)
         guard code == 200 else { linked = false; return false }
         linked = true
@@ -799,13 +821,17 @@ public final class DeviceConnectorService {
         let err = applyVault(code, data)
         needsRegister = true
         kick()
+        if err == nil { Task { await refreshPasswordSources() } }
         return err
     }
 
     public func deleteSecret(_ name: String) async -> String? {
         let escaped = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
         let (code, data) = await send("DELETE", "api/device-connectors/vault/\(escaped)")
-        return applyVault(code, data)
+        let err = applyVault(code, data)
+        // The row of the vault counts its secrets.
+        if err == nil { Task { await refreshPasswordSources() } }
+        return err
     }
 
     public func setVaultEnabled(_ on: Bool) async {
@@ -881,7 +907,7 @@ public final class DeviceConnectorService {
             req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         }
         do {
-            let (data, resp) = try await DaemonClient.shared.data(for: req)
+            let (data, resp) = try await DaemonClient.shared.data(for: req, via: session)
             return ((resp as? HTTPURLResponse)?.statusCode ?? 0, data)
         } catch {
             return (0, DaemonClient.errorBody(error))
@@ -942,7 +968,7 @@ public struct DeviceConnectorsHost: ViewModifier {
             ) { r in
                 Button("Allow once") { service.resolveApproval(r.id, .allowOnce) }
                 if r.choices.contains("always_thread") {
-                    Button("Always for this thread") { service.resolveApproval(r.id, .alwaysThread) }
+                    Button("Always for this chat") { service.resolveApproval(r.id, .alwaysThread) }
                 }
                 Button(ApprovalVerb.notNow.title(), role: .cancel) { service.resolveApproval(r.id, .deny) }
             } message: { r in

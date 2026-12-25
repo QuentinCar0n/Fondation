@@ -1,0 +1,58 @@
+id: ART2
+title: iPhone versions of an artifact opened during a cut say "Versions did not load", and Retry brings them, two of them side by side
+persona: P3
+lane: [nightly]
+devices: [ios]
+# Issue #31. The chat is on screen, then the link is cut, then the viewer opens.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { create_thread: { title: "ART2 versions ${uid}" } }
+  - daemon: { send: "/echo The chart of the week." }
+  - daemon: { settle: true }
+  - script: ["node", "scripts/e2e-user/fixtures/artifacts.mjs", "${daemon}", "${tokenFile}", "${thread}", "chart", "3"]
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.artifact.card", timeout_ms: 20000 }
+  - sleep: 2500
+  - net: { cut_ms: 30000 }
+  - ios: { tap: "fd.artifact.card" }
+  - ios: { visible: "fd.artifact.viewer", timeout_ms: 8000 }
+  - ios: { tap: "fd.artifact.versions" }
+  - ios: { visible: "Versions did not load", timeout_ms: 15000 }
+  - ios: { screenshot: "ART2-versions-missing" }
+  - sleep: 32000
+  - ios: { tap: "Retry" }
+  - ios: { visible: "fd.artifact.version.1", timeout_ms: 15000 }
+  - ios: { visible: "fd.artifact.version.3" }
+  - ios: { gone: "Versions did not load", timeout_ms: 2000 }
+  - sleep: 5000
+  - ios: { screenshot: "ART2-versions-back" }
+  - ios: { tap: "fd.artifact.version.1" }
+  - sleep: 1500
+  - ios: { screenshot: "ART2-version-1" }
+  # The text grows while an old version is selected: its picture in the row stays whole.
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - sleep: 3000
+  - ios: { inside: "fd.artifact.version.1", of: "screen", sides: true }
+  - ios: { screenshot: "ART2-version-1-largest" }
+  - simulator: { content_size: "large" }
+  - sleep: 2000
+  # Two versions, one over the other: each name is whole, below the buttons. The page above it fades out there.
+  - ios: { tap: "fd.artifact.compare" }
+  - ios: { visible: "fd.artifact.pane", timeout_ms: 5000 }
+  # Its two pages are new: until each one is painted, its place has a picture or the loading sign. Read the film from the tap.
+  - ios: { screenshot: "ART2-compare-start" }
+  - ios: { above: "fd.artifact.compare", below: "fd.artifact.pane" }
+  - sleep: 2500
+  - ios: { screenshot: "ART2-compare" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - sleep: 4000
+  - ios: { above: "fd.artifact.compare", below: "fd.artifact.pane" }
+  - ios: { screenshot: "ART2-compare-largest" }
+  # The way back opens a new page too.
+  - simulator: { content_size: "large" }
+  - sleep: 3000
+  - ios: { tap: "fd.artifact.compare" }
+  - ios: { gone: "fd.artifact.pane", timeout_ms: 5000 }
+  - ios: { screenshot: "ART2-compare-closed" }
+teardown:
+  - simulator: { appearance: "dark", content_size: "large" }

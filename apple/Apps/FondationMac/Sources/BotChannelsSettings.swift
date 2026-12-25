@@ -94,7 +94,7 @@ struct BotChannelsSettings: View {
             SStackRow("Allowed people", "Only their messages reach this bot.") {
                 let people = BotChannelGuide.telegramPeople(t)
                 if people.isEmpty {
-                    Text("No one yet").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("No one yet").textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
                 } else {
                     ForEach(people) { person in
                         personRow(person) { if let id = Int64(person.id) { removeUserId(id) } }
@@ -140,7 +140,7 @@ struct BotChannelsSettings: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     SecureField("", text: $token, prompt: Text("Paste the token from @BotFather"))
-                        .textFieldStyle(.plain).font(SFont.ui(13))
+                        .textFieldStyle(.plain).settingsFont(13)
                         .padding(.horizontal, 8).frame(height: 28).frame(maxWidth: .infinity).sField()
                         .accessibilityLabel("Telegram bot token")
                         .onSubmit(saveToken)
@@ -148,7 +148,7 @@ struct BotChannelsSettings: View {
                         .disabled(blank(token) || busy)
                 }
                 Text("Kept in the daemon's vault on this Mac, never shown again.")
-                    .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                    .textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
                 fieldErrorText(.telegramToken)
             }
             .padding(.leading, 30)
@@ -159,8 +159,8 @@ struct BotChannelsSettings: View {
                     ForEach(waiting) { sender in
                         HStack(spacing: 8) {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(verbatim: sender.name).font(.system(size: 13)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
-                                Text(verbatim: sender.id).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
+                                Text(verbatim: sender.name).textFont(13).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
+                                Text(verbatim: sender.id).textFont(11.5).monospacedDigit().foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
                             }
                             Spacer()
                             if let uid = sender.userId {
@@ -263,7 +263,7 @@ struct BotChannelsSettings: View {
             SStackRow("Allowed people", "Every message from these senders goes to this bot.") {
                 let people = BotChannelGuide.imessagePeople(m)
                 if people.isEmpty {
-                    Text("No one yet").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("No one yet").textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
                 } else {
                     ForEach(people) { person in personRow(person) { removeHandle(person.id) } }
                 }
@@ -341,7 +341,7 @@ struct BotChannelsSettings: View {
         if let status {
             let health = BotChannelHealth.label(status, enabled: enabled)
             if health.isError {
-                Text(verbatim: health.text).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
+                Text(verbatim: health.text).textFont(12).foregroundStyle(FondationPalette.diffRed)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
@@ -355,7 +355,7 @@ struct BotChannelsSettings: View {
                     .disabled(!canTest || busy)
                     .help(canTest ? "Sends a short message to the first allowed person" : "Turn the channel on and allow someone first")
                 if !canTest {
-                    Text("Turn it on and allow someone first.").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("Turn it on and allow someone first.").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 Spacer()
             }
@@ -368,13 +368,13 @@ struct BotChannelsSettings: View {
     private func personRow(_ person: BotChannelPerson, remove: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: person.name).font(.system(size: 13)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
+                Text(verbatim: person.name).textFont(13).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                 if let sub = person.subtitle {
-                    Text(verbatim: sub).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
+                    Text(verbatim: sub).textFont(11.5).monospacedDigit().foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
                 }
             }
             Spacer()
-            Button(action: remove) { Image(systemName: "xmark").font(.system(size: 10)) }
+            Button(action: remove) { Image(systemName: "xmark").glyphFont(10) }
                 .buttonStyle(.plain).foregroundStyle(FStyle.textMuted(scheme))
                 .disabled(busy)
                 .accessibilityLabel("Remove \(person.name)")
@@ -476,7 +476,7 @@ struct BotChannelsSettings: View {
     }
 
     private func errorText(_ text: String) -> some View {
-        Text(verbatim: text).font(.system(size: 12)).foregroundStyle(FondationPalette.diffRed)
+        Text(verbatim: text).textFont(12).foregroundStyle(FondationPalette.diffRed)
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
     }

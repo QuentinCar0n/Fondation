@@ -107,11 +107,11 @@ struct MobileThreadGoalPill: View {
         return HStack(spacing: 8) {
             Button { sheetOpen = true } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "target").font(.scaled(13)).foregroundStyle(MStyle.fg)
+                    Image(systemName: "target").glyphFont(13).foregroundStyle(MStyle.fg)
                     (Text(title).foregroundStyle(MStyle.fg)
                         + Text(v.usage.map { " · \($0)" } ?? "").foregroundStyle(MStyle.muted)
-                        + Text(objective.isEmpty ? "" : " · \(objective)").font(.scaled(12)).foregroundStyle(MStyle.muted))
-                        .font(.scaled(12, weight: .medium)).monospacedDigit().lineLimit(1)
+                        + Text(objective.isEmpty ? "" : " · \(objective)").fontWeight(.regular).foregroundStyle(MStyle.muted))
+                        .textFont(12, weight: .medium).monospacedDigit().lineLimit(1)
                 }
                 .contentShape(Rectangle())
             }
@@ -122,7 +122,7 @@ struct MobileThreadGoalPill: View {
             if v.canResume { action("Resume", a11y: "Resume goal", command: "resume", disabled: busy) }
             if v.canClear { action("Clear", a11y: "Clear goal", command: "clear", disabled: busy) }
         }
-        .padding(.horizontal, 14).frame(height: 44)
+        .padding(.horizontal, 14).frame(minHeight: 44)
         .background(.regularMaterial, in: Capsule())
         .accessibilityElement(children: .contain)
     }
@@ -131,8 +131,8 @@ struct MobileThreadGoalPill: View {
         Button {
             Task { await goals.run(store, threadId: thread.id, command: command) }
         } label: {
-            Text(title).font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.fg)
-                .padding(.horizontal, 10).frame(height: 28)
+            Text(title).textFont(12, weight: .medium).foregroundStyle(MStyle.fg)
+                .padding(.horizontal, 10).frame(minHeight: 28)
                 .background(MStyle.groupedCard, in: Capsule())
         }
         .buttonStyle(.plain)
@@ -152,16 +152,16 @@ struct MobileThreadGoalSheet: View {
         let v = goals.views[threadId]
         let disabled = goals.pending.contains(threadId)
         NavigationStack {
-            List {
+            FGroupedList {
                 if let v, let goal = v.goal {
                     Section("Goal objective") {
-                        Text(goal.objective).font(.scaled(16)).foregroundStyle(MStyle.fg).textSelection(.enabled)
+                        Text(goal.objective).textFont(16).foregroundStyle(MStyle.fg).textSelection(.enabled)
                     }
                     if let usage = v.usage {
                         Section("Usage") {
                             HStack(spacing: 10) {
-                                Image(systemName: "chart.bar.xaxis").font(.scaled(15)).foregroundStyle(MStyle.muted)
-                                Text(usage).font(.scaled(16)).monospacedDigit().foregroundStyle(MStyle.fg).textSelection(.enabled)
+                                Image(systemName: "chart.bar.xaxis").glyphFont(15).foregroundStyle(MStyle.muted)
+                                Text(usage).textFont(16).monospacedDigit().foregroundStyle(MStyle.fg).textSelection(.enabled)
                             }
                         }
                     }

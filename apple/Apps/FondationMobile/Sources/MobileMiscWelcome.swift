@@ -1,11 +1,9 @@
 import SwiftUI
 import FondationKit
 
-// [ios-misc] Welcome, copie de WelcomeRouteScreen.tsx : fond noir, titre 32/39 gras
-// centré (letterSpacing -1.25), sous-titre 17/24 #aaa9b2, lien souligné 15 pt "Connect locally
-// instead" (indice "Pair with a QR code or address") qui ouvre l'ajout d'environnement.
-// L'ouvre au lancement quand aucun environnement n'est appairé et qu'aucun compte n'est connecté
-// (App.tsx). [account] Bouton "Sign in to Fondation Connect" (compte Fondation, MobileAccountScreens.swift).
+// [ios-misc] Welcome: what the app does (title, one line, three one-line steps in simple mode), one main
+// action (sign in, MobileAccountScreens.swift) and quiet text ones (pair with a code or an address, Health).
+// Shown at launch when nothing is paired and no account is signed in.
 
 struct MobileWelcomeScreen: View {
     @Bindable var store: FondationStoreViewModel
@@ -13,7 +11,7 @@ struct MobileWelcomeScreen: View {
     @State private var addEnvironment = false
     @State private var pairIntro = false // MobilePairingIntro.swift: explains pairing, opens the scanner
     @State private var signIn = false
-    @UIModeSetting private var uiMode // [ui-mode] simple: three steps, the same as on the Mac
+    @UIModeSetting private var uiMode // [ui-mode] simple: three steps and the pairing explanation
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -22,39 +20,36 @@ struct MobileWelcomeScreen: View {
             VStack(spacing: 0) {
                 // One brand line: the title. The wordmark header above it said the name a second time.
                 Text("Welcome to Fondation")
-                    .font(.scaled(32, weight: .bold)).tracking(-1.25)
-                    .lineSpacing(39 - 38.2)
-                    .multilineTextAlignment(.center).foregroundStyle(.white)
+                    .textFont(32, weight: .bold).tracking(-1.25)
+                    .multilineTextAlignment(.center).foregroundStyle(MStyle.fg)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("fd.onboarding.welcomeTitle")
-                Text("Sign in once to connect to all your computers.")
-                    .font(.scaled(17)).lineSpacing(24 - 20.3)
-                    .foregroundStyle(Color(red: 0xAA / 255, green: 0xA9 / 255, blue: 0xB2 / 255))
+                Text("Follow and answer your coding agents.")
+                    .textFont(17).foregroundStyle(MStyle.muted)
                     .multilineTextAlignment(.center)
-                    .frame(maxWidth: 246)
                     .padding(.top, 12)
-                if uiMode == .simple { steps.padding(.top, 28) }
+                if uiMode == .simple { steps.padding(.top, 36) }
                 Button { signIn = true } label: {
-                    Text("Sign in to Fondation Connect")
-                        .font(.scaled(17, weight: .semibold)).foregroundStyle(.black)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Color.white, in: Capsule())
+                    Text("Sign in").textFont(17, weight: .semibold)
+                        .frame(maxWidth: .infinity, minHeight: 36) // 50 pt with the padding of the style
                 }
-                .buttonStyle(.plain)
+                .fAccentProminentButton(glass: false)
+                .buttonBorderShape(.capsule)
                 .accessibilityIdentifier("fd.onboarding.signIn")
-                .padding(.top, 36)
+                .padding(.top, 40)
+                // Text only: Sign in is the one filled button. The Help pages (HelpTopics.swift,
+                // docs/help/pairing.md) name this button "Pair with a code": keep them in step.
                 Button { if uiMode == .simple { pairIntro = true } else { addEnvironment = true } } label: {
-                    Text(uiMode == .simple ? "Pair this iPhone" : "Connect locally instead")
-                        .font(.scaled(15)).underline(color: Color(red: 0x62 / 255, green: 0x61 / 255, blue: 0x68 / 255))
-                        .foregroundStyle(Color(red: 0xAA / 255, green: 0xA9 / 255, blue: 0xB2 / 255))
-                        .frame(maxWidth: .infinity, minHeight: 54)
+                    Text(uiMode == .simple ? "Pair with a code" : "Connect locally instead")
+                        .textFont(16, weight: .medium).foregroundStyle(MStyle.primary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(uiMode == .simple ? "Pair this iPhone" : "Connect locally instead")
                 .accessibilityHint("Pair with a QR code or address")
                 .accessibilityIdentifier("fd.onboarding.pair")
-                .padding(.top, 8)
-                // Health reads this iPhone's own data: it works before any Mac is paired.
+                .padding(.top, 12)
+                // Health reads this iPhone's own data: it works before any computer is paired.
                 Button {
                     onDone()
                     Task { @MainActor in
@@ -62,13 +57,15 @@ struct MobileWelcomeScreen: View {
                         MobileScreens.push(.health)
                     }
                 } label: {
-                    Label("Open Health", systemImage: "heart.text.square")
-                        .font(.scaled(15)).foregroundStyle(Color(red: 0xAA / 255, green: 0xA9 / 255, blue: 0xB2 / 255))
+                    Text("Open Health")
+                        .textFont(15).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Your health data on this iPhone. No Mac needed.")
+                .accessibilityHint("Your health data on this iPhone. No computer needed.")
                 .accessibilityIdentifier("fd.onboarding.health")
+                .padding(.top, 12)
             }
             .padding(.horizontal, 32)
             .frame(maxWidth: 420)
@@ -76,11 +73,11 @@ struct MobileWelcomeScreen: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .accessibilityIdentifier("fd.onboarding.welcome")
-        .tint(.white)
-        .background(Color.black.ignoresSafeArea())
-        // A pairing link opened while Welcome is up: its cover hides the root banner (MobilePairing.swift).
-        .overlay(alignment: .top) { PairingApprovalBanner(store: store) }
-        .preferredColorScheme(.dark)
+        .tint(MStyle.primary)
+        .background(MStyle.screen.ignoresSafeArea())
+        // A pairing link opened while Welcome is up: its cover hides the root's sheet (MobilePairing.swift).
+        .pairingApprovalSheet(store: store, blocked: addEnvironment || pairIntro || signIn)
+        .mobileColorScheme()
         .sheet(isPresented: $addEnvironment) { MobileAddEnvironmentSheet(store: store) }
         .sheet(isPresented: $pairIntro) { MobilePairingIntro(store: store) }
         .sheet(isPresented: $signIn) { NavigationStack { MobileAccountScreen(store: store) } }
@@ -95,29 +92,26 @@ struct MobileWelcomeScreen: View {
 }
 
 extension MobileWelcomeScreen {
-    /// [ui-mode] PLAN.md 2.5: 1 Sign in, 2 Connect an AI provider, 3 Pair this iPhone.
+    /// [ui-mode] What must be true for the app to show something: the agents run on the computer, and
+    /// the Fondation account joins the two. One line each on iPhone Duo (245 pt for the text).
     fileprivate var steps: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            step(1, "Sign in", "One account for all your computers.")
-            step(2, "Connect an AI provider", "Claude or Codex, on your computer.")
-            step(3, "Pair this iPhone", "Scan the code shown on your computer.")
+        VStack(alignment: .leading, spacing: 16) {
+            step(1, "Sign in to Fondation on a computer")
+            step(2, "Connect Claude or Codex there")
+            step(3, "Sign in here with the same account")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .fondationGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    private func step(_ n: Int, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text("\(n)").font(.scaled(15, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(.black).frame(width: 24, height: 24).background(Color.white, in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.scaled(16, weight: .semibold)).foregroundStyle(.white)
-                Text(detail).font(.scaled(14)).foregroundStyle(.white.opacity(0.6))
-            }
+    private func step(_ n: Int, _ title: String) -> some View {
+        // The number stays on the first line when a large text size wraps the title.
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("\(n)").glyphFont(14, weight: .semibold).monospacedDigit()
+                .foregroundStyle(MStyle.fg).frame(width: 28, height: 28).background(MStyle.chip, in: Circle())
+            Text(title).textFont(15).foregroundStyle(MStyle.fg)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Step \(n), \(title). \(detail)")
+        .accessibilityLabel("Step \(n), \(title)")
         .accessibilityIdentifier("fd.onboarding.welcomeStep.\(n)")
     }
 }

@@ -22,6 +22,10 @@ use fondation_remote::FondationRuntime;
 use fondation_store::FondationStore;
 use serde_json::Value;
 
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 /// Fake `claude`: session id named after its account folder; resuming another account's session
 /// hangs (a real CLI fails or waits there). Logs account, argv and prompt as one JSON line.
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
@@ -79,9 +83,7 @@ for line in sys.stdin:
 
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let p = dir.join(name);
-    std::fs::write(&p, body).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&p, body);
     p
 }
 

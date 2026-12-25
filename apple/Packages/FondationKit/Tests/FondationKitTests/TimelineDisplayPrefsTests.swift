@@ -106,6 +106,17 @@ struct PullRequestLinksTests {
         #expect(ProactivePanels.panel(hasLinkedPullRequest: false, files: 2, lines: 49) == nil)
     }
 
+    @Test func theFirstEditOfTheRunningTurnCounts() {
+        let edit = TimelineDisplayPrefsTests.item("a", ["type": "file_change", "path": "a", "added": 1, "removed": 0, "status": "modified"])
+        let reply = TimelineDisplayPrefsTests.item("b", run: "r2", ["type": "assistant_message", "text": "Hi"])
+        #expect(ProactivePanels.edits([edit], runId: "r1"))
+        #expect(!ProactivePanels.edits([edit, reply], runId: "r2")) // an earlier turn's edit
+        #expect(!ProactivePanels.edits([], runId: "r1"))
+        // A media names its tool as its run (#29): it does not end the turn.
+        let sent = TimelineDisplayPrefsTests.item("m", run: "media_send", ["type": "media", "media": [[String: Any]]()])
+        #expect(ProactivePanels.edits([edit, sent], runId: "r1"))
+    }
+
     @Test func countsTheRunsFileChanges() {
         let items = [
             TimelineDisplayPrefsTests.item("a", ["type": "file_change", "path": "a", "added": 10, "removed": 2, "status": "modified"]),

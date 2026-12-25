@@ -76,7 +76,9 @@ if [ "$SKIP_APP" = 0 ]; then
   export FONDATION_APPCAST_URL="http://127.0.0.1:$PORT/appcast.xml"
   APP_ARCH=(--host-arch)
   [ "$UNIVERSAL" = 1 ] && APP_ARCH=()
+  VITALS_HELPER="$(scripts/release/build-vitals-helper.sh ${APP_ARCH[@]+"${APP_ARCH[@]}"})"
   scripts/release/build-mac-app.sh --daemon "$WORK/bin/$DAEMON_NAME" --out "$WORK/app" \
+    --vitals-helper "$VITALS_HELPER" \
     --derived-data "$WORK/DerivedData" ${APP_ARCH[@]+"${APP_ARCH[@]}"}
   step "sign app"
   scripts/release/sign-mac-app.sh "$WORK/app/Fondation.app"

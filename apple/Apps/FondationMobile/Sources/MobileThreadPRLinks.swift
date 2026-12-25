@@ -73,7 +73,7 @@ enum MobileThreadPRLinks {
         do {
             let (_, resp) = try await DaemonClient.shared.data(from: url)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            if code == 404 { return "This thread no longer exists." }
+            if code == 404 { return "This chat no longer exists." }
             return (200..<300).contains(code) ? nil : "Try again."
         } catch {
             return FondationErrorText.describe(error).isEmpty ? "Try again." : FondationErrorText.describe(error)

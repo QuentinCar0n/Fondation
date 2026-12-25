@@ -12,7 +12,7 @@ struct DeclarativeNodeTests {
 
     @Test func decodesEverySharedFixture() throws {
         let nodes = UINode.decodeList(try Data(contentsOf: Self.fixtureURL))
-        #expect(nodes.count == 12)
+        #expect(nodes.count == 15)
         #expect(nodes[0] == .text("hello from echo", style: "headline"))
         #expect(nodes[1] == .list([.text("one", style: nil)]))
         guard case let .form(id, fields, submit) = nodes[2] else { Issue.record("form"); return }
@@ -21,13 +21,26 @@ struct DeclarativeNodeTests {
         #expect(nodes[3] == .button(title: "Ping", action: UINodeAction(id: "ping"), role: nil))
         guard case let .timeChart(series, unit) = nodes[4] else { Issue.record("chart"); return }
         #expect(series.first?.points.count == 2 && unit == "%")
-        #expect(nodes[5] == .gauge(value: 0.4, min: 0, max: 1, label: "Memory"))
+        #expect(nodes[5] == .gauge(UINodeGauge(value: 0.4, label: "Memory")))
         #expect(nodes[6] == .table(columns: ["Name", "Value"], rows: [["a", "1"]]))
         #expect(nodes[7] == .image(assetURL: "/ext/dev.fondation.echo/assets/logo.png", alt: "Logo"))
         #expect(nodes[8] == .videoStream(streamURL: "/ext/dev.fondation.jumpspace/stream", codecHint: "h264"))
         #expect(nodes[9] == .approvalCard(requestId: "req_1"))
         #expect(nodes[10] == .stack(axis: .horizontal, children: [.text("left", style: nil)]))
-        #expect(nodes[11] == .unknown)
+        #expect(nodes[11] == .gauge(UINodeGauge(value: 0.9, label: "Disk", style: "ring", valueLabel: "90%", tone: .warning)))
+        let bars = UINodeBars(series: [UINodeBarSeries(name: "User"), UINodeBarSeries(name: "System", tone: .secondary)],
+                              bars: [[0.1, 0.05], [0.08, 0.04]], max: 1, maxLabel: "100%", period: "Last 60 s", summary: "12% now")
+        #expect(nodes[12] == .tabs([UINodeTab(id: "cpu", title: "CPU", child: .section(title: "Processor", trailing: "12%", child: .stackedBars(bars)))]))
+        #expect(nodes[13] == .meterList([UINodeMeterRow(label: "Xcode", value: "42%", fraction: 0.42, tone: .critical),
+                                         UINodeMeterRow(label: "Uptime", value: "3 days")]))
+        #expect(nodes[14] == .unknown)
+    }
+
+    @Test func unreadableTabChildKeepsItsPlace() {
+        let tabs = UINode.decode(Data(#"{"type":"tabs","items":[{"id":"a","child":{"type":"hologram"}},{"id":"b","title":"B"}]}"#.utf8))
+        #expect(tabs == .tabs([UINodeTab(id: "a", title: "a", child: .unknown), UINodeTab(id: "b", title: "B", child: .unknown)]))
+        let row = UINode.decode(Data(#"{"type":"meter_list","rows":[{"label":"x","value":"1","tone":"sparkling"}]}"#.utf8))
+        #expect(row == .meterList([UINodeMeterRow(label: "x", value: "1")]))
     }
 
     @Test func unknownNodeRendersPlaceholder() {

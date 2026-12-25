@@ -23,16 +23,16 @@ struct ComposerControlLabel: View {
         HStack(spacing: 5) {
             if let icon {
                 Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
+                    .glyphFont(11, weight: .semibold)
                     .foregroundStyle(tint ?? FStyle.textMuted(scheme))
             }
             Text(text)
-                .font(.system(size: 13))
+                .textFont(13)
                 .foregroundStyle(hover ? FStyle.text(scheme) : FStyle.textMuted(scheme))
                 .lineLimit(1)
             if showsChevron {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
+                    .glyphFont(8, weight: .semibold)
                     .foregroundStyle(FStyle.textDim(scheme))
             }
         }
@@ -55,7 +55,7 @@ struct ComposerMenuPanel<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) { content() }
             .padding(4)
             .frame(width: width, alignment: .leading)
-            .background(scheme == .dark ? FStyle.hex(0x141414) : FStyle.hex(0xFFFFFF))
+            .background(scheme == .dark ? FStyle.surfaceDark : FStyle.hex(0xFFFFFF))
     }
 }
 
@@ -70,7 +70,7 @@ struct ComposerMenuHeader: View {
             Text(title).foregroundStyle(FStyle.textDim(scheme))
             if let detail { Text(detail).foregroundStyle(FStyle.textMuted(scheme)) }
         }
-        .font(.system(size: 11.5, weight: .medium))
+        .textFont(11.5, weight: .medium)
         .padding(.horizontal, 8)
         .padding(.top, 6)
         .padding(.bottom, 3)
@@ -103,24 +103,24 @@ struct ComposerMenuRow: View {
             HStack(alignment: subtitle == nil ? .center : .top, spacing: 8) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: 12))
+                        .glyphFont(12)
                         .foregroundStyle(FStyle.textMuted(scheme))
                         .frame(width: 16)
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(title)
-                            .font(.system(size: 13))
+                            .textFont(13)
                             .foregroundStyle(enabled ? FStyle.text(scheme) : FStyle.textDim(scheme))
                         if let badge {
                             Text(badge)
-                                .font(.system(size: 11))
+                                .textFont(11)
                                 .foregroundStyle(FStyle.textDim(scheme))
                         }
                     }
                     if let subtitle {
                         Text(subtitle)
-                            .font(.system(size: 11.5))
+                            .textFont(11.5)
                             .foregroundStyle(FStyle.textMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -128,17 +128,17 @@ struct ComposerMenuRow: View {
                 Spacer(minLength: 8)
                 if let shortcut {
                     Text(shortcut)
-                        .font(.system(size: 11.5, design: .monospaced))
+                        .textFont(11.5, design: .monospaced)
                         .foregroundStyle(FStyle.textDim(scheme))
                 }
                 if checked {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .glyphFont(11, weight: .semibold)
                         .foregroundStyle(FStyle.text(scheme))
                 }
                 if trailingChevron {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
+                        .glyphFont(9, weight: .semibold)
                         .foregroundStyle(FStyle.textDim(scheme))
                 }
             }
@@ -167,7 +167,7 @@ struct ComposerFooterLabel: View {
         HStack(spacing: 6) {
             FIcon(name: icon, size: 12, color: FStyle.fgMuted(scheme))
             Text(text)
-                .font(.system(size: 12))
+                .textFont(12)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .lineLimit(1)
         }
@@ -661,14 +661,14 @@ struct ModelMenuPanel: View {
                 FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme).opacity(0.55))
                 TextField("", text: $query, prompt: Text("Search models...").foregroundColor(FStyle.fgMuted(scheme)))
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .foregroundStyle(FStyle.fg(scheme))
                     .focused($searchFocused)
             }
             .frame(height: 26)
             .padding(.bottom, 6)
             .overlay(alignment: .bottom) {
-                Rectangle().fill(searchFocused ? FStyle.hex(0x346BF1) : line).frame(height: 1)
+                Rectangle().fill(searchFocused ? FStyle.accent(scheme) : line).frame(height: 1)
             }
             .padding(.horizontal, 12)
             .padding(.top, 9)
@@ -684,19 +684,19 @@ struct ModelMenuPanel: View {
                             // Compte présent mais sans connexion.
                             if providerStatuses.first(where: { $0.label == selectedProvider })?.authRequired == "credentials" {
                                 Text("\(selectedProvider) is unauthenticated")
-                                    .font(.system(size: 13, weight: .medium))
+                                    .textFont(13, weight: .medium)
                                     .foregroundStyle(FStyle.fg(scheme))
                                 Text("Sign in to use it here.")
-                                    .font(.system(size: 13))
+                                    .textFont(13)
                                     .foregroundStyle(FStyle.fgMuted(scheme))
                             } else {
                             Text("\(selectedProvider) is not set up on this machine.")
-                                .font(.system(size: 13))
+                                .textFont(13)
                                 .foregroundStyle(FStyle.fgMuted(scheme))
                             }
                             Button { openProviderSettings() } label: {
                                 Text("Set up \(selectedProvider)")
-                                    .font(.system(size: 13, weight: .medium))
+                                    .textFont(13, weight: .medium)
                                     .padding(.horizontal, 10)
                                     .frame(height: 28)
                                     .background(FStyle.fg(scheme).opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -710,7 +710,7 @@ struct ModelMenuPanel: View {
                     } else if all.isEmpty {
                         // La recherche attend encore la liste des modèles (providers pas encore lus).
                         Text(showFavorites && query.isEmpty ? "No favorites yet" : providerStatuses.isEmpty && !query.isEmpty ? "Searching project models..." : "No models found")
-                            .font(.system(size: 14))
+                            .textFont(14)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .frame(maxWidth: .infinity, minHeight: 64)
                     } else if showFavorites && query.isEmpty {
@@ -751,7 +751,7 @@ struct ModelMenuPanel: View {
                         }
                         Button { showMore.toggle() } label: {
                             Text(showMore ? "Show less" : "Show more")
-                                .font(.system(size: 14))
+                                .textFont(14)
                                 .foregroundStyle(FStyle.fgMuted(scheme))
                                 .padding(.horizontal, 8)
                                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
@@ -772,7 +772,7 @@ struct ModelMenuPanel: View {
 
     private func sectionHeader(_ t: String) -> some View {
         Text(t)
-            .font(.system(size: 12, weight: .medium))
+            .textFont(12, weight: .medium)
             .foregroundStyle(FStyle.fgMuted(scheme))
             .padding(.horizontal, 8)
             .frame(height: 24, alignment: .leading)
@@ -808,19 +808,19 @@ struct ModelMenuPanel: View {
                 ProviderAccountMark(name: m.groupName, appearance: m.appearance, badgeSize: 10) {
                     ProviderLogo(provider: m.provider, size: 16)
                 }
-                Text(m.label).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                Text(m.label).textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     .layoutPriority(1)
                 if showsUpstream, let u = m.upstream {
-                    Text(u).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
+                    Text(u).textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
                 }
                 if m.isNew {
                     Text("NEW")
-                        .font(.system(size: 9, weight: .bold))
+                        .textFont(9, weight: .bold)
                         .tracking(0.4)
-                        .foregroundStyle(FStyle.hex(0x346BF1))
+                        .foregroundStyle(FStyle.accent(scheme))
                         .padding(.horizontal, 3)
                         .padding(.vertical, 1)
-                        .background(FStyle.hex(0x346BF1).opacity(0.14), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        .background(FStyle.accent(scheme).opacity(0.14), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
                         .help("New model")
                         .accessibilityLabel("New model")
                 }
@@ -828,7 +828,7 @@ struct ModelMenuPanel: View {
                 Spacer(minLength: 4)
                 if let i = jumps[m.id] {
                     Text("⌘\(i + 1)")
-                        .font(.system(size: 11))
+                        .textFont(11)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .padding(.horizontal, 4)
                         .frame(minWidth: 20, minHeight: 18)
@@ -900,7 +900,7 @@ struct ModelMenuPanel: View {
                                 showAgentChoices = false
                             } label: { _ in
                                 HStack {
-                                    Text(title).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
+                                    Text(title).textFont(14).foregroundStyle(FStyle.fg(scheme))
                                     Spacer()
                                     if agentValue == id { FIcon(name: .check, size: 14, color: FStyle.fg(scheme)) }
                                 }
@@ -921,10 +921,10 @@ struct ModelMenuPanel: View {
     /// Libellé et valeur sur une seule ligne (la valeur, si présente, alignée à droite avant le contrôle).
     private func optionLabel(_ label: String, _ value: String?) -> some View {
         HStack(spacing: 6) {
-            Text(label).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+            Text(label).textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
             Spacer(minLength: 4)
             if let value {
-                Text(value).font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
+                Text(value).textFont(13).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -934,9 +934,9 @@ struct ModelMenuPanel: View {
     private var reasoningColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Reasoning").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text("Reasoning").textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                 Spacer()
-                Text(current?.shortLabel ?? "").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(current?.shortLabel ?? "").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
             }
             .padding(.top, 4.5)
             .frame(height: 33, alignment: .top)
@@ -950,7 +950,7 @@ struct ModelMenuPanel: View {
                         effort = e.rawValue
                     } label: { _ in
                         HStack {
-                            Text(e.title).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
+                            Text(e.title).textFont(14).foregroundStyle(FStyle.fg(scheme))
                             Spacer()
                             if e == effortValue { FIcon(name: .check, size: 14, color: FStyle.fg(scheme)) }
                         }
@@ -991,7 +991,7 @@ struct ModelMenuPanel: View {
                 Button { showPermissions.toggle() } label: {
                     HStack(spacing: 6) {
                         FIcon(name: permission.wrappedValue.fIcon, size: 14, color: FStyle.fgMuted(scheme))
-                        Text(permission.wrappedValue.title).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text(permission.wrappedValue.title).textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                         FIcon(name: .chevronUp, size: 12, color: FStyle.fgMuted(scheme))
                     }
                     .padding(.horizontal, 8)
@@ -1079,7 +1079,7 @@ struct FSegment: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 if let icon { FIcon(name: icon, size: iconSize, color: selected ? FStyle.fg(scheme) : FStyle.fgMuted(scheme)) }
-                if let title { Text(title).font(.system(size: 12)).foregroundStyle(selected ? FStyle.fg(scheme) : FStyle.fgMuted(scheme)) }
+                if let title { Text(title).textFont(12).foregroundStyle(selected ? FStyle.fg(scheme) : FStyle.fgMuted(scheme)) }
             }
             .padding(.horizontal, width == nil ? 8 : 0)
             .frame(width: width, height: 24)
@@ -1124,11 +1124,11 @@ struct ModelPickerLabel: View {
             }
             if style != .icon {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(name).font(.system(size: 13.5, weight: .medium)).foregroundStyle(FStyle.controlFg(scheme))
+                    Text(name).textFont(13.5, weight: .medium).foregroundStyle(FStyle.controlFg(scheme))
                     // Effort en libellé secondaire discret, l'éclair seulement en Fast.
                     if !effort.isEmpty && style == .full {
                         if effortDisplay == "bars" { ModelEffortBars(effort: effortLevel) } else {
-                            Text(effort).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.85))
+                            Text(effort).textFont(12).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.85))
                         }
                     }
                     if fast { FIcon(name: .zap, size: 11, color: FStyle.fgMuted(scheme)) }
@@ -1136,7 +1136,7 @@ struct ModelPickerLabel: View {
                 .lineLimit(1)
             }
             Image(systemName: "chevron.down")
-                .font(.system(size: 8.5, weight: .semibold))
+                .glyphFont(8.5, weight: .semibold)
                 .foregroundStyle(FStyle.fgMuted(scheme).opacity(hover || active ? 1 : 0.6))
         }
         .padding(.leading, 7)
@@ -1240,7 +1240,7 @@ struct PermissionsPanel: View {
         let shown = hovered ?? mode
         VStack(alignment: .leading, spacing: 0) {
             Text("Permissions")
-                .font(.system(size: 12, weight: .medium))
+                .textFont(12, weight: .medium)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(height: 16)
                 .padding(.bottom, 6)
@@ -1262,11 +1262,11 @@ struct PermissionsPanel: View {
             }
             .padding(.bottom, 6)
             Text(shown.title)
-                .font(.system(size: 14))
+                .textFont(14)
                 .foregroundStyle(FStyle.fg(scheme))
                 .frame(height: 20)
             Text(policy.runtimeDenial(shown.rawValue) ?? shown.detail)
-                .font(.system(size: 12))
+                .glyphFont(12)
                 .lineSpacing(0)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .frame(width: 272, height: 32, alignment: .topLeading)
@@ -1333,7 +1333,7 @@ struct WorkspaceMenuButton: View {
         .fPopover(isPresented: $open, id: "workspace", placement: .belowLeading) {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Workspace")
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(FStyle.fgMuted(scheme))
                     .padding(.horizontal, 8)
                     .frame(height: 28)
@@ -1359,7 +1359,7 @@ struct WorkspaceMenuButton: View {
         } label: { _ in
             HStack(spacing: 6) {
                 FIcon(name: icon, size: 12, color: FStyle.fgMuted(scheme))
-                Text(text).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                Text(text).textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
             }
             .padding(.horizontal, 8)
         }
@@ -1427,7 +1427,7 @@ struct BranchPickerList: View {
                 FIcon(name: .search, size: 16, color: FStyle.fgMuted(scheme).opacity(0.55))
                 TextField("", text: $query, prompt: Text("Search refs...").foregroundColor(FStyle.fgMuted(scheme)))
                     .textFieldStyle(.plain)
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .foregroundStyle(FStyle.fg(scheme))
                     .focused($focused)
                     .onSubmit(submit)
@@ -1435,7 +1435,7 @@ struct BranchPickerList: View {
             .frame(height: 26)
             .padding(.bottom, 6)
             .overlay(alignment: .bottom) {
-                Rectangle().fill(focused ? FStyle.hex(0x346BF1) : FStyle.fg(scheme).opacity(0.056)).frame(height: 1)
+                Rectangle().fill(focused ? FStyle.accent(scheme) : FStyle.fg(scheme).opacity(0.056)).frame(height: 1)
             }
             .padding(.horizontal, 12)
             .padding(.top, 9)
@@ -1447,10 +1447,10 @@ struct BranchPickerList: View {
                             if b != current { onSwitch(b) }
                         } label: { _ in
                             HStack {
-                                Text(b).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                                Text(b).textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                                 Spacer(minLength: 6)
                                 if b == current {
-                                    Text("current").font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.7))
+                                    Text("current").textFont(11).foregroundStyle(FStyle.fgMuted(scheme).opacity(0.7))
                                 }
                             }
                             .padding(.horizontal, 8)
@@ -1462,14 +1462,14 @@ struct BranchPickerList: View {
                         } label: { _ in
                             HStack(spacing: 6) {
                                 FIcon(name: .plus, size: 12, color: FStyle.fgMuted(scheme))
-                                Text("Create branch \"\(trimmed)\"").font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
+                                Text("Create branch \"\(trimmed)\"").textFont(14).foregroundStyle(FStyle.fg(scheme))
                             }
                             .padding(.horizontal, 8)
                         }
                     }
                     if filtered.isEmpty && !canCreate {
                         Text("No refs found")
-                            .font(.system(size: 14))
+                            .textFont(14)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .padding(8)
                     }
@@ -1554,14 +1554,14 @@ struct CommitSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Commit changes")
-                .font(.system(size: 15, weight: .semibold))
+                .textFont(15, weight: .semibold)
                 .foregroundStyle(FStyle.textStrong(scheme))
             if let changeSummary {
-                Text(changeSummary).font(FStyle.small).foregroundStyle(FStyle.textMuted(scheme))
+                Text(changeSummary).textFont(FStyle.small).foregroundStyle(FStyle.textMuted(scheme))
             }
             ScriptSheetField(label: "Message") {
                 TextEditor(text: $message)
-                    .font(.system(size: 13))
+                    .textFont(13)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 110)
                     .padding(6)
@@ -1661,8 +1661,8 @@ struct ScriptSheetField<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 4) {
-                Text(label).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.text(scheme))
-                if let hint { Text(hint).font(.system(size: 12)).foregroundStyle(FStyle.textDim(scheme)) }
+                Text(label).textFont(12.5, weight: .medium).foregroundStyle(FStyle.text(scheme))
+                if let hint { Text(hint).textFont(12).foregroundStyle(FStyle.textDim(scheme)) }
             }
             content()
         }
@@ -1680,7 +1680,7 @@ struct KeybindingRecorderField: View {
         HStack(spacing: 6) {
             Button { recording ? stop() : start() } label: {
                 Text(recording ? "Press shortcut…" : (keybinding ?? "Record shortcut"))
-                    .font(.system(size: 13, design: keybinding == nil || recording ? .default : .monospaced))
+                    .textFont(13, design: keybinding == nil || recording ? .default : .monospaced)
                     .foregroundStyle(recording ? FStyle.working : (keybinding == nil ? FStyle.textDim(scheme) : FStyle.text(scheme)))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8)
@@ -1769,7 +1769,7 @@ struct AddProjectScriptSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(initial == nil ? "Add Action" : "Edit Action")
-                .font(.system(size: 15, weight: .semibold))
+                .textFont(15, weight: .semibold)
                 .foregroundStyle(FStyle.textStrong(scheme))
 
             ScriptSheetField(label: "Name") {
@@ -1782,7 +1782,7 @@ struct AddProjectScriptSheet: View {
             }
             ScriptSheetField(label: "Command") {
                 TextEditor(text: $command)
-                    .font(.system(size: 12.5, design: .monospaced))
+                    .textFont(12.5, design: .monospaced)
                     .scrollContentBackground(.hidden)
                     .frame(minHeight: 90)
                     .padding(4)
@@ -1796,7 +1796,7 @@ struct AddProjectScriptSheet: View {
             }
             Toggle("Run automatically on worktree creation", isOn: $runOnWorktreeCreate)
                 .toggleStyle(.checkbox)
-                .font(.system(size: 13))
+                .textFont(13)
                 .foregroundStyle(FStyle.text(scheme))
 
             HStack {
@@ -1840,7 +1840,7 @@ private struct ScriptInputChrome: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 13))
+            .textFont(13)
             .foregroundStyle(FStyle.text(scheme))
             .padding(.horizontal, 8)
             .frame(height: 28)
@@ -1885,13 +1885,17 @@ final class DictationController {
     var isRecording: Bool { session.isRecording || simulated }
     /// Préparation (autorisations) ou fin de transcription après l'arrêt.
     var isBusy: Bool { session.isBusy }
+    /// A click on the microphone ends the take, already while the engine gets ready: what was said stays (#18).
+    var canStop: Bool { isRecording || (session.phase == .preparing && !stopAsked) }
+    private var stopAsked = false
     var transcript: String { session.text }
     var levels: [Float] { simulated ? Self.simulatedLevels() : session.levels }
     /// État visuel de la pastille : écoute, préparation (autorisations, moteur) ou transcription du dernier segment.
     var voiceState: DictationVoiceState {
         if isRecording { return .listening }
+        if let id = session.recordingId, MacDictationTakes.shared.transcribing.contains(id) { return .transcribing }
         switch session.phase {
-        case .preparing: return .preparing
+        case .preparing: return stopAsked ? .transcribing : .preparing
         case .finishing: return .transcribing
         default: return .idle
         }
@@ -1912,8 +1916,15 @@ final class DictationController {
     @ObservationIgnored var baseURL: URL?
     /// Projet du composer : son dictionnaire s'ajoute au vocabulaire.
     @ObservationIgnored var projectId: String?
+    /// Draft that gets the words of the next take, and its title: kept with the audio (#18).
+    @ObservationIgnored var originKey = ""
+    @ObservationIgnored var originLabel = ""
+    /// What the field held when the take started, that draft or a queued message edited in it: it holds the audio too.
+    @ObservationIgnored var fieldKey = ""
+    @ObservationIgnored private var lastPartial = ""
     @ObservationIgnored private var onText: ((String) -> Void)?
     @ObservationIgnored private var simulated = false
+    @ObservationIgnored private var simulatedSince: Date?
     @ObservationIgnored private var watcher: Task<Void, Never>?
 
     init() {
@@ -1952,20 +1963,62 @@ final class DictationController {
         session.dismissError()
     }
 
-    /// "Record again" / "Retry transcription" : relance une dictée avec le même rappel.
+    /// The audio of a failed transcription is in the journal: "Retry" transcribes that audio (#18).
+    var canRetryTranscription: Bool {
+        errorCode == DictationError.transcriptionFailed.rawValue
+            && session.recordingId.map { MacDictationTakes.shared.journal.recording($0) != nil } == true
+    }
+
+    /// A line of the composer speaks of this take, with its length: the pill would say it a second time.
+    var takeIsSaved: Bool {
+        errorCode == DictationError.transcriptionFailed.rawValue && MacDictationTakes.shared.saved.contains { $0.id == session.recordingId }
+    }
+
+    /// "Retry transcription" transcribes the same audio again; "Record again" starts a new take.
     func retry() {
+        if canRetryTranscription, let id = session.recordingId {
+            dismissError()
+            MacDictationTakes.shared.add(id)
+            return
+        }
         let cb = onText
         dismissError()
         if let cb { start(onText: cb) }
     }
 
     func toggle(onText: @escaping (String) -> Void) {
-        if isRecording { stop() } else if !isBusy { start(onText: onText) }
+        if canStop { stop() } else if !isBusy { start(onText: onText) }
     }
 
     /// "Esc discards" : arrête la dictée sans garder le texte dicté (`onDiscard` remet le composer).
     @ObservationIgnored var onDiscard: (() -> Void)?
+    /// Something in the window closes with Esc (completion list, palette, file picker...). Set by the composer.
+    @ObservationIgnored var escapeWaits: () -> Bool = { false }
+    /// "Discard this dictation?" is on screen.
+    var asksDiscard = false
     @ObservationIgnored private var escMonitor: Any?
+    /// Window the take started in.
+    @ObservationIgnored private weak var window: NSWindow?
+
+    /// Length of the take so far, without its pauses. The microphone is open before the take counts as recording (the
+    /// engine gets ready, #18), and closed after the stop: the audio of the journal counts too.
+    private var seconds: Double {
+        let audio = session.recordingId.flatMap { MacDictationTakes.shared.journal.recording($0)?.seconds }
+        if session.phase == .finishing, let audio { return audio }
+        guard let start = simulated ? simulatedSince : session.recordingStartedAt else { return audio ?? 0 }
+        return max(audio ?? 0, (session.pausedSince ?? Date()).timeIntervalSince(start) - session.pausedTotal)
+    }
+
+    /// The cross of the pill: a long take asks first (#18).
+    func cancel() { apply(DictationEscape.cross(seconds: seconds)) }
+
+    private func apply(_ key: DictationEscape) {
+        switch key {
+        case .pass: break
+        case .discard: discard()
+        case .ask: asksDiscard = true
+        }
+    }
 
     func discard() {
         guard isRecording || isBusy else { return }
@@ -1977,20 +2030,39 @@ final class DictationController {
 
     private func installEscape() {
         guard escMonitor == nil else { return }
+        window = NSApp.keyWindow ?? NSApp.mainWindow
         escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
-            guard ev.keyCode == 53 else { return ev }
-            let handled = MainActor.assumeIsolated { () -> Bool in
-                guard let self, self.isRecording || self.isBusy else { return false }
-                self.discard()
-                return true
-            }
+            guard ev.keyCode == 53, let self else { return ev }
+            nonisolated(unsafe) let e = ev
+            let handled = MainActor.assumeIsolated { self.takesEscape(e) }
             return handled ? nil : ev
         }
+    }
+
+    /// Who gets Esc (`DictationEscape`). A key held down is one Esc: the one that closed a menu never takes the take too.
+    private func takesEscape(_ ev: NSEvent) -> Bool {
+        guard !ev.isARepeat, ev.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
+              let window, ev.window === window else { return false }
+        let key = DictationEscape.key(voiceState, seconds: seconds, composerFocused: DictationAutoScroll.isEdited(in: window),
+                                      somethingOpen: escapeWaits() || Self.systemWaits(in: window))
+        guard key != .pass else { return false }
+        // As AppKit does before a focused field gets Esc: the Cancel button of what is open in the window goes first
+        // (a popover, a dialog, the selection of the sidebar), and the take stays.
+        if !window.performKeyEquivalent(with: ev) { apply(key) }
+        return true
+    }
+
+    /// A sheet, a popover in its own window, or a character still being composed.
+    private static func systemWaits(in window: NSWindow) -> Bool {
+        window.attachedSheet != nil
+            || (window.childWindows ?? []).contains { $0.isVisible && $0.className.contains("Popover") }
+            || (window.firstResponder as? NSTextView)?.hasMarkedText() == true
     }
 
     private func removeEscape() {
         if let m = escMonitor { NSEvent.removeMonitor(m) }
         escMonitor = nil
+        if asksDiscard { asksDiscard = false } // the take is over: nothing left to ask
     }
 
     /// Démarre la dictée. `onText` reçoit le texte complet de la dictée à chaque mise à jour (partiel puis final).
@@ -1998,9 +2070,11 @@ final class DictationController {
         guard !isRecording, !isBusy else { return }
         self.onText = onText
         dismissError()
+        stopAsked = false
         // FONDATION_VOICE_SIMULATE="texte" : dictée simulée sans micro (preuve robot, aucune autorisation demandée).
         if let text = ProcessInfo.processInfo.environment["FONDATION_VOICE_SIMULATE"] {
             simulated = true
+            simulatedSince = Date()
             installEscape()
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(300))
@@ -2010,11 +2084,16 @@ final class DictationController {
             return
         }
         installEscape()
+        DictationAutoScroll.begin() // the composer this take writes to is followed until the end (#20)
+        MacDictationTakes.shared.prepare(session, key: originKey, label: originLabel) { [weak self] in self?.dismissError() }
+        lastPartial = ""
         let env = baseURL.map(EnvironmentSpeechClient.init(baseURL:))
         session.start(settings: MacDictation.settings(projectId: projectId), backends: DictationBackends(environment: env, isMac: true)) { [weak self] text, final in
             guard let self else { return }
-            if !text.isEmpty || final { DictationAutoScroll.follow { self.onText?(text) } } // #20
-            if final { self.removeEscape() }
+            // An empty end never wipes the words the composer already shows (#18).
+            if !text.isEmpty || self.lastPartial.isEmpty { DictationAutoScroll.follow { self.onText?(text) } } // #20
+            if !text.isEmpty { self.lastPartial = text }
+            if final { self.removeEscape(); MacDictationTakes.shared.ended(self.session, in: self.fieldKey) }
         }
         watcher?.cancel()
         watcher = Task { @MainActor [weak self] in
@@ -2024,6 +2103,7 @@ final class DictationController {
                     self.errorCode = e.rawValue
                     self.errorMessage = Self.message(e.rawValue)
                     self.removeEscape()
+                    MacDictationTakes.shared.refresh() // a take that failed to start can have caught audio
                     return
                 }
                 if self.session.phase == .idle && !self.isRecording { self.removeEscape(); return }
@@ -2035,6 +2115,7 @@ final class DictationController {
     /// Valide : arrête le micro, le texte final remplace le partiel.
     func stop() {
         if simulated { simulated = false; removeEscape(); return }
+        if session.phase == .preparing { stopAsked = true }
         session.stop()
     }
 
@@ -2070,7 +2151,7 @@ private struct RailItemButton<Icon: View>: View {
         .overlay(alignment: .trailing) {
             if selected {
                 UnevenRoundedRectangle(topLeadingRadius: 1.5, bottomLeadingRadius: 1.5, style: .continuous)
-                    .fill(FStyle.hex(0x346BF1)).frame(width: 2.5, height: 18)
+                    .fill(FStyle.accent(scheme)).frame(width: 2.5, height: 18)
             }
         }
         .animation(.easeOut(duration: 0.12), value: hover)

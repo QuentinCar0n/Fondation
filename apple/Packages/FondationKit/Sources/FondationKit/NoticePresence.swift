@@ -104,7 +104,7 @@ public final class NoticePresenceSync {
     /// Reports now when the app state or the open thread changed (scene phase, selection).
     public func report(force: Bool = false) async {
         guard let base = baseURL() else { return }
-        let state = (active: center.appActive(), viewing: center.viewingThreadId())
+        let state = (active: center.appActive(), viewing: center.threadOnScreen)
         if !force, let l = lastReport, l.active == state.active, l.viewing == state.viewing { return }
         lastReport = state
         var req = URLRequest(url: base.appendingPathComponent("api/notifications/presence/\(deviceId)"))

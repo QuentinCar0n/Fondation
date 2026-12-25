@@ -59,7 +59,7 @@ import Testing
                   let sign = (phone["sign_pub"] as? String).flatMap(AccountB64.decode) else { continue }
             let cert = mac.sign(AccountCerts.deviceCert(id: pid, noise: noise, sign: sign, issuer: mac.deviceID))
             _ = try await api.send("POST", "v1/devices/\(pid)/approve", body: ["cert_sig": AccountB64.encode(cert)], token: session.accessToken)
-            print("PROOF_PHONE_APPROVED device=\(pid) code=\(phone["approval_code"] as? String ?? "")")
+            print("PROOF_PHONE_APPROVED device=\(pid) code=\(AccountCerts.approvalCode(signPub: sign, noisePub: noise))")
             return
         }
         Issue.record("no pending iPhone within four minutes")

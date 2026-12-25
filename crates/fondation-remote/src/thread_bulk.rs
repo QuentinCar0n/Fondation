@@ -9,8 +9,9 @@
 //!   date and the thread returns to the list it left (active or settled).
 //! - Regenerate titles: the title generation model writes a new title from the first user
 //!   message and the first reply (`thread_titles.rs`, the user's signed-in CLI). When generation
-//!   is off or fails, the title is derived from the first user message (first line, collapsed
-//!   spaces, at most 60 characters cut on a word).
+//!   is off, the title is derived from the first user message (first line, collapsed spaces, at
+//!   most 60 characters cut on a word). When it fails, the chat keeps its title and the failure
+//!   is in the answer.
 //!
 //! Routes:
 //! - `POST /api/threads/archive` `{ thread_ids, archived }` -> `{ done: [id], failures: [{ thread_id, message }] }`.
@@ -44,6 +45,8 @@ pub const SCOPE_REFUSAL: &str = "This connection cannot change threads.";
 pub const BOT_HOME_REFUSAL: &str =
     "A bot's home thread cannot be settled or archived. Delete the bot instead.";
 pub const NO_MESSAGE_REFUSAL: &str = "This thread has no message to name it from yet.";
+/// The model did not answer, or no Claude or Codex account can write titles.
+pub const GENERATION_REFUSAL: &str = "The title could not be generated. The chat keeps its title.";
 const TITLE_MAX: usize = 60;
 
 #[derive(Debug, Deserialize)]
@@ -129,7 +132,7 @@ pub fn derive_title(text: &str) -> Option<String> {
     ))
 }
 
-fn first_assistant_reply(rt: &FondationRuntime, thread_id: &str) -> Option<String> {
+pub(crate) fn first_assistant_reply(rt: &FondationRuntime, thread_id: &str) -> Option<String> {
     let page = rt.store.get_thread_page(thread_id, Some(201), 200).ok()?;
     page.items.into_iter().find_map(|it| match it.kind {
         TurnItemKind::AssistantMessage { text, .. } if !text.trim().is_empty() => Some(text),
@@ -141,6 +144,20 @@ fn first_user_message(rt: &FondationRuntime, thread_id: &str) -> Option<String> 
     let page = rt.store.get_thread_page(thread_id, Some(201), 200).ok()?;
     page.items.into_iter().find_map(|it| match it.kind {
         TurnItemKind::UserMessage { text, .. } if !text.trim().is_empty() => Some(text),
+        _ => None,
+    })
+}
+
+/// Files of the first user message that has some.
+pub(crate) fn first_files(
+    rt: &FondationRuntime,
+    thread_id: &str,
+) -> Option<Vec<fondation_protocol::AssetRef>> {
+    let page = rt.store.get_thread_page(thread_id, Some(201), 200).ok()?;
+    page.items.into_iter().find_map(|it| match it.kind {
+        TurnItemKind::UserMessage { attachments, .. } if !attachments.is_empty() => {
+            Some(attachments)
+        }
         _ => None,
     })
 }
@@ -268,7 +285,8 @@ pub async fn regenerate_titles(
 }
 
 /// "Regenerate title": the title generation model writes the title (`thread_titles.rs`); when it
-/// is off or fails, the title is derived from the first user message. All threads run at once.
+/// is off, the title is derived from the first user message. A chat with files and no text is
+/// named from their names and the first reply. All threads run at once.
 pub async fn regenerate_titles_with(
     rt: &Arc<FondationRuntime>,
     ids: Vec<String>,
@@ -289,10 +307,18 @@ pub async fn regenerate_titles_with(
             let Some(thread) = all.get(&id) else {
                 return Err(fail("This thread no longer exists."));
             };
-            let Some(first) = first_user_message(rt, &id) else {
-                return Err(fail(NO_MESSAGE_REFUSAL));
-            };
             let reply = first_assistant_reply(rt, &id);
+            let (first, plain) = match (first_user_message(rt, &id), first_files(rt, &id)) {
+                (Some(text), _) => {
+                    let plain = derive_title(&text);
+                    (text, plain)
+                }
+                (None, Some(files)) if reply.is_some() => (
+                    thread_titles::file_names(&files),
+                    thread_titles::files_title(&files),
+                ),
+                _ => return Err(fail(NO_MESSAGE_REFUSAL)),
+            };
             let generated = thread_titles::regenerate_one(
                 rt,
                 runner,
@@ -301,8 +327,9 @@ pub async fn regenerate_titles_with(
                 reply.as_deref(),
                 &id,
             )
-            .await;
-            let Some(title) = generated.or_else(|| derive_title(&first)) else {
+            .await
+            .map_err(|_| fail(GENERATION_REFUSAL))?;
+            let Some(title) = generated.or(plain) else {
                 return Err(fail(NO_MESSAGE_REFUSAL));
             };
             if thread.title != title {
@@ -535,6 +562,7 @@ mod tests {
         rt.dispatch(CommandEnvelope {
             idempotency_key: "turn_t3".into(),
             command: OrchestrationCommand::QueueTurn {
+                choices: Default::default(),
                 thread_id: "t3".into(),
                 run_id: "run_t3".into(),
                 text: "work".into(),
@@ -700,6 +728,7 @@ mod tests {
         rt.dispatch(CommandEnvelope {
             idempotency_key: "turn_t2".into(),
             command: OrchestrationCommand::QueueTurn {
+                choices: Default::default(),
                 thread_id: "t2".into(),
                 run_id: "run_t2".into(),
                 text: "Add dark mode to the onboarding\nwith details".into(),
@@ -708,6 +737,13 @@ mod tests {
             },
         })
         .unwrap();
+        // No account can write titles: nothing is replaced.
+        let (_, failures) = regenerate_titles(&rt, vec!["t2".into()]).await.unwrap();
+        assert_eq!(failures[0].message, GENERATION_REFUSAL);
+        // Generation is off: the first line is the title.
+        rt.store
+            .put_kv(thread_titles::SETTING_KEY, &json!({ "off": true }), 1)
+            .unwrap();
         let (done, failures) = regenerate_titles(&rt, vec!["t2".into()]).await.unwrap();
         assert!(failures.is_empty(), "{failures:?}");
         assert_eq!(done[0].title, "Add dark mode to the onboarding");
@@ -756,13 +792,26 @@ mod tests {
     }
 
     fn queue(rt: &Arc<FondationRuntime>, tid: &str, text: &str) {
+        queue_files(rt, tid, text, &[]);
+    }
+
+    fn queue_files(rt: &Arc<FondationRuntime>, tid: &str, text: &str, files: &[&str]) {
         rt.dispatch(CommandEnvelope {
             idempotency_key: format!("turn_{tid}"),
             command: OrchestrationCommand::QueueTurn {
+                choices: Default::default(),
                 thread_id: tid.into(),
                 run_id: format!("run_{tid}"),
                 text: text.into(),
-                attachments: vec![],
+                attachments: files
+                    .iter()
+                    .map(|f| fondation_protocol::AssetRef {
+                        hash_blake3: "0".repeat(64),
+                        filename: (*f).into(),
+                        mime: "image/jpeg".into(),
+                        size_bytes: 3,
+                    })
+                    .collect(),
                 sender: None,
             },
         })
@@ -776,7 +825,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn regenerate_uses_the_model_then_falls_back() {
+    async fn regenerate_uses_the_model_and_a_failure_keeps_the_title() {
         let dir = tempfile::tempdir().unwrap();
         let rt = runtime(dir.path());
         claude_instance(&rt);
@@ -796,15 +845,58 @@ mod tests {
         let cmd = seen.lock()[0].clone();
         assert_eq!(cmd.program, "/bin/fake-claude");
         assert!(cmd.stdin.contains("can you commit everything"));
-        // The model fails: the first message gives the title, the failure is not reported.
+        // The model fails: the title stays, typed or written, and the app hears about it.
         let (runner, _) = fake_runner(Err("Not logged in"));
         let (done, failures) = regenerate_titles_with(&rt, vec!["t3".into()], &runner)
             .await
             .unwrap();
-        assert!(failures.is_empty());
-        assert_eq!(
-            done[0].title,
-            "can you commit everything and push the branch please"
+        assert!(done.is_empty(), "{done:?}");
+        assert_eq!(failures[0].message, GENERATION_REFUSAL);
+        assert_eq!(title_of(&rt, "t3"), "Commit and push the branch");
+    }
+
+    /// A chat of photos: the model names it from their names and the first reply.
+    #[tokio::test]
+    async fn regenerate_names_a_photo_chat_from_the_reply() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        claude_instance(&rt);
+        thread(&rt, dir.path(), "t6");
+        queue_files(&rt, "t6", "", &["Photo1.jpg"]);
+        let (runner, seen) = fake_runner(Ok("Oak tree disease"));
+        // No reply yet: a file name says nothing.
+        let (_, failures) = regenerate_titles_with(&rt, vec!["t6".into()], &runner)
+            .await
+            .unwrap();
+        assert_eq!(failures[0].message, NO_MESSAGE_REFUSAL);
+        assert!(seen.lock().is_empty());
+        rt.dispatch(CommandEnvelope {
+            idempotency_key: "reply_t6".into(),
+            command: OrchestrationCommand::ProviderItemUpserted {
+                item: fondation_protocol::TurnItem {
+                    id: "itm_reply".into(),
+                    thread_id: "t6".into(),
+                    run_id: "run_t6".into(),
+                    ordinal: 0,
+                    created_at_ms: 1,
+                    updated_at_ms: 1,
+                    kind: TurnItemKind::AssistantMessage {
+                        text: "This oak has mildew.".into(),
+                        streaming: false,
+                    },
+                },
+            },
+        })
+        .unwrap();
+        let (done, failures) = regenerate_titles_with(&rt, vec!["t6".into()], &runner)
+            .await
+            .unwrap();
+        assert!(failures.is_empty(), "{failures:?}");
+        assert_eq!(done[0].title, "Oak tree disease");
+        let prompt = seen.lock()[0].stdin.clone();
+        assert!(
+            prompt.contains("Photo1.jpg") && prompt.contains("mildew"),
+            "{prompt}"
         );
     }
 

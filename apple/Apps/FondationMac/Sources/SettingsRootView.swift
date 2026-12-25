@@ -26,7 +26,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
             case .environments: return "Computers"
             case .connect: return "Account"
             case .providers: return "AI providers"
-            case .threads: return "Defaults"
+            case .threads: return "Chat defaults"
             case .sourceControl: return "GitHub"
             case .archive: return "Archived chats"
             default: break
@@ -40,6 +40,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .archive: return "Archived chats"
         case .connect: return "Account"
         case .tools: return "MCP servers"
+        case .threads: return "Chat defaults"
         default: return rawValue
         }
     }
@@ -200,7 +201,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var keywords: [String] {
         switch self {
         case .general: ["Navigation entries", "Project grouping", "Boring sidebar", "Project order", "Working section", "Unpin confirmation", "Archive confirmation", "Delete confirmation", "Terminal close confirmation", "Quit shortcut", "Language", "Time format", "Ask before deleting or archiving"]
-        case .appearance: ["Color scheme", "Theme", "Text size", "Themes", "Working indicator", "Contrast", "Glass opacity", "Chat width", "HTML preview width", "Thread details", "Sidebar thread rows", "Effort display", "Render math", "Interface font", "Monospace font", "Word wrap", "Translucent sidebar"]
+        case .appearance: ["Color scheme", "Theme", "Text size", "Themes", "Working indicator", "Contrast", "Glass opacity", "Chat width", "HTML preview width", "Chat details", "Sidebar chat rows", "Effort display", "Render math", "Interface font", "Monospace font", "Word wrap", "Translucent sidebar"]
         case .chat: ["Rich text composer", "Send with", "Send shortcut", "Follow-up behavior", "Subagents", "Side chats", "Tool calls in chat", "Screen reader"]
         case .diffs: ["Diff layout", "Hide whitespace changes", "Default diff file state", "Diff colors", "Pull requests"]
         case .keybindings: ["Shortcuts", "Keyboard", "keybindings.json"]
@@ -208,29 +209,29 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .snapshots: ["Capture a window"]
         case .bots: ["New bot", "Computer helper", "Permissions", "Stop shortcut", "Stop all bots", "Never captured", "Journal retention"]
         case .tools: ["MCP servers", "Add server", "Found in your agents", "Show servers from"]
-        case .providers: ["AI providers", "Update all", "Add provider", "Binary path", "Launch arguments", "CODEX_HOME", "Models", "Sign in", "Install", "Usage providers", "Text generators", "Provider health check interval", "Compact idle threads"]
+        case .providers: ["AI providers", "Update all", "Add provider", "Binary path", "Launch arguments", "CODEX_HOME", "Models", "Sign in", "Install", "Usage providers", "Text generators", "Provider health check interval", "Compact idle chats"]
         case .accounts: ["Accounts", "Add account", "Sign in", "Instructions", "Memory and history", "MCP servers", "Skills, agents and commands", "Settings and hooks", "When an account reaches its limit"]
         case .threads: ["Add project starts in", "Clone into host folders", "Default model", "Model", "Fallback model", "Permissions", "Workspace", "Snooze options", "Resume after usage limits", "Auto-settle", "Stream reasoning", "Automatic checkpoints"]
         case .browser: ["Agent browser access", "Browser profiles", "Open links in", "Floating preview", "Search engine", "Recording frame rate", "Key presses", "Mouse presses"]
         case .devices: ["Use devices", "Agents can use devices", "Device sources", "Local simulators", "Remote desktop", "Allow remote control", "Ask on connect"]
-        case .scheduled: ["New task", "Run now"]
+        case .scheduled: ["New chat", "Run now"]
         case .projects: ["Add project", "Pin", "Remove project", "Import projects", "Actions", "Add action", "Default branch", "Setup script"]
         case .sourceControl: ["GitHub account", "GitHub App", "Automatically pull", "Remove agent credits", "Default merge method", "Git", "Jujutsu", "GitHub", "GitLab", "Bitbucket", "Azure DevOps", "Linear", "Jira", "Review guides"]
         case .worktrees: ["Worktree location", "Start from remote", "Branch naming", "Branch prefix", "Delete merged worktrees", "Delete inactive worktrees"]
         case .environments: ["Computers", "Add computer", "Map", "List", "Add environment", "Machines"]
         case .connect: ["Fondation Connect", "Enable Fondation Connect", "Sign in", "Relay online", "Require approval for new Fondation Connect devices", "Fondation Connect devices", "Allow", "Revoke", "Machines waiting to join", "Add machine", "Registered servers", "Deregister", "Passkey", "GitHub", "Apple"]
         case .sharing: ["MCP URL", "Preview tunnel", "Approve new devices", "Authorized clients", "Create link", "Pairing", "QR"]
-        case .maintenance: ["Provider update checks", "Continue threads after restarts", "Background activity", "Keep awake", "Delete old browser artifacts", "Delete old rotated logs", "Diagnostics"]
+        case .maintenance: ["Provider update checks", "Continue chats after restarts", "Background activity", "Keep awake", "Delete old browser artifacts", "Delete old rotated logs", "Diagnostics"]
         case .labs: ["Boring sidebar", "Guest links", "Linked environments", "Workflows", "Suggest next prompt", "MCP gateway", "Simlock", "Fast worktree checkout", "Agent feedback"]
         case .about: ["Version", "Mobile app", "Paired devices", "Welcome page", "Privacy policy", "Open source licenses", UIMode.toggleTitle]
-        case .archive: ["Archived chats", "Archived threads", "Restore", "Data controls"]
+        case .archive: ["Archived chats", "Archived chats", "Restore", "Data controls"]
         case .customize: ["Customize Fondation", "Providers", "MCP servers", "Skills", "Connectors", "Personality", "Memory"]
         case .connectors: ["Email", "Calendar", "Contacts", "Reminders", "Passwords", "Health", "Finances", "Location"]
-        case .memory: ["Conversation backup", "Back up now", "GitHub", "Repository", "Private repository", "fondation-memory", "MEMORY.md", "Use memory in new threads", "Exclude from backup"]
+        case .memory: ["Conversation backup", "Back up now", "GitHub", "Repository", "Private repository", "fondation-memory", "MEMORY.md", "Use memory in new chats", "Exclude from backup"]
         case .secrets: ["Secret providers", "1Password", "Add provider", "op", "Provider variables"]
         case .extensions: ["Extensions", "Automations", "Jumpspace", "Turn off", "Permissions"]
         case .jumpspace: ["Jumpspace", "Remote desktop", "Allow remote control", "Ask on connect", "Allowed devices", "Stop all"]
-        case .notifications: ["Notifications", "System notifications", "Sound", "In-app banners", "Dock badge", "Turn finished", "Needs approval", "Errors", "Pull request and CI updates", "Machine health", "Other devices", "History"]
+        case .notifications: ["Notifications", "System notifications", "Sound", "In-app banners", "Dock badge", "Turn finished", "Needs approval", "Errors", "Pull request and CI updates", "Computer health", "Other devices", "History"]
         }
     }
 
@@ -245,7 +246,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .providers: ["AI providers", "Sign in", "Install"]
         case .accounts: ["Accounts", "Add account", "Sign in", "When an account reaches its limit"]
         case .threads: ["Default model", "Model", "Permissions"]
-        case .memory: ["Back up now", "Use memory in new threads", "Conversation backup"]
+        case .memory: ["Back up now", "Use memory in new chats", "Conversation backup"]
         case .projects: ["Add project", "Pin", "Remove project"]
         case .sourceControl: ["GitHub account", "GitHub App", "GitHub"]
         case .connect: ["Sign in", "Passkey", "GitHub", "Apple"]
@@ -433,8 +434,8 @@ struct SettingsRootView: View {
     /// reads: as plain @State, every scrolled pixel re-ran this body and rebuilt every settings row.
     @State private var scrollMetrics = SettingsScrollMetrics()
     @State private var showRestore = false
-    /// Long explanations of the sections on the page, shown behind the info button (#14).
-    @State private var pageNotes: [PageInfoNote] = []
+    /// Explanations of the page's rows and sections, shown behind the info button (#14).
+    @State private var pageNotes = PageInfoNotes()
     /// Cible de défilement : groupe de réglages puis, s'il existe, la ligne du réglage trouvé.
     @State private var scrollTarget: ScrollTarget?
     /// Compte Fondation chargé (Trousseau lu hors du fil principal, voir AccountStore.loadShared).
@@ -488,6 +489,7 @@ struct SettingsRootView: View {
                             // Simple mode: the scope is always this computer, all projects.
                             .environment(\.sScopeBarHidden, uiMode == .simple ? true : false)
                             .environment(\.sSearchQuery, query)
+                            .environment(\.pageInfoHosted, true)
                             // The frames below align the column. Without explicit guides, every
                             // scrolled frame asked the whole page for its alignment, which placed
                             // every row again (profiled: design/perf/settings-scroll-2026-12-20.md).
@@ -505,9 +507,7 @@ struct SettingsRootView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .scrollIndicators(.never)
-                    .onPreferenceChange(PageInfoNotesKey.self) { notes in
-                        if notes != pageNotes { pageNotes = notes }
-                    }
+                    .onPreferenceChange(PageInfoNotesKey.self) { [pageNotes] notes in pageNotes.set(notes) }
                     // Proof captures: FONDATION_SETTINGS_SCROLL=bottom opens the page scrolled to its end.
                     .defaultScrollAnchor(ProcessInfo.processInfo.environment["FONDATION_SETTINGS_SCROLL"] == "bottom" ? .bottom : .top)
                     .onScrollGeometryChange(for: [CGFloat].self) { g in
@@ -554,7 +554,7 @@ struct SettingsRootView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             // Liste les réglages modifiés ; « New thread mode » quand le Workspace par défaut n'est plus « Current checkout ».
-            let mixed = ThemeMix.changedLabels() + ((UserDefaults.standard.string(forKey: Pref.defaultWorkspace) ?? "local") != "local" ? ["New thread mode"] : [])
+            let mixed = ThemeMix.changedLabels() + ((UserDefaults.standard.string(forKey: Pref.defaultWorkspace) ?? "local") != "local" ? ["New chat mode"] : [])
             Text("Resets every preference saved on this device: notifications, sidebar and navigation entries, confirmations, appearance, chat, diffs, keybindings, voice, browser and Labs. Server defaults also reset theme, permissions, checkpoints, reasoning and keep awake for every device." + (mixed.isEmpty ? "" : " Changed: " + mixed.joined(separator: ", ") + "."))
         }
         .task {
@@ -577,18 +577,10 @@ struct SettingsRootView: View {
         }
     }
 
-    // ── Barre de titre : « Settings », Restore, fermer ──
+    // ── Title bar, laid out as on the iPhone: Close at the left, the page's info button at the right ──
 
     private var titleBar: some View {
-        HStack(spacing: 8) {
-            Text("Settings").font(SFont.ui(15, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            if showRestore && uiMode == .advanced {
-                SGhostButton("Restore device defaults", icon: "rotate-ccw") { confirmReset = true }
-            }
-            // The page's long explanations (#14), gathered from its sections.
-            if !pageNotes.isEmpty { PageInfoButton(pageTitle: dest.title, notes: pageNotes) }
+        HStack(spacing: 0) {
             Button(action: onClose) {
                 LucideIcon(name: "x", size: 16).foregroundStyle(SettingsColors.strong(scheme).opacity(0.75))
                     .frame(width: 28, height: 28)
@@ -596,9 +588,17 @@ struct SettingsRootView: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
+            .help("Close")
             .accessibilityLabel("Close")
+            // Close and the title sit on the icon and text columns of the sidebar under them.
+            .padding(.leading, 13)
+            .padding(.trailing, 5)
+            Text("Settings").settingsFont(15, .medium).foregroundStyle(SettingsColors.strong(scheme))
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            // The page's explanations (#14), gathered from its rows and sections.
+            PageInfoNotesButton(pageTitle: dest.title, notes: pageNotes)
         }
-        .padding(.leading, 16)
         .padding(.trailing, 10)
         .frame(height: 46)
         .onAppear { showRestore = dest.hasDeviceOverrides }
@@ -625,7 +625,7 @@ struct SettingsRootView: View {
                             if i > 0 {
                                 Rectangle().fill(SettingsColors.hairline(scheme)).frame(height: 1)
                                     .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
-                                Text("Advanced").font(SFont.ui(11.5, .medium)).foregroundStyle(SettingsColors.muted(scheme))
+                                Text("Advanced").settingsFont(11.5, .medium).foregroundStyle(SettingsColors.muted(scheme))
                                     .padding(.horizontal, 10).padding(.bottom, 4)
                                     .accessibilityAddTraits(.isHeader)
                             }
@@ -637,7 +637,7 @@ struct SettingsRootView: View {
                             ForEach(matches(in: d), id: \.self) { m in navMatch(m, in: d) }
                         }
                         if visibleDestinations.isEmpty {
-                            Text("No settings found").font(SFont.ui(13)).foregroundStyle(SettingsColors.muted(scheme))
+                            Text("No settings found").settingsFont(13).foregroundStyle(SettingsColors.muted(scheme))
                                 .padding(.horizontal, 10).padding(.vertical, 8)
                         }
                     }
@@ -657,19 +657,19 @@ struct SettingsRootView: View {
         return Button { go(d) } label: {
             SHover { hover in
                 HStack(spacing: 10) {
-                    Image(systemName: d.symbol).font(.system(size: SettingsNavGlyph.size(d.symbol), weight: .regular))
+                    Image(systemName: d.symbol).glyphFont(SettingsNavGlyph.size(d.symbol))
                         .foregroundStyle(SettingsColors.navIcon(scheme))
                         .frame(width: 18, height: 18)
-                    SHighlightedText(text: d.title, query: query).font(SFont.ui(14))
+                    SHighlightedText(text: d.title, query: query).settingsFont(14)
                         .foregroundStyle(SettingsColors.strong(scheme))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 0)
                     if uiMode == .simple && d.isAdvanced {
-                        Text("Advanced").font(SFont.ui(11.5)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("Advanced").settingsFont(11.5).foregroundStyle(SettingsColors.muted(scheme))
                     }
                     if d == .account, accountReady, AccountStore.shared.unavailable != nil {
-                        Text("Unavailable").font(SFont.ui(11.5)).foregroundStyle(SettingsColors.muted(scheme))
+                        Text("Unavailable").settingsFont(11.5).foregroundStyle(SettingsColors.muted(scheme))
                     }
                 }
                 .padding(.horizontal, 10)
@@ -725,15 +725,15 @@ struct SettingsRootView: View {
                 HStack(spacing: 6) {
                     // Advanced result: "Advanced setting" on its own line, under the full name.
                     VStack(alignment: .leading, spacing: 0) {
-                        SHighlightedText(text: m.label, query: query).font(SFont.ui(12.5, m.isSection ? .medium : .regular))
+                        SHighlightedText(text: m.label, query: query).settingsFont(12.5, m.isSection ? .medium : .regular)
                             .foregroundStyle(m.isSection ? SettingsColors.strong(scheme).opacity(0.85) : SettingsColors.muted(scheme))
                             .lineLimit(1)
                         if m.isAdvanced {
-                            Text("Advanced setting").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7)).lineLimit(1)
+                            Text("Advanced setting").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7)).lineLimit(1)
                         }
                     }
                     if !m.isAdvanced && !m.isSection && d.members.count > 1 {
-                        Text(m.section.navTitle).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7)).lineLimit(1)
+                        Text(m.section.navTitle).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme).opacity(0.7)).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
@@ -755,7 +755,7 @@ struct SettingsRootView: View {
         } label: {
             SHover { hover in
                 HStack(spacing: 6) {
-                    Text("Keyboard shortcuts").font(SFont.ui(12.5))
+                    Text("Keyboard shortcuts").settingsFont(12.5)
                     Spacer(minLength: 4)
                     LucideIcon(name: "arrow-up-right", size: 13)
                 }
@@ -784,43 +784,35 @@ struct SettingsRootView: View {
         let members = dest.members
         if members.isEmpty {
             // Lien profond vers une section avancée en mode simple : la page s'ouvre avec son titre.
-            Text(dest.title).font(SFont.ui(19, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text(dest.title).settingsFont(19, .semibold).foregroundStyle(SettingsColors.strong(scheme))
                 .padding(.horizontal, 16).padding(.bottom, 14)
                 .accessibilityAddTraits(.isHeader)
         }
         ForEach(Array(members.enumerated()), id: \.element) { i, p in
-            if i > 0 { sectionHeader(p) } else { Color.clear.frame(height: 0).id(p.anchor) }
+            if i > 0 { SPartTitle(p.navTitle).id(p.anchor) } else { Color.clear.frame(height: 0).id(p.anchor) }
             pageView(p).environment(\.sScopeBarHidden, uiMode == .simple || dest.hidesScopeBar(p))
         }
         if uiMode == .simple && dest != .about { advancedHint }
+        // Rare and hard to undo: last on the page, away from Close.
+        if showRestore && uiMode == .advanced {
+            SGhostButton("Restore device defaults", icon: "rotate-ccw") { confirmReset = true }
+                .padding(.horizontal, FMetrics.hPadding)
+                .padding(.top, 20)
+        }
     }
 
     /// Bas de page en mode simple : les réglages avancés existent, l'interrupteur est dans About.
     private var advancedHint: some View {
         HStack(spacing: 8) {
             Text(dest.isAdvanced ? "These settings are part of advanced mode." : "More settings are available in advanced mode.")
-                .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
             Button("Show advanced settings") { go(.about, section: .about, row: UIMode.toggleTitle) }
                 .buttonStyle(.link)
-                .font(SFont.ui(12.5))
+                .settingsFont(12.5)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
         .padding(.top, 4)
-    }
-
-    /// Titre d'un groupe regroupé dans une page : filet, puis nom du groupe un cran au-dessus des sections.
-    private func sectionHeader(_ p: SettingsPage) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Rectangle().fill(SettingsColors.hairline(scheme)).frame(height: 1)
-            Text(p.navTitle).font(SFont.ui(19, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
-                .padding(.top, 28)
-                .padding(.bottom, 14)
-                .accessibilityAddTraits(.isHeader)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .id(p.anchor)
     }
 
     @ViewBuilder
@@ -895,6 +887,7 @@ struct SettingsRootView: View {
             await store.deleteKV("keybindings")
             if includeServer, let data = Self.defaultServerSettingsJSON.data(using: .utf8),
                let defaults = try? JSONDecoder().decode(ServerSettings.self, from: data) {
+                await store.refreshSettings() // a save sends what differs from the host
                 await store.saveSettings(defaults)
             }
         }
@@ -917,7 +910,7 @@ struct SettingsUsageSection: View {
     var body: some View {
         let glance = SidebarUsageGlance.cached(base: store.baseURL)
         SSection("Usage") {
-            SRow("Usage", glance.map { "\($0.label): \($0.remaining)% left." } ?? "Limits and resets for your AI providers.") {
+            SRow("Usage", glance.map { "\($0.label): \($0.remaining)% left." } ?? "") {
                 SButton("Open") { open() }
             }
         }
@@ -972,6 +965,7 @@ struct SettingsScrollThumb: View {
 /// advanced mode, in light and dark, writes PNGs to `<dir>` and exits. The store points at a closed
 /// port, so no daemon is reached, and the Keychain is never read (Account shows its loading row).
 /// The user's simple/advanced choice is put back afterwards. Compiled out of Release builds.
+/// `FONDATION_RENDER_HEIGHT` and `FONDATION_RENDER_WIDTH` size the window; `*-info.png` shows what the page's info button holds.
 @MainActor
 enum SettingsSnapshots {
     static var active = false
@@ -987,6 +981,8 @@ enum SettingsSnapshots {
         let saved = UserDefaults.standard.string(forKey: UIMode.defaultsKey)
         let savedPage = ProcessInfo.processInfo.environment["FONDATION_SETTINGS_PAGE"]
         var written = 0
+        let height = ProcessInfo.processInfo.environment["FONDATION_RENDER_HEIGHT"].flatMap(Double.init) ?? 1600
+        let width = ProcessInfo.processInfo.environment["FONDATION_RENDER_WIDTH"].flatMap(Double.init) ?? 1180
         for mode in UIMode.allCases {
             UIMode.current = mode
             let pages = mode == .simple ? SettingsDestination.simpleGroup : SettingsDestination.simpleGroup + SettingsDestination.advancedGroup
@@ -994,7 +990,12 @@ enum SettingsSnapshots {
                 setenv("FONDATION_SETTINGS_PAGE", d.slug, 1)
                 for scheme in [ColorScheme.light, .dark] {
                     let name = "mac-settings-\(mode.rawValue)-\(d.slug)-\(scheme == .dark ? "dark" : "light").png"
-                    if render(SettingsRootView(store: store), scheme: scheme, size: CGSize(width: 1180, height: 1600), to: out.appendingPathComponent(name)) { written += 1 }
+                    let notes = PageInfoNotes()
+                    let page = SettingsRootView(store: store).onPreferenceChange(PageInfoNotesKey.self) { [notes] n in notes.set(n) }
+                    if render(page, scheme: scheme, size: CGSize(width: width, height: height), to: out.appendingPathComponent(name)) { written += 1 }
+                    let info = PageInfoNotesList(notes: notes.notes).padding(18).frame(width: 360).frame(maxHeight: .infinity, alignment: .top)
+                    if !notes.notes.isEmpty,
+                       render(info, scheme: scheme, size: CGSize(width: 360, height: height), to: out.appendingPathComponent(name.replacingOccurrences(of: ".png", with: "-info.png"))) { written += 1 }
                 }
             }
         }

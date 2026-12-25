@@ -13,7 +13,7 @@ public enum PrivacyPolicy {
         public let paragraphs: [String]
     }
 
-    public static let updated = "December 21, 2026"
+    public static let updated = "December 25, 2026"
 
     public static let summary = "Fondation runs on machines you own. Your threads, files and settings stay on them. Fondation's own servers are only used by the optional features below, and they never store the content of your threads."
 
@@ -37,7 +37,7 @@ public enum PrivacyPolicy {
             "The account service runs on Microsoft Azure in the United States, with database backups kept for 7 days. Sign-in emails are sent through Azure Communication Services. The account service never stores thread, message, file or prompt content.",
         ]),
         Section(id: "memory", title: "Central memory", symbol: "brain.head.profile", paragraphs: [
-            "Memories (facts about you, your projects and your chats that agents may reuse) are stored in a local database on the machine where the daemon runs. Memories that look like a secret or health data are refused.",
+            "Memories (facts about you, your projects and your chats that agents may reuse) are stored in a local database on the machine where the daemon runs. Memories that look like a secret are refused. Health data is refused too, unless you type it yourself.",
             "At the start of a turn, the memories that match your message are added to what is sent to the agent you use, under that agent's terms.",
             "At the end of a turn, the model chosen for thread titles reads your message, the agent's final answer and related memories to propose new memories, which wait for your approval. That model is one of your own agents, under its terms. Turns that used a health, finance or secret tool are never read. You can turn this off in Settings > Memory.",
             "To search memories by meaning, the daemon downloads a model (multilingual-e5-small, about 135 MB) once from Hugging Face. Your memories are embedded on your machine and never sent for this.",
@@ -92,11 +92,11 @@ public struct PrivacyPolicyContent: View {
     public var body: some View {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Privacy policy").font(.system(size: 22, weight: .semibold))
-                        Text("Updated \(PrivacyPolicy.updated)").font(.system(size: 12)).foregroundStyle(.secondary)
+                        Text("Privacy policy").textFont(22, weight: .semibold)
+                        Text("Updated \(PrivacyPolicy.updated)").textFont(12).foregroundStyle(.secondary)
                     }
                     Text(PrivacyPolicy.summary)
-                        .font(.system(size: 14, weight: .medium))
+                        .textFont(14, weight: .medium)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -104,14 +104,14 @@ public struct PrivacyPolicyContent: View {
                     ForEach(PrivacyPolicy.sections) { section in
                         VStack(alignment: .leading, spacing: 8) {
                             Label {
-                                Text(section.title).font(.system(size: 15, weight: .semibold))
+                                Text(section.title).textFont(15, weight: .semibold)
                             } icon: {
-                                Image(systemName: section.symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                                Image(systemName: section.symbol).glyphFont(13, weight: .medium).foregroundStyle(.secondary)
                             }
                             .accessibilityAddTraits(.isHeader)
                             ForEach(Array(section.paragraphs.enumerated()), id: \.offset) { _, p in
                                 Text(p)
-                                    .font(.system(size: 13))
+                                    .textFont(13)
                                     .lineSpacing(3)
                                     .foregroundStyle(.primary.opacity(0.85))
                                     .fixedSize(horizontal: false, vertical: true)

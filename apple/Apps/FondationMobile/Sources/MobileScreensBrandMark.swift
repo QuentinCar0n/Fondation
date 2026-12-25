@@ -25,7 +25,7 @@ struct MobileScreensBrandMark: View {
             HStack(spacing: 8) {
                 FondationWordmark(size: compact ? 18 : 22)
                 if let stageLabel {
-                    Text(stageLabel.uppercased()).font(.scaled(9, weight: .bold)).tracking(1.1)
+                    Text(stageLabel.uppercased()).textFont(9, weight: .bold).tracking(1.1)
                         .foregroundStyle(MStyle.muted)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(MStyle.fg.opacity(0.08), in: Capsule())
@@ -33,7 +33,7 @@ struct MobileScreensBrandMark: View {
             }
             if !compact {
                 Text("Mobile control surface for your live coding environments")
-                    .font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.muted)
+                    .textFont(12, weight: .medium).foregroundStyle(MStyle.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -138,17 +138,22 @@ struct MobileNewChatHero: View {
     /// Shows the hero at rest, without the entrance (still renders).
     var still = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var appeared = false
-    @State private var keyboardUp = false
+    @State private var keyboardUp = MobileKeyboard.shared.visible
     @State private var greeting = MobileGreeting.text()
     @State private var account = AccountStore.shared
+
+    /// Over the keyboard the greeting is the same text, smaller: a second font drew it twice while it
+    /// moved. At the accessibility sizes it takes the smaller font instead, for the room it gives back.
+    private var scale: CGFloat { keyboardUp && !typeSize.isAccessibilitySize ? 0.65 : 1 }
 
     var body: some View {
         // Greeting alone (minimal home, 2026-12-19): the wordmark and its glow made a third layer
         // above the composer. The brand stays on the welcome, pairing and settings screens.
         VStack(spacing: 0) {
             Text(greeting)
-                .font(MobileGreetingStyle.current.font(keyboardUp: keyboardUp))
+                .font(MobileGreetingStyle.current.font(keyboardUp: keyboardUp && typeSize.isAccessibilitySize))
                 .tracking(MobileGreetingStyle.current.tracking)
                 .foregroundStyle(MStyle.fg)
                 .multilineTextAlignment(.center)
@@ -167,10 +172,14 @@ struct MobileNewChatHero: View {
         .accessibilityLabel(greeting)
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("fd.home.greeting")
+        .scaleEffect(scale)
         // Optical centre: a touch above the geometric middle of the free space.
         .padding(.bottom, keyboardUp ? 0 : 28)
         .opacity(appeared || still ? 1 : 0)
         .offset(y: appeared || still ? 0 : 8)
+        // Its own animation only: as a `withAnimation`, this spring also drove the composer, which then
+        // rose behind the keyboard instead of with it.
+        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.9), value: keyboardUp)
         .onAppear {
             greeting = MobileGreeting.text()
             if reduceMotion { appeared = true; return }
@@ -178,10 +187,10 @@ struct MobileNewChatHero: View {
         }
         .onChange(of: account.profile?.displayName) { _, _ in greeting = MobileGreeting.text() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.9)) { keyboardUp = true }
+            keyboardUp = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.9)) { keyboardUp = false }
+            keyboardUp = false
         }
     }
 
@@ -225,15 +234,15 @@ struct MobileNewChatProjectChip: View {
                     ProjectIconView(projectId: p.id, name: p.name, size: 16)
                 } else {
                     Image(systemName: "sparkle")
-                        .font(.scaled(12, weight: .semibold))
+                        .glyphFont(12, weight: .semibold)
                         .foregroundStyle(MStyle.indigo)
                         .frame(width: 16, height: 16)
                 }
                 Text(project?.name ?? "Just chat")
-                    .font(.scaled(13, weight: .medium))
+                    .textFont(13, weight: .medium)
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
-                    .font(.scaled(9, weight: .semibold))
+                    .glyphFont(9, weight: .semibold)
             }
             .foregroundStyle(MStyle.fg.opacity(0.7))
             .padding(.horizontal, 8)
@@ -359,7 +368,7 @@ struct MobileNewChatProjectButton: View {
                     ProjectIconView(projectId: p.id, name: p.name, size: 24)
                 } else {
                     Image(systemName: "folder")
-                        .font(.scaled(15, weight: .regular))
+                        .glyphFont(15, weight: .regular)
                         .foregroundStyle(MStyle.fg)
                 }
             }

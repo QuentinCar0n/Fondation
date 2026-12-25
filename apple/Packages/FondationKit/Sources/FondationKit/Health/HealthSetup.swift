@@ -12,6 +12,7 @@ struct HealthOptInView: View {
     @State private var working = false
     @State private var showHow = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var mac: Bool { platform == .mac }
 
@@ -41,18 +42,18 @@ struct HealthOptInView: View {
                 RingValue(label: "Heart", value: 0.64, goal: 1, hue: .red),
                 RingValue(label: "Sleep", value: 0.74, goal: 1, hue: .purple),
             ], diameter: mac ? 112 : 88) {
-                Image(systemName: "heart.fill").font(.system(size: mac ? 22 : 17, weight: .semibold))
+                Image(systemName: "heart.fill").glyphFont(mac ? 22 : 17, weight: .semibold)
                     .foregroundStyle(DataHue.red.ink(scheme))
             }
             .accessibilityHidden(true)
             if mac {
                 Text("Health")
-                    .font(.system(size: 28, weight: .bold))
+                    .textFont(28, weight: .bold)
                     .foregroundStyle(DataSurface.primary(scheme))
                     .padding(.top, 4)
             }
             Text("See your Apple Health trends in Fondation and ask your agents about them.")
-                .font(.system(.body))
+                .textFont(.style(.body))
                 .foregroundStyle(DataSurface.secondary(scheme))
                 .multilineTextAlignment(mac ? .center : .leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -62,9 +63,9 @@ struct HealthOptInView: View {
 
     // MARK: Promises
 
-    private static let promiseList: [(symbol: String, hue: DataHue, title: String, text: String)] = [
+    static let promiseList: [(symbol: String, hue: DataHue, title: String, text: String)] = [
         ("iphone.and.arrow.forward", .blue, "Stays on your devices",
-         "Your iPhone sends daily totals and averages to your own Mac over Fondation Connect. Raw samples stay on the phone. Nothing goes to any cloud."),
+         "Daily totals and averages go to your own Mac, never to a cloud. They travel over Fondation Connect, and raw samples stay on the phone."),
         ("lock.shield.fill", .accent, "You choose what agents read",
          "Agents only see the categories you allow below, through a read-only tool. Every read is listed in Accounts."),
         ("hand.raised.fill", .mint, "Read only, delete anytime",
@@ -75,22 +76,17 @@ struct HealthOptInView: View {
     private var promises: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(Self.promiseList.enumerated()), id: \.offset) { i, p in
-                if i > 0 { Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5).padding(.leading, 64) }
+                if i > 0 { Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight().padding(.leading, 64) }
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: p.symbol)
-                        .font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(p.hue.ink(scheme))
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(p.hue.wash(scheme)))
+                    DataSymbolTile(p.symbol, hue: p.hue, style: .subheadline, side: 36)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(p.title)
-                            .font(.system(.subheadline, weight: .semibold))
+                            .textFont(.style(.subheadline, weight: .semibold))
                             .foregroundStyle(DataSurface.primary(scheme))
-                        Text(p.text)
-                            .font(.system(.footnote))
+                        PageNote(p.title, p.text)
+                            .textFont(.style(.footnote))
                             .foregroundStyle(DataSurface.secondary(scheme))
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                 }
@@ -106,22 +102,10 @@ struct HealthOptInView: View {
     private var access: some View {
         let total = HealthMetric.allCases.count
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Agents may read")
-                        .font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(DataSurface.primary(scheme))
-                    Text("\(allowed.count) of \(total) categories allowed")
-                        .font(.system(.footnote).monospacedDigit())
-                        .foregroundStyle(DataSurface.secondary(scheme))
-                        .contentTransition(.numericText())
-                }
-                Spacer(minLength: 8)
-                HealthAllNone(all: allowed.count == total, none: allowed.isEmpty,
-                              onAll: { set(HealthMetric.allCases, true) },
-                              onNone: { set(HealthMetric.allCases, false) })
-            }
-            .padding(16)
+            HealthAccessHeader(allowed: allowed.count, total: total,
+                               onAll: { set(HealthMetric.allCases, true) },
+                               onNone: { set(HealthMetric.allCases, false) })
+                .padding(16)
             Divider()
             VStack(alignment: .leading, spacing: 24) {
                 ForEach(HealthSection.allCases) { s in group(s) }
@@ -133,32 +117,10 @@ struct HealthOptInView: View {
 
     private func group(_ s: HealthSection) -> some View {
         let on = s.metrics.filter { allowed.contains($0) }.count
-        let columns = [GridItem(.adaptive(minimum: mac ? 220 : 240), spacing: 8, alignment: .top)]
+        // One column at the accessibility text sizes: a name needs the whole width.
+        let columns = [GridItem(typeSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: mac ? 220 : 240), spacing: 8, alignment: .top)]
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: s.symbol).font(DataType.captionStrong).foregroundStyle(s.hue.ink(scheme))
-                    .accessibilityHidden(true)
-                Text(s.title)
-                    .font(DataType.captionStrong)
-                    .foregroundStyle(s.hue.ink(scheme))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                if s.metrics.count > 1 {
-                    Button { set(s.metrics, on != s.metrics.count) } label: {
-                        Text(on == s.metrics.count ? "None" : "All")
-                            #if os(iOS)
-                            // 44 pt touch target (it measured 31 x 14 pt, BT1); the header keeps its height.
-                            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                            .contentShape(Rectangle())
-                            .padding(.vertical, -15)
-                            #endif
-                    }
-                        .buttonStyle(.plain)
-                        .font(.system(.caption, weight: .medium))
-                        .foregroundStyle(DataSurface.secondary(scheme))
-                        .accessibilityLabel(on == s.metrics.count ? "Allow no \(s.title) categories" : "Allow every \(s.title) category")
-                }
-            }
+            HealthGroupHeader(section: s, allOn: on == s.metrics.count) { set(s.metrics, on != s.metrics.count) }
             LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
                 ForEach(s.metrics) { m in
                     Toggle(m.title, isOn: Binding(get: { allowed.contains(m) }, set: { on in set([m], on) }))
@@ -179,12 +141,11 @@ struct HealthOptInView: View {
     private var footer: some View {
         VStack(spacing: 16) {
             HStack(alignment: .top, spacing: 12) {
-                Text(platform == .phone
+                PageNote("After you turn it on", platform == .phone
                      ? "Next, iOS asks which Apple Health types Fondation may read. You can change that later in Settings, Health, Data Access."
                      : "Then open Fondation on your iPhone, go to Health and connect Apple Health. The Mac has no Health data of its own.")
-                    .font(.system(.footnote))
+                    .textFont(.style(.footnote))
                     .foregroundStyle(DataSurface.secondary(scheme))
-                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
 
@@ -201,7 +162,7 @@ struct HealthOptInView: View {
             } label: {
                 HStack(spacing: 8) {
                     if working { ProgressView().controlSize(.small) }
-                    Text("Turn on Health").font(.system(.subheadline, weight: .semibold))
+                    Text("Turn on Health").textFont(.style(.subheadline, weight: .semibold))
                 }
                 .frame(maxWidth: mac ? 320 : .infinity)
             }
@@ -214,15 +175,115 @@ struct HealthOptInView: View {
                 withAnimation(.snappy(duration: 0.25)) { showHow.toggle() }
             } label: {
                 Text(showHow ? "Hide how sync works" : "How sync works")
-                    .font(.system(.subheadline))
+                    .textFont(.style(.subheadline))
             }
             .buttonStyle(.borderless)
 
             if let e = model.error {
-                Label(e, systemImage: "exclamationmark.triangle").font(.system(.caption)).foregroundStyle(DataSurface.secondary(scheme))
+                Label(e, systemImage: "exclamationmark.triangle").textFont(.style(.caption)).foregroundStyle(DataSurface.secondary(scheme))
             }
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// "Agents may read" with its count, and "All" and "None" beside it. At the accessibility text sizes they
+/// go under it.
+struct HealthAccessHeader: View {
+    let allowed: Int
+    let total: Int
+    let onAll: () -> Void
+    let onNone: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) { words; buttons }
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(alignment: .center, spacing: 12) {
+                words
+                Spacer(minLength: 8)
+                buttons
+            }
+        }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Agents may read")
+                .textFont(.style(.subheadline, weight: .semibold))
+                .foregroundStyle(DataSurface.primary(scheme))
+            Text("\(allowed) of \(total) categories allowed")
+                .textFont(.style(.footnote).monospacedDigit())
+                .foregroundStyle(DataSurface.secondary(scheme))
+                .contentTransition(.numericText())
+        }
+    }
+
+    private var buttons: some View {
+        HealthAllNone(all: allowed == total, none: allowed == 0, onAll: onAll, onNone: onNone)
+    }
+}
+
+/// The name of a group of categories, with "All" or "None" beside it. At the accessibility text sizes the
+/// button goes under a name that leaves it no room.
+struct HealthGroupHeader: View {
+    let section: HealthSection
+    let allOn: Bool
+    let onToggle: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) {
+                line
+                VStack(alignment: .leading, spacing: 4) { name; button }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            line
+        }
+    }
+
+    private var line: some View {
+        HStack(spacing: 8) {
+            name
+            Spacer(minLength: 8)
+            button
+        }
+    }
+
+    private var name: some View {
+        HStack(spacing: 8) {
+            Image(systemName: section.symbol).textFont(DataType.captionStrong).foregroundStyle(section.hue.ink(scheme))
+                .accessibilityHidden(true)
+            Text(section.title)
+                .textFont(DataType.captionStrong)
+                .foregroundStyle(section.hue.ink(scheme))
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    @ViewBuilder private var button: some View {
+        if section.metrics.count > 1 {
+            Button(action: onToggle) {
+                Text(allOn ? "None" : "All")
+                    .fixedSize()
+                    #if os(iOS)
+                    // 44 pt touch target (it measured 31 x 14 pt, BT1); the header keeps its height.
+                    .frame(minWidth: 44, minHeight: 44, alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
+                    .contentShape(Rectangle())
+                    .padding(.vertical, typeSize.isAccessibilitySize ? 0 : -15)
+                    #endif
+            }
+            .buttonStyle(.plain)
+            .textFont(.style(.caption, weight: .medium))
+            .foregroundStyle(DataSurface.secondary(scheme))
+            .accessibilityLabel(allOn ? "Allow no \(section.title) categories" : "Allow every \(section.title) category")
+        }
     }
 }
 
@@ -232,21 +293,23 @@ struct HealthAllNone: View {
     let none: Bool
     let onAll: () -> Void
     let onNone: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: Self.spacing) {
+        // A larger word fills its touch area: the space between the two is then a real one.
+        HStack(spacing: typeSize.isAccessibilitySize ? 16 : Self.spacing) {
             Button(action: onAll) { target("All") }.disabled(all).accessibilityLabel("Allow every category")
             Button(action: onNone) { target("None") }.disabled(none).accessibilityLabel("Allow no category")
         }
         .buttonStyle(.borderless)
-        .font(.system(.subheadline))
+        .textFont(.style(.subheadline))
     }
 
     #if os(iOS)
     // A 44 pt touch target around each word (they measured 17 x 18 and 37 x 18 pt, BT1).
     private static let spacing: CGFloat = 0
     private func target(_ title: String) -> some View {
-        Text(title).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        Text(title).fixedSize().frame(minWidth: 44, minHeight: 44, alignment: typeSize.isAccessibilitySize ? .leading : .center).contentShape(Rectangle())
     }
     #else
     private static let spacing: CGFloat = 16
@@ -254,7 +317,8 @@ struct HealthAllNone: View {
     #endif
 }
 
-/// A category as a selectable tile: colored icon, name, check on the right.
+/// A category as a selectable tile: colored icon, name, check on the right. At the accessibility text sizes
+/// a name too long for that line goes under it, whole.
 struct HealthCategoryTileStyle: ToggleStyle {
     let metric: HealthMetric
     func makeBody(configuration: Configuration) -> some View {
@@ -266,27 +330,52 @@ private struct HealthCategoryTile: View {
     let metric: HealthMetric
     let configuration: ToggleStyleConfiguration
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var icon: some View {
+        DataSymbolTile(metric.symbol, hue: metric.hue, style: .subheadline, side: 30, cornerRadius: 8)
+    }
+
+    private func name(_ on: Bool) -> some View {
+        Text(metric.title)
+            .textFont(.style(.subheadline))
+            .foregroundStyle(on ? DataSurface.primary(scheme) : DataSurface.secondary(scheme))
+            .textLines(1)
+    }
+
+    private func check(_ on: Bool) -> some View {
+        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+            .glyphFont(20)
+            .foregroundStyle(on ? DataHue.accent.mark(scheme) : DataSurface.tertiary(scheme))
+            .contentTransition(.symbolEffect(.replace))
+    }
+
+    private func line(_ on: Bool) -> some View {
+        HStack(spacing: 12) {
+            icon
+            name(on)
+            Spacer(minLength: 4)
+            check(on)
+        }
+    }
 
     var body: some View {
         let on = configuration.isOn
         Button { configuration.isOn.toggle() } label: {
-            HStack(spacing: 12) {
-                Image(systemName: metric.symbol)
-                    .font(.system(.subheadline, weight: .semibold))
-                    .foregroundStyle(metric.hue.ink(scheme))
-                    .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(metric.hue.wash(scheme)))
-                Text(metric.title)
-                    .font(.system(.subheadline))
-                    .foregroundStyle(on ? DataSurface.primary(scheme) : DataSurface.secondary(scheme))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20))
-                    .foregroundStyle(on ? DataHue.accent.mark(scheme) : DataSurface.tertiary(scheme))
-                    .contentTransition(.symbolEffect(.replace))
+            Group {
+                if typeSize.isAccessibilitySize {
+                    ViewThatFits(in: .horizontal) {
+                        line(on)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack { icon; Spacer(); check(on) }
+                            name(on)
+                        }
+                    }
+                } else {
+                    line(on)
+                }
             }
-            .frame(minHeight: 44)
+            .textRow(height: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(HealthPressStyle())

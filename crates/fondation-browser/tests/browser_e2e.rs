@@ -1,9 +1,14 @@
-//! Real headless Chromium against local pages. Skipped (with a note) when no browser is installed.
+//! Real headless Chromium against local pages. Skipped (with a note) when no browser is installed,
+//! unless `FONDATION_REQUIRE_BROWSER=1`.
+
+#[path = "support/found_browser.rs"]
+mod found_browser;
 
 use std::time::Duration;
 
+use fondation_browser::Browser;
 use fondation_browser::page::Notice;
-use fondation_browser::{Browser, find_browser};
+use found_browser::found_browser;
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -47,12 +52,9 @@ async fn serve_fixtures() -> u16 {
 
 macro_rules! browser_or_skip {
     () => {
-        match find_browser() {
+        match found_browser() {
             Some(exe) => Browser::launch(&exe).await.expect("launch"),
-            None => {
-                eprintln!("no Chromium on this host; skipping");
-                return;
-            }
+            None => return,
         }
     };
 }
@@ -103,6 +105,47 @@ async fn login_with_fake_captcha_password_and_intervention_detection() {
     )
     .await
     .unwrap();
+    // At a point, and with the ref as the tools write it.
+    let at = page
+        .evaluate(
+            "(() => { const r = document.getElementById('user').getBoundingClientRect(); return { x: r.left + 9, y: r.top + 9 }; })()",
+            false,
+        )
+        .await
+        .unwrap();
+    page.evaluate("document.getElementById('pass').focus()", false)
+        .await
+        .unwrap();
+    page.act(
+        "type",
+        &json!({ "x": at["x"], "y": at["y"], "text": ".org", "clear": true }),
+        None,
+    )
+    .await
+    .unwrap();
+    let id = page
+        .evaluate(
+            "document.getElementById('user').getAttribute('data-fondation-ref')",
+            false,
+        )
+        .await
+        .unwrap();
+    page.act(
+        "type",
+        &json!({ "locator": format!("aria-ref={}", id.as_str().unwrap()), "text": "ada@example.com", "clear": true }),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        page.evaluate(
+            "[document.getElementById('user').value, document.getElementById('pass').value]",
+            false
+        )
+        .await
+        .unwrap(),
+        json!(["ada@example.com", ""])
+    );
     // A secretRef value is typed but never echoed.
     let r = page
         .act(
@@ -375,4 +418,104 @@ fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
         i += 2 + len;
     }
     None
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_saved_login_is_typed_into_the_sign_in_form_only() {
+    let browser = browser_or_skip!();
+    let port = serve_fixtures().await;
+    let page = browser.new_page("", 900, 700).await.unwrap();
+    let open = |name: &str| format!("http://127.0.0.1:{port}/{name}");
+    let wait = Duration::from_secs(10);
+    page.navigate(&open("signin.html"), "load", wait)
+        .await
+        .unwrap();
+    let form = page.login_form().await.unwrap().expect("a sign-in form");
+    assert!(form.username);
+    assert_eq!(form.origin, format!("http://127.0.0.1:{port}"));
+    page.fill_login(&form, Some("quill@example.test"), "fake-pass-9")
+        .await
+        .unwrap();
+    let filled = page
+        .evaluate(
+            "[document.forms[0].search.value, document.forms[0].user.value, document.forms[0].pass.value]",
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(filled, json!(["", "quill@example.test", "fake-pass-9"]));
+
+    // Another origin than the one the form was found on: nothing is typed.
+    let mut moved = form.clone();
+    moved.origin = "http://127.0.0.1:1".into();
+    assert!(page.fill_login(&moved, None, "other").await.is_err());
+
+    // In a frame of the same origin, in a web component, and next to a form for a new account.
+    for name in [
+        "signin-frame.html",
+        "signin-component.html",
+        "signin-or-signup.html",
+    ] {
+        page.navigate(&open(name), "load", wait).await.unwrap();
+        let mut form = None;
+        for _ in 0..40 {
+            form = page.login_form().await.unwrap();
+            if form.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let form = form.unwrap_or_else(|| panic!("a sign-in form in {name}"));
+        page.fill_login(&form, Some("quill@example.test"), "fake-pass-9")
+            .await
+            .unwrap();
+        let read = "(() => { const d = document.querySelector('iframe[src]')?.contentDocument || document.querySelector('sign-in')?.shadowRoot || document; const f = d.querySelector('#in') || d.querySelector('form'); return [f.user.value, f.pass.value, document.querySelector('#new')?.pass.value || '']; })()";
+        assert_eq!(
+            page.evaluate(read, false).await.unwrap(),
+            json!(["quill@example.test", "fake-pass-9", ""]),
+            "{name}"
+        );
+    }
+
+    page.navigate(&open("signup.html"), "load", wait)
+        .await
+        .unwrap();
+    assert_eq!(page.login_form().await.unwrap(), None);
+    assert!(page.fill_login(&form, None, "fake-pass-9").await.is_err());
+    browser.kill();
+}
+
+/// The page opens a dialog while it looks at a viewer's touch: that touch ends, so the viewer's
+/// answer to the dialog is read next.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dialog_ends_the_input_that_waits_for_the_page() {
+    let browser = browser_or_skip!();
+    let port = serve_fixtures().await;
+    let page = browser
+        .new_page(&format!("http://127.0.0.1:{port}/tools.html"), 800, 600)
+        .await
+        .unwrap();
+    // Busy for half a second, then a dialog: what is asked meanwhile waits for both.
+    let late = "setTimeout(() => { const t = Date.now(); while (Date.now() - t < 500); confirm('Late?') }, 0)";
+    let menu = "(() => { const s = document.getElementById('color'); s.onchange = () => confirm('Late?'); window.__fondation = { answerSelect: () => s.onchange() }; })()";
+    for input in ["probe", "wheel", "text", "select"] {
+        page.evaluate(if input == "select" { menu } else { late }, false)
+            .await
+            .unwrap();
+        let began = std::time::Instant::now();
+        match input {
+            "probe" => assert!(!page.probe(5.0, 5.0).await.unwrap_or(false)),
+            "wheel" => drop(page.wheel(5.0, 5.0, 0.0, 10.0, 0).await),
+            "text" => drop(page.insert_text("a").await),
+            _ => drop(page.answer_select("menu", 1).await),
+        }
+        let took = began.elapsed();
+        eprintln!("{input}: {took:?}");
+        assert!(
+            page.state.lock().dialog.is_some(),
+            "{input}: the dialog is open"
+        );
+        assert!(took < Duration::from_secs(3), "{input} held it {took:?}");
+        page.dialog(false, None, None, None).await.unwrap();
+    }
 }

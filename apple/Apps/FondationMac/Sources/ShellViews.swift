@@ -30,7 +30,7 @@ struct E2EThreadStatusMarker: View {
         // A Text, not Color.clear: SwiftUI on macOS drops accessibilityValue on a shape (AXUnknown,
         // no AXValue); a static text exposes its string as AXValue.
         Text(kind)
-            .font(.system(size: 1))
+            .glyphFont(1)
             .foregroundStyle(.clear)
             .frame(width: 1, height: 1)
             .allowsHitTesting(false)
@@ -58,17 +58,17 @@ struct ShellBanner: View {
     var help: String? = nil
 
     private var iconView: some View {
-        Image(systemName: icon).font(.system(size: 12)).foregroundStyle(tint).frame(width: 16)
+        Image(systemName: icon).glyphFont(12).foregroundStyle(tint).frame(width: 16)
     }
 
     /// Titre en entier dans la mesure ; le détail (repliable ou non) s'adapte à la largeur restante.
     private func texts(titleLines: Int) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(titleLines)
+            Text(title).textFont(13, weight: .medium).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(titleLines)
                 .fixedSize(horizontal: titleLines == 1, vertical: false)
                 .help(help ?? "")
             VStack(alignment: .leading, spacing: 1) {
-                if let detail { Text(detail).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(2) }
+                if let detail { Text(detail).textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(2) }
                 if let expandableDetail {
                     ExpandableErrorText(text: expandableDetail, collapsedText: ThreadErrorMessage.collapsed(expandableDetail))
                 }
@@ -79,11 +79,11 @@ struct ShellBanner: View {
 
     @ViewBuilder private var trailing: some View {
         if let trailingText {
-            Text(trailingText).font(.system(size: 12)).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
+            Text(trailingText).textFont(12).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
         }
         ForEach(Array(actions.enumerated()), id: \.offset) { i, a in
             Button(action: a.1) {
-                Text(a.0).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1).fixedSize()
+                Text(a.0).textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme)).lineLimit(1).fixedSize()
                     .padding(.horizontal, 9).frame(height: 24)
                     .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
@@ -96,7 +96,7 @@ struct ShellBanner: View {
     @ViewBuilder private var dismissButton: some View {
         if let onDismiss {
             Button(action: onDismiss) {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
+                Image(systemName: "xmark").glyphFont(9, weight: .semibold).foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain).help(dismissLabel).accessibilityLabel(dismissLabel)
@@ -165,7 +165,8 @@ final class ShellBannerState {
 struct ThreadBannerStack: View {
     @Bindable var store: FondationStoreViewModel
     @Bindable var state: ShellBannerState
-    let children: [ThreadSummary]
+    /// The composer of this chat already says it of its dictation: one message for one cut (#18).
+    var connectionSaid = false
     let onOpenItem: (String) -> Void
     let onOpenThread: (ThreadSummary) -> Void
     let onOpenSettings: (SettingsPage) -> Void
@@ -184,7 +185,7 @@ struct ThreadBannerStack: View {
         if let t { MacChildRequestsInline(store: store, threadId: t.id) }
         NoticeStackLimit(spacing: 6) {
             systemBanners.noticeStackPriority(1)
-            NoticeBannerHost(placement: .embedded)
+            NoticeBannerHost(placement: .embedded, urgentOnly: t?.runState.isAwaitingInput == true)
             if let t {
                 lifecycleBanner(t)
                 delegatedBanner(t)
@@ -219,13 +220,13 @@ struct ThreadBannerStack: View {
     /// usage limit reset, "Settled <time>"); nil when none can show.
     private func clockPeriod(_ t: ThreadSummary?) -> Int? {
         guard let t else { return nil }
-        if t.snoozedUntilMs != nil || state.stopRequestedAt[t.id] != nil || t.runState.isPausedLimit { return 1 }
+        if t.snoozedUntilMs != nil || state.stopRequestedAt[t.id] != nil { return 1 }
         return t.settledAtMs != nil ? 30 : nil
     }
 
     @ViewBuilder private var systemBanners: some View {
         let env = store.shell?.environment
-        if !store.isConnected || ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" {
+        if !connectionSaid, !store.isConnected || ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" {
             // Une ligne fine, après 3 s de coupure seulement ; retirée dès que la connexion revient.
             AfterDisconnectDelay(delay: ProcessInfo.processInfo.environment["FONDATION_BANNER"] == "offline" ? 0 : 3,
                                  transition: .statusCapsule) {
@@ -253,7 +254,7 @@ struct ThreadBannerStack: View {
                         title: far ? "Snoozed" : "Snoozed, \(Self.remaining(until - now)) left",
                         actions: [("Wake now", { Task { await SidebarAPI.snooze(store.baseURL, t.id, until: nil); await store.refreshShell() } })])
         } else if let at = t.settledAtMs {
-            ShellBanner(tone: .neutral, icon: "checkmark.circle", title: "Settled \(FStyle.relative(at))",
+            ShellBanner(tone: .neutral, icon: "checkmark.circle", title: "Settled \(agoText(FStyle.relative(at)))",
                         actions: [("Un-settle", { Task { await store.settleThread(t.id, settled: false); await store.refreshShell() } })])
         } else if let until = t.snoozedUntilMs, until <= now {
             ShellBanner(tone: .neutral, icon: "alarm", title: "Woke from snooze",
@@ -265,9 +266,9 @@ struct ThreadBannerStack: View {
     /// thread_remote_agents.rs). Son thread parent vit sur cette machine-là, que le démon ne nomme pas.
     @ViewBuilder private func delegatedBanner(_ t: ThreadSummary) -> some View {
         if t.linkOrigin == "delegate-remote", !state.dismissed.contains("delegated:\(t.id)") {
-            ShellBanner(tone: .neutral, icon: "arrow.turn.down.right", title: "Delegated thread",
-                        detail: "Delegated from another machine. Connect to it to open the parent thread.",
-                        actions: [("Open Environments", { onOpenSettings(.environments) })],
+            ShellBanner(tone: .neutral, icon: "arrow.turn.down.right", title: "Delegated chat",
+                        detail: "Delegated from another computer. Connect to it to open the parent chat.",
+                        actions: [("Open Computers", { onOpenSettings(.environments) })],
                         onDismiss: { state.dismissed.insert("delegated:\(t.id)") }, dismissLabel: "Dismiss")
         }
     }
@@ -336,97 +337,31 @@ struct ThreadBannerStack: View {
                             state.dismissed.insert("branch:\(t.id):\(start):\(now)")
                         },
                         dismissLabel: "Dismiss branch change notice",
-                        help: "This thread last ran on \(start). Sending will continue on \(now).")
+                        help: "This chat last ran on \(start). Sending will continue on \(now).")
         }
         // Pas de bannière pour l'approbation ou la question du thread lui-même
         // (rangée de la timeline et tiroir du composer) ; seulement pour les fils enfants, ci-dessous.
         // "Subagent waiting" (ou "Side chat waiting" si tous sont des side chats), titres listés,
-        // action "Open approval" / "Open question" sur le premier.
+        // action "Open approval" / "Open question" sur le premier. A question says that it is one
+        // ("Subagent has a question", ChildWaitingWords.swift).
         // A request answered inline above the composer (#12) needs no banner: the banner is the fallback.
-        let waiting = children.filter { ($0.pendingApprovals > 0 || $0.runState.isAwaitingInput)
-            && !ChildRequestsInline.shared.isShown($0.id, in: t.id) }
+        let waiting = WaitingChats.below(t.id, in: store.shell?.activeThreads ?? [])
+            .filter { !ChildRequestsInline.shared.isShown($0.id, in: t.id) }
         if !t.runState.isAwaitingInput, let child = waiting.first {
-            ShellBanner(tone: .neutral, icon: child.pendingApprovals > 0 ? "shield.lefthalf.filled" : "questionmark.bubble",
-                        title: waiting.allSatisfy { $0.isSideChat == true } ? "Side chat waiting" : "Subagent waiting",
+            ShellBanner(tone: .neutral, icon: child.waitsOnApproval ? "shield.lefthalf.filled" : ChildWaitingWords.questionSymbol,
+                        title: !waiting.contains(where: \.waitsOnApproval) ? ChildWaitingWords.title(waiting)
+                            : waiting.allSatisfy { $0.isSideChat == true } ? "Side chat waiting" : "Subagent waiting",
                         detail: waiting.map(\.title).joined(separator: ", "),
-                        actions: [(child.pendingApprovals > 0 ? "Open approval" : "Open question", { onOpenThread(child) })])
+                        actions: [(ChildWaitingWords.action(child), { onOpenThread(child) })])
         }
     }
 
-    /// Bannière "Usage limit reached" : Resume at reset / Cancel auto-resume / Resume now,
-    /// puis Snooze until reset / Wake now. Description : "Resets …", "Resumes …" ou "Reset …".
+    /// Paused on a usage limit, in a chat with no message field: elsewhere it sits at the top of the
+    /// field (`composerCore`).
     @ViewBuilder private func usageLimitBanner(_ t: ThreadSummary) -> some View {
-        if t.runState.isPausedLimit {
-            let now = Int64(state.tick.timeIntervalSince1970 * 1000)
-            let others = continueOptions(t)
-            ShellBanner(tone: .warning, icon: "gauge.with.dots.needle.100percent", title: "Usage limit reached",
-                        detail: usageLimitDetail(t, now: now),
-                        actions: others.map { a -> (String, () -> Void) in ("Continue with \(a.label)", { continueWith(t.id, a) }) } + usageLimitActions(t, now: now),
-                        actionIds: others.map { "fd.limit.continueWith.\($0.id)" })
-                // Accounts added since launch (another device, Settings) are offered too.
-                .task(id: t.id) { await store.refreshProviderAccounts() }
+        if t.runState.isPausedLimit, ReadOnlyComposerBar.state(store) != nil || store.isThreadArchived(t.id) {
+            UsageLimitCard(store: store, thread: t, attached: false) { onOpenSettings(.providers) }
         }
-    }
-
-    private func usageLimitDetail(_ t: ThreadSummary, now: Int64) -> String {
-        guard let reset = t.runState.resetAtMs else { return "Reset time unavailable; retry manually" }
-        let when = Self.resetTime(Date(timeIntervalSince1970: Double(reset) / 1000))
-        if reset <= now { return "Reset \(when)" }
-        return t.runState.autoResume == true ? "Resumes \(when)" : "Resets \(when)"
-    }
-
-    private func usageLimitActions(_ t: ThreadSummary, now: Int64) -> [(String, () -> Void)] {
-        let tid = t.id
-        let reset = t.runState.resetAtMs
-        let passed = reset.map { $0 <= now } ?? true
-        var actions: [(String, () -> Void)] = []
-        if t.runState.autoResume == true && !passed {
-            actions.append(("Cancel auto-resume", { setAutoResume(tid, false) }))
-        } else if passed {
-            actions.append(("Resume now", { Task { @MainActor in await store.sendTurn(text: "Continue", threadId: tid) } }))
-        } else {
-            actions.append(("Resume at reset", { setAutoResume(tid, true) }))
-        }
-        if !passed, let reset {
-            if (t.snoozedUntilMs ?? 0) > now {
-                actions.append(("Wake now", { Task { @MainActor in await SidebarAPI.snooze(store.baseURL, tid, until: nil); await store.refreshShell() } }))
-            } else {
-                let until = Date(timeIntervalSince1970: Double(reset) / 1000)
-                actions.append(("Snooze until reset", { Task { @MainActor in await SidebarAPI.snooze(store.baseURL, tid, until: until); await store.refreshShell() } }))
-            }
-        }
-        return actions
-    }
-
-    /// Other accounts of the thread's provider, unless the limit setting is "Wait".
-    private func continueOptions(_ t: ThreadSummary) -> [ProviderAccount] {
-        guard ContinueOptions.showsOffers(limitAction: store.settings?.limitAction ?? "offer") else { return [] }
-        return ContinueOptions.accounts(threadInstance: t.providerInstanceId, accounts: store.providerAccounts, now: state.tick)
-    }
-
-    private func continueWith(_ id: String, _ a: ProviderAccount) {
-        Task { @MainActor in
-            do {
-                try await store.continueThread(threadId: id, accountId: a.id)
-                await store.refreshShell()
-            } catch {
-                ToastCenter.shared.show(.error, "Could not continue with \(a.label)")
-            }
-        }
-    }
-
-    private func setAutoResume(_ id: String, _ on: Bool) {
-        Task { @MainActor in
-            let ok = await store.setAutoResume(threadId: id, on)
-            if !ok { ToastCenter.shared.show(.error, "Could not change auto-resume") }
-        }
-    }
-
-    /// "at 3:45 PM" aujourd'hui, sinon "Dec 13 at 3:45 PM".
-    static func resetTime(_ d: Date) -> String {
-        let time = TimestampFormat.current.time(d)
-        if Calendar.current.isDateInToday(d) { return "at \(time)" }
-        return "\(d.formatted(.dateTime.month(.abbreviated).day())) at \(time)"
     }
 
     /// Refus ou perte de connexion à l'envoi (`sendTurnFailure`, remis à nil au prochain envoi).
@@ -454,7 +389,7 @@ struct ThreadBannerStack: View {
             let agent = store.providers.first { $0.instanceId == t.providerInstanceId }?.label
             ShellBanner(tone: .error, icon: "exclamationmark.triangle", title: HumanErrors.title(code: t.runState.code, agent: agent), expandableDetail: msg,
                         actions: workspaceLimit ? [("Copy request for admin", {
-                            let req = "Please check Fondation on \(store.shell?.environment.name ?? "this Mac"): thread \(t.id) failed with \"\(msg)\"."
+                            let req = "Please check Fondation on \(store.shell?.environment.name ?? "this Mac"): chat \(t.id) failed with \"\(msg)\"."
                             if shellCopy(req, what: "the request") {
                                 ToastCenter.shared.show(.success, "Request copied", description: "Send it to your workspace admin.")
                             }
@@ -477,18 +412,10 @@ struct ThreadBannerStack: View {
 
 /// "Thread unavailable" : le thread n'existe pas ou son environnement est absent.
 struct ThreadUnavailableView: View {
-    @Environment(\.colorScheme) private var scheme
     let onOpenEnvironments: () -> Void
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "bubble.left.and.exclamationmark.bubble.right").font(.system(size: 26)).foregroundStyle(FStyle.fgMuted(scheme))
-            Text("Thread unavailable").font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
-            Text("This thread is on an environment this app is not connected to.")
-                .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme)).multilineTextAlignment(.center)
-            SidebarDialogButton(title: "Open Environments", primary: true, action: onOpenEnvironments)
-        }
-        .frame(maxWidth: 360)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        FEmptyState("Chat unavailable", systemImage: "bubble.left.and.exclamationmark.bubble.right",
+                    message: "It is on a computer this app is not connected to.", action: ("Open Computers", onOpenEnvironments))
     }
 }
 
@@ -509,9 +436,9 @@ struct MoveThreadDialog: View {
 
     var body: some View {
         let list = projects.filter { $0.id != thread.projectId && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
-        SidebarDialog(title: "Move thread to project", subtitle: "\"\(thread.title)\" keeps its history and runs in the new project's folder.", onClose: onClose) {
+        SidebarDialog(title: "Move chat to project", subtitle: "\"\(thread.title)\" keeps its history and runs in the new project's folder.", onClose: onClose) {
             TextField("Search projects...", text: $query)
-                .textFieldStyle(.plain).font(.system(size: 14))
+                .textFieldStyle(.plain).textFont(14)
                 .padding(.horizontal, 10).frame(height: 32)
                 .background(FStyle.fieldBg(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(focused ? FStyle.focusRing(scheme) : FStyle.fieldBorder(scheme)))
@@ -519,17 +446,17 @@ struct MoveThreadDialog: View {
                 .accessibilityLabel("Search projects")
             VStack(spacing: 0) {
                 if list.isEmpty {
-                    Text(query.isEmpty ? "No other projects." : "No matching projects.").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text(query.isEmpty ? "No other projects." : "No matching projects.").textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(8)
                 }
                 ForEach(list) { p in
                     Button { selected = p.id } label: {
                         HStack(spacing: 8) {
                             FProjectBadge(name: p.name, size: 16)
-                            Text(p.name).font(.system(size: 14)).foregroundStyle(FStyle.fg(scheme))
-                            Text(p.rootPath).font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1).truncationMode(.head)
+                            Text(p.name).textFont(14).foregroundStyle(FStyle.fg(scheme))
+                            Text(p.rootPath).textFont(11).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1).truncationMode(.head)
                             Spacer()
-                            if selected == p.id { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(FStyle.fg(scheme)) }
+                            if selected == p.id { Image(systemName: "checkmark").glyphFont(11, weight: .semibold).foregroundStyle(FStyle.fg(scheme)) }
                         }
                         .padding(.horizontal, 8).frame(height: 32)
                         .background(selected == p.id ? FStyle.fg(scheme).opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 6))
@@ -541,12 +468,12 @@ struct MoveThreadDialog: View {
             }
             .frame(maxHeight: 220)
             HStack(spacing: 6) {
-                Button("Choose folder", action: onChooseFolder).buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
-                Button("Continue without project", action: onContinueWithout).buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
-                Button("Check again", action: onCheckAgain).buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                Button("Choose folder", action: onChooseFolder).buttonStyle(.plain).textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme))
+                Button("Continue without project", action: onContinueWithout).buttonStyle(.plain).textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
+                Button("Check again", action: onCheckAgain).buttonStyle(.plain).textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                 Spacer()
                 SidebarDialogButton(title: "Cancel", action: onClose)
-                SidebarDialogButton(title: "Move thread", primary: true) { if let s = selected { onMove(s) } }
+                SidebarDialogButton(title: "Move chat", primary: true) { if let s = selected { onMove(s) } }
                     .disabled(selected == nil).opacity(selected == nil ? 0.5 : 1)
             }
         }
@@ -566,26 +493,29 @@ struct ContinueElsewhereDialog: View {
     @State private var selected: String?
 
     var body: some View {
-        SidebarDialog(title: "Move thread to another machine", subtitle: "The conversation continues on the machine you pick.", onClose: onClose) {
+        SidebarDialog(title: "Move chat to another computer", subtitle: "The conversation continues on the computer you pick.", onClose: onClose) {
             if machines.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text("This machine has no linked machines.").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text("This computer has no linked computers.").textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                         Button("Link one in Settings", action: onLinkMachine).buttonStyle(.plain)
-                            .font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                            .textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                     }
-                    Text("Link another machine running Fondation, such as a VPS, so agents here can launch and drive threads there.")
-                        .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                    Text("Link another computer that runs Fondation, such as a VPS.")
+                        .textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                Picker("Machine", selection: $selected) {
-                    Text("Choose a machine").tag(String?.none)
-                    ForEach(machines) { m in Text(Self.machineLabel(m)).tag(Optional(m.environmentId)) }
+                Picker("Computer", selection: $selected) {
+                    Group {
+                        Text("Choose a computer").tag(String?.none)
+                        ForEach(machines) { m in Text(Self.machineLabel(m)).tag(Optional(m.environmentId)) }
+                    }
+                    .controlText()
                 }
                 .labelsHidden()
                 if let m = machines.first(where: { $0.environmentId == selected }), m.status != "connected" {
-                    Text(m.status == "paired" ? "Waiting for the machine to connect" : "Environment unavailable")
-                        .font(.system(size: 12)).foregroundStyle(FondationPalette.amber)
+                    Text(m.status == "paired" ? "Waiting for the computer to connect" : "This computer is offline")
+                        .textFont(12).foregroundStyle(FondationPalette.amber)
                 }
             }
             HStack {
@@ -593,7 +523,7 @@ struct ContinueElsewhereDialog: View {
                 SidebarDialogButton(title: "Cancel", action: onClose)
                 if let m = machines.first(where: { $0.environmentId == selected }) {
                     SidebarDialogButton(title: "Add project and move") { onMove(m, true) }
-                    SidebarDialogButton(title: "Move thread", primary: true) { onMove(m, false) }
+                    SidebarDialogButton(title: "Move chat", primary: true) { onMove(m, false) }
                 }
             }
         }
@@ -605,8 +535,8 @@ extension ContinueElsewhereDialog {
     static func machineLabel(_ m: PeerLink) -> String {
         switch m.status {
         case "connected": return m.name
-        case "paired": return "\(m.name) · Waiting for the machine to connect"
-        default: return "\(m.name) · Environment unavailable"
+        case "paired": return "\(m.name) · Waiting for the computer to connect"
+        default: return "\(m.name) · Offline"
         }
     }
 }
@@ -757,7 +687,7 @@ struct SidebarHealthFooter: View {
             }
         case .memory:
             Menu {
-                Text("This machine is low on memory")
+                Text("This computer is low on memory")
                 Divider()
                 let working = (store.shell?.activeThreads ?? []).filter { $0.runState.isWorking }
                 ForEach(working) { t in Button("Force stop \(t.title)") { Task { await store.cancelRun(threadId: t.id) } } }
@@ -769,7 +699,7 @@ struct SidebarHealthFooter: View {
                 }
             } label: {
                 SidebarStatusBanner(tint: FondationPalette.amber, title: "Memory is low", pulse: true) {
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                    Image(systemName: "chevron.down").glyphFont(9, weight: .semibold)
                         .foregroundStyle(FStyle.fg(scheme).opacity(0.5)).frame(width: 20)
                 }
             }
@@ -814,9 +744,9 @@ struct SidebarHealthFooter: View {
 
     private var updatePopover: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Update available").font(.system(size: 13, weight: .semibold))
+            Text("Update available").textFont(13, weight: .semibold)
             Text("fondationd \(health.diskDaemonVersion ?? "") is installed; the running server is \(store.shell?.environment.daemonVersion ?? "").")
-                .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                .textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Later") { health.updateLater = true; showUpdate = false }
                 Spacer()
@@ -826,18 +756,18 @@ struct SidebarHealthFooter: View {
         .padding(14).frame(width: 280)
     }
 
-    /// UpdateEverythingDialog : This app, Server, Machine, Providers ; Cancel / Update.
+    /// UpdateEverythingDialog : This app, Server, Computer, Providers ; Cancel / Update.
     /// Le serveur redémarre en dernier ("restarts last"), après 5 s ("Restart in 5s", annulable) ;
     /// sans retour au bout de 2 minutes : "Not back after 2 minutes" et "Copy relaunch command".
     private var updateEverything: some View {
         let working = (store.shell?.activeThreads ?? []).filter { $0.runState.isWorking }.count
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Update everything").font(.system(size: 15, weight: .semibold))
+            Text("Update everything").textFont(15, weight: .semibold)
             HStack {
-                Text("This app").font(.system(size: 13))
+                Text("This app").textFont(13)
                 Spacer()
                 Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
-                    .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    .textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                 if updater.isAvailable {
                     Button("Download and install") { updater.checkForUpdates() }
                         .controlSize(.small).disabled(!updater.canCheckForUpdates)
@@ -845,16 +775,16 @@ struct SidebarHealthFooter: View {
                 }
             }
             HStack(alignment: .firstTextBaseline) {
-                Text("Server").font(.system(size: 13))
-                Text("restarts last").font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text("Server").textFont(13)
+                Text("restarts last").textFont(11).foregroundStyle(FStyle.fgMuted(scheme))
                 Spacer()
                 Text("\(store.shell?.environment.daemonVersion ?? "?") → \(health.diskDaemonVersion ?? "?")")
-                    .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    .textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
             }
-            row("Machine", store.shell?.environment.name ?? "")
+            row("Computer", store.shell?.environment.name ?? "")
             ForEach(store.providers) { p in row(p.label, p.version ?? (p.available ? "" : "Not installed")) }
             if working > 0 {
-                Text("\(working) can resume after the restart.").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text("\(working) can resume after the restart.").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
             }
             restartStatus
             HStack {
@@ -903,21 +833,21 @@ struct SidebarHealthFooter: View {
         switch restart {
         case .idle: EmptyView()
         case .countdown(let s):
-            Text("Restart in \(s)s").font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(FStyle.fg(scheme))
+            Text("Restart in \(s)s").textFont(12, weight: .medium).monospacedDigit().foregroundStyle(FStyle.fg(scheme))
         case .restarting:
             if restartMinutes >= 2 {
-                Text("Not back after \(restartMinutes) minutes").font(.system(size: 12, weight: .medium)).foregroundStyle(FondationPalette.amber)
+                Text("Not back after \(restartMinutes) minutes").textFont(12, weight: .medium).foregroundStyle(FondationPalette.amber)
             } else {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
-                    Text("Restarting…").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text("Restarting…").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                 }
             }
         }
     }
 
     private func row(_ k: String, _ v: String) -> some View {
-        HStack { Text(k).font(.system(size: 13)); Spacer(); Text(v).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)) }
+        HStack { Text(k).textFont(13); Spacer(); Text(v).textFont(12).foregroundStyle(FStyle.fgMuted(scheme)) }
     }
 
 }
@@ -929,22 +859,23 @@ struct ThreadHoverCard: View {
     let thread: ThreadSummary
     let projectName: String
     let base: URL
+    var childWaits = false
     @State private var preview: [String] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(thread.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(2)
+            Text(thread.title).textFont(13, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(2)
             HStack(spacing: 6) {
                 FProjectBadge(name: projectName, size: 14)
-                Text(projectName).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
-                if let b = thread.branch { Text("· \(b)").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)) }
+                Text(projectName).textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
+                if let b = thread.branch { Text("· \(b)").textFont(12).foregroundStyle(FStyle.fgMuted(scheme)) }
                 Spacer()
-                ThreadStatusLabel(thread: thread)
+                ThreadStatusLabel(thread: thread, childWaits: childWaits)
             }
             if !preview.isEmpty {
                 Divider()
                 ForEach(Array(preview.enumerated()), id: \.offset) { _, l in
-                    Text(l).font(.system(size: 12)).foregroundStyle(FStyle.text(scheme)).lineLimit(3)
+                    Text(l).textFont(12).foregroundStyle(FStyle.text(scheme)).lineLimit(3)
                 }
             }
             HStack(spacing: 10) {
@@ -953,19 +884,19 @@ struct ThreadHoverCard: View {
                     Text("-\(thread.diffRemoved)").foregroundStyle(FStyle.removed)
                 }
                 Spacer()
-                Text("Updated \(FStyle.relative(thread.updatedAtMs))").foregroundStyle(FStyle.fgMuted(scheme))
+                Text("Updated \(agoText(FStyle.relative(thread.updatedAtMs)))").foregroundStyle(FStyle.fgMuted(scheme))
             }
-            .font(.system(size: 11, design: .monospaced))
+            .textFont(11, design: .monospaced)
         }
         .padding(12)
         .frame(width: 300, alignment: .leading)
         .fPopoverChrome(radius: 10)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Thread preview: \(thread.title)")
+        .accessibilityLabel("Chat preview: \(thread.title)")
         .task(id: thread.id) {
             guard let page = await SidebarAPI.page(base, thread.id) else { return }
-            let msgs = page.items.filter { $0.kind.type == "user_message" || $0.kind.type == "assistant_message" || $0.kind.type == "agent_message" }
-            preview = msgs.suffix(2).compactMap { i in (i.kind.text ?? i.kind.markdown).map { (i.kind.type == "user_message" ? "You: " : "") + $0.replacingOccurrences(of: "\n", with: " ") } }
+            let msgs = page.items.filter { ["user_message", "assistant_message", "agent_message", "media"].contains($0.kind.type) }
+            preview = msgs.suffix(2).compactMap { i in (i.kind.text ?? i.kind.markdown ?? i.kind.mediaLine).map { (i.kind.type == "user_message" ? "You: " : "") + $0.replacingOccurrences(of: "\n", with: " ") } }
         }
     }
 }
@@ -996,14 +927,15 @@ struct ThreadHoverPreview: ViewModifier {
                 } else if card == thread.id { card = nil }
             }
             .popover(isPresented: Binding(get: { card == thread.id }, set: { if !$0, card == thread.id { card = nil } }), arrowEdge: .trailing) {
-                ThreadHoverCard(thread: thread, projectName: projectName, base: store.baseURL)
+                ThreadHoverCard(thread: thread, projectName: projectName, base: store.baseURL,
+                                childWaits: WaitingChats.above(store.shell?.activeThreads ?? []).contains(thread.id))
             }
     }
 }
 
 private struct SidebarEmptyLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 5) { configuration.icon.font(.system(size: 10, weight: .medium)); configuration.title }
+        HStack(spacing: 5) { configuration.icon.textFont(10, weight: .medium); configuration.title }
     }
 }
 
@@ -1013,9 +945,9 @@ struct SidebarEmptyProjects: View {
     let onAddProject: () -> Void
     var body: some View {
         VStack(spacing: 8) {
-            Text("No projects yet").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+            Text("No projects yet").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
             Button(action: onAddProject) {
-                Label("Add project", systemImage: "plus").font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                Label("Add project", systemImage: "plus").textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                     .labelStyle(SidebarEmptyLabelStyle())
                     .padding(.horizontal, 10).frame(height: 24)
                     .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(FStyle.border(scheme), lineWidth: 1))
@@ -1068,8 +1000,8 @@ struct ProjectFolderMoreRow: View {
                 if expanded { state.expandedProjects.remove(projectId) } else { state.expandedProjects.insert(projectId) }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).rotationEffect(.degrees(expanded ? 180 : 0))
-                    Text(expanded ? "Show less" : "Show \(hidden) more").font(FStyle.small)
+                    Image(systemName: "chevron.down").glyphFont(10, weight: .semibold).rotationEffect(.degrees(expanded ? 180 : 0))
+                    Text(expanded ? "Show less" : "Show \(hidden) more").textFont(FStyle.small)
                     Spacer()
                 }
                 .foregroundStyle(FStyle.textMuted(scheme))
@@ -1101,8 +1033,8 @@ struct SettledMoreRow: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
-                    Text(label(remaining)).font(FStyle.small)
+                    Image(systemName: "chevron.down").glyphFont(10, weight: .semibold)
+                    Text(label(remaining)).textFont(FStyle.small)
                     Spacer()
                 }
                 .foregroundStyle(FStyle.textMuted(scheme))
@@ -1115,7 +1047,7 @@ struct SettledMoreRow: View {
     private func label(_ remaining: Int) -> String {
         switch state.settledLoad {
         case .loading: return "Loading"
-        case .failed: return "Could not load older threads. Retry"
+        case .failed: return "Could not load older chats. Retry"
         case .idle: return "Show \(min(remaining, SidebarSectionState.settledPage)) more"
         }
     }

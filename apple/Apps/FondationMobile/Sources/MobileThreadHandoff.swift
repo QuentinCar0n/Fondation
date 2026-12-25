@@ -30,25 +30,25 @@ struct MobileThreadHandoffSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("The thread moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.")
-                        .font(.scaled(14)).foregroundStyle(MStyle.muted).padding(.bottom, 8)
+                    PageNote("The chat moves with its code, and this copy becomes read-only. The move includes the conversation, commits you have not pushed and uncommitted changes.")
+                        .textFont(14).foregroundStyle(MStyle.muted).padding(.bottom, 8)
                     if outboxWaiting {
                         Text("A message is still waiting to send from this device. Send or discard it first.")
-                            .font(.scaled(14)).foregroundStyle(MStyle.danger).padding(.top, 8)
+                            .textFont(14).foregroundStyle(MStyle.danger).padding(.top, 8)
                     }
                     if let options {
                         if options.isEmpty {
                             Text("This machine has no linked machines. Link one in Settings on desktop or web.")
-                                .font(.scaled(14)).foregroundStyle(MStyle.muted).padding(.top, 16)
+                                .textFont(14).foregroundStyle(MStyle.muted).padding(.top, 16)
                         } else {
                             ForEach(options) { o in row(o) }
                         }
                     } else {
-                        Text(optionsError ?? "Asking linked machines…").font(.scaled(14)).foregroundStyle(MStyle.muted).padding(.top, 16)
+                        Text(optionsError ?? "Asking linked machines…").textFont(14).foregroundStyle(MStyle.muted).padding(.top, 16)
                     }
                     if let o = chosen, o.projectSelectionRequired {
                         if !o.projectChoices.isEmpty {
-                            Text("Choose a project").font(.scaled(13, weight: .medium)).foregroundStyle(MStyle.muted)
+                            Text("Choose a project").textFont(13, weight: .medium).foregroundStyle(MStyle.muted)
                                 .padding(.top, 16).padding(.bottom, 6)
                             VStack(spacing: 0) {
                                 ForEach(o.projectChoices) { p in projectRow(p) }
@@ -57,20 +57,20 @@ struct MobileThreadHandoffSheet: View {
                         }
                         Button { start(o.environmentId, projectId: projectId, addProject: projectId == nil) } label: {
                             Text(projectId == nil ? "Add project and move" : "Move")
-                                .font(.scaled(16, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 48)
+                                .textFont(16, weight: .semibold).frame(maxWidth: .infinity).frame(minHeight: 48)
                                 .foregroundStyle(MStyle.inverseFg).background(MStyle.fg, in: Capsule())
                         }
                         .buttonStyle(.plain).disabled(starting != nil || outboxWaiting).padding(.top, 16)
                     }
                     if let error {
-                        Text(error).font(.scaled(14)).foregroundStyle(MStyle.danger).padding(.top, 12)
+                        Text(error).textFont(14).foregroundStyle(MStyle.danger).padding(.top, 12)
                             .accessibilityAddTraits(.isStaticText)
                     }
                 }
                 .padding(.horizontal, 20).padding(.top, 12)
             }
-            .navigationTitle("Continue on another machine")
-            .navigationBarTitleDisplayMode(.inline)
+            .msPageInfo()
+            .sheetTitle("Continue on another machine")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
             .task {
                 switch await MobileThreadBMoveModel.shared.options(store.baseURL, threadId: thread.id) {
@@ -88,8 +88,8 @@ struct MobileThreadHandoffSheet: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(starting == o.environmentId ? "Moving to \(o.label)…" : o.label)
-                    .font(.scaled(16, weight: .bold)).foregroundStyle(MStyle.fg)
-                if let r = o.reason { Text(r).font(.scaled(12)).foregroundStyle(MStyle.muted) }
+                    .textFont(16, weight: .bold).foregroundStyle(MStyle.fg)
+                if let r = o.reason { Text(r).textFont(12).foregroundStyle(MStyle.muted) }
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14).contentShape(Rectangle())
             .overlay(alignment: .bottom) { Rectangle().fill(MStyle.border).frame(height: 1) }
@@ -105,7 +105,7 @@ struct MobileThreadHandoffSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(p.name).foregroundStyle(MStyle.fg)
-                    Text(p.rootPath).font(.scaled(11)).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
+                    Text(p.rootPath).textFont(11).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
                 if projectId == p.id { Image(systemName: "checkmark").foregroundStyle(MStyle.primary) }
@@ -123,7 +123,7 @@ struct MobileThreadHandoffSheet: View {
         var body: [String: Any] = ["environment_id": env, "add_project": addProject]
         if let projectId { body["project_id"] = projectId }
         Task {
-            let err = await MobileThreadBMoveModel.shared.post(store.baseURL, "api/threads/\(thread.id)/handoff", body, fallback: "Could not move the thread.")
+            let err = await MobileThreadBMoveModel.shared.post(store.baseURL, "api/threads/\(thread.id)/handoff", body, fallback: "Could not move the chat.")
             starting = nil
             if let err { error = err; return }
             await MobileThreadBMoveModel.shared.refresh(store.baseURL, threadId: thread.id)

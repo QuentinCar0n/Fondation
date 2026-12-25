@@ -1,5 +1,7 @@
 mod accounts;
 pub mod ext_schema;
+mod kv_list;
+mod mcp_servers;
 pub mod migrations;
 pub mod queue_ops;
 mod read_pool;
@@ -7,11 +9,17 @@ mod search_rebuild;
 mod state_cache;
 mod state_index;
 pub mod thread_archive;
+mod thread_kv;
 
 pub use accounts::AccountRow;
+pub use kv_list::KvList;
+pub use mcp_servers::McpRename;
 use state_cache::StateDelta;
 pub(crate) use state_index::migrate_state_index;
 use state_index::{absorb_state_item, item_state_kind, load_thread_runs, record_thread_run};
+pub use thread_kv::{
+    ARRIVAL_KEY, FOLLOW_UPS_KEY, HANDOFF_KEY, MEMORIES_GIVEN_KEY, SESSION_NOTES_KEY, STARTED_BY_KEY,
+};
 
 use std::collections::HashSet;
 use std::fs;
@@ -22,9 +30,9 @@ use std::time::{Duration, Instant};
 
 use fondation_orchestrator::{Decision, OrchestratorState};
 use fondation_protocol::{
-    CommandReceipt, DomainEvent, EnvironmentDescriptor, McpServerConfig, OutboxEffect, PeerLink,
-    Project, ProviderInstanceConfig, QueuedTurn, ReviewComment, ScheduledTask, SearchHit,
-    ServerSettings, ShellSnapshot, ThreadSummary, TimelinePage, TurnItem, TurnItemKind,
+    CommandReceipt, DomainEvent, EnvironmentDescriptor, OutboxEffect, PeerLink, Project,
+    ProviderInstanceConfig, QueuedTurn, ReviewComment, ScheduledTask, SearchHit, ServerSettings,
+    ShellSnapshot, ThreadSummary, TimelinePage, TurnItem, TurnItemKind,
 };
 use parking_lot::Mutex;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -226,6 +234,8 @@ pub struct FondationStore {
     state_cache: Mutex<Option<Arc<OrchestratorState>>>,
     /// Called after each committed decision, in registration order ([`CommitListener`]).
     commit_listeners: parking_lot::RwLock<Vec<Arc<dyn CommitListener>>>,
+    /// Messages that wait outside the turn queue, by thread ([`Self::set_waiting_elsewhere`]).
+    waiting_elsewhere: Mutex<std::collections::HashMap<String, u32>>,
 }
 
 /// Sees the events of each committed decision, after the commit and outside the store's
@@ -417,6 +427,13 @@ fn extract_searchable_text(kind: &TurnItemKind) -> String {
             message.clone()
         }
         TurnItemKind::HtmlVisual { title, .. } => title.clone(),
+        TurnItemKind::Media { media, caption } => caption
+            .iter()
+            .chain(media.iter().filter_map(|m| m.caption.as_ref()))
+            .chain(media.iter().map(|m| &m.filename))
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("\n"),
         _ => String::new(),
     }
 }
@@ -561,6 +578,7 @@ impl FondationStore {
             search,
             state_cache: Mutex::new(None),
             commit_listeners: parking_lot::RwLock::new(Vec::new()),
+            waiting_elsewhere: Mutex::default(),
         };
         if rebuilt && reindex_now {
             store.reindex_all_search()?;
@@ -782,6 +800,9 @@ impl FondationStore {
                 | DomainEvent::BotsStopped { .. }
                 | DomainEvent::BotsScreen { .. }
                 | DomainEvent::BotDeleted { .. }
+                | DomainEvent::MainChatOpen(_)
+                | DomainEvent::MainChatChanged
+                | DomainEvent::MemoriesUpdated(_)
                 | DomainEvent::ExtensionNotice { .. } => continue,
                 // Never produced by this build's orchestrator: nothing to log or project.
                 DomainEvent::Unknown => continue,
@@ -907,6 +928,7 @@ impl FondationStore {
                         "DELETE FROM turn_queue WHERE thread_id = ?1",
                         params![thread_id],
                     )?;
+                    thread_kv::delete(&tx, thread_id)?;
                 }
                 DomainEvent::TurnItemUpserted(item) => {
                     delta.item_threads.insert(item.thread_id.clone());
@@ -1001,6 +1023,16 @@ impl FondationStore {
                     delta
                         .queued
                         .push((thread_id.clone(), queued.clone(), *front));
+                    let payload = rmp_serde::to_vec_named(queued)?;
+                    // A message already in the queue changes in place.
+                    if tx.execute(
+                        "UPDATE turn_queue SET payload = ?3 WHERE thread_id = ?1 AND run_id = ?2",
+                        params![thread_id, queued.run_id, payload],
+                    )? > 0
+                    {
+                        committed.push((last_seq, ev.clone()));
+                        continue;
+                    }
                     // `front` (an undelivered steer): an id below every row, so it drains first.
                     let sql = if *front {
                         "INSERT INTO turn_queue(id, thread_id, run_id, payload, created_at) \
@@ -1010,12 +1042,7 @@ impl FondationStore {
                     };
                     tx.execute(
                         sql,
-                        params![
-                            thread_id,
-                            queued.run_id,
-                            rmp_serde::to_vec_named(queued)?,
-                            queued.queued_at_ms
-                        ],
+                        params![thread_id, queued.run_id, payload, queued.queued_at_ms],
                     )?;
                 }
                 DomainEvent::TurnQueuePopped { thread_id, run_id } => {
@@ -1039,6 +1066,9 @@ impl FondationStore {
                 | DomainEvent::BotsStopped { .. }
                 | DomainEvent::BotsScreen { .. }
                 | DomainEvent::BotDeleted { .. }
+                | DomainEvent::MainChatOpen(_)
+                | DomainEvent::MainChatChanged
+                | DomainEvent::MemoriesUpdated(_)
                 | DomainEvent::ExtensionNotice { .. }
                 | DomainEvent::Unknown => {}
             }
@@ -1108,6 +1138,7 @@ impl FondationStore {
                 params![t.id],
                 |r| r.get(0),
             )?;
+            let n = n + self.waiting_elsewhere(&t.id);
             if t.queued_turns != n as u32 {
                 t.queued_turns = n as u32;
                 tx.execute(
@@ -1822,32 +1853,6 @@ impl FondationStore {
             "DELETE FROM provider_configs WHERE instance_id = ?1",
             params![instance_id],
         )?;
-        Ok(())
-    }
-
-    pub fn list_mcp_servers(&self) -> Result<Vec<McpServerConfig>, StoreError> {
-        let conn = self.readers.get()?;
-        let mut stmt = conn.prepare("SELECT json FROM mcp_servers ORDER BY name ASC")?;
-        let mut out = Vec::new();
-        for r in stmt.query_map([], |r| r.get::<_, String>(0))? {
-            out.extend(decode_json_row("mcp_servers", &r?));
-        }
-        Ok(out)
-    }
-
-    pub fn upsert_mcp_server(&self, cfg: &McpServerConfig, now_ms: i64) -> Result<(), StoreError> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "INSERT INTO mcp_servers(name, json, updated_at) VALUES(?1, ?2, ?3)
-             ON CONFLICT(name) DO UPDATE SET json=excluded.json, updated_at=excluded.updated_at",
-            params![cfg.name, serde_json::to_string(cfg)?, now_ms],
-        )?;
-        Ok(())
-    }
-
-    pub fn delete_mcp_server(&self, name: &str) -> Result<(), StoreError> {
-        let conn = self.conn.lock();
-        conn.execute("DELETE FROM mcp_servers WHERE name = ?1", params![name])?;
         Ok(())
     }
 
@@ -2831,8 +2836,7 @@ mod tests {
             attachments: vec![],
             queued_at_ms: 1,
             sender: None,
-            provider_instance_id: None,
-            model_id: None,
+            choices: Default::default(),
         };
         {
             let conn = store.conn.lock();
@@ -3204,8 +3208,7 @@ mod tests {
             attachments: vec![],
             queued_at_ms: 1,
             sender: None,
-            provider_instance_id: None,
-            model_id: None,
+            choices: Default::default(),
         };
         let queue = |list: Vec<QueuedTurn>, front: bool| Decision {
             events: list

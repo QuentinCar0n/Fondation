@@ -153,7 +153,7 @@ struct SidebarLimitTooltip: View {
         VStack(alignment: .leading, spacing: 6) {
             if let g = gauge {
                 Text(g.plan.map { "\(g.provider) · \($0)" } ?? g.provider)
-                    .font(.system(size: 11, weight: .semibold))
+                    .textFont(11, weight: .semibold)
                     .foregroundStyle(FStyle.fg(scheme).opacity(0.55))
                 TimelineView(.periodic(from: .now, by: 30)) { ctx in
                     Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
@@ -174,24 +174,24 @@ struct SidebarLimitTooltip: View {
                                     .fixedSize()
                                     .foregroundStyle(FStyle.fg(scheme).opacity(0.55))
                             }
-                            .font(.system(size: 12))
+                            .textFont(12)
                         }
                     }
                     .fixedSize()
                 }
             } else {
                 Text("Usage limits unavailable")
-                    .font(.system(size: 12))
+                    .textFont(12)
                     .foregroundStyle(FStyle.textStrong(scheme))
             }
             Text("Click for Usage Limits")
-                .font(.system(size: 11))
+                .textFont(11)
                 .fixedSize()
                 .foregroundStyle(FStyle.fg(scheme).opacity(0.4))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(scheme == .dark ? FStyle.hex(0x1C1C1C) : .white))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(scheme == .dark ? FStyle.surfaceDark : .white))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
             .strokeBorder(scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.09), lineWidth: 0.5))
         .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.12), radius: 12, y: 6)
@@ -260,9 +260,9 @@ enum SidebarLimitRingSnapshots {
         var body: some View {
             VStack(spacing: 0) {
                 HStack {
-                    Text("Cleon Business: branches").font(FStyle.small).lineLimit(1)
+                    Text("Cleon Business: branches").textFont(FStyle.small).lineLimit(1)
                     Spacer()
-                    Text("20").font(FStyle.small).monospacedDigit()
+                    Text("20").textFont(FStyle.small).monospacedDigit()
                 }
                 .foregroundStyle(FStyle.fg(scheme).opacity(0.45))
                 .padding(.horizontal, 18).frame(height: 30)

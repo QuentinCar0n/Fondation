@@ -98,6 +98,16 @@ public struct HealthDetailChart: View {
     }
 
     private var selected: HealthPoint? { selection.flatMap { HealthMath.nearest(points, to: $0) } }
+    @TextSize private var axisSize: CGFloat = 10.5
+
+    private func goalLabel(_ goal: Double) -> some View {
+        Text(metric == .sleep ? "Goal" : "Goal \(metric.format(goal))")
+            .glyphFont(10, weight: .medium)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(Capsule().fill(DataSurface.card(scheme)))
+            .foregroundStyle(HealthPalette.axis(scheme))
+    }
+
     /// Drawn as bars (sleep stages, workouts, a week of daily totals) rather than a line.
     private var barred: Bool { metric == .sleep || metric == .workouts || (metric.kind == .total && range == .week) }
 
@@ -154,11 +164,7 @@ public struct HealthDetailChart: View {
                     // Sleep bars reach the goal line, so its label sits in the axis gutter, not on a bar.
                     .annotation(position: metric == .sleep ? .trailing : .top, alignment: metric == .sleep ? .center : .trailing,
                                 spacing: 2, overflowResolution: .init(x: .disabled, y: .disabled)) {
-                        Text(metric == .sleep ? "Goal" : "Goal \(metric.format(goal))")
-                            .font(.system(size: 10, weight: .medium))
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(Capsule().fill(DataSurface.card(scheme)))
-                            .foregroundStyle(HealthPalette.axis(scheme))
+                        goalLabel(goal)
                     }
             }
             if let s = selected {
@@ -192,7 +198,7 @@ public struct HealthDetailChart: View {
             AxisMarks(values: xTicks) { v in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(HealthPalette.grid(scheme).opacity(0.6))
                 AxisValueLabel(format: xFormat, centered: range == .week)
-                    .font(.system(size: 10.5))
+                    .font(.system(size: axisSize))
                     .foregroundStyle(HealthPalette.axis(scheme))
             }
         }
@@ -202,7 +208,7 @@ public struct HealthDetailChart: View {
                 AxisValueLabel {
                     if let d = v.as(Double.self) {
                         Text(metric == .sleep ? "\(HealthFormat.number(d)) h" : HealthFormat.number(d, decimals: d.rounded() == d ? 0 : 1))
-                            .font(.system(size: 10.5).monospacedDigit())
+                            .textFont(10.5).monospacedDigit()
                             .foregroundStyle(HealthPalette.axis(scheme))
                     }
                 }
@@ -219,6 +225,8 @@ public struct HealthDetailChart: View {
                 }
             }
         }
+        // The chart keeps its height: its labels stop growing before they cover the drawing.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityChartDescriptor(HealthChartDescriptor(metric: metric, points: points))
     }
 
@@ -253,17 +261,17 @@ struct HealthSelectionCallout: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(HealthDates.label(point.date, bucket: range.bucket))
-                .font(.system(size: 10.5, weight: .medium))
+                .textFont(10.5, weight: .medium)
                 .foregroundStyle(DataSurface.secondary(scheme))
             HStack(spacing: 5) {
                 Circle().fill(HealthPalette.color(metric, scheme)).frame(width: 7, height: 7)
-                Text(metric.format(point.value)).font(.system(size: 13, weight: .semibold).monospacedDigit())
+                Text(metric.format(point.value)).textFont(13, weight: .semibold).monospacedDigit()
                     .foregroundStyle(DataSurface.primary(scheme))
             }
             if range.bucket != .day {
-                Text("Daily average, \(point.days) days").font(.system(size: 10)).foregroundStyle(DataSurface.secondary(scheme))
+                Text("Daily average, \(point.days) days").textFont(10).foregroundStyle(DataSurface.secondary(scheme))
             } else if let lo = point.low, let hi = point.high, lo != hi {
-                Text("\(metric.format(lo, unit: false)) to \(metric.format(hi))").font(.system(size: 10)).foregroundStyle(DataSurface.secondary(scheme))
+                Text("\(metric.format(lo, unit: false)) to \(metric.format(hi))").textFont(10).foregroundStyle(DataSurface.secondary(scheme))
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 5)

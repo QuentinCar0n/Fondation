@@ -16,12 +16,12 @@ struct MobileQueuePill: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: 8) {
-                Image(systemName: "list.number").font(.scaled(13))
-                Text("\(count) queued").font(.scaled(12, weight: .medium)).monospacedDigit().lineLimit(1)
+                Image(systemName: "list.number").glyphFont(13)
+                Text("\(count) queued").textFont(12, weight: .medium).monospacedDigit().lineLimit(1)
             }
             .foregroundStyle(MStyle.fg)
             .padding(.horizontal, 12)
-            .frame(height: 44)
+            .frame(minHeight: 44)
             .background(.regularMaterial, in: Capsule())
             .overlay(Capsule().stroke(MStyle.border, lineWidth: 1))
             .contentShape(Capsule())
@@ -36,7 +36,8 @@ struct MobileQueuePill: View {
 struct MobileQueuedEditBanner: View {
     let saving: Bool
     var attachments: [AssetRef] = []
-    var assetURL: (String) -> URL = { _ in URL(fileURLWithPath: "/") }
+    /// Brings the file of an attachment from the host.
+    var loader: (@MainActor (AssetRef) async -> URL?)?
     var onRemoveAttachment: (AssetRef) -> Void = { _ in }
     let onCancel: () -> Void
 
@@ -47,13 +48,15 @@ struct MobileQueuedEditBanner: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(attachments, id: \.hashBlake3) { file in
-                            MobileQueuedAttachmentChip(file: file, url: assetURL(file.hashBlake3), disabled: saving) {
+                            MobileQueuedAttachmentChip(file: file, loader: loader, disabled: saving) {
                                 onRemoveAttachment(file)
                             }
                         }
                     }
                     .padding(.horizontal, 16)
+                    .padding(.vertical, 6) // a scroll view takes no touch out of its frame: 44 pt for the cross
                 }
+                .padding(.vertical, -6)
             }
             header
         }
@@ -61,12 +64,12 @@ struct MobileQueuedEditBanner: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "pencil").font(.scaled(12)).foregroundStyle(MStyle.muted)
+            Image(systemName: "pencil").glyphFont(12).foregroundStyle(MStyle.muted)
             Text("Editing queued message")
-                .font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                .textFont(12).foregroundStyle(MStyle.muted).textLines(1, large: 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button("Cancel", action: onCancel)
-                .font(.scaled(14, weight: .medium))
+                .textFont(14, weight: .medium)
                 .foregroundStyle(MStyle.fg)
                 .disabled(saving)
                 .accessibilityLabel("Cancel editing queued message")
@@ -79,7 +82,7 @@ struct MobileQueuedEditBanner: View {
 /// Pastille d'une pièce jointe du message en cours d'édition.
 struct MobileQueuedAttachmentChip: View {
     let file: AssetRef
-    let url: URL
+    let loader: (@MainActor (AssetRef) async -> URL?)?
     let disabled: Bool
     let onRemove: () -> Void
 
@@ -90,19 +93,20 @@ struct MobileQueuedAttachmentChip: View {
         HStack(spacing: 8) {
             Group {
                 if isImage {
-                    AsyncImage(url: url) { img in img.resizable().scaledToFill() } placeholder: { MStyle.groupedCard }
+                    AttachmentThumb(file, loader: loader)
                 } else {
-                    Image(systemName: "doc").font(.scaled(12)).foregroundStyle(MStyle.muted)
+                    Image(systemName: "doc").glyphFont(12).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity, maxHeight: .infinity).background(MStyle.groupedCard)
                 }
             }
             .frame(width: 24, height: 24)
             .clipShape(RoundedRectangle(cornerRadius: 6))
-            Text(name).font(.scaled(12)).foregroundStyle(MStyle.fg).lineLimit(1) // [w4] « Audio »
+            Text(name).textFont(12).foregroundStyle(MStyle.fg).textLines(1, large: 3) // [w4] « Audio »
             Button(action: onRemove) {
-                Image(systemName: "xmark.circle.fill").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Image(systemName: "xmark.circle.fill").glyphFont(14).foregroundStyle(MStyle.muted)
+                    .frame(minWidth: 18, minHeight: 18)
             }
-            .buttonStyle(.plain)
+            .iconTouch(18)
             .disabled(disabled)
             .accessibilityLabel("Remove \(name)")
         }
@@ -155,9 +159,9 @@ struct MobileThreadQueueSheet: View {
                 if queue?.isHeld == true && !runs.isEmpty {
                     // ThreadQueueSheet : file en pause (arrêt, échec ou limite d'usage) + "Resume queue".
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Queue paused").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        Text("Queue paused").textFont(14).foregroundStyle(MStyle.muted)
                         Button { resume() } label: {
-                            Text("Resume queue").font(.scaled(15, weight: .semibold))
+                            Text("Resume queue").textFont(15, weight: .semibold)
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .background(MStyle.primary, in: RoundedRectangle(cornerRadius: 12))
@@ -175,10 +179,10 @@ struct MobileThreadQueueSheet: View {
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                 } else if runs.isEmpty {
                     VStack(spacing: 6) {
-                        Image(systemName: "tray").font(.scaled(28)).foregroundStyle(MStyle.muted).accessibilityHidden(true)
-                        Text("Queue is clear").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                        Image(systemName: "tray").glyphFont(28).foregroundStyle(MStyle.muted).accessibilityHidden(true)
+                        Text("Queue is clear").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                         Text("Messages you send while the agent works wait here, then go out one by one.")
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                            .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity).padding(.top, 24).padding(.horizontal, 24)
                     .accessibilityElement(children: .combine)
@@ -203,7 +207,7 @@ struct MobileThreadQueueSheet: View {
             .navigationTitle("Queued")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close")
                 }
@@ -211,14 +215,20 @@ struct MobileThreadQueueSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationBackground(MStyle.card)
-        .task { await reload() }
+        .task(id: TurnQueueChanges.shared.revision(threadId)) { await reload() } // edited or moved on another device (#16)
+        // "Send now" depends on what the turn does.
+        .onChange(of: store.shell?.activeThreads.first { $0.id == threadId }?.runState.kind) { Task { await reload() } }
         .alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(failure?.message ?? "") }
     }
 
     private func title(_ run: QueuedTurnDTO) -> String {
-        let t = run.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        Self.title(run)
+    }
+
+    static func title(_ run: QueuedTurnDTO) -> String {
+        let t = QueuedTurnDTO.shownText(run.text)
         if !t.isEmpty { return t }
         return run.attachments.isEmpty ? "Queued message" : "Attachments"
     }
@@ -226,7 +236,7 @@ struct MobileThreadQueueSheet: View {
     private func row(_ run: QueuedTurnDTO, index: Int) -> some View {
         let editing = editingRunId == run.runId
         let canEdit = busyRunId == nil && !editing
-        let sendable = busyRunId == nil && canSend && !editing
+        let sendable = busyRunId == nil && canSend && !editing && run.sendNowBlocked == nil
         let moves = TurnQueueMoves.moves(runs, index: index)
         return HStack(spacing: 10) {
             HStack(spacing: 0) { editButton(run, index: index, editing: editing, canEdit: canEdit, sendable: sendable, moves: moves) }
@@ -242,23 +252,23 @@ struct MobileThreadQueueSheet: View {
                 HStack(spacing: 10) {
                     thumbnails(run)
                     VStack(alignment: .leading, spacing: 2) {
-                        QueuedFollowUpLabel(threadId: threadId, runId: run.runId)
                         if let sender = run.sender?.presentation {
                             // Qui a mis le message en file, comme dans le fil.
                             HStack(spacing: 4) {
-                                if let icon = sender.icon { Image(systemName: icon).font(.scaled(11, weight: .medium)) }
-                                Text(sender.label).font(.scaled(11, weight: .medium)).lineLimit(1)
+                                if let icon = sender.icon { Image(systemName: icon).glyphFont(11, weight: .medium) }
+                                Text(sender.label).textFont(11, weight: .medium).lineLimit(1)
                             }
                             .foregroundStyle(MStyle.muted)
                         }
                         Text(title(run))
-                            .font(.scaled(14))
+                            .textFont(14)
                             .foregroundStyle(editing ? MStyle.muted : MStyle.fg)
                             .lineLimit(1)
+                        QueuedFollowUpLabel(threadId: threadId, runId: run.runId, blocked: run.sendNowBlocked)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if editing {
-                        Text("EDITING").font(.scaled(11)).tracking(0.6).foregroundStyle(MStyle.primary)
+                        Text("EDITING").textFont(11).tracking(0.6).foregroundStyle(MStyle.primary)
                     }
                 }
                 .frame(minHeight: 56)
@@ -269,7 +279,7 @@ struct MobileThreadQueueSheet: View {
             .accessibilityLabel(rowLabel(run))
             .accessibilityHint(canEdit ? "Opens this message in the composer for editing" : "")
             .contextMenu {
-                if canSend {
+                if canSend, run.sendNowBlocked == nil {
                     Button { act(run, "steer") } label: { Label("Send now", systemImage: "arrow.up") }
                         .disabled(!sendable)
                 }
@@ -287,12 +297,12 @@ struct MobileThreadQueueSheet: View {
     }
 
     @ViewBuilder private func sendNowButton(_ run: QueuedTurnDTO, index: Int, sendable: Bool) -> some View {
-            if canSend {
+            if canSend, run.sendNowBlocked == nil {
                 // Hors de la zone d'édition, pour qu'un appui à côté n'ouvre pas l'éditeur.
                 Button { act(run, "steer") } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "arrow.up").font(.scaled(13, weight: .semibold))
-                        Text("Send now").font(.scaled(14, weight: .medium))
+                        Image(systemName: "arrow.up").glyphFont(13, weight: .semibold)
+                        Text("Send now").textFont(14, weight: .medium)
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
@@ -319,14 +329,14 @@ struct MobileThreadQueueSheet: View {
         if !run.attachments.isEmpty {
             HStack(spacing: 4) {
                 ForEach(shown, id: \.hashBlake3) { file in
-                    AsyncImage(url: store.assetURL(hash: file.hashBlake3)) { img in img.resizable().scaledToFill() } placeholder: { MStyle.groupedCard }
+                    AttachmentThumb(file, loader: { await store.downloadAssetForPreview($0) })
                         .frame(width: 24, height: 24)
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                         .accessibilityLabel("Open \(file.filename)")
                 }
                 if overflow > 0 {
                     Text(shown.isEmpty ? "\(overflow)" : "+\(overflow)")
-                        .font(.scaled(11)).monospacedDigit().foregroundStyle(MStyle.muted)
+                        .textFont(11).monospacedDigit().foregroundStyle(MStyle.muted)
                         .frame(minWidth: 24, minHeight: 24).padding(.horizontal, 2)
                         .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 4))
                 }

@@ -1,9 +1,9 @@
 import FondationKit
 import SwiftUI
 
-// First launch on iPhone (launch work): explains that the phone drives a Mac, says where the code
-// is on the Mac, then opens the scanner. Waiting, approval code, failure and success are said in
-// the sheet itself, not in alerts. Opened by "Pair this iPhone" on the welcome screen and from
+// First launch on iPhone (launch work): explains that the phone drives a computer, says where the
+// code is on it, then opens the scanner. Waiting, approval code, failure and success are said in
+// the sheet itself, not in alerts. Opened by "Pair with a code" on the welcome screen and from
 // Settings > About > Help & support.
 
 struct MobilePairingIntro: View {
@@ -25,19 +25,19 @@ struct MobilePairingIntro: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Image(systemName: "laptopcomputer.and.iphone")
-                        .font(.system(size: 44, weight: .regular))
+                        .glyphFont(44, weight: .regular)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 8)
                         .accessibilityHidden(true)
-                    Text("Your iPhone works with your Mac")
+                    Text("Your iPhone works with your computer")
                         .font(.title2.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
                         // On the title, not the sheet: an id on a container replaces the buttons' own ids.
                         .accessibilityIdentifier("fd.onboarding.pairIntro")
-                    Text("Agents run on your Mac. This app lets you follow and answer them from anywhere.")
+                    Text("Agents run on your computer. This app lets you follow and answer them from anywhere.")
                         .font(.body).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
@@ -66,9 +66,9 @@ struct MobilePairingIntro: View {
 
     private var steps: some View {
         VStack(alignment: .leading, spacing: 14) {
-            step(1, "On your Mac, open Fondation", "No Mac app yet? Get it from the Fondation website first.")
+            step(1, "On your computer, open Fondation", "Not installed yet? Get it from the Fondation website first.")
             step(2, "Show the pairing code", "Settings > About > Mobile app > iPhone and iPad, or the Phone step of the welcome guide.")
-            step(3, "Scan it with this iPhone", "If the Mac asks, check that both screens show the same code.")
+            step(3, "Scan it with this iPhone", "If the computer asks, check that both screens show the same code.")
         }
         .padding(16)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -95,16 +95,10 @@ struct MobilePairingIntro: View {
             EmptyView()
         case .pairing:
             VStack(spacing: 10) {
-                if let code = store.pairingApprovalCode {
-                    Text("Approve on your Mac").font(.headline)
-                    Text(code).font(.system(size: 34, weight: .semibold, design: .monospaced)).tracking(8)
-                        .accessibilityLabel("Code \(code.map(String.init).joined(separator: " "))")
-                        .accessibilityIdentifier("fd.pair.approvalCode")
-                    Text("The same code shows on your Mac.").font(.subheadline).foregroundStyle(.secondary)
-                }
+                if let code = store.pairingApprovalCode { PairingCodeView(code: code) }
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text("Connecting to your Mac…").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Connecting to your computer").textFont(.style(.subheadline)).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -124,7 +118,7 @@ struct MobilePairingIntro: View {
             Button {
                 scanning = true
             } label: {
-                Label(phase == .intro ? "Scan the code on your Mac" : "Scan again", systemImage: "qrcode.viewfinder")
+                Label(phase == .intro ? "Scan the code" : "Scan again", systemImage: "qrcode.viewfinder")
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 50)
             }
@@ -144,7 +138,7 @@ struct MobilePairingIntro: View {
 
     private func pair(_ uri: String) {
         guard let link = PairingLink.parse(uri) else {
-            phase = .failed("This code is not a Fondation pairing code. Scan the code from Settings > About > Mobile app on your Mac.")
+            phase = .failed("This code is not a Fondation pairing code. Scan the code from Settings > About > Mobile app on your computer.")
             return
         }
         phase = .pairing
@@ -154,7 +148,7 @@ struct MobilePairingIntro: View {
                 await MobileThreadB2Scopes.shared.load(link.endpoint, force: true)
                 succeed()
             } else {
-                phase = .failed(store.pairingNotice ?? "Your Mac did not answer. Check that it is awake, Fondation is open, and both devices are on the same network.")
+                phase = .failed(store.pairingNotice ?? "Your computer did not answer. Check that it is awake, Fondation is open, and both devices are on the same network.")
             }
         }
     }

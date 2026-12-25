@@ -166,7 +166,10 @@ pub fn diagnosis(v: &Value) -> String {
     let relay = v["relay"].as_str().unwrap_or("disabled");
     match status {
         "unlinked" => "Not linked. Run `fondationd connect link` to make this environment available through Fondation Connect.".into(),
-        "pending" => "Waiting for approval. Type the code in Fondation on your Mac or iPhone: Settings > Fondation Connect > Link a machine.".into(),
+        "pending" => format!(
+            "Waiting for approval{}. Type the code in Fondation on your Mac or iPhone: Settings > Fondation Connect > Link a machine.",
+            v["code_v2"].as_str().map(|c| format!(" with code {c}")).unwrap_or_default()
+        ),
         "revoked" => "It's no longer on your Fondation Connect account. Run `fondationd connect link` to add it again.".into(),
         "rejected" => "The request to join was rejected. Run `fondationd connect link` to try again.".into(),
         _ if !enabled => "Fondation Connect is off for this environment, so other devices cannot connect. It stays on your Fondation Connect account and keeps its host space. Turn it on in Settings > Fondation Connect, or run `fondationd connect unlink` to free the space.".into(),
@@ -176,6 +179,22 @@ pub fn diagnosis(v: &Value) -> String {
             v["last_error"].as_str().map(|e| format!(": {e}")).unwrap_or_else(|| ".".into())
         ),
     }
+}
+
+/// What `connect link` prints for the daemon's answer: the 13-character code of its keys.
+fn link_text(v: &Value) -> Result<String, String> {
+    let code = v["code_v2"].as_str().ok_or(
+        "The running Fondation daemon is older than this command. Restart Fondation, then run `fondationd connect link` again.",
+    )?;
+    let name = v["name"].as_str().unwrap_or("this machine");
+    Ok(format!(
+        "Link {name} to your Fondation Connect account.\n\
+         \n    {code}\n\n\
+         On a Mac or iPhone already signed in to Fondation Connect, open\n\
+         Settings > Fondation Connect > Link a machine, and type this code.\n\
+         It expires in 10 minutes.\n\
+         If the app asks for a shorter code, update Fondation there first."
+    ))
 }
 
 fn print_status(v: &Value) {
@@ -341,17 +360,13 @@ pub async fn run(args: Args) -> i32 {
                     return 1;
                 }
             };
-            let code = v["code"].as_str().unwrap_or("????-????");
-            println!(
-                "Link {} to your Fondation Connect account.",
-                v["name"].as_str().unwrap_or("this machine")
-            );
-            println!();
-            println!("    {code}");
-            println!();
-            println!("On a Mac or iPhone already signed in to Fondation Connect, open");
-            println!("Settings > Fondation Connect > Link a machine, and type this code.");
-            println!("It expires in 10 minutes.");
+            match link_text(&v) {
+                Ok(text) => println!("{text}"),
+                Err(e) => {
+                    eprintln!("{e}");
+                    return 1;
+                }
+            }
             if no_wait {
                 return 0;
             }
@@ -455,5 +470,28 @@ mod tests {
             diagnosis(&json!({"status": "linked", "enabled": true, "relay": "online"}))
                 .starts_with("Fondation Connect is on.")
         );
+    }
+
+    #[test]
+    fn link_prints_the_thirteen_character_code() {
+        let v = json!({"name": "box", "code": "QYBE-BVNM", "code_v2": "783A-MRRV-TGP8-1"});
+        let text = link_text(&v).unwrap();
+        assert!(text.contains("    783A-MRRV-TGP8-1\n"), "{text}");
+        assert!(!text.contains("QYBE-BVNM"), "{text}");
+        assert!(text.contains("asks for a shorter code"), "{text}");
+        // A running daemon that is older than this command sends no `code_v2`.
+        let old = link_text(&json!({"name": "box", "code": "QYBE-BVNM"})).unwrap_err();
+        assert!(old.contains("Restart"), "{old}");
+        assert!(!old.contains("QYBE"), "{old}");
+    }
+
+    #[test]
+    fn status_shows_the_code_while_the_machine_waits() {
+        let waiting =
+            json!({"status": "pending", "code": "QYBE-BVNM", "code_v2": "783A-MRRV-TGP8-1"});
+        assert!(diagnosis(&waiting).contains("783A-MRRV-TGP8-1"));
+        assert!(!diagnosis(&waiting).contains("QYBE"));
+        let old = json!({"status": "pending", "code": "QYBE-BVNM"});
+        assert!(!diagnosis(&old).contains("QYBE"));
     }
 }

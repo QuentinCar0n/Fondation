@@ -25,6 +25,7 @@ struct AutomationPage: View {
     @Binding var tab: AutomationTab
     var onClose: () -> Void = {}
     @State private var previewURL: URL?
+    @State private var infoNotes = PageInfoNotes()
     @Environment(\.colorScheme) private var scheme
 
     private var detail: AutomationDetail? { automations.details[automationId] }
@@ -32,7 +33,7 @@ struct AutomationPage: View {
     var body: some View {
         VStack(spacing: 0) {
             if let d = detail {
-                AutomationPageHeader(automations: automations, detail: d, tab: $tab)
+                AutomationPageHeader(automations: automations, detail: d, notes: infoNotes, tab: $tab)
                 ScrollView {
                     Group {
                         switch tab {
@@ -48,15 +49,15 @@ struct AutomationPage: View {
                     .frame(maxWidth: 920, alignment: .topLeading)
                     .frame(maxWidth: .infinity, alignment: .top)
                 }
+                .pageInfoHost(infoNotes)
             } else {
-                Spacer()
-                ProgressView().controlSize(.small)
-                Spacer()
+                // As wide as the page: its background was a dark band behind the loading sign.
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background(FondationPalette.contentBg(scheme))
         .quickLookPreview($previewURL)
-        .task(id: automationId) {
+        .task(id: "\(automationId) \(automations.api?.isConnected ?? false)") { // again when the daemon is back, not 20 s later
             while !Task.isCancelled {
                 let d = await automations.loadDetail(automationId)
                 if d == nil, automations.available, !automations.automations.contains(where: { $0.id == automationId }) {
@@ -77,6 +78,7 @@ struct AutomationPage: View {
 struct AutomationPageHeader: View {
     var automations: AutomationsStore
     let detail: AutomationDetail
+    let notes: PageInfoNotes
     @Binding var tab: AutomationTab
     @Environment(\.colorScheme) private var scheme
 
@@ -87,17 +89,17 @@ struct AutomationPageHeader: View {
             HStack(spacing: 12) {
                 AutomationGlyph(glyph: a.glyph, tint: a.tint, size: 34, dimmed: !a.enabled)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(a.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                    Text(a.name).textFont(16, weight: .semibold).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     HStack(spacing: 5) {
                         Text(scopeText)
                         Text("·").foregroundStyle(FStyle.textDim(scheme))
                         Text("label")
                         Text(a.settings.label)
-                            .font(.system(size: 11.5, design: .monospaced))
+                            .textFont(11.5, design: .monospaced)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(RoundedRectangle(cornerRadius: 4).fill(FStyle.codeBg(scheme)))
                     }
-                    .font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                    .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 Spacer(minLength: 12)
                 AutomationNightPill(text: a.nightPill(), running: a.running)
@@ -105,13 +107,14 @@ struct AutomationPageHeader: View {
                     SSmallButton("Stop", icon: "stop.fill") { Task { await automations.stopNight(a.id) } }
                         .help("Stop the current night after cancelling the agent's turn")
                 }
+                PageInfoNotesButton(pageTitle: a.name, notes: notes)
             }
             .padding(.top, 10)
             if detail.stopped {
                 HStack(spacing: 8) {
                     Image(systemName: "stop.circle.fill").foregroundStyle(FondationPalette.diffRed)
                     Text("All automations are stopped. No night starts until you resume.")
-                        .font(.system(size: 12.5)).foregroundStyle(FStyle.text(scheme))
+                        .textFont(12.5).foregroundStyle(FStyle.text(scheme))
                     Spacer()
                     SSmallButton("Resume", icon: "play.fill") { Task { await automations.setAllStopped(false) } }
                 }
@@ -126,7 +129,7 @@ struct AutomationPageHeader: View {
                             if t == .queue, a.queued > 0 { count(a.queued) }
                             if t == .overview, a.needsReview > 0 { AutomationReviewBadge(a.needsReview).scaleEffect(0.9) }
                         }
-                        .font(.system(size: 13, weight: t == tab ? .semibold : .medium))
+                        .textFont(13, weight: t == tab ? .semibold : .medium)
                         .foregroundStyle(t == tab ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                         .padding(.vertical, 8)
                         .overlay(alignment: .bottom) {
@@ -145,7 +148,7 @@ struct AutomationPageHeader: View {
     }
 
     private func count(_ n: Int) -> some View {
-        Text("\(n)").font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundStyle(FStyle.textMuted(scheme))
+        Text("\(n)").textFont(11, weight: .medium).monospacedDigit().foregroundStyle(FStyle.textMuted(scheme))
     }
 
     private var scopeText: String {
@@ -169,10 +172,10 @@ struct AutomationSectionHeader: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
-            if let count { Text("\(count)").font(.system(size: 13)).foregroundStyle(FStyle.textMuted(scheme)) }
+            Text(title).textFont(13, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
+            if let count { Text("\(count)").textFont(13).foregroundStyle(FStyle.textMuted(scheme)) }
             Spacer()
-            if let trailing { Text(trailing).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme)) }
+            if let trailing { Text(trailing).textFont(11.5).foregroundStyle(FStyle.textMuted(scheme)) }
         }
         .padding(.bottom, 7)
     }
@@ -195,7 +198,7 @@ struct AutomationEmptyRow: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Text(text).font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+        Text(text).textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 12)
     }
@@ -212,7 +215,7 @@ struct AutomationRowButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11.5, weight: prominent ? .semibold : .medium))
+                .textFont(11.5, weight: prominent ? .semibold : .medium)
                 .foregroundStyle(prominent ? Color.white : FStyle.fg(scheme))
                 .padding(.horizontal, 10).frame(height: 22)
                 .background(
@@ -235,7 +238,7 @@ struct AutomationNumber: View {
 
     var body: some View {
         Text("#\(number)")
-            .font(.system(size: 11.5, design: .monospaced))
+            .textFont(11.5, design: .monospaced)
             .foregroundStyle(FStyle.textMuted(scheme))
             .frame(width: 44, alignment: .leading)
     }
@@ -290,7 +293,7 @@ struct AutomationOverviewTab: View {
                                         trailing: detail.review.isEmpty ? nil : "from last night")
                 AutomationCard {
                     if detail.review.isEmpty {
-                        AutomationEmptyRow(text: "Nothing to review. Fixed issues show up here in the morning with their PDF report and draft PR.")
+                        AutomationEmptyRow(text: "Nothing to review. Fixed issues show up here in the morning.")
                     }
                     ForEach(Array(detail.review.enumerated()), id: \.element.id) { i, item in
                         if i > 0 { Divider().overlay(FStyle.hairline(scheme)) }
@@ -330,11 +333,11 @@ struct AutomationOverviewTab: View {
             ForEach(Array(AutomationPipeline.steps.enumerated()), id: \.offset) { i, step in
                 HStack(spacing: 5) {
                     if i > 0 {
-                        Image(systemName: "arrow.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(FStyle.textDim(scheme))
+                        Image(systemName: "arrow.right").glyphFont(9, weight: .semibold).foregroundStyle(FStyle.textDim(scheme))
                     }
                     HStack(spacing: 6) {
-                        Image(systemName: step.symbol).font(.system(size: 10.5, weight: .medium))
-                        Text(step.title).font(.system(size: 11.5, weight: .medium))
+                        Image(systemName: step.symbol).glyphFont(10.5, weight: .medium)
+                        Text(step.title).textFont(11.5, weight: .medium)
                     }
                     .foregroundStyle(FStyle.text(scheme))
                     .padding(.horizontal, 8).padding(.vertical, 4)
@@ -360,8 +363,8 @@ struct AutomationOverviewTab: View {
 
     private func tile(_ k: String, _ v: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(k).font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
-            Text(v).font(.system(size: 17, weight: .semibold).monospacedDigit()).foregroundStyle(FStyle.fg(scheme))
+            Text(k).textFont(11).foregroundStyle(FStyle.textMuted(scheme))
+            Text(v).textFont(17, weight: .semibold).monospacedDigit().foregroundStyle(FStyle.fg(scheme))
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -401,8 +404,8 @@ struct AutomationReviewRow: View {
         HStack(spacing: 8) {
             AutomationNumber(number: item.number)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
-                Text(item.reviewLine).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
+                Text(item.title).textFont(13, weight: .semibold).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                Text(item.reviewLine).textFont(11.5).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
             }
             Spacer(minLength: 8)
             AutomationStatusTag(item.itemStatus)
@@ -412,7 +415,7 @@ struct AutomationReviewRow: View {
                 AutomationRowButton(title: "Retry", action: retry).help("Put the issue back in tonight's queue")
             }
             Button(action: dismiss) {
-                Image(systemName: "checkmark").font(.system(size: 10.5, weight: .semibold)).frame(width: 20, height: 20)
+                Image(systemName: "checkmark").glyphFont(10.5, weight: .semibold).frame(width: 20, height: 20)
             }
             .buttonStyle(.plain)
             .foregroundStyle(FStyle.textMuted(scheme))
@@ -441,15 +444,15 @@ struct AutomationQueueRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "line.3.horizontal").font(.system(size: 10)).foregroundStyle(FStyle.textDim(scheme))
+            Image(systemName: "line.3.horizontal").glyphFont(10).foregroundStyle(FStyle.textDim(scheme))
             AutomationNumber(number: item.number)
-            Text(item.title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+            Text(item.title).textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
             Spacer(minLength: 8)
             if showProject {
-                Text(item.projectName).font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
+                Text(item.projectName).textFont(11).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
             }
             if item.attempts > 0 {
-                Text("\(item.attempts) tried").font(.system(size: 11)).foregroundStyle(AutomationColors.warn)
+                Text("\(item.attempts) tried").textFont(11).foregroundStyle(AutomationColors.warn)
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
@@ -471,7 +474,7 @@ struct AutomationQueueTab: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Open issues labeled \(detail.automation.settings.label) in \(detail.automation.scopeLine.lowercased()), in passing order.")
-                    .font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+                    .textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
                 Spacer()
                 SSmallButton(refreshing ? "Refreshing…" : "Refresh from GitHub", icon: "arrow.clockwise") {
                     refreshing = true
@@ -491,7 +494,7 @@ struct AutomationQueueTab: View {
                             Divider()
                             Button("Remove from queue", role: .destructive) { Task { await automations.remove(id, key: q.key) } }
                         } label: {
-                            Image(systemName: "ellipsis").font(.system(size: 12)).frame(width: 26, height: 26)
+                            Image(systemName: "ellipsis").glyphFont(12).frame(width: 26, height: 26)
                         }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                         .help("More actions")
@@ -500,8 +503,8 @@ struct AutomationQueueTab: View {
                     }
                 }
             }
-            Text("A removed issue stays out until you requeue it from a run. An issue that loses its label leaves the queue at the next refresh.")
-                .font(.system(size: 11.5)).foregroundStyle(FStyle.textDim(scheme))
+            PageNote("Queue", "A removed issue stays out until you requeue it from a run. An issue that loses its label leaves the queue at the next refresh.")
+                .textFont(11.5).foregroundStyle(FStyle.textDim(scheme))
         }
     }
 }
@@ -535,17 +538,17 @@ struct AutomationRunsTab: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: expanded == row.id ? "chevron.down" : "chevron.right")
-                                .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(FStyle.textMuted(scheme)).frame(width: 10)
+                                .glyphFont(9.5, weight: .semibold).foregroundStyle(FStyle.textMuted(scheme)).frame(width: 10)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(date(row.run.startedAt) + (row.run.manual ? " · Run now" : ""))
-                                    .font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                                    .textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                                 Text("\(row.digest.fixed) fixed · \(row.digest.failed) failed · \(row.digest.blocked) blocked · \(row.run.stopReasonLabel)")
-                                    .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                                    .textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
                             }
                             Spacer()
                             if row.run.isRunning { ProgressView().controlSize(.small) }
                             Text(AutomationFormat.cost(row.run.spentUsd))
-                                .font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(FStyle.text(scheme))
+                                .textFont(12, weight: .medium).monospacedDigit().foregroundStyle(FStyle.text(scheme))
                         }
                         .padding(.horizontal, 12).padding(.vertical, 10)
                         .contentShape(Rectangle())
@@ -555,9 +558,11 @@ struct AutomationRunsTab: View {
                         ForEach(itemsFor(row.id)) { it in
                             HStack(spacing: 8) {
                                 AutomationNumber(number: it.number)
-                                Text(it.title).font(.system(size: 12.5)).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
+                                Button(it.title) { NotificationCenter.default.post(name: ScheduledSettingsPage.openThreadNotification, object: it.threadId) }
+                                    .buttonStyle(.plain).disabled(it.threadId == nil).accessibilityHint("Opens its chat")
+                                    .textFont(12.5).foregroundStyle(FStyle.text(scheme)).lineLimit(1)
                                 Spacer()
-                                Text(AutomationFormat.duration(ms: it.durationMs)).font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
+                                Text(AutomationFormat.duration(ms: it.durationMs)).textFont(11).foregroundStyle(FStyle.textMuted(scheme))
                                 AutomationStatusTag(it.itemStatus)
                                 if it.itemStatus != .fixed {
                                     AutomationRowButton(title: "Requeue") { Task { await automations.requeue(id, key: "\(it.projectId):\(it.number)") } }
@@ -581,9 +586,9 @@ struct AutomationRunsTab: View {
         }
     }
 
-    /// Loaded items, else the last night's items the detail already carries.
+    /// The last night's items come with the detail, which stays up to date while the night runs.
     private func itemsFor(_ run: String) -> [AutomationRunItem] {
-        items[run] ?? (detail.lastRun?.id == run ? detail.lastRunItems : [])
+        detail.lastRun?.id == run ? detail.lastRunItems : items[run] ?? []
     }
 
     private func date(_ ms: Int64) -> String {
@@ -612,16 +617,16 @@ struct AutomationReportsTab: View {
                 Button { open(item) } label: {
                     HStack(spacing: 10) {
                         Image(systemName: item.hasPDF ? "doc.richtext" : "doc.text")
-                            .font(.system(size: 15)).foregroundStyle(AutomationColors.pink).frame(width: 22)
+                            .glyphFont(15).foregroundStyle(AutomationColors.pink).frame(width: 22)
                         AutomationNumber(number: item.number)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                            Text(item.title).textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                             Text("\(item.projectName) · \(AutomationFormat.duration(ms: item.durationMs)) · \(AutomationFormat.cost(item.costUsd))")
-                                .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                                .textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
                         }
                         Spacer()
                         AutomationStatusTag(item.itemStatus)
-                        Image(systemName: "eye").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
+                        Image(systemName: "eye").glyphFont(11).foregroundStyle(FStyle.textMuted(scheme))
                     }
                     .padding(.horizontal, 12).padding(.vertical, 9)
                     .contentShape(Rectangle())
@@ -672,14 +677,13 @@ struct AutomationSettingsTab: View {
             group("Issues") {
                 row("Label") {
                     TextField("fondation:auto", text: $label).textFieldStyle(.roundedBorder).frame(width: 200)
-                        .font(.system(size: 12.5, design: .monospaced))
+                        .textFont(12.5, design: .monospaced)
                 }
                 row("Projects") {
-                    Picker("", selection: $allProjects) {
+                    FSegmentedPicker("Projects", selection: $allProjects, width: 260) {
                         Text("All projects").tag(true)
                         Text("Selected projects").tag(false)
                     }
-                    .labelsHidden().pickerStyle(.segmented).frame(width: 260)
                 }
                 if !allProjects {
                     VStack(alignment: .leading, spacing: 6) {
@@ -688,8 +692,8 @@ struct AutomationSettingsTab: View {
                                 if on { chosen.insert(p.id) } else { chosen.remove(p.id) }
                             })) {
                                 HStack(spacing: 6) {
-                                    Text(p.name).font(.system(size: 12.5))
-                                    if let r = p.repo { Text(r).font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme)) }
+                                    Text(p.name).textFont(12.5)
+                                    if let r = p.repo { Text(r).textFont(11.5).foregroundStyle(FStyle.textMuted(scheme)) }
                                 }
                             }
                             .toggleStyle(.checkbox)
@@ -704,7 +708,7 @@ struct AutomationSettingsTab: View {
                         TextField("01:00", text: $start).textFieldStyle(.roundedBorder).frame(width: 64)
                         Text("to").foregroundStyle(FStyle.textMuted(scheme))
                         TextField("06:00", text: $end).textFieldStyle(.roundedBorder).frame(width: 64)
-                        Text("local time").font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                        Text("local time").textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
                     }
                 }
                 row("Days") {
@@ -713,7 +717,7 @@ struct AutomationSettingsTab: View {
                             Button {
                                 if weekdays.contains(i) { weekdays.remove(i) } else { weekdays.insert(i) }
                             } label: {
-                                Text(d).font(.system(size: 11.5, weight: .semibold))
+                                Text(d).glyphFont(11.5, weight: .semibold)
                                     .frame(width: 24, height: 24)
                                     .foregroundStyle(weekdays.contains(i) ? Color.white : FStyle.text(scheme))
                                     .background(Circle().fill(weekdays.contains(i) ? AutomationColors.pink : FStyle.pill(scheme)))
@@ -727,7 +731,7 @@ struct AutomationSettingsTab: View {
                         TextField("10", value: $budget, format: .number.precision(.fractionLength(0...2)))
                             .textFieldStyle(.roundedBorder).frame(width: 70)
                         Text("USD per night · no new issue starts once reached")
-                            .font(.system(size: 11.5)).foregroundStyle(FStyle.textMuted(scheme))
+                            .textFont(11.5).foregroundStyle(FStyle.textMuted(scheme))
                     }
                 }
             }
@@ -741,8 +745,8 @@ struct AutomationSettingsTab: View {
                 row("Draft pull request") {
                     Toggle("", isOn: $draft).toggleStyle(.switch).labelsHidden()
                 }
-                Text("The agent works in a fresh worktree of the project, never merges, and opens a pull request only when its tests pass.")
-                    .font(.system(size: 11.5)).foregroundStyle(FStyle.textDim(scheme))
+                PageNote("Agent", "The agent never merges. It works in a fresh worktree of the project and opens a pull request only when its tests pass.")
+                    .textFont(11.5).foregroundStyle(FStyle.textDim(scheme))
             }
             HStack(spacing: 8) {
                 SSmallButton("Save", icon: "checkmark", prominent: true) { Task { await saveAll() } }
@@ -751,7 +755,7 @@ struct AutomationSettingsTab: View {
                 }
                 .disabled(a.running)
                 .help("Start a night now, outside the window (for testing)")
-                if let message { Text(message).font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)) }
+                if let message { Text(message).textFont(12).foregroundStyle(FStyle.textMuted(scheme)) }
                 Spacer()
                 SSmallButton("Stop all automations", icon: "stop") { Task { await automations.setAllStopped(true) } }
                 SSmallButton("Delete", destructive: true) { confirmDelete = true }
@@ -802,7 +806,7 @@ struct AutomationSettingsTab: View {
 
     private func group<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(FStyle.textMuted(scheme))
+            Text(title).textFont(12, weight: .semibold).foregroundStyle(FStyle.textMuted(scheme))
             content()
         }
         .padding(14)
@@ -813,7 +817,7 @@ struct AutomationSettingsTab: View {
 
     private func row<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 12) {
-            Text(title).font(.system(size: 12.5)).foregroundStyle(FStyle.text(scheme)).frame(width: 128, alignment: .leading)
+            Text(title).textFont(12.5).foregroundStyle(FStyle.text(scheme)).frame(width: 128, alignment: .leading)
             content()
             Spacer(minLength: 0)
         }

@@ -27,6 +27,10 @@ fn normalized(mut v: Value) -> Value {
             v[key] = Value::String(format!("<{key}>"));
         }
     }
+    // Listed only where the Salvor app is installed.
+    if let Some(list) = v["extensions"].as_array_mut() {
+        list.retain(|e| e["id"] != "dev.fondation.salvor");
+    }
     v
 }
 

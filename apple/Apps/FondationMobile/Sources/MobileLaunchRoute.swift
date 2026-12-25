@@ -58,6 +58,8 @@ enum MobileLaunchRoute {
     private(set) static var autoPath: [MobileRoute]?
     private static var backgroundedAt: Date?
     private static var pathAtBackground: [MobileRoute]?
+    /// The draft a dictation was writing to at that time.
+    private static var dictatedAtBackground: String?
 
     /// Routes the app put on the stack by itself (opening screen, return after 10 minutes, a chat started
     /// on one of them): no row was tapped, so they open with the standard push instead of the zoom.
@@ -147,7 +149,13 @@ enum MobileLaunchRoute {
     }
 
     /// Projet du brouillon de l'accueil au lancement : celui du brouillon non envoyé, sinon le dernier projet.
+    /// The new chat being dictated comes first: rebuilt under a chat of another project, the home came back without
+    /// the words said since (#18).
     static var homeProjectId: String? {
+        let voice = MSGlobalVoice.shared
+        if let owner = voice.ownerKey, isDictated(owner, phase: MobileDictation.shared.session.phase, waiting: Set(voice.pending.keys)) {
+            return MobileVoiceKey.projectId(ofDraft: owner)
+        }
         if hasUnsentDraft { return projectId(UserDefaults.standard.string(forKey: draftProjectKey)) }
         return newChatProjectId
     }
@@ -210,6 +218,13 @@ enum MobileLaunchRoute {
         }
     }
 
+    /// A chat opened from another one: over it (`over`), or back to it when it is already in the stack
+    /// ("Open parent"). Nil: it takes the place of the top one.
+    static func related(_ id: String, over: Bool, in path: [MobileRoute]) -> [MobileRoute]? {
+        if let i = path.lastIndex(of: .thread(id)) { return Array(path.prefix(i + 1)) }
+        return over ? path + [.thread(id)] : nil
+    }
+
     /// A thread with a turn running or waiting for the user (approval, question): a return goes back to it.
     /// Reads the last known state, the one the user left (the shell refreshes after the return).
     static func isLive(_ threadId: String, store: FondationStoreViewModel) -> Bool {
@@ -217,20 +232,60 @@ enum MobileLaunchRoute {
         return t.runState.isWorking || t.runState.isAwaitingInput || t.pendingApprovals > 0 || (t.queuedTurns ?? 0) > 0
     }
 
-    static func didEnterBackground(path: [MobileRoute]) {
-        backgroundedAt = Date()
+    /// The draft of a chat or of a new chat, nil for the other pages.
+    private static func voiceKey(_ route: MobileRoute) -> String? {
+        switch route {
+        case .thread(let id): id
+        case .draft(let pid), .home(let pid): MobileVoiceKey.draft(pid)
+        case .chooseProject, .chatsList, .screen: nil
+        }
+    }
+
+    /// True when `path` holds the chat of a dictation (#19): `owner`, whose take records or becomes text, `left`,
+    /// whose take did when the person left, or one of `waiting`, whose dictated words are not sent yet.
+    static func keepsDictation(_ path: [MobileRoute], owner: String?, phase: DictationSession.Phase, left: String?, waiting: Set<String>) -> Bool {
+        let drafts = waiting.union([phase == .idle ? nil : owner, left].compactMap { $0 })
+        return path.contains { route in voiceKey(route).map { drafts.contains($0) } ?? false }
+    }
+
+    /// A new chat whose take runs, or whose last words still wait for a composer.
+    static func isDictated(_ owner: String, phase: DictationSession.Phase, waiting: Set<String>) -> Bool {
+        owner.hasPrefix("draft:") && (phase != .idle || waiting.contains(owner))
+    }
+
+    /// The Live Activity of a take made in a new chat was tapped. `home`: project of the home's new chat.
+    static func backToDictation(from path: [MobileRoute], home: String?) -> [MobileRoute] {
+        let voice = MSGlobalVoice.shared, owner = voice.ownerKey
+        return back(to: owner, in: path, homeShows: owner == MobileVoiceKey.draft(home) || owner.map { voice.isHeld($0) } == true)
+    }
+
+    /// `path` without the routes above the composer of `owner`. When no route holds that draft it is the home,
+    /// `homeShows`, else it opens over the home, as on the iPad.
+    static func back(to owner: String?, in path: [MobileRoute], homeShows: Bool) -> [MobileRoute] {
+        guard let owner, owner.hasPrefix("draft:") else { return [] }
+        if let i = path.lastIndex(where: { voiceKey($0) == owner }) { return Array(path[...i]) }
+        return homeShows ? [] : [.draft(MobileVoiceKey.projectId(ofDraft: owner))]
+    }
+
+    static func didEnterBackground(path: [MobileRoute], at date: Date = Date()) {
+        backgroundedAt = date
         pathAtBackground = path
+        dictatedAtBackground = MobileDictation.shared.session.phase == .idle ? nil : MSGlobalVoice.shared.ownerKey
     }
 
     /// Retour au premier plan : au-delà de 10 minutes, l'écran d'ouverture remplace la pile, sauf si un
     /// lien entrant l'a déjà changée, si l'utilisateur est sur l'accueil ou un brouillon, ou en mode « Last chat ».
     /// The open thread always stays when `isLive` says it is working or waits for the user, whatever the setting.
+    /// So does the chat of a dictation, also under a page opened from it (`keepsDictation`).
     static func resumeState(current: [MobileRoute], isLive: (String) -> Bool) -> [MobileRoute]? {
-        defer { backgroundedAt = nil; pathAtBackground = nil }
+        defer { backgroundedAt = nil; pathAtBackground = nil; dictatedAtBackground = nil }
         guard let since = backgroundedAt, Date().timeIntervalSince(since) > resetAfter,
               current == pathAtBackground, MobileOpenOnLaunch.current != .lastChat, !current.isEmpty else { return nil }
         switch current.last { case .draft?, .home?: return nil; default: break }
         if case .thread(let id)? = current.last, isLive(id) { return nil }
+        let voice = MSGlobalVoice.shared
+        if keepsDictation(current, owner: voice.ownerKey, phase: MobileDictation.shared.session.phase, left: dictatedAtBackground,
+                          waiting: Set(voice.pending.keys).union(DictationDraftTakes.shared.held.keys)) { return nil }
         autoPath = nil
         return []
     }
@@ -241,7 +296,7 @@ struct MobileOpenOnLaunchSection: View {
     @AppStorage(MobileOpenOnLaunch.key) private var raw = MobileOpenOnLaunch.newChat.rawValue
 
     var body: some View {
-        MSSection("Open on launch", footer: "After more than 10 minutes away, Fondation also returns to this screen, unless the chat you had open is still working or needs you.") {
+        MSSection("Open on launch", info: "After more than 10 minutes away, Fondation also returns to this screen, unless the chat you had open is still working or needs you.") {
             MSChoiceGroup(options: MobileOpenOnLaunch.shown.map { ($0.rawValue, $0.label, $0.hint) },
                           selection: raw) { raw = $0 }
         }
@@ -255,18 +310,32 @@ struct MobileLaunchRouteTracker: ViewModifier {
     @Binding var tab: MobileTab
     let homeProjectId: String?
     @Environment(\.scenePhase) private var scenePhase
+    @State private var afterSlide: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
             // `initial`: the opening screen itself is recorded, so an unsent draft typed there comes back.
-            .onChange(of: path, initial: true) { _, p in
-                MobileLaunchRoute.record(path: p, homeProjectId: homeProjectId, store: store)
+            .onChange(of: path, initial: true) { old, p in
+                afterSlide?.cancel()
+                afterSlide = nil
+                guard [old, p] == [[], [.chatsList]] || [old, p] == [[.chatsList], []] else { return record(p) }
+                // The slide between the new chat and the full list: a saved default makes every
+                // `@AppStorage` view read its value again, and both pages have many. Once it has settled.
+                afterSlide = Task {
+                    try? await Task.sleep(for: .milliseconds(700))
+                    if !Task.isCancelled { record(p) }
+                }
             }
             .onChange(of: scenePhase) { _, phase in
+                if phase != .active, let late = afterSlide { late.cancel(); afterSlide = nil; record(path) }
                 if phase == .background { MobileLaunchRoute.didEnterBackground(path: path) }
                 if phase == .active, let r = MobileLaunchRoute.resumeState(current: path, isLive: { MobileLaunchRoute.isLive($0, store: store) }) {
                     tab = .chats; path = r
                 }
             }
+    }
+
+    private func record(_ path: [MobileRoute]) {
+        MobileLaunchRoute.record(path: path, homeProjectId: homeProjectId, store: store)
     }
 }

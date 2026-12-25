@@ -1,0 +1,46 @@
+id: RC1
+title: A 10 s cut in a bot's chat keeps the page and the place of the reader (iPhone)
+persona: P3
+lane: [nightly]
+devices: [ios]
+# Issue #8. The reader has scrolled up in the chat of a bot when the link of the iPhone drops for
+# 10 s. The page stays, on the same words, during the cut and after it. The bot answers meanwhile:
+# the answer is there after the cut, and does not pull the reader down. The launch names one paired Mac
+# (its list is JSON, in hex: [{id, label, url, pinned}]): an iPhone with none says "No Mac connected" instead.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { post: "/api/bots", body: { name: "Relay", avatar: "🛰️", template: "empty", mode: "auto", engine: { kind: "provider", providerInstanceId: "replay", model: "replay" } }, as: relay }
+  - daemon: { post: "/api/bots/${relay.json.id}/inbox", body: { body: "/echo turn 1" } }
+  - sleep: 2000
+  - daemon: { get: "/api/bots/${relay.json.id}", as: bot }
+  - let: { thread: "vars.bot.json.bot.homeThreadId" }
+  - daemon: { settle: true }
+  - daemon: { seed_turns: 14 }
+  - ios: { launch: ["-FONDATION_SCREEN", "bot:${relay.json.id}/conversation", "-fondation.mobile.colorScheme", "system", "-fondation.mobile.environments", "<5b7b226964223a22726331222c226c6162656c223a224d6163222c2275726c223a22687474703a2f2f3132372e302e302e313a31222c2270696e6e6564223a66616c73657d5d>"] }
+  - ios: { visible: "fd.message.assistant", timeout_ms: 20000 }
+  - sleep: 2000
+  - ios: { swipe: "down" }
+  - sleep: 1500
+  - ios: { place: ["turn 12", "turn 11", "turn 9", "turn 8", "turn 7", "turn 6", "turn 5", "turn 4", "turn 3"], as: read }
+  - ios: { screenshot: "RC1-before" }
+  - net: { cut_ms: 10000 }
+  - daemon: { send: "/echo written during the cut" }
+  - sleep: 4000
+  - ios: { same_place: read }
+  - ios: { visible: "Reconnecting", timeout_ms: 2000 }
+  - ios: { screenshot: "RC1-cut" }
+  - sleep: 8000
+  - ios: { gone: "fd.connection.banner", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { same_place: read }
+  - ios: { screenshot: "RC1-after" }
+  # The list still follows the finger after the cut, and the button leads to the answer.
+  - ios: { swipe: "down" }
+  - ios: { screenshot: "RC1-scroll" }
+  - ios: { tap: "fd.thread.newMessages" }
+  - sleep: 1500
+  - ios: { visible: "written during the cut", timeout_ms: 5000 }
+  - ios: { screenshot: "RC1-end" }
+teardown:
+  - daemon: { delete_bot: "${relay.json.id}" }
+  - simulator: { appearance: "dark", content_size: "large" }

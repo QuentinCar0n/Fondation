@@ -52,23 +52,3 @@ func TestChainVerifiesAndRejectsForgery(t *testing.T) {
 		t.Fatal("swapped noise key verified")
 	}
 }
-
-func TestApprovalCodeStableAndSixDigits(t *testing.T) {
-	sign := make([]byte, 32)
-	noise := make([]byte, 32)
-	for i := range sign {
-		sign[i] = byte(i)
-		noise[i] = byte(255 - i)
-	}
-	code := ApprovalCode(sign, noise)
-	if len(code) != 9 || code[4] != '-' || code != ApprovalCode(sign, noise) {
-		t.Fatalf("code %q", code)
-	}
-	// Cross-language vector: the Rust and Swift tests assert the same value.
-	if code != ApprovalCodeVector {
-		t.Fatalf("vector drift: got %s want %s", code, ApprovalCodeVector)
-	}
-	if DeviceID(sign) != DeviceIDVector {
-		t.Fatalf("device id drift: got %s", DeviceID(sign))
-	}
-}

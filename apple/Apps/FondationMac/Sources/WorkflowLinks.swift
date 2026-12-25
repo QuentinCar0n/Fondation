@@ -46,8 +46,8 @@ struct WorkflowThreadLinkChip: View {
     var body: some View {
         Button { WorkflowLink.open(threadId: threadId) } label: {
             HStack(spacing: 4) {
-                Image(systemName: "flowchart").font(.system(size: 10))
-                Text("Workflow run").font(.system(size: 11, weight: .medium))
+                Image(systemName: "flowchart").glyphFont(10)
+                Text("Workflow run").textFont(11, weight: .medium)
             }
             .foregroundStyle(FStyle.fgMuted(scheme))
             .padding(.horizontal, 7).frame(height: 20)
@@ -55,7 +55,7 @@ struct WorkflowThreadLinkChip: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help("Open the workflow run that started this thread")
+        .help("Open the workflow run that started this chat")
         .accessibilityLabel("Open workflow run")
     }
 }
@@ -78,12 +78,12 @@ struct WorkflowLinkedItemPane: View {
             HStack(spacing: 6) {
                 Button(action: onBack) {
                     HStack(spacing: 4) {
-                        Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
+                        Image(systemName: "chevron.left").glyphFont(11, weight: .semibold)
                         Text("Back to decision")
-                        Text("Esc").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(AU.muted(scheme))
+                        Text("Esc").textFont(10.5, design: .monospaced).foregroundStyle(AU.muted(scheme))
                             .padding(.horizontal, 4).background(RoundedRectangle(cornerRadius: 3).fill(AU.controlBg(scheme)))
                     }
-                    .font(.system(size: 12.5))
+                    .textFont(12.5)
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
@@ -91,19 +91,19 @@ struct WorkflowLinkedItemPane: View {
                 // Le titre de la question n'est répété que s'il diffère du titre du run.
                 Text(question.title.trimmingCharacters(in: .whitespaces) == run.workflow.trimmingCharacters(in: .whitespaces)
                      ? "\(question.kind) · \(run.workflow)" : "\(question.kind) · \(question.title)")
-                    .font(.system(size: 12)).foregroundStyle(AU.muted(scheme)).lineLimit(1)
+                    .textFont(12).foregroundStyle(AU.muted(scheme)).lineLimit(1)
             }
             if let tid = question.thread_id {
-                Text(thread?.title ?? "Agent thread").font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                Text(thread?.title ?? "Agent chat").textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                 if let t = thread {
                     Text(t.runState.isWorking ? "Working" : t.runState.isAwaitingInput ? "Waiting" : FStyle.relative(t.updatedAtMs))
-                        .font(.system(size: 12)).foregroundStyle(AU.muted(scheme))
+                        .textFont(12).foregroundStyle(AU.muted(scheme))
                 }
-                Button("Open thread") { Task { await store.loadThread(tid) } }
+                Button("Open chat") { store.openChat(tid) }
             } else if let s = run.subject {
                 let noun = s.kind == "pull_request" ? "Pull request" : "Issue"
                 Text("\(noun) #\(s.number)\(s.title.map { " \($0)" } ?? "")")
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(AU.fg(scheme))
+                    .textFont(14, weight: .medium).foregroundStyle(AU.fg(scheme))
                 Button(s.kind == "pull_request" ? "Open pull request" : "Open issue") {
                     ActivityRoute.open(s.kind == "pull_request" ? .pullRequest : .issue, s.number)
                     NotificationCenter.default.post(name: .fondationCommand, object: s.kind == "pull_request" ? "pullRequests" : "issues")

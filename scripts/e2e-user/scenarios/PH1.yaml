@@ -1,5 +1,5 @@
 id: PH1
-title: iPhone panel header on one line (Files, Changes, Terminal)
+title: iPhone panel header on one line (Files, Terminal), and one Changes screen
 persona: P1
 lane: [nightly]
 devices: [ios]
@@ -30,7 +30,9 @@ steps:
   - ios: { screenshot: "PH1-files-ax5-dark" }
   - simulator: { content_size: "large" }
   - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-FONDATION_PANEL", "right", "-FONDATION_SURFACE", "diff", "-fondation.mobile.colorScheme", "system"] }
-  - ios: { visible: "fd.panel.chip", timeout_ms: 15000 }
+  # The iPhone has one Changes screen: the panel hands over to it.
+  - ios: { visible: "fd.diff.view", timeout_ms: 15000 }
+  - ios: { gone: "fd.panel.chip", timeout_ms: 5000 }
   - sleep: 1500
   - ios: { screenshot: "PH1-changes-dark" }
   - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-FONDATION_PANEL", "right", "-FONDATION_SURFACE", "terminal", "-fondation.mobile.colorScheme", "system"] }

@@ -1,0 +1,85 @@
+id: MD3
+title: iPhone media in every state (file no longer kept, loading, five pictures, host away then back)
+persona: P2
+lane: [nightly]
+devices: [ios]
+# Issue #29. Loading: the daemon's process is stopped while the app asks for the file. Host away: the
+# bench's proxy drops every connection. It needs --direct, so it comes last: the pairing lane runs the
+# rest and stops there, BLOCKED. A file already read stays on the phone: each attempt has its own.
+steps:
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "make", "${root}/media-states-${uid}"]
+  - simulator: { appearance: "dark", content_size: "large" }
+  - daemon: { create_thread: { title: "MD3 media" } }
+  - daemon: { send: "/echo Every state of a card." }
+  - daemon: { settle: true }
+  - daemon:
+      post: "/mcp"
+      as: sent
+      body:
+        jsonrpc: "2.0"
+        id: 1
+        method: "tools/call"
+        params:
+          name: media_send
+          arguments:
+            thread_id: "${thread}"
+            files:
+              - { path: "${root}/media-states-${uid}/wide.jpg", alt: "Colour bars" }
+              - { path: "${root}/media-states-${uid}/square.png", alt: "Circles" }
+              - { path: "${root}/media-states-${uid}/draft-a.png", alt: "Draft A" }
+              - { path: "${root}/media-states-${uid}/draft-b.png", alt: "Draft B" }
+              - { path: "${root}/media-states-${uid}/icon.png", alt: "An icon" }
+              - { path: "${root}/media-states-${uid}/film.mp4", alt: "The home screen in motion" }
+              - { path: "${root}/media-states-${uid}/photo.jpg", alt: "A picture that is gone" }
+              - { path: "${root}/media-states-${uid}/note.m4a", caption: "Voice note" }
+  - let: { refused: "vars.sent.json && vars.sent.json.error ? vars.sent.json.error.message : ''" }
+  - check: { daemon: "vars.refused === ''", blocking: true }
+  - wait: { daemon: "count(items where kind=='media') == 4", timeout_ms: 5000 }
+  # The picture leaves the host before the app reads it: a file already read stays on the phone.
+  - let: { gone: "items.find((i) => i.kind.type === 'media' && i.kind.media[0].filename === 'photo.jpg').kind.media[0].hash_blake3" }
+  - script: ["bash", "scripts/e2e-user/fixtures/media.sh", "forget", "${root}", "${gone}"]
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.media.audio.play", timeout_ms: 15000 }
+  - ios: { visible: "This file is no longer kept.", timeout_ms: 8000 }
+  - ios: { count: "fd.media.retry", equals: 0 }
+  - ios: { screenshot: "MD3-gone-dark" }
+  # Loading: the video waits for its first bytes, then plays.
+  - ios: { swipe: "down", on: "fd.thread.view" }
+  - ios: { visible: "fd.media.video.play", timeout_ms: 5000 }
+  - daemon: { freeze: true }
+  - ios: { tap: "fd.media.video.play" }
+  - ios: { visible: "Stop loading The home screen in motion", timeout_ms: 3000 }
+  - sleep: 1000
+  - ios: { screenshot: "MD3-loading-dark" }
+  - daemon: { freeze: false }
+  - ios: { gone: "fd.media.video.play", timeout_ms: 15000 }
+  # Five pictures: four on the card, the fifth in the viewer.
+  - ios: { swipe: "down", on: "fd.thread.view" }
+  - ios: { visible: "fd.media.image", timeout_ms: 5000 }
+  - sleep: 1200
+  - ios: { screenshot: "MD3-five-pictures-dark" }
+  - ios: { tap: { id: "fd.media.image", index: 3 } }
+  - ios: { visible: "4/5", timeout_ms: 5000 }
+  - ios: { swipe: "left", on: "fd.media.viewer" }
+  - ios: { visible: "5/5", timeout_ms: 3000 }
+  - ios: { tap: "fd.media.viewer.close" }
+  - ios: { gone: "fd.media.viewer", timeout_ms: 3000 }
+  # Host away: the player tries again for some seconds, then says why, with Retry.
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.media.audio.play", timeout_ms: 15000 }
+  - net: { cut_ms: 20000 }
+  - ios: { tap: "fd.media.audio.play" }
+  - ios: { visible: "fd.media.retry", timeout_ms: 15000 }
+  - ios: { screenshot: "MD3-host-away-dark" }
+  - sleep: 20000
+  - ios: { tap: "fd.media.retry" }
+  # "Audio" is the value of a stopped sound too: hence the label after it.
+  - ios: { visible: "Pause Voice note", timeout_ms: 5000 }
+  - ios: { value: "fd.media.audio.play", equals: "Audio", timeout_ms: 10000 }
+  - ios: { visible: "Pause Voice note" }
+  - ios: { screenshot: "MD3-host-back-dark" }
+  - ios: { tap: "fd.media.audio.play" }
+  - ios: { visible: "Play Voice note", timeout_ms: 3000 }
+teardown:
+  - daemon: { freeze: false }
+  - simulator: { appearance: "dark", content_size: "large" }

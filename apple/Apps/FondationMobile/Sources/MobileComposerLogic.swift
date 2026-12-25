@@ -134,15 +134,15 @@ enum ComposerBuiltinCommand: String, CaseIterable, Identifiable, Sendable {
 
     var summary: String {
         switch self {
-        case .model: return "Switch response model for this thread"
+        case .model: return "Switch response model for this chat"
         case .side: return "Ask a side question in a new side chat"
         case .btw: return "Same as /side"
         case .clear: return "Start a fresh session"
         case .compact: return "Compact the conversation to free context"
-        case .fork: return "Fork this thread into a new one"
-        case .settle: return "Settle this thread"
+        case .fork: return "Fork this chat into a new one"
+        case .settle: return "Settle this chat"
         case .usageLimits: return "Show this provider's usage limits"
-        case .feedback: return "Send feedback about this thread to the provider"
+        case .feedback: return "Send feedback about this chat to the provider"
         }
     }
 
@@ -683,5 +683,23 @@ private extension UITextView {
             v = v?.superview
         }
         return false
+    }
+}
+
+/// Height of the list of suggestions: the rows it holds, up to a limit that leaves the composer on
+/// screen. A row follows its line of text (36 pt at the default size).
+enum MobileTriggerMenuHeight {
+    static func of(rows: Int, line: CGFloat, large: Bool) -> CGFloat {
+        min(large ? 360 : 288, CGFloat(rows) * max(36, line) + 16)
+    }
+
+    struct Frame: ViewModifier {
+        let rows: Int
+        @Environment(\.dynamicTypeSize) private var typeSize
+        private let points = TextPoints()
+
+        func body(content: Content) -> some View {
+            content.frame(height: MobileTriggerMenuHeight.of(rows: rows, line: points(12) * 1.25, large: typeSize.isAccessibilitySize))
+        }
     }
 }

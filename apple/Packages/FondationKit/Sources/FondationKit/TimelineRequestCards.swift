@@ -28,9 +28,9 @@ struct TimelineCardButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: .medium))
+                .textFont(12, weight: .medium)
                 .padding(.horizontal, 10)
-                .frame(height: 26)
+                .frame(minHeight: 26)
                 .foregroundStyle(primary ? Color.white : Color.primary)
                 .background(primary ? FondationPalette.workingBlue : Color.primary.opacity(0.06),
                             in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -51,13 +51,13 @@ struct FeedbackRequestCard: View {
     var body: some View {
         TimelineCardChrome {
             Text("Send this report to the Fondation team?")
-                .font(.system(size: 13, weight: .semibold))
+                .textFont(13, weight: .semibold)
             Text("This is everything that leaves your machine. Nothing is sent unless you press Send.")
-                .font(.system(size: 12))
+                .textFont(12)
                 .foregroundStyle(.secondary)
             if let p = item.kind.prompt, !p.isEmpty {
                 Text(p)
-                    .font(.system(size: 12, design: .monospaced))
+                    .textFont(12, design: .monospaced)
                     .foregroundStyle(.secondary)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -66,14 +66,14 @@ struct FeedbackRequestCard: View {
             }
             if let r = item.kind.response {
                 Text(r == "decline" ? "Not sent" : "Sent")
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(.secondary)
             } else {
                 Toggle(isOn: $include) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Include the conversation").font(.system(size: 13))
-                        Text(include ? "The messages of this thread are attached." : "Only the report is sent.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text("Include the conversation").textFont(13)
+                        Text(include ? "The messages of this chat are attached." : "Only the report is sent.")
+                            .textFont(11).foregroundStyle(.secondary)
                     }
                 }
                 .toggleStyle(.switch)
@@ -105,14 +105,14 @@ struct TimelineLifecycleRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 11))
+                .glyphFont(11)
                 .foregroundStyle(.secondary)
             Text(label)
-                .font(.system(size: 12, weight: .medium))
+                .textFont(12, weight: .medium)
                 .foregroundStyle(.secondary)
             if let detail, !detail.isEmpty {
                 Text(detail)
-                    .font(.system(size: 12))
+                    .textFont(12)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
             }
@@ -120,7 +120,7 @@ struct TimelineLifecycleRow: View {
             if let actionLabel, let action {
                 Button(actionLabel, action: action)
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(FondationPalette.workingBlue)
                     .accessibilityLabel(actionLabel)
             }

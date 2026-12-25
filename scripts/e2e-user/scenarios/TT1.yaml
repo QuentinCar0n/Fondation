@@ -1,0 +1,54 @@
+id: TT1
+title: The first message gives a new chat its generated title (Mac and iPhone)
+persona: P1
+lane: [nightly]
+devices: [mac, ios]
+# Issue #22. The title comes from a fake `claude` of the bench (fixtures/title-cli.sh), chosen in the
+# "Title generation model" setting: no real account. It answers after 3 s, so the first shots show
+# the chat with the start of its message, the next ones with its title, in the header and the list.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - sh: "install -m 755 scripts/e2e-user/fixtures/title-cli.sh '${root}/title-cli'"
+  - daemon: { post: "/api/providers", body: { instance_id: "bench-titles", label: "Bench titles", driver_kind: "claude", binary_path: "${root}/title-cli", args: [], default_model: null, enabled: true } }
+  - daemon: { put: "/api/kv/text_generation_model", body: { instance_id: "bench-titles" } }
+  # Mac.
+  - mac: { launch: true, env: { FONDATION_NEWTHREAD: "1" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - mac: { type: "fd.composer.field", text: "/echo TT1 mac ${uid}" }
+  - mac: { key: "return" }
+  # "TT1" alone: the Mac may correct the word after it while it is typed ("Mac").
+  - daemon: { find_thread: { title: "TT1" }, as: mac_chat }
+  - mac: { visible: "fd.thread.view", timeout_ms: 5000 }
+  - mac: { screenshot: "TT1-before" }
+  - set: { thread: "${mac_chat}" }
+  - wait: { daemon: "thread.title == 'Weekend hiking plan'", timeout_ms: 15000 }
+  - mac: { visible: "Weekend hiking plan", timeout_ms: 2000 }
+  - sleep: 800
+  - mac: { screenshot: "TT1-after" }
+  # iPhone.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - ios: { type: "fd.composer.field", text: "/echo TT1 phone ${uid}" }
+  - ios: { tap: "fd.composer.send" }
+  - daemon: { find_thread: { title: "TT1" }, as: ios_chat }
+  - ios: { visible: "fd.thread.view", timeout_ms: 5000 }
+  - ios: { screenshot: "TT1-before" }
+  - set: { thread: "${ios_chat}" }
+  - wait: { daemon: "thread.title == 'Weekend hiking plan'", timeout_ms: 15000 }
+  - ios: { visible: "Weekend hiking plan", timeout_ms: 2000 }
+  - sleep: 800
+  - ios: { screenshot: "TT1-after" }
+  # The recent chats of the home page: the full list shows the projects first, this chat is far below.
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.recent.${ios_chat}", timeout_ms: 15000 }
+  - sleep: 800
+  - ios: { screenshot: "TT1-list" }
+  # A second message leaves the title alone.
+  - daemon: { send: "/echo second message" }
+  - daemon: { settle: true }
+  - sleep: 5000
+  - check: { daemon: "thread.title == 'Weekend hiking plan'" }
+teardown:
+  - daemon: { delete: "/api/kv/text_generation_model", optional: true }
+  - daemon: { delete: "/api/providers/bench-titles", optional: true }
+  - simulator: { appearance: "dark", content_size: "large" }

@@ -112,6 +112,11 @@ public enum MobilePref: String, CaseIterable, Sendable {
         }
     }
 
+    /// Points of a message for a stored Text size, before Dynamic Type: what Settings shows.
+    public static func messagePoints(baseFontSize: Double) -> Double {
+        Double(ReadingMetrics.mobileMessage) * replyScale(baseFontSize: baseFontSize)
+    }
+
     /// Scale of the agent's reply text for a stored Text size (16 pt is 1).
     public static func replyScale(baseFontSize: Double) -> Double {
         let clamped = min(max(baseFontSize, baseFontSizeRange.lowerBound), baseFontSizeRange.upperBound)

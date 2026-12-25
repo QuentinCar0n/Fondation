@@ -20,12 +20,12 @@ public enum InlineWorking {
 public struct InlineWorkingDetail: View {
     let text: String
     let color: Color
-    let fontSize: CGFloat
+    @TextSize private var fontSize: CGFloat
 
     public init(text: String, color: Color, fontSize: CGFloat) {
         self.text = text
         self.color = color
-        self.fontSize = fontSize
+        _fontSize = TextSize(wrappedValue: fontSize)
     }
 
     public var body: some View {
@@ -42,16 +42,16 @@ public struct InlineWorkingDetail: View {
 /// reads "Last seen working", still and without a timer.
 public struct InlineLastSeenWorking: View {
     let color: Color
-    let fontSize: CGFloat
+    @TextSize private var fontSize: CGFloat
 
     public init(color: Color, fontSize: CGFloat) {
         self.color = color
-        self.fontSize = fontSize
+        _fontSize = TextSize(wrappedValue: fontSize)
     }
 
     public var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: "clock").font(.system(size: fontSize - 1.5)).frame(width: 16)
+            Image(systemName: "clock").font(.system(size: fontSize - 1.5)).glyphColumn(16)
             Text("Last seen working").font(.system(size: fontSize - 0.5))
         }
         .foregroundStyle(color)

@@ -135,16 +135,16 @@ struct EnvGitActions: View {
                             row("Commit, push & create PR", .gitPullRequest, st.commitReason ?? st.createPRReason) { run(.commitPushPR, st) }
                             row("Create PR", .gitPullRequest, st.createPRReason) { run(.createPR, st) }
                             row("Checkout pull request", .gitPullRequest, nil) { prSheet = .checkout }
-                            row("Link pull request to thread", .link, store.selectedThreadId == nil ? "Open a thread first." : nil) { prSheet = .link }
+                            row("Link pull request to chat", .link, store.selectedThreadId == nil ? "Open a chat first." : nil) { prSheet = .link }
                         }
                         if st.worktreePath != nil {
                             row("Remove checkout", .x, nil) { confirmRemoveCheckout = true }
                         }
                         if st.checkedOutOnAnotherBranch {
                             HStack(alignment: .top, spacing: 6) {
-                                Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(FStyle.hex(0xD97706))
+                                Image(systemName: "exclamationmark.triangle").glyphFont(11).foregroundStyle(FStyle.hex(0xD97706))
                                 Text("You're currently checked out on another branch.")
-                                    .font(.system(size: 11.5)).foregroundStyle(FStyle.hex(0xD97706))
+                                    .textFont(11.5).foregroundStyle(FStyle.hex(0xD97706))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .padding(.horizontal, 8).padding(.vertical, 6)
@@ -152,7 +152,7 @@ struct EnvGitActions: View {
                         }
                         if st.detached {
                             Text("Detached HEAD: create and check out a branch to enable push and pull request actions.")
-                                .font(.system(size: 11.5)).foregroundStyle(FStyle.stop)
+                                .textFont(11.5).foregroundStyle(FStyle.stop)
                                 .padding(.horizontal, 8).padding(.vertical, 6)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -176,14 +176,14 @@ struct EnvGitActions: View {
             Button("Remove checkout", role: .destructive) { removeCheckout(st) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The threads are deleted from Fondation. Files on disk are kept.")
+            Text("The chats are deleted from Fondation. Files on disk are kept.")
         }
         .sheet(isPresented: $showPublish) {
             PublishDialog(store: store) { showPublish = false }
         }
         .overlay(alignment: .bottomLeading) {
             if let notice {
-                Text(notice).font(.system(size: 11.5)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(notice).textFont(11.5).foregroundStyle(FStyle.fgMuted(scheme))
                     .padding(.horizontal, 10).offset(y: 16)
                     .task { try? await Task.sleep(for: .seconds(4)); self.notice = nil }
             }
@@ -237,7 +237,7 @@ struct EnvGitActions: View {
     private func removeCheckoutTitle(_ st: GitActionsState) -> String {
         let label = st.threadBranch.flatMap { $0.isEmpty ? nil : $0 } ?? (st.worktreePath as NSString?)?.lastPathComponent ?? st.branch
         let count = checkoutThreads(st).count
-        return "Remove checkout \"\(label)\" and delete its \(count) thread\(count == 1 ? "" : "s")?"
+        return "Remove checkout \"\(label)\" and delete its \(count) chat\(count == 1 ? "" : "s")?"
     }
 
     private func removeCheckout(_ st: GitActionsState) {
@@ -272,20 +272,20 @@ struct CommitDialog: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(actionTitle).font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
+            Text(actionTitle).textFont(15, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme))
             HStack(spacing: 6) {
                 FIcon(name: .branch, size: 14, color: FStyle.fgMuted(scheme))
-                Text(branch).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
-                if isDefaultBranch { Text("Default branch").font(.system(size: 12)).foregroundStyle(FStyle.stop.opacity(0.85)) }
+                Text(branch).textFont(12.5, weight: .medium).foregroundStyle(FStyle.textStrong(scheme))
+                if isDefaultBranch { Text("Default branch").textFont(12).foregroundStyle(FStyle.stop.opacity(0.85)) }
             }
             HStack {
                 Toggle(isOn: Binding(get: { excluded.isEmpty }, set: { excluded = $0 ? [] : Set(files.map(\.path)) })) {
-                    Text("Include all files").font(.system(size: 13))
+                    Text("Include all files").textFont(13)
                 }
                 .toggleStyle(.checkbox)
                 .accessibilityLabel("Include all files")
                 Spacer()
-                Text("\(included.count) of \(files.count)").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("\(included.count) of \(files.count)").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
             }
             ScrollView {
                 VStack(spacing: 0) {
@@ -294,11 +294,11 @@ struct CommitDialog: View {
                             Toggle("", isOn: Binding(get: { !excluded.contains(f.path) }, set: { on in if on { excluded.remove(f.path) } else { excluded.insert(f.path) } }))
                                 .toggleStyle(.checkbox).labelsHidden()
                                 .accessibilityLabel("Include \(f.path)")
-                            Text(f.path).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
+                            Text(f.path).textFont(12.5, design: .monospaced).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                             Spacer()
-                            Text(f.status.trimmingCharacters(in: .whitespaces)).font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
+                            Text(f.status.trimmingCharacters(in: .whitespaces)).textFont(11, design: .monospaced).foregroundStyle(FStyle.textMuted(scheme))
                             Button { openInEditor(f.path) } label: {
-                                Image(systemName: "arrow.up.forward.square").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
+                                Image(systemName: "arrow.up.forward.square").glyphFont(11).foregroundStyle(FStyle.textMuted(scheme))
                             }
                             .buttonStyle(.plain)
                             .help("Open \(f.path) in editor")
@@ -316,7 +316,7 @@ struct CommitDialog: View {
                 TextField("Branch name", text: Binding(get: { b }, set: { newBranch = $0 }))
                     .textFieldStyle(.roundedBorder).accessibilityLabel("New branch name")
             }
-            if let error { Text(error).font(.system(size: 12)).foregroundStyle(FStyle.stop) }
+            if let error { Text(error).textFont(12).foregroundStyle(FStyle.stop) }
             HStack {
                 Button("Cancel", action: onClose).keyboardShortcut(.cancelAction)
                 Spacer()
@@ -397,51 +397,48 @@ struct PublishDialog: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Publish repository").font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
+            Text("Publish repository").textFont(15, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme))
             if let url = publishedURL {
                 VStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 22)).foregroundStyle(FStyle.done)
-                    Text("\(name) is now live on \(url)").font(.system(size: 13)).multilineTextAlignment(.center)
+                    Image(systemName: "checkmark.circle.fill").glyphFont(22).foregroundStyle(FStyle.done)
+                    Text("\(name) is now live on \(url)").textFont(13).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 HStack { Spacer(); Button("Done", action: onClose).keyboardShortcut(.defaultAction) }
             } else if step == 0 {
-                Text("Pick where to host it, then point us at a repo to push to.").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
-                Text("Provider").font(.system(size: 12, weight: .medium))
-                Picker("Provider", selection: $provider) {
+                Text("Pick where to host it, then point us at a repo to push to.").textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
+                Text("Provider").textFont(12, weight: .medium)
+                FSegmentedPicker("Provider", selection: $provider) {
                     Text("GitHub").tag("github")
                     Text("GitLab").tag("gitlab")
                     Text("Other").tag("other")
                 }
-                .pickerStyle(.segmented).labelsHidden().accessibilityLabel("Provider")
                 HStack { Button("Cancel", action: onClose); Spacer(); Button("Next") { step = 1 }.keyboardShortcut(.defaultAction) }
             } else {
-                Text("Repository").font(.system(size: 12, weight: .medium))
+                Text("Repository").textFont(12, weight: .medium)
                 TextField(provider == "github" ? "\(name) (or a URL)" : "git@host:owner/\(name).git", text: $repository)
                     .textFieldStyle(.roundedBorder).accessibilityLabel("Repository")
-                Text("Visibility").font(.system(size: 12, weight: .medium))
-                Picker("Visibility", selection: $isPublic) {
+                Text("Visibility").textFont(12, weight: .medium)
+                FSegmentedPicker("Visibility", selection: $isPublic) {
                     Text("Private").tag(false)
                     Text("Public").tag(true)
                 }
-                .pickerStyle(.segmented).labelsHidden().accessibilityLabel("Visibility")
-                if isPublic { Text("Anyone on the web").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme)) }
+                if isPublic { Text("Anyone on the web").textFont(12).foregroundStyle(FStyle.textMuted(scheme)) }
                 DisclosureGroup("Advanced", isExpanded: $advanced) {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading) {
-                            Text("Remote").font(.system(size: 12, weight: .medium))
+                            Text("Remote").textFont(12, weight: .medium)
                             TextField("origin", text: $remote).textFieldStyle(.roundedBorder).accessibilityLabel("Remote")
                         }
                         VStack(alignment: .leading) {
-                            Text("Protocol").font(.system(size: 12, weight: .medium))
-                            Picker("Protocol", selection: $proto) { Text("SSH").tag("ssh"); Text("HTTPS").tag("https") }
-                                .pickerStyle(.segmented).labelsHidden().accessibilityLabel("Protocol")
+                            Text("Protocol").textFont(12, weight: .medium)
+                            FSegmentedPicker("Protocol", selection: $proto) { Text("SSH").tag("ssh"); Text("HTTPS").tag("https") }
                         }
                     }
                     .padding(.top, 6)
                 }
                 .accessibilityLabel("Advanced")
-                if let error { Text(error).font(.system(size: 12)).foregroundStyle(FStyle.stop) }
+                if let error { Text(error).textFont(12).foregroundStyle(FStyle.stop) }
                 HStack {
                     Button("Back") { step = 0 }
                     Spacer()

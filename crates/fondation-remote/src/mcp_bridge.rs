@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::{FondationRuntime, devices, now_ms};
 
-mod html_visual;
+pub(crate) mod html_visual;
 
 pub struct RuntimeMcpBridge {
     pub rt: Arc<FondationRuntime>,
@@ -23,6 +23,10 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
         let rt = &self.rt;
         // An agent's call: the caller is the thread of its token, never what it wrote (SEC1).
         let args = crate::agent_tokens::bind_caller(tool, args);
+        // Only the main chat reaches chats that are not its own, with its own tools (#28).
+        if let Some(why) = crate::main_chat::tools::scope_refusal(rt, tool, &args) {
+            return Err(why);
+        }
         // A call from a bot turn (`/mcp/bot/{home thread}`): what it launches, runs or schedules
         // carries the bot, so its stop, removal and turn end reach them (bots_glue.rs, C-1).
         let bot = crate::bots_glue::calling_bot();
@@ -86,6 +90,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                         parent_thread_id: parent_id,
                         child_thread_id: child_id.clone(),
                         role,
+                        title: None,
                         prompt: task,
                         provider_instance_id: provider,
                         model_id: model,
@@ -173,6 +178,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 let r = rt.dispatch(CommandEnvelope {
                     idempotency_key: format!("send_{run_id}"),
                     command: OrchestrationCommand::QueueTurn {
+                        choices: Default::default(),
                         thread_id: tid,
                         run_id,
                         text,
@@ -209,6 +215,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 let r = rt.dispatch(CommandEnvelope {
                     idempotency_key: format!("q_{run_id}"),
                     command: OrchestrationCommand::QueueTurn {
+                        choices: Default::default(),
                         thread_id: tid,
                         run_id,
                         text,
@@ -235,11 +242,15 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                             })
                     })
                     .ok_or_else(|| "no project registered".to_string())?;
+                // Without a title: the start of the prompt, which the model then shortens (#22).
+                let prompt = args.get("prompt").and_then(Value::as_str);
                 let title = args
                     .get("title")
                     .and_then(Value::as_str)
-                    .unwrap_or("Launched thread")
-                    .to_string();
+                    .filter(|t| !t.trim().is_empty())
+                    .map(String::from)
+                    .or_else(|| prompt.and_then(crate::thread_bulk::derive_title))
+                    .unwrap_or_else(|| "New thread".into());
                 let provider = args
                     .get("provider_instance_id")
                     .and_then(Value::as_str)
@@ -275,7 +286,8 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                         is_side_chat: false,
                     },
                 })?;
-                if let Some(prompt) = args.get("prompt").and_then(Value::as_str) {
+                crate::chat_family::note_started(rt, &tid);
+                if let Some(prompt) = prompt {
                     let run_id = format!("run_{}", uuid::Uuid::now_v7().simple());
                     let _ = rt.dispatch(CommandEnvelope {
                         idempotency_key: format!("st_{run_id}"),
@@ -366,6 +378,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     },
                 })?;
                 // The history was copied with the fork, in its transaction (C6).
+                crate::chat_family::note_started(rt, &new_id);
                 note_run(&new_id, None);
                 Ok(json!({ "new_thread_id": new_id, "receipt": r }))
             }
@@ -650,6 +663,7 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 crate::mcp_tools_attachments::call_tool(rt, t, &args).await
             }
             t if html_visual::handles(t) => html_visual::call_tool(rt, t, &args).await,
+            t if crate::media_send::handles(t) => crate::media_send::call_tool(rt, &args).await,
 
             // ── Environment, Settings, Theme, MCP, Peers, Schedules, Secrets ──
             "fondation_environment_read" => {
@@ -662,15 +676,14 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                     .store
                     .get_settings()
                     .map_err(|e| format!("settings_read_failed: {e}"))?;
+                let before = s.clone();
                 if let Some(theme) = args.get("theme").and_then(Value::as_str) {
                     s.theme = theme.to_string();
                 }
                 if let Some(tr) = args.get("translucent_sidebar").and_then(Value::as_bool) {
                     s.translucent_sidebar = tr;
                 }
-                rt.store
-                    .save_settings(&s, now_ms())
-                    .map_err(|e| e.to_string())?;
+                crate::save_settings(rt, &before, &s).map_err(|e| e.to_string())?;
                 Ok(serde_json::to_value(s).unwrap_or_default())
             }
             "fondation_theme_read" => {
@@ -684,21 +697,11 @@ impl McpRuntimeBridge for RuntimeMcpBridge {
                 Ok(serde_json::to_value(servers).unwrap_or_default())
             }
             "fondation_mcp_server_update" => {
-                let mut cfg: McpServerConfig =
+                let cfg: McpServerConfig =
                     serde_json::from_value(args).map_err(|e| e.to_string())?;
-                if let Some(stored) = rt
-                    .store
-                    .list_mcp_servers()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .find(|s| s.name == cfg.name)
-                {
-                    cfg.keep_secrets_from(&stored);
-                }
-                rt.store
-                    .upsert_mcp_server(&cfg, now_ms())
-                    .map_err(|e| e.to_string())?;
-                Ok(json!({ "saved": cfg.name }))
+                crate::mcp_servers::save(rt, cfg)
+                    .await
+                    .map_err(|e| e.to_string())
             }
             "fondation_environment_links" => {
                 let peers = rt.store.list_peer_links().map_err(|e| e.to_string())?;
@@ -876,7 +879,10 @@ fn devices_agent_access(rt: &FondationRuntime) -> Result<(), String> {
 }
 
 /// Agent attribution: the sending thread's title and id ("Open thread").
-fn agent_sender(rt: &FondationRuntime, sender_thread_id: &str) -> fondation_protocol::QueuedSender {
+pub(crate) fn agent_sender(
+    rt: &FondationRuntime,
+    sender_thread_id: &str,
+) -> fondation_protocol::QueuedSender {
     fondation_protocol::QueuedSender {
         attribution: "agent".into(),
         label: rt
@@ -1185,6 +1191,7 @@ mod catalog_coverage_tests {
             .filter(|name| !crate::mcp_tools_threads::handles(name))
             .filter(|name| !crate::mcp_tools_attachments::handles(name))
             .filter(|name| !super::html_visual::handles(name))
+            .filter(|name| !crate::media_send::handles(name))
             .filter(|name| {
                 let quoted = format!("\"{name}\"");
                 ![

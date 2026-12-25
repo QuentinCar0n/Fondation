@@ -28,15 +28,15 @@ struct BotVMSetupGuide: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Set up \(vm?.name ?? "the virtual machine")").font(.system(size: 16, weight: .semibold))
+                Text("Set up \(vm?.name ?? "the virtual machine")").textFont(16, weight: .semibold)
                     .foregroundStyle(FStyle.fg(scheme))
                 Text("Once per virtual machine. Follow these steps in its window; the checks below turn on by themselves.")
-                    .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let vm, vm.guestOutdated { BotVMNotice(text: Self.outdatedText) }
             if loaded, vm == nil {
-                Text("Could not read this virtual machine.").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme))
+                Text("Could not read this virtual machine.").textFont(12.5).foregroundStyle(FStyle.textMuted(scheme))
             }
             VStack(alignment: .leading, spacing: 12) {
                 step(1) {
@@ -45,7 +45,7 @@ struct BotVMSetupGuide: View {
                 }
                 ForEach(Array(Self.steps.enumerated()), id: \.offset) { i, text in
                     step(i + 2) {
-                        Text(text).font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme))
+                        Text(text).textFont(13).foregroundStyle(FStyle.fg(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -54,7 +54,7 @@ struct BotVMSetupGuide: View {
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(FStyle.fg(scheme).opacity(0.045)))
             checks
             if let error {
-                Text(verbatim: error).font(SFont.ui(12.5)).foregroundStyle(FondationPalette.diffRed)
+                Text(verbatim: error).settingsFont(12.5).foregroundStyle(FondationPalette.diffRed)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -91,10 +91,10 @@ struct BotVMSetupGuide: View {
     private func check(_ title: String, _ on: Bool) -> some View {
         HStack(spacing: 9) {
             Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 14, weight: .medium))
+                .glyphFont(14, weight: .medium)
                 .foregroundStyle(on ? FondationPalette.doneGreen : FStyle.textMuted(scheme).opacity(0.7))
                 .contentTransition(.symbolEffect(.replace))
-            Text(title).font(.system(size: 13, weight: on ? .medium : .regular))
+            Text(title).textFont(13, weight: on ? .medium : .regular)
                 .foregroundStyle(on ? FStyle.fg(scheme) : FStyle.textMuted(scheme))
         }
         .animation(.easeOut(duration: 0.2), value: on)
@@ -105,7 +105,7 @@ struct BotVMSetupGuide: View {
     private func step<Content: View>(_ n: Int, @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text("\(n)")
-                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .glyphFont(11, weight: .semibold).monospacedDigit()
                 .foregroundStyle(FStyle.textMuted(scheme))
                 .frame(width: 20, height: 20)
                 .background(Circle().fill(FStyle.fg(scheme).opacity(0.08)))

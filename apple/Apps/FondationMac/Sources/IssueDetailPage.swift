@@ -81,16 +81,16 @@ struct IssueDetailPage: View {
             HStack(spacing: 6) {
                 Button(action: onBack) {
                     HStack(spacing: 4) {
-                        Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
+                        Image(systemName: "chevron.left").glyphFont(10, weight: .semibold)
                         Text("Back to issues")
                     }
-                    .font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                    .textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut("[", modifiers: .command)
-                Text("/").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                Text("/").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                 ProjectBadge(name: item.projectName)
-                Text(item.projectName).font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                Text(item.projectName).textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                 Spacer()
                 if busy || loading { ProgressView().controlSize(.small) }
             }
@@ -102,7 +102,7 @@ struct IssueDetailPage: View {
                 HStack(spacing: 8) {
                     TextField("Title", text: $titleDraft)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 15))
+                        .textFont(15)
                         .onSubmit(saveTitle)
                     Button("Save", action: saveTitle)
                         .disabled(titleDraft.trimmingCharacters(in: .whitespaces).isEmpty || busy)
@@ -110,23 +110,23 @@ struct IssueDetailPage: View {
                 }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(title).font(.system(size: 20, weight: .semibold)).foregroundStyle(AU.fg(scheme))
+                    Text(title).textFont(20, weight: .semibold).foregroundStyle(AU.fg(scheme))
                         .textSelection(.enabled)
-                    Text("#\(number)").font(.system(size: 20)).foregroundStyle(AU.muted(scheme))
+                    Text("#\(number)").textFont(20).foregroundStyle(AU.muted(scheme))
                     Button {
                         titleDraft = title
                         editingTitle = true
-                    } label: { Image(systemName: "pencil").font(.system(size: 11)) }
+                    } label: { Image(systemName: "pencil").glyphFont(11) }
                         .buttonStyle(.plain).foregroundStyle(AU.muted(scheme)).help("Edit title").accessibilityLabel("Edit title")
                 }
             }
             HStack(spacing: 6) {
                 stateMenu(open: open)
-                Text(detail?.author ?? item.issue.author).font(FStyle.small.weight(.medium)).foregroundStyle(AU.fg(scheme))
-                Text("opened \(activityRelative(detail?.createdAt ?? item.issue.updatedAt)) ago").font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                Text(detail?.author ?? item.issue.author).textFont(FStyle.small).fontWeight(.medium).foregroundStyle(AU.fg(scheme))
+                Text("opened \(agoText(activityRelative(detail?.createdAt ?? item.issue.updatedAt)))").textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                 Spacer(minLength: 8)
                 if let onStartThread {
-                    ForgeHeaderButton(icon: "plus.bubble", title: "Start thread from issue", active: true) { onStartThread(item) }
+                    ForgeHeaderButton(icon: "plus.bubble", title: "Start chat from issue", active: true) { onStartThread(item) }
                 }
                 ForgeHeaderButton(icon: "arrow.clockwise", title: "Refresh issue") { Task { await load() } }
                 ForgeHeaderButton(icon: "arrow.up.right.square", title: "Open on GitHub") {
@@ -157,11 +157,11 @@ struct IssueDetailPage: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: open ? "circle.circle" : "checkmark.circle").font(.system(size: 10))
+                Image(systemName: open ? "circle.circle" : "checkmark.circle").glyphFont(10)
                 Text(open ? "Open" : "Closed")
-                Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).opacity(0.7)
+                Image(systemName: "chevron.down").glyphFont(7, weight: .bold).opacity(0.7)
             }
-            .font(.system(size: 11.5, weight: .semibold))
+            .textFont(11.5, weight: .semibold)
             .foregroundStyle(color)
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(color.opacity(0.14))
@@ -176,8 +176,8 @@ struct IssueDetailPage: View {
 
     @ViewBuilder private var content: some View {
         if let error, detail == nil {
-            ActivityEmptyState(icon: "exclamationmark.triangle", title: "Could not load issue", message: error,
-                               actionTitle: "Retry", action: { Task { await load() } })
+            FEmptyState("Couldn't load the issue", systemImage: "exclamationmark.triangle", message: error,
+                        action: ("Retry", { Task { await load() } }))
         } else if let d = detail {
             ScrollView {
                 HStack(alignment: .top, spacing: 28) {
@@ -185,7 +185,7 @@ struct IssueDetailPage: View {
                         ForgeSection(title: "Description") {
                             if editingBody {
                                 TextEditor(text: $bodyDraft)
-                                    .font(.system(size: 13)).scrollContentBackground(.hidden).padding(8)
+                                    .textFont(13).scrollContentBackground(.hidden).padding(8)
                                     .frame(minHeight: 120, maxHeight: 280)
                                     .background(FStyle.composerBg(scheme))
                                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
@@ -198,18 +198,18 @@ struct IssueDetailPage: View {
                             } else {
                                 ForgeMarkdown(text: d.body.isEmpty ? "_No description provided._" : d.body)
                                 Button("Edit description") { bodyDraft = d.body; editingBody = true }
-                                    .buttonStyle(.link).font(.system(size: 12))
+                                    .buttonStyle(.link).textFont(12)
                             }
                         }
                         ForgeSection(title: "Activity", trailing: "\(d.comments.count) comment\(d.comments.count == 1 ? "" : "s")") {
                             if d.commentsUnavailable == true {
-                                Text("Comments could not be loaded.").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                                Text("Comments could not be loaded.").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                             } else if d.comments.isEmpty {
-                                Text("No comments yet.").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                                Text("No comments yet.").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                             }
                             if (olderLeft ?? d.olderComments ?? 0) > 0 {
                                 Button(loadingOlder ? "Loading…" : "Load more") { Task { await loadOlder(d) } }
-                                    .buttonStyle(.link).font(.system(size: 12)).disabled(loadingOlder)
+                                    .buttonStyle(.link).textFont(12).disabled(loadingOlder)
                             }
                             ForEach(olderComments + d.comments) { ForgeCommentCard(comment: $0) }
                             if !d.isOpen { closedEvent(d) }
@@ -220,37 +220,37 @@ struct IssueDetailPage: View {
                     VStack(alignment: .leading, spacing: 20) {
                         ForgeSection(title: "Labels") {
                             if d.labels.isEmpty {
-                                Text("None yet").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                                Text("None yet").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                             } else {
                                 ForgeLabelFlow(labels: d.labels)
                             }
                             Button("Change labels…") { openLabels() }
-                                .buttonStyle(.link).font(.system(size: 12))
+                                .buttonStyle(.link).textFont(12)
                                 .disabled(d.viewerCanTriage == false)
                                 .popover(isPresented: $showLabels, arrowEdge: .leading) { labelsPicker(d) }
                             if d.viewerCanTriage == false {
-                                Text("Changing labels needs triage access on this tracker.").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
+                                Text("Changing labels needs triage access on this tracker.").textFont(11).foregroundStyle(FStyle.textDim(scheme))
                             }
                         }
                         ForgeSection(title: "Assignees") {
                             if d.assignees.isEmpty {
-                                Text("No one assigned").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                                Text("No one assigned").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
                             }
                             ForEach(d.assignees, id: \.self) { a in
                                 HStack(spacing: 6) {
                                     Image(systemName: "person.crop.circle").foregroundStyle(AU.muted(scheme))
-                                    Text(a).font(FStyle.small).foregroundStyle(AU.fg(scheme))
+                                    Text(a).textFont(FStyle.small).foregroundStyle(AU.fg(scheme))
                                 }
                             }
                             Button("Change assignees") { assigneeSelection = Set(d.assignees); assigneeSearch = ""; showAssignees = true }
-                                .buttonStyle(.link).font(.system(size: 12))
+                                .buttonStyle(.link).textFont(12)
                                 .popover(isPresented: $showAssignees, arrowEdge: .leading) { assigneesPicker(d) }
                         }
                         linkedPullRequestsSection
                         threadLinksSection
                         if let r = d.stateReason, !d.isOpen {
                             ForgeSection(title: "Closed as") {
-                                Text(r == "NOT_PLANNED" ? "Not planned" : r.capitalized).font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                                Text(r == "NOT_PLANNED" ? "Not planned" : r.capitalized).textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
                             }
                         }
                     }
@@ -263,7 +263,7 @@ struct IssueDetailPage: View {
         } else {
             VStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Loading issue").font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                Text("Loading issue").textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityElement(children: .combine)
@@ -276,20 +276,20 @@ struct IssueDetailPage: View {
         let q = assigneeSearch.trimmingCharacters(in: .whitespaces)
         let shown = known.filter { q.isEmpty || $0.localizedCaseInsensitiveContains(q) }
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Change assignees").font(.system(size: 12, weight: .semibold))
+            Text("Change assignees").textFont(12, weight: .semibold)
             TextField("Search people", text: $assigneeSearch).textFieldStyle(.roundedBorder)
                 .onSubmit { if !q.isEmpty { assigneeSelection.insert(q) } }
             if shown.isEmpty && !q.isEmpty {
-                Button("Assign \(q)") { assigneeSelection.insert(q) }.buttonStyle(.link).font(FStyle.small)
+                Button("Assign \(q)") { assigneeSelection.insert(q) }.buttonStyle(.link).textFont(FStyle.small)
             }
             ForEach(shown, id: \.self) { p in
                 Toggle(p, isOn: Binding(get: { assigneeSelection.contains(p) },
                                         set: { if $0 { assigneeSelection.insert(p) } else { assigneeSelection.remove(p) } }))
-                    .toggleStyle(.checkbox).font(FStyle.small)
+                    .toggleStyle(.checkbox).textFont(FStyle.small)
             }
             // `gh repo view --json assignableUsers` rend une page de 100 au plus.
             if (assignable?.count ?? 0) >= 100 {
-                Text("More people exist than are listed here.").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
+                Text("More people exist than are listed here.").textFont(11).foregroundStyle(FStyle.textDim(scheme))
             }
             HStack {
                 Spacer()
@@ -312,7 +312,7 @@ struct IssueDetailPage: View {
     private func composer(_ d: IssueFullDetail) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             TextEditor(text: $comment)
-                .font(.system(size: 13))
+                .textFont(13)
                 .scrollContentBackground(.hidden)
                 .padding(8)
                 .frame(minHeight: 90, maxHeight: 200)
@@ -320,23 +320,23 @@ struct IssueDetailPage: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
                 .overlay(alignment: .topLeading) {
                     if comment.isEmpty {
-                        Text("Leave a comment").font(.system(size: 13)).foregroundStyle(FStyle.textDim(scheme))
+                        Text("Leave a comment").textFont(13).foregroundStyle(FStyle.textDim(scheme))
                             .padding(.horizontal, 13).padding(.vertical, 8).allowsHitTesting(false)
                     }
                 }
             HStack {
                 if d.commentAudiences?.contains("internal") == true {
-                    Menu(internalNote ? "Internal note" : "Reply to customer") {
+                    Menu {
                         Picker("Comment audience", selection: $internalNote) {
                             Text("Internal note").tag(true)
                             Text("Reply to customer").tag(false)
                         }
                         .pickerStyle(.inline)
-                    }
-                    .menuStyle(.borderlessButton).fixedSize().font(FStyle.small)
+                    } label: { ControlTitle(internalNote ? "Internal note" : "Reply to customer") }
+                    .menuStyle(.borderlessButton).fixedSize().textFont(FStyle.small)
                 }
                 if d.isOpen {
-                    Toggle("Closes this issue", isOn: $closeWithComment).toggleStyle(.checkbox).font(FStyle.small)
+                    Toggle("Closes this issue", isOn: $closeWithComment).toggleStyle(.checkbox).textFont(FStyle.small)
                 }
                 Spacer()
                 Button("Comment", action: submitComment)
@@ -350,10 +350,10 @@ struct IssueDetailPage: View {
     private func closedEvent(_ d: IssueFullDetail) -> some View {
         HStack(spacing: 6) {
             Image(systemName: d.stateReason == "NOT_PLANNED" ? "nosign" : "checkmark.circle")
-                .font(.system(size: 11)).foregroundStyle(FStyle.hex(0xA371F7))
-            Text(Self.closedText(d.stateReason)).font(FStyle.small).foregroundStyle(AU.muted(scheme))
+                .glyphFont(11).foregroundStyle(FStyle.hex(0xA371F7))
+            Text(Self.closedText(d.stateReason)).textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
             if let at = d.closedAt {
-                Text("\(activityRelative(at)) ago").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                Text(agoText(activityRelative(at))).textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
             }
         }
         .padding(.vertical, 4)
@@ -373,14 +373,14 @@ struct IssueDetailPage: View {
     private var linkedPullRequestsSection: some View {
         ForgeSection(title: "Linked pull requests", trailing: linkedPRs.isEmpty ? nil : "\(linkedPRs.count)") {
             if linkedPRs.isEmpty {
-                Text("None yet").font(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
+                Text("None yet").textFont(FStyle.small).foregroundStyle(FStyle.textDim(scheme))
             }
             ForEach(linkedPRs, id: \.id) { p in
                 Button { if let u = URL(string: p.pr.url) { openURL(u) } } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "arrow.triangle.pull").font(.system(size: 10)).foregroundStyle(FStyle.done)
-                        Text("#\(p.pr.number)").font(FStyle.small).foregroundStyle(AU.muted(scheme))
-                        Text(p.pr.title).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                        Image(systemName: "arrow.triangle.pull").glyphFont(10).foregroundStyle(FStyle.done)
+                        Text("#\(p.pr.number)").textFont(FStyle.small).foregroundStyle(AU.muted(scheme))
+                        Text(p.pr.title).textFont(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                     }
                     .contentShape(Rectangle())
                 }
@@ -402,32 +402,32 @@ struct IssueDetailPage: View {
         let threads = (store.shell?.activeThreads ?? []).filter { $0.projectId == item.projectId }
         let linked = threads.filter { linkTick >= 0 && ThreadLinkedIssues.numbers($0.id).contains(number) }
         let current = store.selectedThreadId
-        return ForgeSection(title: "Threads", trailing: linked.isEmpty ? nil : "\(linked.count)") {
+        return ForgeSection(title: "Chats", trailing: linked.isEmpty ? nil : "\(linked.count)") {
             if linked.count > 1 {
-                Text("Linked from \(linked.count) threads").font(.system(size: 11)).foregroundStyle(FStyle.textDim(scheme))
+                Text("Linked from \(linked.count) chats").textFont(11).foregroundStyle(FStyle.textDim(scheme))
             }
             ForEach(linked, id: \.id) { t in
                 HStack(spacing: 6) {
-                    Image(systemName: "bubble.left").font(.system(size: 10)).foregroundStyle(AU.muted(scheme))
-                    Text(t.title.isEmpty ? "Untitled thread" : t.title).font(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
+                    Image(systemName: "bubble.left").glyphFont(10).foregroundStyle(AU.muted(scheme))
+                    Text(t.title.isEmpty ? "Untitled chat" : t.title).textFont(FStyle.small).foregroundStyle(AU.fg(scheme)).lineLimit(1)
                     Spacer()
-                    Button { setIssueLinked(t.id, false) } label: { Image(systemName: "link").symbolVariant(.slash).font(.system(size: 10)) }
+                    Button { setIssueLinked(t.id, false) } label: { Image(systemName: "link").symbolVariant(.slash).glyphFont(10) }
                         .buttonStyle(.plain).foregroundStyle(AU.muted(scheme))
-                        .help("Unlink from thread").accessibilityLabel("Unlink from thread")
+                        .help("Unlink from chat").accessibilityLabel("Unlink from chat")
                 }
             }
             if let current, threads.contains(where: { $0.id == current }), !linked.contains(where: { $0.id == current }) {
-                Button("Link to this thread") { setIssueLinked(current, true) }
-                    .buttonStyle(.link).font(.system(size: 12))
+                Button("Link to this chat") { setIssueLinked(current, true) }
+                    .buttonStyle(.link).textFont(12)
             }
-            Menu("Link to thread") {
+            Menu {
                 ForEach(threads.filter { !ThreadLinkedIssues.numbers($0.id).contains(number) }, id: \.id) { t in
-                    Button(t.title.isEmpty ? "Untitled thread" : t.title) { setIssueLinked(t.id, true) }
+                    Button(t.title.isEmpty ? "Untitled chat" : t.title) { setIssueLinked(t.id, true) }
                 }
-            }
-            .menuStyle(.borderlessButton).fixedSize().font(.system(size: 11))
+            } label: { ControlTitle("Link to chat") }
+            .menuStyle(.borderlessButton).fixedSize().textFont(11)
             .disabled(threads.isEmpty)
-            .help("Link issue to a thread").accessibilityLabel("Link issue to a thread")
+            .help("Link issue to a chat").accessibilityLabel("Link issue to a chat")
         }
     }
 
@@ -445,22 +445,22 @@ struct IssueDetailPage: View {
         let all = (repoLabels ?? []) + d.labels.filter { l in !(repoLabels ?? []).contains(where: { $0.name == l.name }) }
         let shown = all.filter { labelSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(labelSearch) }
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Change labels").font(.system(size: 12, weight: .semibold))
+            Text("Change labels").textFont(12, weight: .semibold)
             TextField("Search labels", text: $labelSearch).textFieldStyle(.roundedBorder)
             if let labelsError {
                 // « The labels could not be read. » puis la cause.
-                Text("The labels could not be read.").font(FStyle.small).foregroundStyle(FStyle.stop)
-                Text(labelsError).font(FStyle.small).foregroundStyle(FStyle.stop).lineLimit(3)
+                Text("The labels could not be read.").textFont(FStyle.small).foregroundStyle(FStyle.stop)
+                Text(labelsError).textFont(FStyle.small).foregroundStyle(FStyle.stop).lineLimit(3)
             } else if repoLabels == nil {
                 ProgressView().controlSize(.small)
             } else if all.isEmpty {
-                Text("This tracker has no labels.").font(FStyle.small).foregroundStyle(.secondary)
+                Text("This tracker has no labels.").textFont(FStyle.small).foregroundStyle(.secondary)
             } else if shown.isEmpty {
-                Text("No label matches that.").font(FStyle.small).foregroundStyle(.secondary)
+                Text("No label matches that.").textFont(FStyle.small).foregroundStyle(.secondary)
             }
             // Le démon lit 200 labels au plus (`gh label list --limit 200`).
             if (repoLabels?.count ?? 0) >= 200 {
-                Text("More labels exist than are listed here.").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("More labels exist than are listed here.").textFont(11).foregroundStyle(.secondary)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -471,9 +471,9 @@ struct IssueDetailPage: View {
                             HStack(spacing: 6) {
                                 Image(systemName: labelSelection.contains(l.name) ? "checkmark.square.fill" : "square")
                                 Circle().fill(forgeColor(l.color) ?? FStyle.badgeTint(for: l.name)).frame(width: 9, height: 9)
-                                Text(l.name).font(FStyle.small)
+                                Text(l.name).textFont(FStyle.small)
                                 Spacer()
-                                if current.contains(l.name) { Text("Applied").font(.system(size: 10)).foregroundStyle(.secondary) }
+                                if current.contains(l.name) { Text("Applied").textFont(10).foregroundStyle(.secondary) }
                             }
                             .contentShape(Rectangle())
                         }
@@ -531,12 +531,15 @@ struct IssueDetailPage: View {
         let body = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
         if closeWithComment {
+            let isInternal = internalNote // the audience the person sees when confirming
+            let twoAudiences = detail?.commentAudiences?.contains("internal") == true
             pending = ForgeConfirmation(
-                title: "Comment and close #\(number)?", message: "Your comment is posted, then the issue is closed as completed.",
+                title: "Comment and close #\(number)?",
+                message: "Your \(isInternal ? "internal note" : twoAudiences ? "reply to the customer" : "comment") is posted, then the issue is closed as completed.",
                 confirmLabel: "Comment and close"
             ) { _ in
                 Task {
-                    guard await perform(.issueComment(body: body)) else { return }
+                    guard await perform(.issueComment(body: body, internal: isInternal)) else { return }
                     comment = ""
                     closeWithComment = false
                     _ = await perform(.issueClose(reason: "completed"))

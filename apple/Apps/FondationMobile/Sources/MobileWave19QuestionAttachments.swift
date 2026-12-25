@@ -15,8 +15,8 @@ import UniformTypeIdentifiers
 enum MobileWave19QuestionAttachmentsHook {
     /// Champ fourni à la carte de question (FondationKit) par l'environnement.
     @MainActor static func field(store: FondationStoreViewModel) -> QuestionAnswerFieldBuilder {
-        { requestId, text, disabled in
-            AnyView(MobileWave19QuestionAnswerField(store: store, requestId: requestId, text: text, disabled: disabled))
+        { requestId, placeholder, text, disabled in
+            AnyView(MobileWave19QuestionAnswerField(store: store, requestId: requestId, placeholder: placeholder, text: text, disabled: disabled))
         }
     }
 
@@ -31,6 +31,7 @@ enum MobileWave19QuestionAttachmentsHook {
 struct MobileWave19QuestionAnswerField: View {
     let store: FondationStoreViewModel
     let requestId: String
+    let placeholder: String
     @Binding var text: String
     let disabled: Bool
     @Environment(\.colorScheme) private var scheme
@@ -43,49 +44,52 @@ struct MobileWave19QuestionAnswerField: View {
     private var attachments: [AssetRef] { drafts.attachments(requestId) }
 
     var body: some View {
+        let typed = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // Same shape as the option rows and the "Other" field of a form (QuestionFormCard).
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Menu {
-                    Button { showPhotos = true } label: { Label("Photo Library", systemImage: "photo") }
-                    Button { showFiles = true } label: { Label("Choose Files", systemImage: "folder") }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.scaled(15, weight: .semibold))
-                        .foregroundStyle(MStyle.fg)
-                        .frame(width: 36, height: 36)
-                        .background(MStyle.groupedCard, in: Circle())
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .disabled(disabled)
-                .accessibilityLabel("Add attachment")
-                if drafts.isUploading(requestId) {
-                    ProgressView().controlSize(.small)
-                    Text("Preparing attachment").font(.scaled(12)).foregroundStyle(MStyle.muted)
-                }
-                Spacer(minLength: 0)
-            }
             if !attachments.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(attachments, id: \.hashBlake3) { file in chip(file) }
                     }
+                    .padding(.vertical, 7) // a scroll view takes no touch out of its frame: 44 pt for the cross
                 }
+                .padding(.vertical, -7)
             }
-            // Reserve enough space for a wrapping placeholder even after typing.
-            Text("Or type a custom answer")
-                .font(.body).fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .hidden().accessibilityHidden(true)
-                .overlay {
-                    MobilePasteTextField(text: $text, placeholder: "Or type a custom answer", focusOnAppear: false) { result in
-                        pasted(result)
+            HStack(alignment: .center, spacing: 0) {
+                Menu {
+                    Button { showPhotos = true } label: { Label("Photo Library", systemImage: "photo") }
+                    Button { showFiles = true } label: { Label("Choose Files", systemImage: "folder") }
+                } label: {
+                    Group {
+                        if drafts.isUploading(requestId) {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "plus").glyphFont(15, weight: .semibold).foregroundStyle(MStyle.fg)
+                        }
                     }
+                    .frame(width: 48, height: 48)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
                 .disabled(disabled)
+                .accessibilityLabel(drafts.isUploading(requestId) ? "Preparing attachment" : "Add attachment")
+                // The hidden text gives the height: the placeholder, then up to five lines of the answer.
+                Text(typed ? text : placeholder)
+                    .font(.body).lineLimit(5).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .hidden().accessibilityHidden(true)
+                    .overlay {
+                        MobilePasteTextField(text: $text, placeholder: placeholder, focusOnAppear: false) { result in
+                            pasted(result)
+                        }
+                    }
+                    .padding(.vertical, 12)
+                    .padding(.trailing, 14)
+                    .disabled(disabled)
+            }
+            .background(shape.fill(FStyle.pill(scheme).opacity(0.55)))
+            .overlay(shape.strokeBorder(typed ? MStyle.primary.opacity(0.7) : FStyle.border(scheme), lineWidth: 1))
         }
         .onAppear {
             #if DEBUG
@@ -110,18 +114,19 @@ struct MobileWave19QuestionAnswerField: View {
 
     private func chip(_ file: AssetRef) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: file.mime.hasPrefix("image/") ? "photo" : "doc").font(.scaled(12))
-            Text(file.filename).font(.scaled(13)).lineLimit(1)
+            Image(systemName: file.mime.hasPrefix("image/") ? "photo" : "doc").glyphFont(12)
+            Text(file.filename).textFont(13).lineLimit(1)
             Button { drafts.remove(requestId, hash: file.hashBlake3) } label: {
-                Image(systemName: "xmark").font(.scaled(10, weight: .bold))
+                Image(systemName: "xmark").glyphFont(10, weight: .bold)
+                    .frame(minWidth: 14, minHeight: 14)
             }
-            .buttonStyle(.plain)
+            .iconTouch(14)
             .disabled(disabled)
             .accessibilityLabel("Remove \(file.filename)")
         }
         .foregroundStyle(MStyle.fg)
         .padding(.horizontal, 10)
-        .frame(height: 30)
+        .frame(minHeight: 30)
         .background(MStyle.groupedCard, in: Capsule())
     }
 

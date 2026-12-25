@@ -41,6 +41,8 @@ pub struct AcpStdioAdapter {
     refresh_lock: Arc<tokio::sync::Mutex<()>>,
     /// Permission requests of running turns waiting for the user.
     permissions: acp_permissions::AcpPermissionRegistry,
+    /// Mark of the session notes each agent session got last (`acp_prompt_text`).
+    sent_notes: Mutex<HashMap<String, String>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -184,6 +186,20 @@ impl AcpStdioAdapter {
         }
     }
 
+    /// Switches OpenCode's own sub-agents off in a chat that runs Fondation's (#12). The other ACP
+    /// agents have no such switch: the coordinator note asks them.
+    fn sub_agents_env(&self, req: &TurnRequest) -> Option<(&'static str, String)> {
+        if !req.session_mcp.runs_sub_agents() || self.brand().as_deref() != Some("opencode") {
+            return None;
+        }
+        let var = session_mcp::OPENCODE_CONFIG_VAR;
+        let set = req.env.iter().rev().find(|(k, _)| k == var);
+        let current = set
+            .map(|(_, v)| v.clone())
+            .or_else(|| std::env::var(var).ok());
+        session_mcp::opencode_without_sub_agents(current.as_deref()).map(|v| (var, v))
+    }
+
     pub fn new(
         id: impl Into<String>,
         label: impl Into<String>,
@@ -228,6 +244,7 @@ impl AcpStdioAdapter {
             probe_state: Arc::new(Mutex::new(ProbeState::default())),
             refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
             permissions: Default::default(),
+            sent_notes: Default::default(),
         }
     }
 
@@ -278,7 +295,10 @@ impl AcpStdioAdapter {
     ) {
         let dir = std::env::temp_dir().join("fondation-acp-probe");
         let _ = std::fs::create_dir_all(&dir);
-        let (outcome, mcp_http) = acp_models::probe_with_mcp(&command, &args, &dir).await;
+        let outcome = acp_models::probe_with_mcp(&command, &args, &dir, &|http| {
+            probe_state.lock().mcp_http = Some(http);
+        })
+        .await;
         let (found, failure) = match outcome {
             acp_models::ProbeOutcome::Session(c) => (c, None),
             acp_models::ProbeOutcome::SignIn => (None, Some("signin")),
@@ -287,9 +307,6 @@ impl AcpStdioAdapter {
         {
             let mut st = probe_state.lock();
             st.failure = failure;
-            if mcp_http.is_some() {
-                st.mcp_http = mcp_http;
-            }
             if failure.is_none() {
                 st.listed_at = Some(unix_now());
             }
@@ -353,6 +370,13 @@ impl ProviderAdapter for AcpStdioAdapter {
     }
     fn driver_kind(&self) -> &str {
         "acp"
+    }
+    fn session_notes_mark(&self, session_id: &str) -> Option<String> {
+        self.sent_notes.lock().get(session_id).cloned()
+    }
+    fn restore_session_notes_mark(&self, session_id: &str, mark: String) {
+        let mut sent = self.sent_notes.lock();
+        sent.entry(session_id.to_string()).or_insert(mark);
     }
     fn brand(&self) -> Option<String> {
         acp_brand(&self.command)
@@ -419,10 +443,12 @@ impl ProviderAdapter for AcpStdioAdapter {
         }]
     }
     fn capabilities(&self) -> ProviderCapabilities {
+        let mcp_http = self.probe_state.lock().mcp_http;
         ProviderCapabilities {
             can_resume_session: true,
             can_stream_reasoning: true,
-            can_inject_mcp: self.probe_state.lock().mcp_http == Some(true),
+            can_inject_mcp: mcp_http == Some(true),
+            mcp_unchecked: mcp_http.is_none(),
             supported_runtime_modes: vec![RuntimeMode::Supervised, RuntimeMode::FullAccess],
             ..Default::default()
         }
@@ -447,6 +473,7 @@ impl ProviderAdapter for AcpStdioAdapter {
         let mut child = Command::new(exe(Path::new(&self.command)))
             .args(&self.args)
             .envs(req.env.iter().cloned())
+            .envs(self.sub_agents_env(&req))
             .current_dir(&req.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -472,32 +499,27 @@ impl ProviderAdapter for AcpStdioAdapter {
             })
             .await;
 
-        let msg_id = format!("itm_{}", uuid::Uuid::now_v7().simple());
-        let mut acc = String::new();
+        let mut timeline = acp_items::AcpTimeline::new(
+            &req.thread_id,
+            &req.run_id,
+            &req.cwd.display().to_string(),
+            req.session_mcp
+                .servers
+                .iter()
+                .map(|s| s.name.clone())
+                .collect(),
+        );
         let ending = match child.stdout.take() {
             Some(stdout) => {
-                self.acp_session(&mut req, &stdin, stdout, &msg_id, &mut acc, &tx)
+                self.acp_session(&mut req, &stdin, stdout, &mut timeline, &tx)
                     .await
             }
             None => AcpEnding::Exited,
         };
 
-        // One exit path for every ending: text closed, process stopped, pid and cards cleared.
-        if !acc.is_empty() {
-            let _ = tx
-                .send(ProviderEvent::ItemUpserted(TurnItem {
-                    id: msg_id,
-                    thread_id: req.thread_id.clone(),
-                    run_id: req.run_id.clone(),
-                    ordinal: 0,
-                    created_at_ms: now_ms(),
-                    updated_at_ms: now_ms(),
-                    kind: TurnItemKind::AssistantMessage {
-                        text: acc,
-                        streaming: false,
-                    },
-                }))
-                .await;
+        // One exit path for every ending: rows closed, process stopped, pid and cards cleared.
+        for event in timeline.finish(now_ms()) {
+            let _ = tx.send(event).await;
         }
         let status = stop_child_gracefully(&mut child, &stdin).await;
         let stderr_tail = bounded_stderr_tail(stderr_task).await;
@@ -700,15 +722,14 @@ pub(crate) async fn acp_write(stdin: &claude_permissions::SharedStdin, msg: &Val
 
 impl AcpStdioAdapter {
     /// The JSON-RPC exchange of one ACP turn: initialize, session load or new, model and mode,
-    /// prompt. Streams the answer into `acc` (row `msg_id`) and says how it ended; the caller
-    /// stops the process and sends the turn's end.
+    /// prompt. Its updates become rows (`timeline`); says how it ended, and the caller closes the
+    /// rows, stops the process and sends the turn's end.
     async fn acp_session(
         &self,
         req: &mut TurnRequest,
         stdin: &claude_permissions::SharedStdin,
         stdout: tokio::process::ChildStdout,
-        msg_id: &str,
-        acc: &mut String,
+        timeline: &mut acp_items::AcpTimeline,
         tx: &mpsc::Sender<ProviderEvent>,
     ) -> AcpEnding {
         let init = json!({
@@ -730,10 +751,8 @@ impl AcpStdioAdapter {
         let mut line_buf = Vec::new();
         let mut skipped = 0usize;
         let mut skipped_shown = 0usize;
-        // A tool call or plan came after the last message chunk (see `acp_models::append_answer_chunk`).
-        let mut text_break = false;
         let mut acp_session: Option<String> = None;
-        // An `opencode/retry` notice is shown until the first answer text arrives.
+        // An `opencode/retry` notice is shown until the agent works again.
         let mut retrying = false;
         // Requests sent between `session/new` and the prompt, one at a time: the model
         // (`session/set_config_option` or `session/set_model`, id 5) then the OpenCode agent
@@ -915,18 +934,26 @@ impl AcpStdioAdapter {
                 let Some(sid) = acp_session.clone() else {
                     return AcpEnding::Exited;
                 };
+                let sent = if fresh_session {
+                    Some(String::new())
+                } else {
+                    self.sent_notes.lock().get(&sid).cloned()
+                };
+                let text = acp_prompt_text(req, sent.as_deref());
                 let prompt = json!({
                     "jsonrpc": "2.0",
                     "id": 3,
                     "method": "session/prompt",
                     "params": {
                         "sessionId": sid,
-                        "prompt": [{ "type": "text", "text": acp_prompt_text(req, fresh_session) }]
+                        "prompt": [{ "type": "text", "text": text }]
                     }
                 });
                 if !acp_write(stdin, &prompt).await {
                     return AcpEnding::Exited;
                 }
+                let mark = notes_mark(&req.session_mcp.notes);
+                self.sent_notes.lock().insert(sid, mark);
             } else if is_reply(3) {
                 if v.get("error").is_some() {
                     return AcpEnding::failed(
@@ -952,43 +979,20 @@ impl AcpStdioAdapter {
                     );
                 }
                 return AcpEnding::Completed;
-            } else if method == Some("session/update")
-                && let Some(chunk) = v
-                    .pointer("/params/update/content/text")
-                    .and_then(Value::as_str)
-            {
-                if retrying {
-                    retrying = false;
-                    let _ = tx
-                        .send(ProviderEvent::ExtensionStatus {
-                            thread_id: req.thread_id.clone(),
-                            key: acp_models::RETRY_STATUS_KEY.into(),
-                            text: String::new(),
-                        })
-                        .await;
-                }
-                acp_models::append_answer_chunk(acc, chunk, std::mem::take(&mut text_break));
-                let _ = tx
-                    .send(ProviderEvent::ItemUpserted(TurnItem {
-                        id: msg_id.to_string(),
-                        thread_id: req.thread_id.clone(),
-                        run_id: req.run_id.clone(),
-                        ordinal: 0,
-                        created_at_ms: now_ms(),
-                        updated_at_ms: now_ms(),
-                        kind: TurnItemKind::AssistantMessage {
-                            text: acc.clone(),
-                            streaming: true,
-                        },
-                    }))
-                    .await;
             } else if method == Some("session/update") {
-                // Title, usage, config, commands, tool calls: the agent is alive even when it is
-                // slow to answer (OpenCode reconnecting an MCP server, retrying its model).
-                // A tool call or plan between two message chunks: the next text is a new paragraph.
-                text_break |= !acc.is_empty() && acp_models::ends_text_segment(&v);
-                if let Some(text) = acp_models::retry_status(&v, &label) {
-                    retrying = true;
+                let retry = acp_models::retry_status(&v, &label);
+                let rows = v
+                    .pointer("/params/update")
+                    .map(|u| timeline.observe(u, now_ms()))
+                    .unwrap_or_default();
+                // A retry notice stays until the agent writes, thinks or uses a tool again.
+                let status = match retry {
+                    Some(text) => Some(text),
+                    None if retrying && !rows.is_empty() => Some(String::new()),
+                    None => None,
+                };
+                if let Some(text) = status {
+                    retrying = !text.is_empty();
                     let _ = tx
                         .send(ProviderEvent::ExtensionStatus {
                             thread_id: req.thread_id.clone(),
@@ -997,12 +1001,19 @@ impl AcpStdioAdapter {
                         })
                         .await;
                 }
-                let _ = tx
-                    .send(ProviderEvent::AgentActivity {
-                        thread_id: req.thread_id.clone(),
-                        run_id: req.run_id.clone(),
-                    })
-                    .await;
+                if rows.is_empty() {
+                    // Title, usage, config, commands, a kind nobody knows yet: the agent is alive
+                    // even when it is slow to answer (OpenCode reconnecting an MCP server).
+                    let _ = tx
+                        .send(ProviderEvent::AgentActivity {
+                            thread_id: req.thread_id.clone(),
+                            run_id: req.run_id.clone(),
+                        })
+                        .await;
+                }
+                for event in rows {
+                    let _ = tx.send(event).await;
+                }
             }
         }
         AcpEnding::Exited
@@ -1072,15 +1083,23 @@ impl AcpStdioAdapter {
     }
 }
 
-/// ACP has no system prompt: a new session gets the daemon's session notes (memory tools,
-/// browser access...) before the prompt, as Claude and Codex get them as instructions (#15).
-fn acp_prompt_text(req: &TurnRequest, fresh_session: bool) -> String {
+/// ACP has no system prompt: a session gets the daemon's session notes (memory tools, browser
+/// access...) before the prompt, as Claude and Codex get them as instructions (#15). `sent`: the
+/// mark of the notes this session has. They go again when they changed: Coordinator Mode is
+/// turned on and off in a chat that already has its session (#12). `None`: nobody knows, so the
+/// session keeps the notes it got when it started.
+fn acp_prompt_text(req: &TurnRequest, sent: Option<&str>) -> String {
     let text = req.prompt_text();
-    if !fresh_session || req.session_mcp.notes.is_empty() {
-        return text;
-    }
-    format!(
-        "<fondation-session-notes>\n{}\n</fondation-session-notes>\n\n{text}",
-        req.session_mcp.notes.join("\n\n")
-    )
+    let notes = &req.session_mcp.notes;
+    let notes = match sent {
+        None => return text,
+        Some(sent) if sent == notes_mark(notes) => return text,
+        _ if notes.is_empty() => "The earlier session notes no longer apply.".to_string(),
+        Some("") => notes.join("\n\n"),
+        _ => format!(
+            "These notes replace any earlier ones.\n\n{}",
+            notes.join("\n\n")
+        ),
+    };
+    format!("<fondation-session-notes>\n{notes}\n</fondation-session-notes>\n\n{text}")
 }

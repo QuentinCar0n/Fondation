@@ -1,5 +1,5 @@
 import Foundation
-import Security
+import FondationHTTP
 
 /// Fournisseurs cloud de transcription, avec la clé de l'utilisateur.
 public enum CloudSpeechProvider: String, CaseIterable, Codable, Sendable {
@@ -34,6 +34,18 @@ public enum CloudSpeechProvider: String, CaseIterable, Codable, Sendable {
 
 public enum CloudSpeechError: Error, Equatable, Sendable {
     case missingKey, rejectedKey, rateLimited, unavailable(Int), badResponse
+
+    /// Nobody answered, or the Mac answers for a provider that it can't reach (502, 503, 504). A refused key or a
+    /// server error is not a lost connection.
+    var isLostConnection: Bool {
+        guard case .unavailable(let code) = self else { return false }
+        return [0, 502, 503, 504].contains(code)
+    }
+}
+
+extension Error {
+    /// Any other error than an answer of the server (a time limit, a socket) is a lost connection too.
+    var isLostConnection: Bool { (self as? CloudSpeechError).map(\.isLostConnection) ?? true }
 }
 
 /// Construction des requêtes et lecture des réponses. Aucune clé n'est journalisée.
@@ -193,31 +205,18 @@ public struct MultipartForm {
 
 /// Clés cloud de cet appareil, dans le trousseau (jamais dans UserDefaults ni dans les journaux).
 public enum CloudSpeechKeychain {
-    static let service = "com.ultra.fondation.speech"
-
-    public static func key(_ p: CloudSpeechProvider) -> String? {
-        var q = base(p)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
-              let s = String(data: d, encoding: .utf8), !s.isEmpty else { return nil }
-        return s
+    public static func key(_ p: CloudSpeechProvider, in passwords: AppPasswords = .app) -> String? {
+        passwords.text(.speech, p.rawValue).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     public static func hasKey(_ p: CloudSpeechProvider) -> Bool { key(p) != nil }
 
     @discardableResult
-    public static func setKey(_ value: String?, for p: CloudSpeechProvider) -> Bool {
-        SecItemDelete(base(p) as CFDictionary)
-        guard let value, !value.isEmpty else { return true }
-        var q = base(p)
-        q[kSecValueData as String] = Data(value.utf8)
-        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
-    }
-
-    private static func base(_ p: CloudSpeechProvider) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: p.rawValue]
+    public static func setKey(_ value: String?, for p: CloudSpeechProvider, in passwords: AppPasswords = .app) -> Bool {
+        guard let value, !value.isEmpty else {
+            passwords.delete(.speech, p.rawValue)
+            return true
+        }
+        return passwords.save(value, .speech, p.rawValue)
     }
 }

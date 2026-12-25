@@ -5,9 +5,9 @@ import FondationKit
 // Contrôle global de dictée :
 // - La dictée (MobileDictation.shared, framework Speech) survit à la sortie de l'écran du brouillon. Le texte
 //   reconnu va au brouillon d'origine (`pending`, repris quand l'écran revient).
-// - Pastille de bord d'écran tant que le brouillon dicté n'est pas visible : niveau (appui = retour au brouillon,
-//   libellé = titre du brouillon) et « Stop voice input », roue pendant la préparation, ou en cas d'erreur
-//   « Dismiss voice input error », libellé d'erreur et « Retry dictation » (ou « Open microphone settings »).
+// - No floating control, ever (owner decision, issue #10). The recording bar shows in the composer that owns
+//   the take. Anywhere else the take stops from the mic of any other composer, or from the Live Activity
+//   (Dynamic Island, Lock Screen, Notification Center).
 // - Bouton « Voice » (engrenage) à la place du micro quand la dictée n'est pas disponible après une erreur :
 //   ouvre Settings > Voice.
 
@@ -18,40 +18,64 @@ final class MSGlobalVoice {
     /// Brouillon qui reçoit la dictée en cours : id de thread ou `draft:<projet>`.
     var ownerKey: String?
     var label: String?
-    /// Composers on screen, counted by draft key: a screen rebuilt with the same key (the home after a
-    /// chat, a push and pop) shows its new copy before the old one leaves. A set lost the key then, and
-    /// the edge pill showed on top of the composer's own recording bar (issue #10).
-    var visibleOwners: [String: Int] = [:]
-    var pending: [String: String] = [:]
+    var pending: [String: [Arrival]] = [:]
     /// Texte partiel de la dictée en cours, par brouillon (affiché dans le champ, remplacé par le final).
     var live: [String: String] = [:]
     /// Change à chaque texte partiel ou final : un seul `onChange` dans le brouillon applique les deux dans l'ordre.
     var revision = 0
-
-    init() {
-        #if DEBUG
-        // Preuve de la pastille d'erreur sans micro réel : propriétaire et titre du brouillon injectés.
-        let env = ProcessInfo.processInfo.environment
-        ownerKey = env["FONDATION_VOICE_OWNER"] ?? UserDefaults.standard.string(forKey: "FONDATION_VOICE_OWNER")
-        label = env["FONDATION_VOICE_LABEL"] ?? UserDefaults.standard.string(forKey: "FONDATION_VOICE_LABEL")
-        #endif
-    }
+    /// The take was stopped while its engine got ready: its recording row goes at once.
+    private(set) var stopAsked = false
+    /// Field of the take in progress, in the draft `ownerKey` (MobileDictationField). It starts with the take, and goes
+    /// into `pending` with its final words.
+    @ObservationIgnored private var field: MobileDictationField?
+    /// The composers that hold each draft, its kept text back in their field. The words of a take enter the last one
+    /// only, and not while another screen covers it (#18).
+    @ObservationIgnored private var composers: [String: [Composer]] = [:] { didSet { follow() } }
+    /// The drafts whose composer the person sees: what it says of its dictation is not said elsewhere on the screen.
+    private(set) var onScreen: Set<String> = []
+    private struct Composer { let id: UUID; var covered = false; let empty: @MainActor () -> Void }
 
     /// Démarre (ou arrête) la dictée pour le brouillon `key`.
     func toggle(key: String, label: String) {
         let d = MobileDictation.shared
-        if d.recording { d.stop(); return }
-        ownerKey = key
-        self.label = label
+        if d.recording || d.session.phase == .preparing { stop(); return }
+        guard claim(key, label: label, phase: d.session.phase) else { return }
         d.start(onText: { [weak self] text in self?.deliver(text) }, onPartial: { [weak self] in self?.setLive($0) })
     }
 
-    /// Journal takes whose text waits in `pending`, then sits in the field, by draft. A field lives in
-    /// memory only, so the audio goes once its text leaves the field (sent, or cleared by the user);
-    /// after a kill the take comes back as "text ready" in Saved dictations (issue #18).
-    var pendingTakes: [String: [UUID]] = [:]
-    var fieldTakes: [String: [UUID]] = [:]
-    var inFlightTakes: Set<UUID> { Set(pendingTakes.values.joined()).union(fieldTakes.values.joined()) }
+    /// Ends the take, also while its engine gets ready: what the microphone caught becomes text.
+    func stop() {
+        let d = MobileDictation.shared
+        stopAsked = d.session.phase == .preparing
+        d.stop()
+    }
+
+    /// The next take writes to `key`. Refused while a take gets ready or becomes text: its words belong to the
+    /// draft that started it (#19).
+    func claim(_ key: String, label: String, phase: DictationSession.Phase) -> Bool {
+        guard phase == .idle else { return false }
+        ownerKey = key
+        self.label = label
+        field = MobileDictationField()
+        stopAsked = false
+        return true
+    }
+
+    /// Words on their way to a draft. A live take goes at the end of the field. A take transcribed again
+    /// (`recovered`) puts the words the draft misses back at their place (DictationMerge, issue #18).
+    struct Arrival: Equatable {
+        var text: String
+        var take: UUID?
+        var recovered: DictationRecording?
+        /// Where the final words go: the place of the live ones.
+        var field: MobileDictationField?
+
+        func added(to draft: String) -> String {
+            if let recovered { return DictationMerge.insert(recovered, into: draft) }
+            var place = field ?? MobileDictationField()
+            return place.write(text, over: draft)
+        }
+    }
 
     func deliver(_ text: String) {
         guard let key = ownerKey else {
@@ -61,37 +85,28 @@ final class MSGlobalVoice {
             MSDictationLive.shared.refreshSaved()
             return
         }
-        let prior = pending[key] ?? ""
-        pending[key] = prior.isEmpty ? text : prior + " " + text
-        if let id = MobileDictation.shared.deliveredTakeId { pendingTakes[key, default: []].append(id) }
+        pending[key, default: []].append(Arrival(text: text, take: endedTake(), field: field))
+        field = nil
         // "Make issues" gets the same words with [mm:ss] markers; the draft never shows them (#19).
         MSDictationLive.shared.offerIssues(marked: MobileDictation.shared.session.lastMarkedText ?? text, key: key, label: label)
         live[key] = nil
         revision += 1
     }
 
-    /// The field of `key` now holds the dictated text.
-    func confirmTaken(_ key: String) {
-        guard let ids = pendingTakes.removeValue(forKey: key), !ids.isEmpty else { return }
-        fieldTakes[key, default: []] += ids
-        let journal = DictationJournal(root: DictationJournal.defaultRoot())
-        for id in ids { journal.update(id) { $0.deliveredAt = .now } }
+    /// The take that just ended gave these words to a draft: whole, or with stretches still to transcribe.
+    private func endedTake() -> UUID? {
+        guard let id = MobileDictation.shared.session.recordingId, let r = DictationDraftTakes.shared.journal.recording(id),
+              r.state == .transcribed || r.lastError == "partial" else { return nil }
+        return id
     }
 
     /// The field of `key` was emptied (the message went to the outbox, or the user cleared it): the audio
     /// of the takes it held can go.
-    func fieldCleared(_ key: String) {
-        guard let ids = fieldTakes.removeValue(forKey: key), !ids.isEmpty else { return }
-        let journal = DictationJournal(root: DictationJournal.defaultRoot())
-        for id in ids { journal.remove(id) }
-    }
+    func fieldCleared(_ key: String) { DictationDraftTakes.shared.confirm(key) }
 
     /// Texte d'une dictée récupérée (journal audio) : va au brouillon d'origine, pas au brouillon courant.
-    /// `take`: its audio stays until the text leaves the field, as for a live take (#18).
-    func deliver(_ text: String, to key: String, take: UUID? = nil) {
-        let prior = pending[key] ?? ""
-        pending[key] = prior.isEmpty ? text : prior + " " + text
-        if let take { pendingTakes[key, default: []].append(take) }
+    func deliver(_ take: DictationRecording, to key: String) {
+        pending[key, default: []].append(Arrival(text: take.text ?? "", take: take.id, recovered: take))
         revision += 1
     }
 
@@ -101,21 +116,108 @@ final class MSGlobalVoice {
         revision += 1
     }
 
-    /// Texte dicté en attente pour `key` (retiré).
-    func take(_ key: String) -> String? {
-        pending.removeValue(forKey: key)
+    /// `text` with the words that waited for the draft `key`, nil when none did. `editing`: the field holds a queued
+    /// message, not the draft. Words recovered for the draft wait until it is back.
+    func take(_ key: String, into text: String, editing: Bool = false) -> String? {
+        let all = pending[key] ?? [], later = editing ? all.filter { $0.recovered != nil } : []
+        guard later.count < all.count else { return nil }
+        pending[key] = later.isEmpty ? nil : later
+        var out = text
+        for a in all where !editing || a.recovered == nil {
+            // A new take writes there now: its own words stay the last ones.
+            if key == ownerKey, let changed = field?.change(out, { a.added(to: $0) }) { out = changed } else { out = a.added(to: out) }
+            if let id = a.take { DictationDraftTakes.shared.hold(id, in: key) }
+        }
+        return out
     }
 
-    func retry() {
-        let d = MobileDictation.shared
-        d.dismissError()
-        d.start(onText: { [weak self] text in self?.deliver(text) }, onPartial: { [weak self] in self?.setLive($0) })
+    // MARK: The composer that shows a draft (#18)
+
+    private func follow() {
+        let now = Set(composers.filter { $0.value.last?.covered == false }.keys)
+        if now != onScreen { onScreen = now }
     }
 
-    var showsPill: Bool {
-        let d = MobileDictation.shared
-        guard let ownerKey, d.recording || d.preparing || d.error != nil else { return false }
-        return (visibleOwners[ownerKey] ?? 0) == 0
+    /// The composer shows the draft `key` again, its kept words are in `text`. Answers them with the words that waited.
+    /// `empty` empties this composer when the message of the draft leaves without it (`empty(_:)`).
+    func show(_ key: String, in composer: UUID, _ text: String, kept: String? = nil, empty: @escaping @MainActor () -> Void) -> String {
+        // One rebuilt in place shows before the old one goes: the words of the take leave that one.
+        if let last = composers[key]?.last, last.id != composer { letGo(key) }
+        composers[key, default: []].removeAll { $0.id == composer || $0.covered }
+        composers[key, default: []].append(Composer(id: composer, empty: empty))
+        return fill(key, text, by: composer, kept: kept) ?? text
+    }
+
+    func shows(_ key: String, _ composer: UUID) -> Bool {
+        guard let last = composers[key]?.last else { return false }
+        return last.id == composer && !last.covered
+    }
+
+    /// A composer has the draft, on screen or under another one.
+    func isHeld(_ key: String) -> Bool { composers[key]?.isEmpty == false }
+
+    /// `text` with the words that wait for the draft, live or final. nil: another composer gets them, or none yet.
+    /// `kept`: where the text of the field is kept when it is not the draft, a queued message being edited.
+    func fill(_ key: String, _ text: String, by composer: UUID, kept: String? = nil) -> String? {
+        guard shows(key, composer) else { return nil }
+        var out = text
+        if key == ownerKey, field != nil || live[key] != nil {
+            var place = field ?? MobileDictationField()
+            out = place.write(live[key] ?? "", over: text)
+            field = place
+        }
+        guard let filled = take(key, into: out, editing: kept != nil) else { return out }
+        // Final words are kept from this moment, not at the next update: the screen can change in between.
+        if let mine = typed(filled, in: key, by: composer) { MobileKeptDraft.save(kept ?? key, text: mine) }
+        return filled
+    }
+
+    /// What the draft keeps of `text`: never the live words. Their audio is in the journal, and they are written once,
+    /// at the end of the take. nil: this text is not the one of the draft, nothing is kept.
+    func typed(_ text: String, in key: String, by composer: UUID) -> String? {
+        guard let holders = composers[key], holders.contains(where: { $0.id == composer }) else { return nil }
+        let writes = key == ownerKey && field != nil
+        guard writes || pending[key] != nil else { return text }
+        guard holders.last?.id == composer else { return nil }
+        if writes { return field?.typed(text) }
+        guard let i = waitingField(key), var place = pending[key]?[i].field else { return text }
+        return place.typed(text)
+    }
+
+    /// Another screen covers the composer, or it goes away: `text` without the words of the take, which wait again.
+    /// nil: it did not get them.
+    func leave(_ key: String, _ text: String, by composer: UUID, covered: Bool = false) -> String? {
+        guard let at = composers[key]?.firstIndex(where: { $0.id == composer }) else { return nil }
+        let last = at + 1 == composers[key]?.count
+        if covered { composers[key]?[at].covered = true } else { composers[key]?.remove(at: at) }
+        guard last else { return nil }
+        if key == ownerKey, let left = field?.leave(text) { return left }
+        guard let i = waitingField(key), let left = pending[key]?[i].field?.leave(text) else { return text }
+        return left
+    }
+
+    /// The words of the take are in no field any more: they are all written again in the next one.
+    func letGo(_ key: String) {
+        if key == ownerKey { field?.leave() }
+        if let i = waitingField(key) { pending[key]?[i].field?.leave() }
+    }
+
+    /// The take that is over and whose final words take the place of the live ones at the next update.
+    private func waitingField(_ key: String) -> Int? { pending[key]?.lastIndex { $0.field != nil } }
+
+    /// The message of the draft left without its composer (MobileSendAfterDictation): one that shows it is emptied.
+    func empty(_ key: String) { composers[key]?.last?.empty() }
+
+    /// The draft goes to another key, with the take that writes to it (MobileVoiceKey.moveDraft).
+    func move(from key: String, to other: String) {
+        guard key != other else { return }
+        if ownerKey == key {
+            ownerKey = other
+            // After a kill, its words are found again for the project picked too.
+            if field != nil, let id = MobileDictation.shared.session.recordingId { DictationDraftTakes.shared.journal.update(id) { $0.originKey = other } }
+        }
+        if let words = live.removeValue(forKey: key) { live[other] = words }
+        if let waiting = pending.removeValue(forKey: key) { pending[other, default: []] += waiting }
     }
 
     /// Dictée activée dans Settings > Voice et reconnaissance Speech disponible.
@@ -126,44 +228,52 @@ final class MSGlobalVoice {
     }
 }
 
-/// Ajoute le texte dicté au brouillon visible et marque le brouillon comme affiché. Pendant l'écoute,
-/// le texte partiel s'affiche dans le champ après le texte déjà tapé, puis le texte final le remplace.
+/// Ajoute le texte dicté au brouillon visible. Pendant l'écoute, le texte partiel s'affiche dans le champ, puis le
+/// texte final le remplace ; ce que la personne tape ou corrige reste (MobileDictationField, #18).
 struct MSGlobalVoiceOwner: ViewModifier {
     let key: String
+    let composer: UUID
+    /// The field holds this queued message, not the draft of `key`.
+    let editing: String?
     @Binding var text: String
     @State private var voice = MSGlobalVoice.shared
-    /// Texte du champ sans le partiel (nil hors dictée).
-    @State private var base: String?
 
     func body(content: Content) -> some View {
         content
-            .onAppear {
-                voice.visibleOwners[key, default: 0] += 1
-                apply()
-            }
-            .onDisappear {
-                voice.visibleOwners[key] = max(0, (voice.visibleOwners[key] ?? 1) - 1)
-                if let base { text = base; self.base = nil }
-            }
-            .onChange(of: voice.revision) { _, _ in apply() }
-            .onChange(of: voice.pending[key]) { _, v in if v != nil { apply() } }
+            .onChange(of: voice.revision) { _, _ in fill() }
+            .onChange(of: voice.pending[key]) { _, v in if v != nil { fill() } }
+            .onChange(of: editing) { _, now in if now == nil { fill() } }
             .onChange(of: text) { old, new in
+                guard editing == nil, voice.shows(key, composer) else { return } // live words that leave the field clear nothing
                 if !old.isEmpty, new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { voice.fieldCleared(key) }
             }
     }
 
-    private func apply() {
-        if let base { text = base }
-        if let t = voice.take(key) {
-            text += (text.isEmpty || text.hasSuffix(" ") ? "" : " ") + t
-            voice.confirmTaken(key)
-        }
-        if let live = voice.live[key], !live.isEmpty {
-            base = text
-            text += (text.isEmpty || text.hasSuffix(" ") ? "" : " ") + live
-        } else {
-            base = nil
-        }
+    /// The same text is not written again: the cursor stays where the person types.
+    private func fill() {
+        if let filled = voice.fill(key, text, by: composer, kept: editing), filled != text { text = filled }
+    }
+}
+
+/// When a composer takes its draft back, and when it lets it go (#18). One modifier: the chain of MobileShell is long
+/// enough for the type checker.
+struct MSGlobalVoiceScreen: ViewModifier {
+    let key: String
+    let covered: Bool
+    let focused: Bool
+    let claim: @MainActor () -> Void
+    /// `covered`: under another screen, else gone.
+    let leave: @MainActor (_ covered: Bool) -> Void
+    /// The person writes here.
+    let focus: @MainActor () -> Void
+    let move: @MainActor (_ old: String, _ key: String) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: covered) { _, now in if now { leave(true) } else { claim() } }
+            .onChange(of: key) { old, new in move(old, new) }
+            .onChange(of: focused) { _, on in if on { focus() } }
+            .onDisappear { leave(false) }
     }
 }
 
@@ -174,7 +284,7 @@ struct MSVoiceSettingsButton: View {
 
     var body: some View {
         Button { open = true } label: {
-            Image(systemName: "gearshape").font(.scaled(17)).foregroundStyle(MStyle.muted)
+            Image(systemName: "gearshape").glyphFont(17).foregroundStyle(MStyle.muted)
                 .frame(width: 36, height: 40).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -183,97 +293,5 @@ struct MSVoiceSettingsButton: View {
             NavigationStack { MobileSettingsVoice(store: store) }
                 .onDisappear { MobileDictation.shared.dismissError() }
         }
-    }
-}
-
-/// Pastille de bord d'écran (EdgeDictationPill).
-struct MSGlobalVoicePill: View {
-    @State private var voice = MSGlobalVoice.shared
-    @State private var dictation = MobileDictation.shared
-    @State private var pulse = false
-    /// Début de l'enregistrement en cours.
-    @State private var recordingSince: Date?
-
-    private func status(at now: Date) -> String {
-        if dictation.recording, let start = recordingSince {
-            let s = max(0, Int(now.timeIntervalSince(start)))
-            return "Recording \(s / 60):\(String(format: "%02d", s % 60))"
-        }
-        if dictation.preparing { return recordingSince != nil ? "Transcribing" : "Preparing" }
-        return "Recording 0:00"
-    }
-
-    var body: some View {
-        if voice.showsPill {
-            let label = voice.label ?? "Draft"
-            HStack(spacing: 4) {
-                if let err = dictation.error, err == .noSpeech {
-                    Text(err.shortLabel).font(.scaled(12)).foregroundStyle(MStyle.danger).padding(.horizontal, 10)
-                    Button { dictation.dismissError() } label: { Image(systemName: "xmark").font(.scaled(13)).foregroundStyle(MStyle.muted).frame(width: 30, height: 30) }
-                        .buttonStyle(.plain).accessibilityLabel("Dismiss voice input error")
-                } else {
-                    Button { if dictation.error != nil { dictation.dismissError() } else { dictation.cancel() } } label: {
-                        Image(systemName: "xmark").font(.scaled(13)).foregroundStyle(MStyle.muted).frame(width: 30, height: 30)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(dictation.error != nil ? "Dismiss voice input error" : "Cancel dictation")
-                    if let err = dictation.error {
-                        Button { openDraft() } label: {
-                            Text(err.shortLabel).font(.scaled(12)).foregroundStyle(MStyle.danger).lineLimit(1)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain).accessibilityLabel(err.shortLabel)
-                        let settings = err == .microphoneBlocked
-                        if MSGlobalVoice.isAvailable || settings {
-                            Button {
-                                if settings {
-                                    dictation.cancel()
-                                    if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
-                                } else { voice.retry() }
-                            } label: { Image(systemName: "mic").font(.scaled(16)).foregroundStyle(MStyle.primary).frame(width: 30, height: 30) }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(settings ? "Open microphone settings" : "Retry dictation")
-                        }
-                    } else {
-                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                            let st = status(at: ctx.date)
-                            Button { openDraft() } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "waveform").font(.scaled(15)).foregroundStyle(MStyle.primary)
-                                        .symbolEffect(.variableColor.iterative, isActive: dictation.recording)
-                                    Text(st).font(.scaled(12)).monospacedDigit().foregroundStyle(MStyle.muted).lineLimit(1)
-                                }
-                                .padding(.horizontal, 8).frame(height: 30)
-                            }
-                            .buttonStyle(.plain).accessibilityLabel("\(st), dictating into \(label)")
-                        }
-                        if dictation.recording {
-                            Button { dictation.stop() } label: { Image(systemName: "stop.fill").font(.scaled(14)).foregroundStyle(MStyle.primary).frame(width: 30, height: 30) }
-                                .buttonStyle(.plain).accessibilityLabel("Stop voice input")
-                        } else {
-                            ProgressView().controlSize(.small).frame(width: 30, height: 30).accessibilityLabel("Preparing voice input")
-                        }
-                    }
-                }
-            }
-            .padding(.leading, 4).padding(.trailing, 6).frame(height: 36)
-            .onChange(of: dictation.recording, initial: true) { _, rec in
-                if rec { recordingSince = .now } else if !dictation.preparing { recordingSince = nil }
-            }
-            .onChange(of: dictation.preparing) { _, busy in if !busy && !dictation.recording { recordingSince = nil } }
-            .frame(maxWidth: dictation.error != nil ? 280 : nil)
-            .background(MStyle.card, in: UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18))
-            .overlay(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18).stroke(MStyle.border, lineWidth: 1))
-            .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            .padding(.bottom, 64 + 12)
-            .transition(.opacity)
-            .accessibilityElement(children: .contain)
-        }
-    }
-
-    private func openDraft() {
-        guard let key = voice.ownerKey, !key.hasPrefix("draft:") else { return }
-        NotificationCenter.default.post(name: .mobileOpenThreadFromIssue, object: key)
     }
 }

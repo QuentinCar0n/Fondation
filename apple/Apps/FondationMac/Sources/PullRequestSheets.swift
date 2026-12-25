@@ -83,7 +83,7 @@ struct W4PullRequestPickerSheet: View {
     @State private var error: String?
     @State private var linked: Set<UInt64> = []
 
-    private var title: String { mode == .link ? "Link pull request to thread" : "Checkout pull request" }
+    private var title: String { mode == .link ? "Link pull request to chat" : "Checkout pull request" }
 
     private var matches: [PullRequestSummary] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -97,7 +97,7 @@ struct W4PullRequestPickerSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 FIcon(name: .gitPullRequest, size: 16, color: FStyle.fgMuted(scheme))
-                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
+                Text(title).textFont(15, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme))
             }
             TextField(mode == .link ? "Search pull requests" : "Pull request number or URL", text: $query)
                 .textFieldStyle(.roundedBorder)
@@ -106,7 +106,7 @@ struct W4PullRequestPickerSheet: View {
             if resolving {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Resolving pull request...").font(.system(size: 12)).foregroundStyle(FStyle.textMuted(scheme))
+                    Text("Resolving pull request...").textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -122,14 +122,14 @@ struct W4PullRequestPickerSheet: View {
                         .foregroundStyle(FStyle.textMuted(scheme))
                 }
             }
-            .font(.system(size: 12))
+            .textFont(12)
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(matches) { p in row(p) }
                 }
             }
             .frame(minHeight: 60, maxHeight: 260)
-            if let error { Text(error).font(.system(size: 12)).foregroundStyle(FStyle.stop).fixedSize(horizontal: false, vertical: true) }
+            if let error { Text(error).textFont(12).foregroundStyle(FStyle.stop).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Button(mode == .link ? "Done" : "Cancel", action: onClose).keyboardShortcut(.cancelAction)
                 Spacer()
@@ -152,18 +152,18 @@ struct W4PullRequestPickerSheet: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: isLinked ? "link.circle.fill" : "arrow.triangle.pull")
-                    .font(.system(size: 11)).foregroundStyle(p.isDraft ? FStyle.textMuted(scheme) : FStyle.done)
-                Text("#\(p.number)").font(.system(size: 12, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme))
-                Text(p.title).font(.system(size: 12.5)).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
+                    .glyphFont(11).foregroundStyle(p.isDraft ? FStyle.textMuted(scheme) : FStyle.done)
+                Text("#\(p.number)").textFont(12, design: .monospaced).foregroundStyle(FStyle.textMuted(scheme))
+                Text(p.title).textFont(12.5).foregroundStyle(FStyle.textStrong(scheme)).lineLimit(1)
                 Spacer(minLength: 6)
-                Text(p.headRef).font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
+                Text(p.headRef).textFont(11, design: .monospaced).foregroundStyle(FStyle.textMuted(scheme)).lineLimit(1)
             }
             .frame(height: 28)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(resolving)
-        .accessibilityLabel(mode == .link ? (isLinked ? "Unlink #\(p.number) from thread" : "Link #\(p.number) to thread") : "Checkout #\(p.number)")
+        .accessibilityLabel(mode == .link ? (isLinked ? "Unlink #\(p.number) from chat" : "Link #\(p.number) to chat") : "Checkout #\(p.number)")
     }
 
     private func load() async {
@@ -228,23 +228,23 @@ struct W4CreatePullRequestSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Create PR").font(.system(size: 15, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
+            Text("Create PR").textFont(15, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme))
             HStack(spacing: 6) {
                 FIcon(name: .branch, size: 14, color: FStyle.fgMuted(scheme))
-                Text(branch).font(.system(size: 12.5, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
-                Image(systemName: "arrow.right").font(.system(size: 9)).foregroundStyle(FStyle.textMuted(scheme))
+                Text(branch).textFont(12.5, weight: .medium).foregroundStyle(FStyle.textStrong(scheme))
+                Image(systemName: "arrow.right").glyphFont(9).foregroundStyle(FStyle.textMuted(scheme))
                 TextField("Default branch", text: $baseRef).textFieldStyle(.roundedBorder).frame(width: 160)
                     .accessibilityLabel("Base branch")
             }
             TextField("Title", text: $title).textFieldStyle(.roundedBorder).accessibilityLabel("Pull request title")
             TextEditor(text: $bodyText)
-                .font(.system(size: 13)).scrollContentBackground(.hidden).padding(6)
+                .textFont(13).scrollContentBackground(.hidden).padding(6)
                 .frame(minHeight: 90, maxHeight: 180)
                 .background(FStyle.composerBg(scheme))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(FStyle.composerBorder(scheme), lineWidth: 1))
                 .accessibilityLabel("Pull request description")
-            Toggle("Draft pull request", isOn: $draft).toggleStyle(.checkbox).font(.system(size: 12.5))
-            if let error { Text(error).font(.system(size: 12)).foregroundStyle(FStyle.stop).fixedSize(horizontal: false, vertical: true) }
+            Toggle("Draft pull request", isOn: $draft).toggleStyle(.checkbox).textFont(12.5)
+            if let error { Text(error).textFont(12).foregroundStyle(FStyle.stop).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Button("Cancel", action: onClose).keyboardShortcut(.cancelAction)
                 Spacer()

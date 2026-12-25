@@ -179,13 +179,14 @@ pub fn is_sensitive_tool(name: &str, server: Option<&str>) -> bool {
     .any(|k| n.contains(k) || s.contains(k))
 }
 
-/// Tools that hand out secrets (`secret_get`, `onepassword_get`, `request_secret`).
-pub fn is_secret_tool(name: &str) -> bool {
+/// Tools that hand out secrets (`secret_get`, `onepassword_get`, `request_secret`), and every
+/// tool of a password manager's server (`fill_template` of OnePass).
+pub fn is_secret_tool(name: &str, server: Option<&str>) -> bool {
     let n = name.to_ascii_lowercase();
-    n.contains("secret")
-        || n.contains("onepassword")
-        || n.contains("password")
-        || n.contains("1password")
+    let s = server.unwrap_or("").to_ascii_lowercase();
+    ["secret", "password", "onepass"]
+        .iter()
+        .any(|k| n.contains(k) || s.contains(k))
 }
 
 fn tool_line(kind: &TurnItemKind, opts: &RenderOptions) -> Option<String> {
@@ -224,13 +225,13 @@ fn tool_line(kind: &TurnItemKind, opts: &RenderOptions) -> Option<String> {
             };
             format!("{verb} {} +{added}/-{removed}", code(&redact(path, known)))
         }
-        TurnItemKind::FileSearch { query, matches } => {
+        TurnItemKind::FileSearch { query, matches, .. } => {
             format!(
                 "Searched files for {} ({matches} matches)",
                 code(&one_line(&redact(query, known), 120))
             )
         }
-        TurnItemKind::WebSearch { query, results } => {
+        TurnItemKind::WebSearch { query, results, .. } => {
             format!(
                 "Web search {} ({results} results)",
                 code(&one_line(&redact(query, known), 120))
@@ -252,7 +253,7 @@ fn tool_line(kind: &TurnItemKind, opts: &RenderOptions) -> Option<String> {
                     "{}: result not backed up (health or finance connector)",
                     code(&label)
                 )
-            } else if is_secret_tool(name) {
+            } else if is_secret_tool(name, server.as_deref()) {
                 format!("{}: secret used, value never stored", code(&label))
             } else {
                 let s = one_line(&redact(summary, known), TOOL_LINE_MAX);
@@ -272,6 +273,7 @@ fn tool_line(kind: &TurnItemKind, opts: &RenderOptions) -> Option<String> {
             let d = match decision {
                 Some(ApprovalDecision::ApproveOnce) => "approved once",
                 Some(ApprovalDecision::ApproveSession) => "approved for the session",
+                Some(ApprovalDecision::ApproveAlways) => "always approved",
                 Some(ApprovalDecision::Deny { .. }) => "denied",
                 None => "pending",
             };
@@ -291,6 +293,10 @@ fn tool_line(kind: &TurnItemKind, opts: &RenderOptions) -> Option<String> {
             format!("Todo list: {done}/{} done", items.len())
         }
         TurnItemKind::HtmlVisual { title, .. } => format!("Visual: {}", one_line(title, 120)),
+        TurnItemKind::Media { media, .. } => {
+            let names: Vec<&str> = media.iter().map(|m| m.filename.as_str()).collect();
+            format!("Media: {}", one_line(&names.join(", "), 120))
+        }
         TurnItemKind::Error { message, .. } => format!(
             "Error: {}",
             one_line(&redact(message, known), TOOL_LINE_MAX)
@@ -690,6 +696,7 @@ mod tests {
             last_seq: 0,
             pending_approvals: 0,
             pending_request_kind: None,
+            request_expired: false,
             mode: Default::default(),
             diff_added: 0,
             diff_removed: 0,
@@ -741,6 +748,7 @@ mod tests {
                     cwd: None,
                     exit_code: Some(0),
                     duration_ms: Some(1200),
+                    background: false,
                 },
             ),
             item(

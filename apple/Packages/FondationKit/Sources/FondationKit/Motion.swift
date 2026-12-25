@@ -16,8 +16,9 @@ public enum FMotion {
     public static var bounce: Animation { reduced ? fade : .spring(duration: 0.35, bounce: 0.3) }
     /// Panels and drawers sliding in or out.
     public static var panel: Animation { reduced ? fade : .snappy(duration: 0.32) }
-    /// One object changing place across a page change (the Mac composer between home and chat): short, barely bouncy.
-    public static var travel: Animation { reduced ? fade : .spring(duration: 0.34, bounce: 0.1) }
+    /// One object changing place across a page change (the composer between home and chat, the first message
+    /// on its way up): about 0.3 s, it stops at its place without passing it (#26).
+    public static var travel: Animation { reduced ? fade : .smooth(duration: 0.32) }
     /// Light fade: tab changes, and every curve under Reduce Motion.
     public static let fade = Animation.easeInOut(duration: 0.18)
 
@@ -29,15 +30,35 @@ public enum FMotion {
         reduceMotion ? fade : animation
     }
 
+    #if DEBUG
+    /// The bench asks for Reduce Motion for one launch: `-FONDATION_REDUCE_MOTION 1`, or the same name in the environment
+    /// (Mac). The setting of a shared simulator, or of this Mac, stays as it is.
+    static let bench = UserDefaults.standard.bool(forKey: "FONDATION_REDUCE_MOTION") || ProcessInfo.processInfo.environment["FONDATION_REDUCE_MOTION"] == "1"
+    #endif
+
     /// True when the system asks for reduced motion.
     public static var reduced: Bool {
+        #if DEBUG
+        if bench { return true }
+        #endif
         #if os(iOS)
         // Read on the main thread (UIKit); curves built elsewhere keep their motion.
-        Thread.isMainThread ? MainActor.assumeIsolated { UIAccessibility.isReduceMotionEnabled } : false
+        return Thread.isMainThread ? MainActor.assumeIsolated { UIAccessibility.isReduceMotionEnabled } : false
         #elseif os(macOS)
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         #else
-        false
+        return false
+        #endif
+    }
+}
+
+extension View {
+    /// At the root of each app: the views that read Reduce Motion from their environment follow the bench too. Nothing in Release.
+    @ViewBuilder public func benchReduceMotion() -> some View {
+        #if DEBUG
+        if FMotion.bench { environment(\._accessibilityReduceMotion, true) } else { self }
+        #else
+        self
         #endif
     }
 }

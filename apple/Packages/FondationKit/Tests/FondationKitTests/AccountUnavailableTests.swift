@@ -53,7 +53,7 @@ struct AccountUnavailableTests {
     static func session(for keys: AccountDeviceKeys) throws -> Data {
         try JSONEncoder().encode(AccountSession(accessToken: "access", refreshToken: "refresh", expiresIn: 3600,
                                                 accountID: "acct_1", deviceID: keys.deviceID, deviceStatus: "approved",
-                                                approvalCode: nil, obtainedAt: Date()))
+                                                obtainedAt: Date()))
     }
 
     /// A signed-in device: keys plus a session bound to them.

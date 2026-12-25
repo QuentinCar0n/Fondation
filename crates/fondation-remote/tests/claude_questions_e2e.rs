@@ -22,6 +22,10 @@ use fondation_remote::FondationRuntime;
 use fondation_store::FondationStore;
 use serde_json::{Value, json};
 
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
@@ -98,9 +102,7 @@ fn runtime() -> Env {
         std::fs::create_dir_all(d).unwrap();
     }
     let claude = bin.join("claude");
-    std::fs::write(&claude, FAKE_CLAUDE).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&claude, FAKE_CLAUDE);
     let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(&dir.path().join("data")).unwrap());
     let assets = Arc::new(AssetStore::new(dir.path().join("assets")).unwrap());

@@ -146,6 +146,8 @@ public struct ThreadSummary: Codable, Identifiable, Sendable, Equatable, Hashabl
     public let pendingApprovals: UInt32
     /// Type de demande en attente (`approval`, `user_input`, `secret`...), nil si rien n'attend.
     public let pendingRequestKind: String?
+    /// The last turn ended while a request still waited for an answer, and no turn started since.
+    public var requestExpired: Bool? = nil
     /// `coordinator` when the chat hands real work to sub-agents (#12); nil or `normal` otherwise.
     public let mode: String?
     public let diffAdded: UInt32
@@ -180,6 +182,7 @@ public struct ThreadSummary: Codable, Identifiable, Sendable, Equatable, Hashabl
         case lastSeq = "last_seq"
         case pendingApprovals = "pending_approvals"
         case pendingRequestKind = "pending_request_kind"
+        case requestExpired = "request_expired"
         case mode
         case diffAdded = "diff_added"
         case diffRemoved = "diff_removed"
@@ -231,6 +234,8 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     public let cwd: String?
     public let exitCode: Int32?
     public let durationMs: UInt64?
+    /// `command_execution`: started in the background, the agent went on. No exit code and no duration.
+    public let background: Bool?
     public let path: String?
     public let status: String?
     public let query: String?
@@ -338,14 +343,25 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
     public let pendingRequestKind: String?
     /// `subagent_report` (#12): `completed`, `failed` or `cancelled`.
     public let outcome: String?
+    /// `html_visual`: identity, state and versions of the artifact (#30). Absent on a visual made
+    /// before artifacts, or when the daemon is older.
+    public let artifact: ArtifactCardDTO?
+    /// `media` (#29): images sent together, or one video or audio file, and the line for the group.
+    public let media: [MediaFileDTO]?
+    public let caption: String?
+    /// `chat_updates` (#28): news of other chats in the main chat, and how many were left out.
+    public let updates: ChatUpdateList?
+    public let more: Int?
 
     enum CodingKeys: String, CodingKey {
+        case updates, more
         case previewPath = "preview_path"
         case previewTargetValue = "preview_target"
         case startedAtMs = "started_at_ms"
         case endedAtMs = "ended_at_ms"
         case pendingRequestKind = "pending_request_kind"
         case outcome
+        case artifact, media, caption
         case sender, workflow, preview, trace
         case fields, placeholder, reasons
         case tabId = "tab_id"
@@ -390,6 +406,7 @@ public struct TurnItemKindDTO: Codable, Sendable, Equatable {
         case detail
         case providerInstanceId = "provider_instance_id"
         case backgroundFork = "background_fork"
+        case background
     }
 }
 
@@ -970,7 +987,9 @@ public struct ProviderInstanceStatus: Codable, Identifiable, Sendable, Equatable
 public struct ProviderCapabilityFlags: Codable, Sendable, Equatable {
     /// The agent takes Fondation's MCP servers: needed for coordinator mode (#12).
     public var canInjectMcp: Bool?
-    enum CodingKeys: String, CodingKey { case canInjectMcp = "can_inject_mcp" }
+    /// The agent has not said yet if it takes them: the daemon asks it at the switch.
+    public var mcpUnchecked: Bool?
+    enum CodingKeys: String, CodingKey { case canInjectMcp = "can_inject_mcp", mcpUnchecked = "mcp_unchecked" }
 }
 
 public struct ServerSettings: Codable, Sendable, Equatable {

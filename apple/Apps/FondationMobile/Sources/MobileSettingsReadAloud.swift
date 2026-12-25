@@ -35,16 +35,16 @@ struct MobileReadAloudBar: View {
                 if voice.awayFromCurrent {
                     Button { voice.jumpToCurrent() } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: "arrow.down").font(.scaled(12, weight: .semibold))
-                            Text("Jump to current").font(.scaled(14, weight: .medium)).lineLimit(1)
+                            Image(systemName: "arrow.down").glyphFont(12, weight: .semibold)
+                            Text("Jump to current").textFont(14, weight: .medium).lineLimit(1)
                         }
-                        .frame(height: 44)
+                        .frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Jump to current")
                 } else {
                     Text(preparing ? "Preparing to read" : voice.isPaused ? "Paused" : "Reading aloud")
-                        .font(.scaled(14, weight: .medium)).lineLimit(1)
+                        .textFont(14, weight: .medium).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,8 +59,8 @@ struct MobileReadAloudBar: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text(MSReadAloud.label(voice.speed)).font(.scaled(14, weight: .medium)).monospacedDigit().foregroundStyle(MStyle.muted)
-                    Image(systemName: "chevron.up.chevron.down").font(.scaled(10, weight: .semibold)).foregroundStyle(MStyle.muted)
+                    Text(MSReadAloud.label(voice.speed)).textFont(14, weight: .medium).monospacedDigit().foregroundStyle(MStyle.muted)
+                    Image(systemName: "chevron.up.chevron.down").glyphFont(10, weight: .semibold).foregroundStyle(MStyle.muted)
                 }
                 .frame(width: 68, height: 44, alignment: .trailing)
             }
@@ -69,7 +69,7 @@ struct MobileReadAloudBar: View {
         }
         .foregroundStyle(MStyle.fg)
         .padding(.horizontal, 4)
-        .frame(height: 44)
+        .frame(minHeight: 44)
         .mobileGlassCapsule()
         .padding(.horizontal, 12)
         .accessibilityElement(children: .contain)
@@ -81,7 +81,7 @@ struct MobileReadAloudBar: View {
 
     private func barButton(_ label: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.scaled(15)).frame(width: 44, height: 44).contentShape(Rectangle())
+            Image(systemName: icon).glyphFont(15).frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

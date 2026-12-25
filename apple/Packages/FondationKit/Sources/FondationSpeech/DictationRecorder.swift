@@ -11,7 +11,9 @@ protocol DictationAudioSource: AnyObject, Sendable {
     /// Pause (appel, Siri, bouton Pause) et reprise, pour un état visible.
     var onPause: (@Sendable (_ paused: Bool, _ reason: String) -> Void)? { get set }
     func pause()
-    func resume()
+    /// Opens the microphone again after a pause. False when the system refuses: the take stays paused. In both
+    /// cases `onPause` says it first.
+    func resume() async -> Bool
     /// Nom court pour la ligne de diagnostic.
     var name: String { get }
     func start(buffers: @escaping Buffers, samples: @escaping Samples) throws -> AVAudioFormat
@@ -59,9 +61,12 @@ final class DictationDownsampler: @unchecked Sendable {
 /// d'appareil d'entrée, casque Bluetooth qui passe en mode micro) : le moteur se dit encore en marche mais
 /// le tap ne reçoit plus rien. Le micro est donc réinstallé (nouveau format, nouveau tap, redémarrage) à
 /// chaque changement, et un chien de garde le relance si aucun tampon n'arrive pendant `stallSeconds`.
-/// Après `maxRestarts` relances sans tampon, `onInterrupted` prévient la session (jamais d'arrêt muet).
+/// Un refus du système (`setActive`, tap, moteur) ne termine jamais la prise : elle passe en pause, visible,
+/// avec Resume, et le chien de garde réessaie (#19). Après `maxRestarts` relances sans tampon, refus compris,
+/// elle reste en pause ; là où l'app ne montre pas de pause (Mac), `onInterrupted` prévient la session
+/// (jamais d'arrêt muet).
 final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
-    private let engine = AVAudioEngine()
+    private let microphone: any DictationMicrophone
     private let queue = DispatchQueue(label: "fondation.dictation.recorder")
     private let lock = NSLock()
     private var _inputFormat: AVAudioFormat?
@@ -69,22 +74,38 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
     private var buffersCB: Buffers?
     private var samplesCB: Samples?
     private var active = false
-    private var paused = false
+    private var paused = false { didSet { if paused, !oldValue { pausedAt = now() } } }
+    /// Start of the last pause.
+    private var pausedAt = Date()
     /// Paused with the Pause button: an interruption that ends never resumes it on its own.
     private var userPaused = false
+    /// The microphone refused to open: the watchdog tries again, `maxRestarts` times in all.
+    private var refused = false
     private var lastAudio = Date()
     private var restarts = 0
     private var stalledRestarts = 0
     private var watchdog: DispatchSourceTimer?
     let stallSeconds: Double
     let maxRestarts: Int
-    /// Appelé quand le micro s'arrête de lui-même et ne repart pas (micro débranché, plus aucun son).
+    /// The app shows a paused take with Resume. The Mac composer does not yet: a take left paused there would
+    /// look like it still listens, so a microphone that stays closed ends it, saved.
+    let canPause: Bool
+    #if os(macOS)
+    static let resumeOnScreen = false
+    #else
+    static let resumeOnScreen = true
+    #endif
+    /// Clock of the pauses and of the watchdog (tests move it).
+    var now: @Sendable () -> Date = { Date() }
+    /// Appelé quand le micro s'arrête de lui-même et ne repart pas (micro débranché, plus aucun son), sans pause possible.
     var onInterrupted: (@Sendable (String) -> Void)?
-    /// Pause (appel, Siri) et reprise : état visible pendant la dictée.
+    /// Pause (appel, Siri, refus du micro) et reprise : état visible pendant la dictée.
     var onPause: (@Sendable (_ paused: Bool, _ reason: String) -> Void)?
 
-    init(stallSeconds: Double = 1.2, maxRestarts: Int = 3) {
+    init(stallSeconds: Double = 1.2, maxRestarts: Int = 3, microphone: any DictationMicrophone = EngineMicrophone(),
+         canPause: Bool = DictationRecorder.resumeOnScreen) {
         self.stallSeconds = stallSeconds; self.maxRestarts = maxRestarts
+        self.microphone = microphone; self.canPause = canPause
     }
 
     var inputFormat: AVAudioFormat? { lock.withLock { _inputFormat } }
@@ -93,79 +114,100 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
         return "mic(\(f),restarts=\(lock.withLock { restarts }))"
     }
 
-    func prepareSession() throws {
-        #if os(iOS)
-        let s = AVAudioSession.sharedInstance()
-        try s.setCategory(.playAndRecord, mode: .spokenAudio, options: [.duckOthers, .allowBluetoothHFP, .defaultToSpeaker])
-        try s.setActive(true, options: .notifyOthersOnDeactivation)
-        MicrophonePreference.apply(to: s) // Settings > Voice > Microphones: first connected one in the user's order
-        #endif
-    }
-
     func start(buffers: @escaping Buffers, samples: @escaping Samples) throws -> AVAudioFormat {
-        try prepareSession()
-        lock.withLock { buffersCB = buffers; samplesCB = samples; active = true; lastAudio = Date() }
-        let format = try install()
+        lock.withLock { buffersCB = buffers; samplesCB = samples; active = true; lastAudio = now() }
+        let format = try open(.full)
         observe()
         startWatchdog()
         return format
     }
 
-    /// (Ré)installe le tap avec le format actuel de l'entrée et démarre le moteur.
+    /// Ouvre ou rouvre le micro : nouveau tap au format actuel de l'entrée, moteur démarré.
     @discardableResult
-    private func install() throws -> AVAudioFormat {
-        if engine.isRunning { engine.stop() }
-        #if os(macOS)
-        MacMicrophoneOrder.apply(to: engine) // Settings > Voice > Microphones: first connected one in the user's order
-        #endif
-        let input = engine.inputNode
-        input.removeTap(onBus: 0)
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw CloudSpeechError.unavailable(-1) }
-        let down = DictationDownsampler(from: format)
+    private func open(_ activation: DictationActivation) throws -> AVAudioFormat {
         let (buffers, samples) = lock.withLock { (buffersCB, samplesCB) }
-        input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buf, _ in
-            if let self { self.lock.withLock { self.lastAudio = Date(); self.stalledRestarts = 0 } }
-            buffers?(buf)
-            if let (arr, level) = down.convert(buf) { samples?(arr, level) }
+        return try microphone.open(activation) { format in
+            let down = DictationDownsampler(from: format)
+            lock.withLock { _inputFormat = format; lastAudio = now() }
+            return { [weak self] buf in
+                if let self { self.lock.withLock { self.lastAudio = self.now(); self.stalledRestarts = 0 } }
+                buffers?(buf)
+                if let (arr, level) = down.convert(buf) { samples?(arr, level) }
+            }
         }
-        lock.withLock { _inputFormat = format; lastAudio = Date() }
-        engine.prepare()
-        try engine.start()
-        return format
     }
 
-    /// Relance le micro sur la file du micro. `stalled` : relance du chien de garde (comptée à part).
-    private func restart(stalled: Bool) {
+    /// Relance le micro sur la file du micro. `stalled` : relance du chien de garde (comptée à part). Tant que
+    /// le micro refuse de s'ouvrir, seul le chien de garde réessaie : une ouverture peut elle-même changer la route.
+    private func restart(stalled: Bool, _ activation: DictationActivation = .kept) {
         queue.async { [weak self] in
             guard let self else { return }
-            let go = self.lock.withLock { () -> Bool in
-                guard self.active, !self.paused else { return false }
+            let again = self.lock.withLock { () -> Bool? in
+                let mayOpen = stalled ? !self.paused || self.refused : !self.paused && !self.refused
+                guard self.active, mayOpen else { return nil }
                 self.restarts += 1
                 if stalled { self.stalledRestarts += 1 }
-                return true
+                return self.refused
             }
-            guard go else { return }
+            guard let again else { return }
             if stalled, self.lock.withLock({ self.stalledRestarts }) > self.maxRestarts {
-                self.lock.withLock { self.active = false }
-                self.onInterrupted?("Microphone stopped sending audio")
+                self.giveUp()
                 return
             }
-            do { try self.install() } catch {
-                self.lock.withLock { self.active = false }
-                self.onInterrupted?("Microphone unavailable")
-            }
+            do {
+                try self.open(again ? .full : activation)
+                self.opened()
+            } catch { self.refuse(counted: stalled) }
         }
+    }
+
+    /// The microphone is open: the end of a pause is said.
+    private func opened() {
+        let wasPaused = lock.withLock { () -> Bool in
+            defer { paused = false; userPaused = false; refused = false }
+            return paused
+        }
+        if wasPaused { onPause?(false, "Resumed") }
+    }
+
+    /// The system refused to open the microphone, for one of the `maxRestarts` tries (`counted`: already in the
+    /// count). The pause is said at once: without audio, iOS can suspend the app before the next try.
+    private func refuse(counted: Bool) {
+        let tell = lock.withLock { () -> Bool in
+            if !counted { stalledRestarts += 1 }
+            refused = true
+            lastAudio = now() // the next try waits for its turn
+            defer { if canPause { paused = true } }
+            return canPause && !paused
+        }
+        if tell { onPause?(true, "Microphone unavailable. Tap Resume") }
+    }
+
+    /// No try left. The take stays open, paused with Resume. Where the app shows no pause, it ends and says why.
+    private func giveUp() {
+        let (closed, wasPaused) = lock.withLock { () -> (Bool, Bool) in
+            defer { refused = false; if canPause { paused = true } else { active = false } }
+            return (refused, paused)
+        }
+        guard canPause else { onInterrupted?(closed ? "Microphone unavailable" : "Microphone stopped sending audio"); return }
+        microphone.pause()
+        if !wasPaused { onPause?(true, "Microphone stopped. Tap Resume") }
     }
 
     private func startWatchdog() {
         let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now() + 0.25, repeating: 0.25)
+        let turn = min(0.25, stallSeconds / 4)
+        t.schedule(deadline: .now() + turn, repeating: turn)
         t.setEventHandler { [weak self] in
             guard let self else { return }
-            let stalled = self.lock.withLock { self.active && !self.paused && Date().timeIntervalSince(self.lastAudio) > self.stallSeconds }
+            let stalled = self.lock.withLock { () -> Bool in
+                let silence = self.now().timeIntervalSince(self.lastAudio)
+                // Suspended by iOS between two tries: the microphone never opens on its own long after.
+                if self.paused, silence > self.stallSeconds + DictationPauseLimit.suspendedSeconds { self.refused = false }
+                return self.active && (!self.paused || self.refused) && silence > self.stallSeconds
+            }
             if stalled {
-                self.lock.withLock { self.lastAudio = Date() }
+                self.lock.withLock { self.lastAudio = self.now() }
                 self.restart(stalled: true)
             }
         }
@@ -176,12 +218,12 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
     private func observe() {
         let nc = NotificationCenter.default
         // Changement d'appareil ou de format : le moteur est réinstallé, la dictée continue.
-        observers.append(nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+        observers.append(nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: microphone.engineObject, queue: nil) { [weak self] _ in
             self?.restart(stalled: false)
         })
         #if os(iOS)
         // Call, Siri: visible pause. When it ends, recording resumes on its own if iOS recommends it
-        // (owner decision, #19), unless the user had paused; else it stays paused with Resume.
+        // (owner decision, #19), unless the user had paused; else, or when iOS refuses, it stays paused with Resume.
         // The iOS 27 SDK (Swift 6.4) is needed for these notifications; older Xcode builds use the
         // interruption notification only.
         #if compiler(>=6.4)
@@ -222,49 +264,66 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
             self?.restart(stalled: false)
         })
         observers.append(nc.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { [weak self] _ in
-            guard let self else { return }
-            self.queue.async { try? self.prepareSession(); self.restart(stalled: false) }
+            self?.restart(stalled: false, .full)
         })
         #endif
     }
 
-    #if os(iOS)
-    private func interruptionBegan() {
-        let already = lock.withLock { () -> Bool in let was = paused; paused = true; return was }
-        if !already { onPause?(true, "Paused by a call or another app") }
-    }
-
-    private func interruptionEnded(shouldResume: Bool) {
+    /// Called on iOS only, and by the tests. On the microphone queue: never in the middle of an opening.
+    func interruptionBegan() {
         queue.async { [weak self] in
             guard let self else { return }
-            let (live, byUser) = self.lock.withLock { (self.active, self.userPaused) }
-            guard live, !byUser else { return }
-            guard shouldResume else { self.onPause?(true, "Paused. Tap Resume"); return }
+            let tell = self.lock.withLock { () -> Bool in
+                // A refusal just before was this same call: iOS says when it ends, no more tries until then.
+                defer { self.paused = true; self.refused = false }
+                return !self.paused || self.refused
+            }
+            if tell { self.onPause?(true, "Paused by a call or another app") }
+        }
+    }
+
+    func interruptionEnded(shouldResume: Bool) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            let (waits, since) = self.lock.withLock { (self.active && self.paused && !self.userPaused, self.pausedAt) }
+            guard waits else { return }
+            // iOS can say it long after the call, when the app wakes up: past the limit of a pause, only a tap
+            // opens the microphone.
+            guard shouldResume, self.now().timeIntervalSince(since) < DictationPauseLimit.seconds else {
+                self.onPause?(true, "Paused. Tap Resume")
+                return
+            }
+            self.lock.withLock { self.stalledRestarts = 0 }
             do {
-                try AVAudioSession.sharedInstance().setActive(true, options: .notifyOthersOnDeactivation)
-                self.lock.withLock { self.paused = false; self.lastAudio = Date() }
-                try self.install()
-                self.onPause?(false, "Resumed")
+                try self.open(.again)
+                self.opened()
             } catch {
                 // Reactivation refused (often from the background): the take stays paused, visible, audio kept.
+                self.refuse(counted: false)
                 self.onPause?(true, "Paused. Tap Resume")
             }
         }
     }
-    #endif
 
     /// Reprise demandée par l'utilisateur après une pause que le système n'a pas levée.
-    func resume() {
-        queue.async { [weak self] in
-            guard let self else { return }
-            do {
-                try self.prepareSession()
-                self.lock.withLock { self.paused = false; self.userPaused = false; self.lastAudio = Date() }
-                try self.install()
-                self.onPause?(false, "Resumed")
-            } catch {
-                self.onPause?(true, "Tap to resume recording")
-            }
+    func resume() async -> Bool {
+        await withCheckedContinuation { answer in
+            queue.async { answer.resume(returning: self.reopen()) }
+        }
+    }
+
+    private func reopen() -> Bool {
+        let (live, waits) = lock.withLock { () -> (Bool, Bool) in stalledRestarts = 0; return (active, paused) }
+        guard live, waits else { return live } // a try of the watchdog was faster than the tap
+        do {
+            try open(.full)
+            opened()
+            return true
+        } catch {
+            // The person knows it was refused: no try behind their back, the next one is their tap.
+            lock.withLock { refused = false }
+            onPause?(true, "Microphone unavailable. Tap Resume")
+            return false
         }
     }
 
@@ -272,8 +331,8 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
     func pause() {
         queue.async { [weak self] in
             guard let self else { return }
-            self.lock.withLock { self.paused = true; self.userPaused = true }
-            self.engine.pause()
+            self.lock.withLock { self.paused = true; self.userPaused = true; self.refused = false }
+            self.microphone.pause()
             self.onPause?(true, "Paused")
         }
     }
@@ -287,10 +346,7 @@ final class DictationRecorder: DictationAudioSource, @unchecked Sendable {
         for o in observers { NotificationCenter.default.removeObserver(o) }
         observers = []
         // Sur la file du micro : aucune relance ne peut se glisser après l'arrêt.
-        queue.sync {
-            if engine.isRunning { engine.stop() }
-            engine.inputNode.removeTap(onBus: 0)
-        }
+        queue.sync { microphone.close() }
     }
 
     func releaseSession() {

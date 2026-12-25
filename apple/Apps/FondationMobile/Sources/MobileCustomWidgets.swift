@@ -314,9 +314,6 @@ struct MobileWidgetGalleryScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                Text("Start from a template, then ask an agent to change anything: the data, the colors, the layout.")
-                    .font(.scaled(15)).foregroundStyle(MStyle.muted)
-                    .padding(.horizontal, 4)
                 if model.templates.isEmpty {
                     if model.loading || store.isConnected {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
@@ -331,11 +328,14 @@ struct MobileWidgetGalleryScreen: View {
                 }
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 40)
+            .pageInfoNote(PageInfoText.localized("Templates"),
+                          PageInfoText.localized("Start from a template, then ask an agent to change anything: the data, the colors, the layout."))
         }
         .scrollIndicators(.hidden)
         .mwScreenBackground()
         .navigationTitle("Templates")
         .navigationBarTitleDisplayMode(.inline)
+        .msPageInfo()
         .sheet(item: $selected) { t in
             MobileWidgetTemplateSheet(store: store, template: t) { w in selected = nil; onAdded(w) }
         }
@@ -354,11 +354,11 @@ struct MobileWidgetGalleryScreen: View {
             .allowsHitTesting(false)
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(t.name).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
-                    Text(t.description).font(.scaled(14)).foregroundStyle(MStyle.muted)
+                    Text(t.name).textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
+                    Text(t.description).textFont(14).foregroundStyle(MStyle.muted)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                Image(systemName: "chevron.right").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.chevron)
             }
         }
         .contentShape(Rectangle())
@@ -388,8 +388,8 @@ struct MobileWidgetTemplateSheet: View {
                         .shadow(color: .black.opacity(0.16), radius: 16, y: 8)
                         .frame(height: 382, alignment: .center)
                         .animation(MobileMotion.snappy, value: family)
-                    Text(template.description).font(.scaled(15)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
-                    if let e = model.error { Text(e).font(.scaled(13)).foregroundStyle(MStyle.danger) }
+                    Text(template.description).textFont(15).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                    if let e = model.error { Text(e).textFont(13).foregroundStyle(MStyle.danger) }
                 }
                 .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
             }
@@ -403,7 +403,7 @@ struct MobileWidgetTemplateSheet: View {
                             if model.busyTemplate == template.id { ProgressView().tint(MStyle.screen) }
                             Text("Add widget")
                         }
-                        .font(.scaled(17, weight: .semibold))
+                        .textFont(17, weight: .semibold)
                         .foregroundStyle(MStyle.screen)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .background(MStyle.fg, in: Capsule())
@@ -416,7 +416,7 @@ struct MobileWidgetTemplateSheet: View {
                         dismiss()
                     } label: {
                         Label("Customize in chat", systemImage: "bubble.left.and.text.bubble.right")
-                            .font(.scaled(16, weight: .medium))
+                            .textFont(16, weight: .medium)
                             .foregroundStyle(MStyle.fg)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
@@ -460,15 +460,16 @@ struct MobileMyWidgetsScreen: View {
                     empty
                 } else {
                     ForEach(model.widgets) { w in row(w) }
-                    howTo
                 }
                 if let e = model.error, !model.widgets.isEmpty {
-                    Text(e).font(.scaled(13)).foregroundStyle(MStyle.danger)
+                    Text(e).textFont(13).foregroundStyle(MStyle.danger)
                 }
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 40)
+            .pageInfoNote(PageInfoText.localized("Add to your Home Screen"), model.widgets.isEmpty ? nil : PageInfoText.localized(Self.howTo))
         }
         .scrollIndicators(.hidden)
+        .msPageInfo()
         .mwScreenBackground()
         .navigationTitle("Widgets")
         .navigationBarTitleDisplayMode(.inline)
@@ -494,13 +495,13 @@ struct MobileMyWidgetsScreen: View {
 
     private var empty: some View {
         VStack(spacing: 14) {
-            Image(systemName: "square.grid.2x2").font(.scaled(34, weight: .medium)).foregroundStyle(MStyle.muted)
+            Image(systemName: "square.grid.2x2").glyphFont(34, weight: .medium).foregroundStyle(MStyle.muted)
                 .padding(.top, 60)
-            Text("No widgets yet").font(.scaled(20, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text("No widgets yet").textFont(20, weight: .semibold).foregroundStyle(MStyle.fg)
             Text("Pick a template, or ask any agent: \"Make me a widget that shows...\"")
-                .font(.scaled(15)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                .textFont(15).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
             Button { showGallery = true } label: {
-                Text("Browse templates").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.screen)
+                Text("Browse templates").textFont(16, weight: .semibold).foregroundStyle(MStyle.screen)
                     .padding(.horizontal, 22).frame(minHeight: 44).background(MStyle.fg, in: Capsule())
             }
             .buttonStyle(.plain)
@@ -508,9 +509,8 @@ struct MobileMyWidgetsScreen: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var howTo: some View {
-        MSNote("To add one to your Home Screen: touch and hold the Home Screen, tap Edit, Add Widget, Fondation, then Custom widget. Touch and hold the widget to pick which one it shows.")
-    }
+    /// Behind the page's info button (issue #14).
+    private static let howTo = "To add one to your Home Screen: touch and hold the Home Screen, tap Edit, Add Widget, Fondation, then Custom widget. Touch and hold the widget to pick which one it shows."
 
     private func row(_ w: CustomWidget) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -524,13 +524,13 @@ struct MobileMyWidgetsScreen: View {
             .scrollIndicators(.hidden)
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(w.name).font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                    Text(w.name).textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                     if !w.description.isEmpty {
-                        Text(w.description).font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        Text(w.description).textFont(14).foregroundStyle(MStyle.muted)
                     }
                     if let e = w.errorSummary {
                         Label(e, systemImage: "exclamationmark.triangle.fill")
-                            .font(.scaled(13)).foregroundStyle(MStyle.warning).lineLimit(3)
+                            .textFont(13).foregroundStyle(MStyle.warning).lineLimit(3)
                     }
                 }
                 Spacer()
@@ -549,7 +549,7 @@ struct MobileMyWidgetsScreen: View {
                     } label: { Label("Change in chat", systemImage: "wand.and.stars") }
                     Button(role: .destructive) { confirmDelete = w } label: { Label("Delete", systemImage: "trash") }
                 } label: {
-                    Image(systemName: "ellipsis").font(.scaled(20)).foregroundStyle(MStyle.muted)
+                    Image(systemName: "ellipsis").glyphFont(20).foregroundStyle(MStyle.muted)
                         .frame(width: 36, height: 36)
                 }
                 .accessibilityLabel("More for \(w.name)")

@@ -7,6 +7,10 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub mod secret_tool;
+pub mod visual_tools;
+pub mod wait;
+
 /// Bridge implemented by `FondationRuntime` so every catalog tool executes a real daemon operation.
 #[async_trait]
 pub trait McpRuntimeBridge: Send + Sync {
@@ -59,7 +63,7 @@ pub struct ToolSpec {
     pub eager: bool,
 }
 
-/// The 101 MCP tools across 16 toolkits. Each one has a handler in
+/// The 103 MCP tools across 16 toolkits. Each one has a handler in
 /// `fondation-remote/src/mcp_bridge.rs` (checked by `catalog_tools_have_a_handler` there).
 pub const TOOL_CATALOG: &[ToolSpec] = &[
     // 1. orchestrator (22)
@@ -90,7 +94,7 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     ToolSpec {
         toolkit: "orchestrator",
         name: "create_threads",
-        description: "Create one or more top-level threads.",
+        description: "Create one top-level thread. `title` is optional: without one the thread is named from its `prompt`.",
         eager: false,
     },
     ToolSpec {
@@ -167,8 +171,8 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     },
     ToolSpec {
         toolkit: "orchestrator",
-        name: "request_secret",
-        description: "Ask the user for secrets in a private card (label, reason, url, fields, delivery secretRef|file, timeoutMs). Waits for the answer; returns a one-use secretRef, a file, or files, never the value.",
+        name: secret_tool::NAME,
+        description: secret_tool::DESC,
         eager: false,
     },
     ToolSpec {
@@ -290,7 +294,7 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
     ToolSpec {
         toolkit: "project",
         name: "fondation_thread_launch",
-        description: "Launch a new thread with an initial prompt. It runs in the runtime mode of `sender_thread_id` (your thread), Supervised without one.",
+        description: "Launch a new thread with an initial prompt. `title` is optional: without one the thread is named from its prompt. It runs in the runtime mode of `sender_thread_id` (your thread), Supervised without one.",
         eager: false,
     },
     ToolSpec {
@@ -611,7 +615,7 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
         description: "Add, update, or remove an external MCP server.",
         eager: false,
     },
-    // 11. attachment (3)
+    // 11. attachment (4)
     ToolSpec {
         toolkit: "attachment",
         name: "fondation_attachment_prepare_upload",
@@ -630,17 +634,29 @@ pub const TOOL_CATALOG: &[ToolSpec] = &[
         description: "Attach persisted assets to a thread message.",
         eager: false,
     },
-    // 12. html (2)
+    ToolSpec {
+        toolkit: "attachment",
+        name: "media_send",
+        description: visual_tools::description(visual_tools::Tool::Media),
+        eager: true,
+    },
+    // 12. html (3)
     ToolSpec {
         toolkit: "html",
         name: "html_preview",
-        description: "Validate an HTML visual before inline rendering.",
+        description: "Check an HTML page before html_render. Without html: the markup of the built-in blocks (charts, tables, diagrams, metrics, timelines, forms).",
         eager: false,
     },
     ToolSpec {
         toolkit: "html",
         name: "html_render",
-        description: "Render a sandboxed HTML chart/visual inline in a thread.",
+        description: visual_tools::description(visual_tools::Tool::Render),
+        eager: true,
+    },
+    ToolSpec {
+        toolkit: "html",
+        name: "html_read",
+        description: visual_tools::description(visual_tools::Tool::Read),
         eager: false,
     },
     // 13-16. workflow (1), feedback (1), theme (2), toolSearch (2)
@@ -713,7 +729,9 @@ pub async fn handle_mcp(
                     json!({
                         "name": t.name,
                         "description": t.description,
-                        "inputSchema": { "type": "object", "properties": {}, "additionalProperties": true }
+                        "inputSchema": visual_tools::input_schema(t.name).unwrap_or_else(
+                            || json!({ "type": "object", "properties": {}, "additionalProperties": true })
+                        )
                     })
                 })
                 .collect();
@@ -743,7 +761,8 @@ pub async fn handle_mcp(
                             "name": t.name,
                             "toolkit": t.toolkit,
                             "description": t.description,
-                            "inputSchema": { "type": "object", "additionalProperties": true }
+                            "inputSchema": visual_tools::input_schema(t.name)
+                                .unwrap_or_else(|| json!({ "type": "object", "additionalProperties": true }))
                         })
                     })
                     .collect();
@@ -822,8 +841,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_covers_all_101_tools_across_16_toolkits() {
-        assert_eq!(TOOL_CATALOG.len(), 101);
+    fn catalog_covers_all_103_tools_across_16_toolkits() {
+        assert_eq!(TOOL_CATALOG.len(), 103);
         let mut toolkits: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for t in TOOL_CATALOG {
             toolkits.insert(t.toolkit);

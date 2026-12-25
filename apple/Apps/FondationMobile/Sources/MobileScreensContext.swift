@@ -37,7 +37,7 @@ struct MobileScreensContextSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let r = record, r.kind == "terminal", let a = r.lineStart, let b = r.lineEnd {
-                        Text("Lines \(a)–\(b)").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                        Text("Lines \(a)–\(b)").textFont(14).foregroundStyle(MStyle.muted)
                     }
                     if record == nil {
                         Text("Context unavailable. The reference was copied without its payload. Copy it again from the original message or remove it.")
@@ -48,7 +48,7 @@ struct MobileScreensContextSheet: View {
                     } else if let r = record {
                         if r.unavailable == true {
                             Text("This reference is unavailable. Reconnect to the source environment and copy it again.")
-                                .font(.scaled(14)).foregroundStyle(MStyle.warning)
+                                .textFont(14).foregroundStyle(MStyle.warning)
                         }
                         fields(r)
                     }
@@ -80,7 +80,7 @@ struct MobileScreensContextSheet: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }
@@ -91,7 +91,7 @@ struct MobileScreensContextSheet: View {
         switch r.kind {
         case "terminal":
             ScrollView(.horizontal) {
-                Text(r.text ?? "").font(.scaled(13, design: .monospaced)).textSelection(.enabled)
+                Text(r.text ?? "").textFont(13, design: .monospaced).textSelection(.enabled)
                     .foregroundStyle(Color(white: 0.92)).padding(12)
             }
             .background(Color.black, in: RoundedRectangle(cornerRadius: 12))
@@ -117,9 +117,9 @@ struct MobileScreensContextSheet: View {
         case "mention":
             field("Path", r.path, code: true)
         case "thread":
-            field("Thread", r.title)
+            field("Chat", r.title)
             if let onOpenThread, let tid = r.threadId, r.unavailable != true {
-                secondaryButton("Open thread") { dismiss(); onOpenThread(tid) }
+                secondaryButton("Open chat") { dismiss(); onOpenThread(tid) }
             }
         case "environment":
             field("Machine", r.label)
@@ -149,8 +149,8 @@ struct MobileScreensContextSheet: View {
     @ViewBuilder private func field(_ label: String, _ value: String?, code: Bool = false) -> some View {
         if let value, !value.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text(label).font(.scaled(12)).foregroundStyle(MStyle.muted)
-                Text(value).font(code ? .system(size: 14, design: .monospaced) : .system(size: 16))
+                Text(label).textFont(12).foregroundStyle(MStyle.muted)
+                Text(value).textFont(code ? .scaled(14, design: .monospaced) : .scaled(16))
                     .foregroundStyle(MStyle.fg).textSelection(.enabled)
             }
             .accessibilityElement(children: .combine)
@@ -159,8 +159,8 @@ struct MobileScreensContextSheet: View {
 
     private func secondaryButton(_ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
-                .frame(maxWidth: .infinity).frame(height: 44)
+            Text(label).textFont(15, weight: .medium).foregroundStyle(MStyle.fg)
+                .frame(maxWidth: .infinity).frame(minHeight: 44)
                 .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
@@ -209,8 +209,8 @@ struct MobileScreensContextAttachment: View {
                     if sharing { ProgressView().controlSize(.small) }
                     Text(sharing ? "Opening attachment…" : "Open or share attachment")
                 }
-                .font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
-                .frame(maxWidth: .infinity).frame(height: 44)
+                .textFont(15, weight: .medium).foregroundStyle(MStyle.fg)
+                .frame(maxWidth: .infinity).frame(minHeight: 44)
                 .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: 12))
             }
             .buttonStyle(.plain)
@@ -231,7 +231,7 @@ struct MobileScreensContextAttachment: View {
                 if let imageURL, let ui = UIImage(contentsOfFile: imageURL.path) {
                     Image(uiImage: ui).resizable().scaledToFit().accessibilityLabel(record.name ?? "")
                 }
-                Button { previewOpen = false } label: { Image(systemName: "xmark").font(.scaled(17, weight: .semibold)).padding(16) }
+                Button { previewOpen = false } label: { Image(systemName: "xmark").glyphFont(17, weight: .semibold).padding(16) }
                     .accessibilityLabel("Close")
             }
         }
@@ -291,7 +291,7 @@ enum MobileScreensContextPaste {
             }
             if r.kind == "thread", let env = r.environmentId, let here = environmentId, env != here {
                 r.unavailable = true
-                skippedThreads.append(r.title ?? "Thread")
+                skippedThreads.append(r.title ?? "Chat")
             } else if r.isAttachment, let h = r.attachmentHash, !assetExists(h) {
                 r.unavailable = true
                 failures += 1

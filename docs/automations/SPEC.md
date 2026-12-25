@@ -105,7 +105,10 @@ RunItem { id, run_id, project_id, number, title, url, status, tries, started_at,
           report_path, thread_id, summary (JSON), log }
 ```
 
-Statuts d'un élément : `queued` → `running` → `fixed` | `failed` | `blocked` | `skipped`.
+Statuts d'un élément : `queued` → `running` (↔ `waiting`) → `fixed` | `failed` | `blocked` | `skipped`.
+`waiting` (« Needs you ») : une carte du tour est ouverte (approbation, question, secret) et l'agent
+attend la réponse. Ce n'est pas un essai manqué. L'attente finit avec la réponse, la fin de la carte
+ou le délai de l'issue ; dans ce dernier cas l'élément est `blocked` et aucun essai n'est compté.
 `blocked` : l'agent dit qu'il lui manque quelque chose (secret, accès, décision) ; `skipped` :
 l'issue n'avait plus le label ou était fermée au moment de la prendre ; `failed` : deux essais sans
 correctif vérifié, ou une erreur (worktree, push, PR).
@@ -127,7 +130,10 @@ correctif vérifié, ou une erreur (worktree, push, PR).
    réordonne, retire, remet en file par l'API.
 2. **Début** : à l'heure du déclencheur (`fixed_time_due`), ou au premier tick dans la fenêtre si
    aucune nuit n'a commencé depuis le début de la fenêtre (démon redémarré, Mac réveillé). Une
-   seule nuit à la fois par automatisation, et une seule issue à la fois pour tout le démon.
+   seule nuit à la fois par automatisation, et une seule issue à la fois pour tout le démon. Un
+   élément `waiting` ne compte pas : l'issue suivante commence, avec trois éléments en attente au plus
+   par nuit. Son agent reprend dès la réponse, même si une autre issue est au travail ; aucune
+   nouvelle ne commence avant la fin des deux.
 3. **Avant chaque issue** : arrêt global ? automatisation désactivée ? encore dans la fenêtre ?
    dépense de la nuit < budget ? L'issue a-t-elle toujours le label ? Sinon la nuit s'arrête (ou
    l'élément est `skipped`).
@@ -157,7 +163,7 @@ correctif vérifié, ou une erreur (worktree, push, PR).
 - délai par issue (90 min par défaut) : au-delà le tour est arrêté et l'essai compte comme échec ;
 - arrêt global `POST /api/automations/stop` : la nuit en cours arrête le tour de l'agent et
   s'arrête ; `resume` lève l'arrêt ;
-- redémarrage du démon : une nuit `running` devient `interrupted`, son élément `running` devient
+- redémarrage du démon : une nuit `running` devient `interrupted`, son élément `running` ou `waiting` devient
   `failed` (« interrupted by a daemon restart ») et l'issue revient en tête de file si des essais
   restent ; si l'on est encore dans la fenêtre, le tick suivant démarre une nouvelle nuit ;
 - l'écriture GitHub est derrière `GithubWriter` ; aucune méthode de merge n'existe sur ce trait.

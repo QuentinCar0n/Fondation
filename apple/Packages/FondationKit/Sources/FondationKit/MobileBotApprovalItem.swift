@@ -30,7 +30,9 @@ struct MobileBotApprovalItem: View {
             ApprovalCard(
                 subject: .bot,
                 bot: bot,
+                requestId: reqId,
                 message: message,
+                command: BotApprovalCardText.action(item, message: message),
                 newAppLine: bot.flatMap { BotApprovalCardText.newAppLine(item, bot: $0) },
                 appName: newApp.map(BotAppName.displayName),
                 previewPath: item.kind.previewPath,
@@ -66,7 +68,7 @@ struct MobileBotApprovalItem: View {
     }
 
     private var trace: some View {
-        ApprovalTraceLine(decision: item.kind.decision, action: BotApprovalCardText.fallback(item), fontSize: 13)
+        ApprovalTraceLine(decision: item.kind.decision, action: BotApprovalCardText.fallback(item), requestId: item.kind.requestId, fontSize: 13)
     }
 
     @ViewBuilder
@@ -79,7 +81,7 @@ struct MobileBotApprovalItem: View {
             VStack(alignment: .leading, spacing: 2) {
                 BotAlwaysAllowLine(appName: name, busy: allowing) { allow(app, bot: bot) }
                 if allowFailed {
-                    Text("Could not add \(name). Try again.").font(.system(size: 12)).foregroundStyle(MThread.secondaryFg(scheme))
+                    Text("Could not add \(name). Try again.").textFont(12).foregroundStyle(MThread.secondaryFg(scheme))
                 }
             }
         }

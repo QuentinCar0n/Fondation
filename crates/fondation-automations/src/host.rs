@@ -59,6 +59,8 @@ pub trait IssueSource: Send + Sync {
 #[derive(Debug, Clone)]
 pub struct FixRequest {
     pub automation_id: String,
+    /// Id of the chat to make. The item already names it when the agent starts.
+    pub thread_id: String,
     pub project: ProjectInfo,
     pub number: u64,
     pub title: String,
@@ -78,6 +80,8 @@ pub struct AgentHandle {
 #[derive(Debug, Clone, PartialEq)]
 pub enum AgentPoll {
     Running,
+    /// A card of the turn (an approval, a question, a secret) is open: only the user can answer.
+    Waiting,
     /// The turn ended; the agent's last message.
     Done(String),
     Failed(String),
@@ -93,7 +97,7 @@ pub struct TurnUsage {
 }
 
 pub trait AgentRunner: Send + Sync {
-    /// New thread in a fresh worktree of the project, first turn sent.
+    /// New thread `req.thread_id` in a fresh worktree of the project, first turn sent.
     fn start(&self, req: &FixRequest) -> Result<AgentHandle, String>;
     /// Another turn in the same thread (second try).
     fn follow_up(&self, handle: &AgentHandle, prompt: &str) -> Result<AgentHandle, String>;

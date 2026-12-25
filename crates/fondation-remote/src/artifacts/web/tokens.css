@@ -1,0 +1,63 @@
+/* Made from FStyle and DataPalette by ArtifactTokensTests.swift. Do not edit. */
+:root{
+--fd-text-scale:1;
+--fd-font:-apple-system,system-ui,sans-serif;
+--fd-number:ui-rounded,"SF Pro Rounded",system-ui,sans-serif;
+--fd-mono:ui-monospace,Menlo,monospace;
+--fd-page:light-dark(#F2F2F7,#000000);
+--fd-card:light-dark(#FFFFFF,#1C1C1E);
+--fd-inset:light-dark(#F2F2F7,#2C2C2E);
+--fd-ink:light-dark(#1C1C1E,#F5F5F7);
+--fd-ink-2:light-dark(#6C6C70,#98989F);
+--fd-line:light-dark(rgb(0 0 0/7%),rgb(255 255 255/8%));
+--fd-grid:light-dark(rgb(0 0 0/8%),rgb(255 255 255/10%));
+--fd-accent:light-dark(#4353D6,#8EA5FD);
+--fd-on-accent:light-dark(#FFFFFF,#0E0E10);
+--fd-link:light-dark(#4353D6,#8EA5FD);
+--fd-code:light-dark(#F2F2F2,#191919);
+--fd-blue:light-dark(#2F7BEA,#5AA0FF);
+--fd-blue-ink:light-dark(#1D5FC2,#7DB4FF);
+--fd-orange:light-dark(#F26B1D,#FF8A3D);
+--fd-orange-ink:light-dark(#B34700,#FF9F5C);
+--fd-purple:light-dark(#9450DB,#B283F2);
+--fd-purple-ink:light-dark(#7A3BC0,#C4A1F7);
+--fd-mint:light-dark(#0FA585,#34D4AE);
+--fd-mint-ink:light-dark(#00785F,#4FE0BD);
+--fd-green:light-dark(#34A02A,#5FD350);
+--fd-green-ink:light-dark(#23771B,#74DB66);
+--fd-red:light-dark(#E5304F,#FF4F6E);
+--fd-red-ink:light-dark(#C21E3F,#FF7A90);
+--fd-teal:light-dark(#1597B8,#3CC4DE);
+--fd-teal-ink:light-dark(#0A6F8A,#5CD0E6);
+--fd-graphite:light-dark(#8A8A90,#8E8E94);
+--fd-graphite-ink:light-dark(#5E5E64,#A8A8AE);
+--fd-radius:16px;
+--fd-radius-in:10px;
+--fd-pad:16px;
+--fd-gap:12px;
+--fd-base:17px;
+--fd-title:var(--fd-font);
+}
+:root[data-fd-theme=claude]{
+--fd-page:light-dark(#F0EEE6,#262624);
+--fd-card:light-dark(#FFFFFF,#30302E);
+--fd-inset:light-dark(#F0EEE6,#3C3C3B);
+--fd-ink:light-dark(#141413,#FAF9F5);
+--fd-ink-2:light-dark(#625F57,#AAA79F);
+--fd-accent:light-dark(#C6613F,#D97757);
+--fd-on-accent:#0E0E10;
+--fd-link:light-dark(#A25236,#E1987F);
+--fd-code:light-dark(#F0EEE6,#1F1E1D);
+--fd-title:ui-serif,"New York",Georgia,serif;
+}
+:root[data-fd-theme=codex]{
+--fd-page:light-dark(#F4F4F4,#0D0D0D);
+--fd-card:light-dark(#FFFFFF,#1A1A1A);
+--fd-inset:light-dark(#F4F4F4,#282828);
+--fd-ink:light-dark(#000000,#FFFFFF);
+--fd-ink-2:light-dark(#6B6B6B,#9B9B9B);
+--fd-accent:light-dark(#0D0D0D,#FFFFFF);
+--fd-on-accent:light-dark(#FFFFFF,#0D0D0D);
+--fd-link:light-dark(#0D0D0D,#FFFFFF);
+--fd-code:light-dark(#F7F7F7,#171717);
+}

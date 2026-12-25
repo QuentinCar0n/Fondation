@@ -11,63 +11,11 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, watch};
 
+use crate::notices::Needs;
+pub use crate::notices::{
+    DialogInfo, DownloadInfo, FileChooserInfo, InterventionInfo, SelectMenuInfo,
+};
 use crate::{Browser, Cdp, scripts};
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct DialogInfo {
-    #[serde(rename = "dialogId")]
-    pub dialog_id: String,
-    /// "alert" | "confirm" | "prompt" | "beforeunload" | "auth"
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub message: String,
-    #[serde(rename = "defaultValue")]
-    pub default_value: String,
-    #[serde(rename = "authChallengeId", skip_serializing_if = "Option::is_none")]
-    pub auth_challenge_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct FileChooserInfo {
-    pub id: String,
-    pub multiple: bool,
-    pub accept: String,
-    #[serde(skip)]
-    pub backend_node_id: i64,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct DownloadInfo {
-    pub id: String,
-    #[serde(rename = "fileName")]
-    pub file_name: String,
-    pub path: String,
-    #[serde(rename = "sizeBytes")]
-    pub size_bytes: u64,
-    pub url: String,
-    #[serde(rename = "completedAt")]
-    pub completed_at: String,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct SelectMenuInfo {
-    pub id: String,
-    pub options: Vec<Value>,
-    #[serde(rename = "selectedIndex")]
-    pub selected_index: i64,
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
-/// EXTRA Fondation: what the page asks a person for (captcha, password, two_factor, dialog).
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct InterventionInfo {
-    pub reasons: Vec<String>,
-    pub url: String,
-    pub title: String,
-}
 
 #[derive(Debug, Clone)]
 pub struct Frame {
@@ -152,6 +100,10 @@ pub struct PageState {
     pub device_scale_factor: f64,
     pub color_scheme: String,
     pub intervention: Option<InterventionInfo>,
+    pub(crate) needs: Needs,
+    /// An address was opened and its document has not started; then: this document has one.
+    pub(crate) opening: bool,
+    pub(crate) opened: bool,
     requests: std::collections::HashMap<String, (String, String)>,
 }
 
@@ -352,7 +304,7 @@ impl Page {
         self.notices.subscribe()
     }
 
-    fn notify(&self, n: Notice) {
+    pub(crate) fn notify(&self, n: Notice) {
         let _ = self.notices.send(n);
     }
 
@@ -467,6 +419,7 @@ impl Page {
                     let url = f["url"].as_str().unwrap_or("").to_string();
                     let mut st = self.state.lock();
                     st.url = url.clone();
+                    st.opened = std::mem::take(&mut st.opening);
                     st.load_error = None;
                     st.select_menu = None;
                     let title = st.title.clone();
@@ -515,6 +468,7 @@ impl Page {
                     message: params["message"].as_str().unwrap_or("").into(),
                     default_value: params["defaultPrompt"].as_str().unwrap_or("").into(),
                     auth_challenge_id: None,
+                    page_origin: None,
                 };
                 self.state.lock().dialog = Some(info.clone());
                 self.notify(Notice::Dialog(Some(info)));
@@ -580,30 +534,17 @@ impl Page {
                         self.state.lock().select_menu = Some(info.clone());
                         self.notify(Notice::SelectMenu(Some(info)));
                     }
-                    Some("intervention") => {
-                        let info = InterventionInfo {
-                            reasons: v["reasons"]
-                                .as_array()
-                                .map(|a| {
-                                    a.iter()
-                                        .filter_map(|x| x.as_str().map(String::from))
-                                        .collect()
-                                })
-                                .unwrap_or_default(),
-                            url: v["url"].as_str().unwrap_or("").into(),
-                            title: v["title"].as_str().unwrap_or("").into(),
-                        };
-                        let mut st = self.state.lock();
-                        if !info.title.is_empty() {
-                            st.title = info.title.clone();
-                        }
-                        st.intervention = Some(info.clone());
-                        drop(st);
-                        self.notify(Notice::Intervention(info));
-                    }
+                    Some("intervention") => self.document_needs(
+                        params["executionContextId"].as_i64().unwrap_or_default(),
+                        &v,
+                    ),
                     _ => {}
                 }
             }
+            "Runtime.executionContextDestroyed" => {
+                self.context_ended(params["executionContextId"].as_i64());
+            }
+            "Runtime.executionContextsCleared" => self.context_ended(None),
             "Runtime.consoleAPICalled" => {
                 let text = params["args"]
                     .as_array()
@@ -687,6 +628,10 @@ impl Page {
                     },
                     default_value: String::new(),
                     auth_challenge_id: Some(rid),
+                    page_origin: (params["resourceType"] == "Document"
+                        && params["frameId"].as_str() == Some(&self.target_id)
+                        && params["authChallenge"]["source"] != "Proxy")
+                        .then(|| origin.to_string()),
                 };
                 self.state.lock().dialog = Some(info.clone());
                 self.notify(Notice::Dialog(Some(info)));
@@ -748,10 +693,16 @@ impl Page {
         self.record_action("navigate", async {
             let mut rx = self.load_seq.subscribe();
             rx.borrow_and_update();
+            self.state.lock().opening = true;
             let r = self
                 .cdp
                 .call(self.s(), "Page.navigate", json!({ "url": url }))
-                .await?;
+                .await;
+            // A failure, or a move inside the document, starts no other one.
+            if !r.as_ref().is_ok_and(|r| r.get("loaderId").is_some()) {
+                self.state.lock().opening = false;
+            }
+            let r = r?;
             if let Some(err) = r["errorText"].as_str().filter(|e| !e.is_empty()) {
                 let le = json!({ "url": url, "code": -1, "description": err });
                 self.state.lock().load_error = Some(le);
@@ -845,7 +796,7 @@ impl Page {
         Ok(r["result"]["value"].clone())
     }
 
-    async fn locate(&self, locator: &str) -> Result<(f64, f64, bool), String> {
+    pub(crate) async fn locate(&self, locator: &str) -> Result<(f64, f64, bool), String> {
         let v = self
             .evaluate(&scripts::locate_script(locator), false)
             .await?;
@@ -872,23 +823,27 @@ impl Page {
 
     // ── Input (agent and viewer) ──
 
-    /// Input events return only after the page handled them, so one that opens a JS dialog
-    /// would wait for the dialog. A dialog opening counts as done.
-    async fn input_call(&self, method: &str, params: Value) -> Result<(), String> {
-        let cdp = Arc::clone(&self.cdp);
-        let sid = self.session_id.clone();
-        let m = method.to_string();
-        let mut call = tokio::spawn(async move { cdp.call(Some(&sid), &m, params).await });
-        let deadline = Instant::now() + Duration::from_secs(30);
+    /// `call`, or `None` when a JS dialog opens first: the page answers nothing while it is
+    /// open, and a viewer's answer to it waits behind the input in progress.
+    async fn unless_dialog<T>(
+        &self,
+        call: impl Future<Output = Result<T, String>>,
+    ) -> Result<Option<T>, String> {
+        tokio::pin!(call);
         loop {
             tokio::select! {
-                r = &mut call => return r.map_err(|e| e.to_string())?.map(|_| ()),
+                r = &mut call => return r.map(Some),
                 _ = tokio::time::sleep(Duration::from_millis(40)) => {
-                    if self.state.lock().dialog.is_some() { return Ok(()); }
-                    if Instant::now() >= deadline { return Err(format!("{method} timed out")); }
+                    if self.state.lock().dialog.is_some() { return Ok(None); }
                 }
             }
         }
+    }
+
+    /// An input event. It returns once the page handled it, or opened a dialog.
+    async fn input_call(&self, method: &str, params: Value) -> Result<(), String> {
+        let call = self.cdp.call(self.s(), method, params);
+        self.unless_dialog(call).await.map(|_| ())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -917,14 +872,11 @@ impl Page {
         dy: f64,
         modifiers: i64,
     ) -> Result<(), String> {
-        self.cdp
-            .call(
-                self.s(),
-                "Input.dispatchMouseEvent",
-                json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy, "modifiers": modifiers }),
-            )
-            .await
-            .map(|_| ())
+        self.input_call(
+            "Input.dispatchMouseEvent",
+            json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": dx, "deltaY": dy, "modifiers": modifiers }),
+        )
+        .await
     }
 
     pub async fn key(
@@ -954,10 +906,8 @@ impl Page {
     }
 
     pub async fn insert_text(&self, text: &str) -> Result<(), String> {
-        self.cdp
-            .call(self.s(), "Input.insertText", json!({ "text": text }))
+        self.input_call("Input.insertText", json!({ "text": text }))
             .await
-            .map(|_| ())
     }
 
     pub async fn click_at(&self, x: f64, y: f64, button: &str, count: i64) -> Result<(), String> {
@@ -1000,25 +950,13 @@ impl Page {
                 }
                 "type" => {
                     let text = secret.map(String::from).or_else(|| args["text"].as_str().map(String::from)).ok_or("Provide text.")?;
-                    if let Some(loc) = args["locator"].as_str().or_else(|| args["selector"].as_str()) {
-                        let (x, y, editable) = self.locate(loc).await?;
-                        if !editable {
-                            return Err(format!("Preview automation type requires an editable locator ({} characters).", loc.len()));
-                        }
-                        self.click_at(x, y, "left", 1).await?;
-                    }
+                    self.focus_for_typing(args).await?;
                     if args["clear"].as_bool() == Some(true) {
                         self.evaluate(
-                            "(() => { const e = document.activeElement; if (!e) return; if ('value' in e) { e.value=''; e.dispatchEvent(new Event('input',{bubbles:true})); } else if (e.isContentEditable) e.textContent=''; })()",
+                            &scripts::with_focused("if (!e) return; if ('value' in e) { e.value=''; e.dispatchEvent(new Event('input',{bubbles:true})); } else if (e.isContentEditable) e.textContent='';"),
                             false,
                         )
                         .await?;
-                    }
-                    let editable = self
-                        .evaluate("(() => { const e = document.activeElement; return !!e && (e.isContentEditable || ['INPUT','TEXTAREA'].includes(e.tagName)); })()", false)
-                        .await?;
-                    if editable != json!(true) {
-                        return Err("Preview automation type requires an editable focused element.".into());
                     }
                     self.insert_text(&text).await?;
                     // Never echo a secret back.
@@ -1180,17 +1118,18 @@ impl Page {
         );
         self.state.lock().select_menu = None;
         self.notify(Notice::SelectMenu(None));
-        self.evaluate(&expr, false).await.map(|_| ())
+        self.unless_dialog(self.evaluate(&expr, false))
+            .await
+            .map(|_| ())
     }
 
+    /// Whether a viewer's touch at this point is on a text field. False when a dialog opens.
     pub async fn probe(&self, x: f64, y: f64) -> Result<bool, String> {
-        let v = self
-            .evaluate(
-                &format!("(() => {{ const e = document.elementFromPoint({x}, {y}); return !!e && (e.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(e.tagName)); }})()"),
-                false,
-            )
-            .await?;
-        Ok(v == json!(true))
+        let expr = format!(
+            "(() => {{ const e = document.elementFromPoint({x}, {y}); return !!e && (e.isContentEditable || ['INPUT','TEXTAREA','SELECT'].includes(e.tagName)); }})()"
+        );
+        let v = self.unless_dialog(self.evaluate(&expr, false)).await?;
+        Ok(v == Some(json!(true)))
     }
 
     // ── Dialogs ──

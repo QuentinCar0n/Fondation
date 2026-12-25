@@ -18,11 +18,21 @@ public struct NoticeThreadState: Equatable, Sendable {
     public var durationMs: UInt64?
     /// Side chats and subagents notify through their parent's banners, not on their own.
     public var isChild: Bool
+    /// The chat this one works for.
+    public var parentThreadId: String?
+    /// The last request ended with nobody answering it.
+    public var requestExpired: Bool
+    /// Paused on a usage limit: when it resets.
+    public var limitResetAt: Date?
+    /// The last event of the chat.
+    public var lastSeq: UInt64
 
     public init(id: String, projectId: String? = nil, title: String, kind: String, runId: String? = nil,
                 pendingApprovals: UInt32 = 0, pendingRequestKind: String? = nil, message: String? = nil,
-                durationMs: UInt64? = nil, isChild: Bool = false) {
+                durationMs: UInt64? = nil, isChild: Bool = false, requestExpired: Bool = false, limitResetAt: Date? = nil,
+                lastSeq: UInt64 = 0, parentThreadId: String? = nil) {
         self.id = id
+        self.parentThreadId = parentThreadId
         self.projectId = projectId
         self.title = title
         self.kind = kind
@@ -32,13 +42,18 @@ public struct NoticeThreadState: Equatable, Sendable {
         self.message = message
         self.durationMs = durationMs
         self.isChild = isChild
+        self.requestExpired = requestExpired
+        self.limitResetAt = limitResetAt
+        self.lastSeq = lastSeq
     }
 
     public init(_ t: ThreadSummary) {
         self.init(id: t.id, projectId: t.projectId, title: t.title, kind: t.runState.kind, runId: t.runState.runId,
                   pendingApprovals: t.pendingApprovals, pendingRequestKind: t.pendingRequestKind,
                   message: t.runState.message, durationMs: t.runState.durationMs,
-                  isChild: t.parentThreadId != nil && t.isSideChat != true)
+                  isChild: t.parentThreadId != nil && t.isSideChat != true, requestExpired: t.requestExpired == true,
+                  limitResetAt: t.runState.resetAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) }, lastSeq: t.lastSeq,
+                  parentThreadId: t.parentThreadId)
     }
 
     static let workingKinds: Set<String> = ["starting", "running", "compacting", "awaiting_checkpoint"]
@@ -66,6 +81,8 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
     }
 
     private var last: [String: String]
+    /// Open requests per thread: a card can open without a change of the run state, and a turn can ask twice.
+    private var waiting: [String: UInt32] = [:]
     private var primed: Bool
 
     /// - Parameter last: kinds from a previous run (kept across launches on iOS), or empty.
@@ -83,7 +100,9 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
         primed = true
         for t in threads {
             let before = last[t.id]
+            let known = waiting[t.id]
             last[t.id] = t.kind
+            waiting[t.id] = t.pendingApprovals
             guard !first else { continue }
             guard let before else {
                 // A thread first seen already waiting (it started and asked between two lists, or
@@ -92,11 +111,12 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
                 if t.isAwaiting, let d = Self.draft(before: "", after: t) { drafts.append(d) }
                 continue
             }
+            let asksMore = known.map { t.pendingApprovals > $0 } ?? false
+            let waited = before == "awaiting_input" || before == "awaiting_approval" || (known ?? 0) > 0
+            // Nothing waits any more: the open request notice clears.
+            if waited, !t.isAwaiting, t.pendingApprovals == 0 { resolved.append(NoticeKeys.attention(t.id)) }
+            if asksMore, !(t.isAwaiting && before != t.kind) { drafts.append(Self.asking(t)) }
             guard before != t.kind else { continue }
-            // Leaving a waiting state clears the open request notice.
-            if before == "awaiting_input" || before == "awaiting_approval", !t.isAwaiting {
-                resolved.append(NoticeKeys.attention(t.id))
-            }
             if before == "paused_usage_limit" { resolved.append(NoticeKeys.limit(t.id)) }
             // Running again: an earlier failure is old news.
             if t.isWorking { resolved.append(NoticeKeys.failed(t.id)) }
@@ -111,6 +131,7 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
             resolved.append(NoticeKeys.attention(id))
         }
         last = last.filter { live.contains($0.key) }
+        waiting = waiting.filter { live.contains($0.key) }
         return Change(drafts: drafts, resolved: resolved)
     }
 
@@ -127,7 +148,7 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
         }
     }
 
-    static func title(_ t: NoticeThreadState) -> String { t.title.isEmpty ? "Untitled thread" : t.title }
+    static func title(_ t: NoticeThreadState) -> String { t.title.isEmpty ? "Untitled chat" : t.title }
 
     /// `notifications` statuses: approval or input needed, usage limit, failed, completed.
     public static func draft(before: String, after t: NoticeThreadState) -> NoticeDraft? {
@@ -135,16 +156,10 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
         if t.isChild && !t.isAwaiting { return nil }
         let title = title(t)
         let occurrence = "\(t.kind):\(t.runId ?? "")"
-        if t.isAwaiting {
-            let approval = t.kind == "awaiting_approval" || (t.pendingApprovals > 0 && t.pendingRequestKind != "user_input")
-            return NoticeDraft(key: NoticeKeys.attention(t.id), occurrence: occurrence + ":\(t.pendingApprovals)",
-                               category: approval ? .approval : .question, title: title,
-                               body: approval ? "Needs your approval" : "Needs your answer",
-                               threadId: t.id, projectId: t.projectId)
-        }
+        if t.isAwaiting { return asking(t) }
         if t.kind == "paused_usage_limit" {
-            return NoticeDraft(key: NoticeKeys.limit(t.id), occurrence: occurrence, category: .error, title: title,
-                               body: "Usage limit reached", threadId: t.id, projectId: t.projectId)
+            return NoticeDraft(key: NoticeKeys.limit(t.id), occurrence: occurrence, category: .limit, title: title,
+                               body: UsageLimitPlan.notice(resetAt: t.limitResetAt), threadId: t.id, projectId: t.projectId)
         }
         if t.isFailed {
             let msg = t.message?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -155,11 +170,26 @@ public struct NoticeThreadWatcher: Equatable, Sendable {
         let wasWorking = NoticeThreadState.workingKinds.contains(before) || before == "awaiting_input" || before == "awaiting_approval"
         if wasWorking, ["idle", "completed", "settled", "interrupted"].contains(t.kind) {
             if t.kind == "interrupted" { return nil } // the user stopped it: nothing to tell
+            // The lists say "Expired" for this chat: the notice does not call it finished.
+            if t.requestExpired {
+                return NoticeDraft(key: NoticeKeys.finished(t.id), occurrence: occurrence, category: .expired,
+                                   title: title, body: "Request expired", threadId: t.id, projectId: t.projectId)
+            }
             return NoticeDraft(key: NoticeKeys.finished(t.id), occurrence: occurrence, category: .turnFinished,
                                title: title, body: t.durationMs.map { "Finished in \(duration($0))" } ?? "Finished",
                                threadId: t.id, projectId: t.projectId)
         }
         return nil
+    }
+
+    /// A request that opened. Its place in the chat is part of the occurrence, so two requests of
+    /// the same turn are two events.
+    static func asking(_ t: NoticeThreadState) -> NoticeDraft {
+        let approval = t.kind == "awaiting_approval" || (t.pendingApprovals > 0 && t.pendingRequestKind != "user_input")
+        return NoticeDraft(key: NoticeKeys.attention(t.id), occurrence: "\(t.kind):\(t.runId ?? ""):\(t.pendingApprovals):\(t.lastSeq)",
+                           category: approval ? .approval : .question, title: title(t),
+                           body: approval ? "Needs your approval" : "Needs your answer",
+                           threadId: t.id, projectId: t.projectId, parentThreadId: t.isChild ? t.parentThreadId : nil)
     }
 
     public static func duration(_ ms: UInt64) -> String {
@@ -208,6 +238,16 @@ public struct NoticePullRequestWatcher: Equatable, Sendable {
     private var primed = false
 
     public init() {}
+
+    /// Unread pull request notices whose pull request is not in the open list.
+    static func unlisted(_ records: [NoticeRecord], open: [NoticePullRequestState]) -> [(key: String, projectId: String, number: UInt64)] {
+        let listed = Set(open.map { NoticeKeys.pullRequest($0.repository, $0.number) })
+        return records.compactMap { r in
+            guard r.category == .pullRequest, !r.read, !listed.contains(r.key), let project = r.projectId,
+                  let number = r.key.split(separator: "#").last.flatMap({ UInt64($0) }) else { return nil }
+            return (r.key, project, number)
+        }
+    }
 
     public mutating func update(_ prs: [NoticePullRequestState]) -> [NoticeDraft] {
         defer { primed = true }

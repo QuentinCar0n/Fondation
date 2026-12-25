@@ -187,7 +187,8 @@ public struct AutomationFixSummary: Codable, Hashable, Sendable {
 }
 
 public enum AutomationItemStatus: String, Sendable {
-    case queued, running, fixed, failed, blocked, skipped, unknown
+    /// `waiting`: at work, and its agent waits for the user's answer.
+    case queued, running, waiting, fixed, failed, blocked, skipped, unknown
 }
 
 public struct AutomationRunItem: Codable, Hashable, Sendable, Identifiable {

@@ -180,7 +180,7 @@ public struct TrendChart: View {
                     .annotation(position: .top, alignment: .trailing, spacing: 2) {
                         if !compact {
                             Text("Goal \(valueText(goal))")
-                                .font(.system(.caption2, weight: .semibold).monospacedDigit())
+                                .textFont(.style(.caption2, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(hue.ink(scheme))
                                 .padding(.horizontal, 4)
                                 .background(Capsule().fill(DataSurface.card(scheme).opacity(0.9)))
@@ -217,7 +217,7 @@ public struct TrendChart: View {
                     AxisValueLabel {
                         if let d = v.as(Double.self) {
                             Text(d.formatted(.number.notation(.compactName).precision(.significantDigits(1...3))))
-                                .font(.system(.caption2).monospacedDigit())
+                                .textFont(.style(.caption2).monospacedDigit())
                                 .foregroundStyle(DataSurface.secondary(scheme))
                         }
                     }
@@ -257,7 +257,7 @@ public struct TrendChart: View {
 
     private func averageLabelView(_ average: Double) -> some View {
         Text(averageText(average))
-            .font(.system(.caption2, weight: .semibold).monospacedDigit())
+            .textFont(.style(.caption2, weight: .semibold).monospacedDigit())
             .foregroundStyle(DataSurface.secondary(scheme))
             .padding(.horizontal, 4)
             .background(Capsule().fill(DataSurface.card(scheme).opacity(0.9)))
@@ -291,8 +291,8 @@ struct TrendCallout: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(date).font(.system(.caption2, weight: .medium)).foregroundStyle(DataSurface.secondary(scheme))
-            Text(value).font(.system(.subheadline, design: .rounded, weight: .semibold).monospacedDigit())
+            Text(date).textFont(.style(.caption2, weight: .medium)).foregroundStyle(DataSurface.secondary(scheme))
+            Text(value).textFont(.style(.subheadline, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(DataSurface.primary(scheme))
         }
         .padding(.horizontal, 8).padding(.vertical, 4)

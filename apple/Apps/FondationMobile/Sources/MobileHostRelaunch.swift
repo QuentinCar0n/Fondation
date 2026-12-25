@@ -19,6 +19,7 @@ struct MobileHostControlSection: View {
     var refreshes = true
     @State private var confirmApp = false
     @State private var confirmService = false
+    @Environment(\.pageInfoHosted) private var infoHosted
 
     private var machine: String { store.environmentLabel }
 
@@ -26,10 +27,10 @@ struct MobileHostControlSection: View {
         MSSection("Mac", footer: "Restarting the service pauses running agents. They resume after the restart.") {
             stateRow
             MSSeparator(icon: true)
-            actionRow("Relaunch Mac app", detail: "Quits Fondation on the Mac and opens it again.", icon: "arrow.clockwise",
+            actionRow("Relaunch Mac app", icon: "arrow.clockwise",
                       id: "host.relaunch.app") { confirmApp = true }
             MSSeparator(icon: true)
-            actionRow("Restart Fondation service", detail: "Advanced. Use when the Mac stops answering.", icon: "arrow.triangle.2.circlepath",
+            actionRow("Restart Fondation service", info: "Advanced. Use when the Mac stops answering.", icon: "arrow.triangle.2.circlepath",
                       id: "host.relaunch.service") { confirmService = true }
             if flow.step != .idle {
                 MSSeparator(icon: true)
@@ -72,7 +73,7 @@ struct MobileHostControlSection: View {
         MSRowLayout(icon: "macwindow", label: "Fondation app", detail: detail) {
             if flow.appNotRunning && !flow.isRunning {
                 Button("Open") { start(.app) }
-                    .font(MSType.body.weight(.semibold))
+                    .textFont(MSType.body).fontWeight(.semibold)
                     .foregroundStyle(MStyle.primary)
                     .buttonStyle(.plain)
                     .frame(minWidth: 44, minHeight: 44)
@@ -84,14 +85,16 @@ struct MobileHostControlSection: View {
         .accessibilityIdentifier("host.app.state")
     }
 
-    private func actionRow(_ label: String, detail: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
+    /// `info` goes to the page's info button; without one (the sheet opened by a long press) it stays under the label.
+    private func actionRow(_ label: String, info: String? = nil, icon: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            MSRowLayout(icon: icon, label: label, description: detail, disabled: flow.isRunning) { MSChevron() }
+            MSRowLayout(icon: icon, label: label, description: infoHosted ? nil : info, disabled: flow.isRunning) { MSChevron() }
                 .contentShape(Rectangle())
         }
         .buttonStyle(MSPressStyle())
         .disabled(flow.isRunning)
         .accessibilityIdentifier(id)
+        .pageInfoNote(PageInfoText.localized(label), infoHosted ? info.map(PageInfoText.localized) : nil)
     }
 }
 
@@ -108,7 +111,7 @@ struct MobileHostRelaunchProgressRow: View {
             if flow.isRunning {
                 if live { ProgressView().controlSize(.small) }
             } else {
-                Button("OK") { flow.reset() }.font(MSType.body).foregroundStyle(MStyle.primary).buttonStyle(.plain)
+                Button("OK") { flow.reset() }.textFont(MSType.body).foregroundStyle(MStyle.primary).buttonStyle(.plain)
                     .frame(minWidth: 44, minHeight: 44)
             }
         }
@@ -154,7 +157,8 @@ struct MobileHostActionsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if !store.isConnected {
-                        MSNote("\(store.environmentLabel) is not answering. If the Mac is awake, relaunching Fondation or its service often brings it back.")
+                        MSNote("\(store.environmentLabel) is not answering.")
+                            .pageInfoNote("", "If the Mac is awake, relaunching Fondation or its service often brings it back.")
                     }
                     MobileHostControlSection(store: store)
                 }
@@ -162,6 +166,7 @@ struct MobileHostActionsSheet: View {
                 .padding(.top, 12)
                 .padding(.bottom, 24)
             }
+            .msPageInfo()
             .background(MStyle.screen.ignoresSafeArea())
             .navigationTitle(store.environmentLabel)
             .navigationBarTitleDisplayMode(.inline)

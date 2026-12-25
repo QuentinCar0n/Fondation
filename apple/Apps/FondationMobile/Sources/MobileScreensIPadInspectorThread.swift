@@ -46,9 +46,9 @@ struct MobileScreensThreadInspectorHeader: View {
                 iconButton("chevron.left", label: "Back", action: onBack)
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(title.isEmpty ? "Thread" : title).font(.scaled(16, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
+                Text(title.isEmpty ? "Chat" : title).textFont(16, weight: .bold).foregroundStyle(MStyle.fg).lineLimit(1)
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.scaled(12)).foregroundStyle(MStyle.muted).lineLimit(1)
+                    Text(subtitle).textFont(12).foregroundStyle(MStyle.muted).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -56,18 +56,18 @@ struct MobileScreensThreadInspectorHeader: View {
             .accessibilityAddTraits(.isHeader)
             switch presentation {
             case .pane(let onMaximize, _):
-                iconButton("arrow.up.left.and.arrow.down.right", label: "Maximize thread", action: onMaximize)
+                iconButton("arrow.up.left.and.arrow.down.right", label: "Maximize chat", action: onMaximize)
             case .fullscreen(let onClose):
-                iconButton("xmark", label: "Close thread", action: onClose)
+                iconButton("xmark", label: "Close chat", action: onClose)
             }
         }
         .padding(.horizontal, 12)
-        .frame(height: 56)
+        .frame(minHeight: 56)
     }
 
     private func iconButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
+            Image(systemName: symbol).glyphFont(15, weight: .medium).foregroundStyle(MStyle.fg)
                 .frame(width: 40, height: 40)
                 .mobileScreensGlass(Circle(), interactive: true)
         }
@@ -81,8 +81,9 @@ struct MobileScreensInspectorThreadView: View {
     @Bindable var store: FondationStoreViewModel
     let threadId: String
     let presentation: MobileScreensThreadInspectorHeader.Presentation
-    @State private var page: TimelinePage?
-    @State private var failed = false
+    @Environment(\.timelineReplyScale) private var replyScale
+    @State private var followed = FollowedThread()
+    @State private var attempt = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -91,30 +92,55 @@ struct MobileScreensInspectorThreadView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if let page {
-                        let rows = page.items.filter(MobileLinkedThreadView.isReadingRow)
+                        let rows = page.items.filter(Self.isShown)
                         if rows.isEmpty {
-                            Text("Nothing in this thread yet.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                            Text("Nothing in this chat yet.").textFont(14).foregroundStyle(MStyle.muted)
                         }
                         ForEach(rows) { row($0) }
-                    } else if failed {
-                        Text("Couldn't load this thread.").font(.scaled(14)).foregroundStyle(MStyle.muted)
-                        Button("Try again") { Task { await load() } }.font(.scaled(14, weight: .semibold))
+                        FollowedLiveRow(page: page, store: store)
+                    } else if followed.failed {
+                        Text("Couldn't load this chat.").textFont(14).foregroundStyle(MStyle.muted)
+                        Button("Try again") { attempt += 1 }.textFont(14, weight: .semibold)
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 24)
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
             }
+            .flatTimeline(page, store: store)
         }
         .background(MStyle.screen.ignoresSafeArea())
-        .task(id: threadId) { await load() }
+        .task(id: Follow(key: FollowedThread.Key(threadId: threadId, summary: listed), attempt: attempt)) {
+            await followed.follow(threadId, store: store)
+        }
+    }
+
+    private struct Follow: Equatable {
+        let key: FollowedThread.Key
+        let attempt: Int
+    }
+
+    /// This chat's page. The one of the chat shown before is not drawn under another title.
+    private var page: TimelinePage? { followed.page.flatMap { $0.thread.id == threadId ? $0 : nil } }
+    private var listed: ThreadSummary? { store.shell?.activeThreads.first { $0.id == threadId } }
+
+    /// The messages with words, and every step, request and card of the chat.
+    static func isShown(_ item: TurnItem) -> Bool {
+        MobileLinkedThreadView.isReadingRow(item)
+            || !["user_message", "assistant_message", "checkpoint", "thread_created", "unknown"].contains(item.kind.type)
     }
 
     private var summary: ThreadSummary? {
-        page?.thread ?? store.shell?.activeThreads.first { $0.id == threadId }
+        listed ?? page?.thread
     }
 
-    private var title: String { summary?.title ?? "" }
+    private var title: String {
+        guard let t = summary else { return "" }
+        return t.linkOrigin == "delegate" ? AgentRunText.cleanTitle(t.title, role: nil) : t.title
+    }
+
+    /// The size of the messages of the chat next to it.
+    private var messageSize: CGFloat { ReadingMetrics.mobileMessage * replyScale }
 
     private var subtitle: String {
         guard let t = summary else { return "" }
@@ -124,31 +150,21 @@ struct MobileScreensInspectorThreadView: View {
 
     @ViewBuilder private func row(_ item: TurnItem) -> some View {
         switch item.kind.type {
+        case "media":
+            MediaItemCard(item: item).environment(\.mediaHost, store.baseURL)
         case "user_message":
             HStack {
                 Spacer(minLength: 32)
-                Text(HealthSummaryAttachment.extract(item.kind.text ?? "").rest).font(.scaled(15)).foregroundStyle(MStyle.fg)
+                Text(HealthSummaryAttachment.extract(item.kind.text ?? "").rest).textFont(messageSize).foregroundStyle(MStyle.fg)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(MStyle.chip, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
         case "assistant_message":
-            MarkdownView(item.kind.text ?? "", fontSize: 15)
+            MarkdownView(item.kind.text ?? "", textSize: messageSize)
         default:
-            Text(MobileLinkedThreadView.summary(item))
-                .font(.scaled(12, design: .monospaced)).foregroundStyle(MStyle.muted).lineLimit(1)
+            // The rows of the chat itself: they open, and a request is answered here.
+            FollowedThreadItem(item: item, store: store)
         }
-    }
-
-    private func load() async {
-        failed = false
-        let url = store.baseURL.appendingPathComponent("api/threads/\(threadId)")
-        guard let (data, resp) = try? await DaemonClient.shared.data(from: url),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let p = try? JSONDecoder().decode(TimelinePage.self, from: data) else {
-            if page == nil { failed = true }
-            return
-        }
-        page = p
     }
 }
 

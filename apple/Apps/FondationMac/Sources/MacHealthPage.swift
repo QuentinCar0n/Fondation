@@ -12,11 +12,11 @@ struct SidebarHealthNavRow: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: "heart.text.square")
-                    .font(.system(size: 14, weight: .regular))
+                    .glyphFont(14, weight: .regular)
                     .frame(width: 16, height: 16)
                     .foregroundStyle(active ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 Text("Health")
-                    .font(.system(size: 14, weight: active ? .medium : .regular))
+                    .textFont(14, weight: active ? .medium : .regular)
                     .foregroundStyle(active ? FStyle.fg(scheme) : FStyle.fgMuted(scheme))
                 Spacer(minLength: 0)
             }

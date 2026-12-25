@@ -265,6 +265,7 @@ mod tests {
                 parent_thread_id: "s0".into(),
                 child_thread_id: "c1".into(),
                 role: "Explore".into(),
+                title: None,
                 prompt: "Map it".into(),
                 provider_instance_id: "replay".into(),
                 model_id: None,

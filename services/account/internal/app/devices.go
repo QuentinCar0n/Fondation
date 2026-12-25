@@ -133,12 +133,13 @@ func (s *Server) completeSignIn(ctx context.Context, r *http.Request, id identit
 	if err != nil {
 		return Session{}, err
 	}
-	sess, err := s.newSession(ctx, tx, r, accountID, dev.ID, status, uuid.Nil)
+	sess, err := s.newSession(ctx, tx, r, accountID, dev.ID, status, uuid.Nil, uuid.Nil)
 	if err != nil {
 		return Session{}, err
 	}
 	if status == "pending" {
 		sess.ApprovalCode = certs.ApprovalCode(dev.SignPub, dev.NoisePub)
+		sess.ApprovalCodeV2 = certs.ApprovalCodeV2(dev.SignPub, dev.NoisePub)
 	}
 	action := "signed_in"
 	if created {
@@ -211,20 +212,21 @@ func (s *Server) signInError(w http.ResponseWriter, r *http.Request, err error) 
 
 // DeviceView is a device as the apps and hosts see it.
 type DeviceView struct {
-	ID           string     `json:"id"`
-	Name         string     `json:"name"`
-	Platform     string     `json:"platform"`
-	NoisePub     string     `json:"noise_pub"`
-	SignPub      string     `json:"sign_pub"`
-	Status       string     `json:"status"`
-	Issuer       string     `json:"issuer,omitempty"`
-	CertSig      string     `json:"cert_sig,omitempty"`
-	ApprovalCode string     `json:"approval_code"`
-	CreatedAt    time.Time  `json:"created_at"`
-	ApprovedAt   *time.Time `json:"approved_at,omitempty"`
-	RevokedAt    *time.Time `json:"revoked_at,omitempty"`
-	LastSeenAt   *time.Time `json:"last_seen_at,omitempty"`
-	IsCurrent    bool       `json:"is_current"`
+	ID             string     `json:"id"`
+	Name           string     `json:"name"`
+	Platform       string     `json:"platform"`
+	NoisePub       string     `json:"noise_pub"`
+	SignPub        string     `json:"sign_pub"`
+	Status         string     `json:"status"`
+	Issuer         string     `json:"issuer,omitempty"`
+	CertSig        string     `json:"cert_sig,omitempty"`
+	ApprovalCode   string     `json:"approval_code"`    // 8 characters, read by apps before ApprovalCodeV2
+	ApprovalCodeV2 string     `json:"approval_code_v2"` // 13 characters; the apps compute it from the keys
+	CreatedAt      time.Time  `json:"created_at"`
+	ApprovedAt     *time.Time `json:"approved_at,omitempty"`
+	RevokedAt      *time.Time `json:"revoked_at,omitempty"`
+	LastSeenAt     *time.Time `json:"last_seen_at,omitempty"`
+	IsCurrent      bool       `json:"is_current"`
 }
 
 func (s *Server) accountDevices(ctx context.Context, accountID, current string) ([]DeviceView, string, error) {
@@ -247,7 +249,7 @@ func (s *Server) accountDevices(ctx context.Context, accountID, current string) 
 			return nil, "", err
 		}
 		d.NoisePub, d.SignPub, d.Issuer, d.CertSig = b64(noise), b64(sign), deref(issuer), b64(sig)
-		d.ApprovalCode = certs.ApprovalCode(sign, noise)
+		d.ApprovalCode, d.ApprovalCodeV2 = certs.ApprovalCode(sign, noise), certs.ApprovalCodeV2(sign, noise)
 		d.IsCurrent = d.ID == current
 		out = append(out, d)
 	}

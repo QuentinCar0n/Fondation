@@ -1,13 +1,14 @@
 use super::*;
 use crate::decide;
 use crate::tests::{base_state, run};
-use fondation_protocol::OrchestrationCommand;
+use fondation_protocol::{OrchestrationCommand, RuntimeMode, TurnChoices};
 
 fn delegate_cmd(child: &str, parent: &str) -> OrchestrationCommand {
     OrchestrationCommand::DelegateSubagent {
         parent_thread_id: parent.into(),
         child_thread_id: child.into(),
         role: "Explore".into(),
+        title: None,
         prompt: format!("Task of {child}"),
         provider_instance_id: "replay".into(),
         model_id: None,
@@ -350,4 +351,278 @@ fn open_as_thread_moves_the_child_to_the_list_and_frees_its_slot() {
         decide(&s, promote("t1"), 2300),
         Err(OrchestratorError::NotASubagent)
     ));
+}
+
+/// `t1` with its four children at work and `n` more waiting (`c5`, `c6`...).
+fn full_chat(n: usize) -> OrchestratorState {
+    let mut s = base_state();
+    for i in 1..=MAX_RUNNING_CHILDREN + n {
+        run(
+            &mut s,
+            delegate_cmd(&format!("c{i}"), "t1"),
+            2000 + i as i64,
+        );
+    }
+    assert_eq!(card_status(&s, "c5"), status::WAITING_TO_START);
+    s
+}
+
+fn stop(child: &str) -> OrchestrationCommand {
+    OrchestrationCommand::CancelRun {
+        thread_id: child.into(),
+        reason: "user".into(),
+    }
+}
+
+fn message(child: &str, run_id: &str) -> OrchestrationCommand {
+    OrchestrationCommand::QueueTurn {
+        thread_id: child.into(),
+        run_id: run_id.into(),
+        text: "Read the footer too".into(),
+        attachments: vec![],
+        sender: None,
+        choices: Default::default(),
+    }
+}
+
+fn drained(d: &Decision) -> Vec<&str> {
+    d.effects
+        .iter()
+        .filter_map(|e| match e {
+            OutboxEffect::DrainTurnQueue { thread_id } => Some(thread_id.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn starts(d: &Decision) -> bool {
+    d.effects
+        .iter()
+        .any(|e| matches!(e, OutboxEffect::StartProviderTurn { .. }))
+}
+
+#[test]
+fn stop_ends_a_sub_agent_that_waits_to_start() {
+    let mut s = full_chat(2);
+    run(&mut s, message("c5", "run_more"), 2090);
+    let d = run(&mut s, stop("c5"), 2100);
+    assert!(matches!(
+        s.threads["c5"].run_state,
+        RunState::Cancelled { .. }
+    ));
+    assert_eq!(card_status(&s, "c5"), status::CANCELLED);
+    assert_eq!(reports(&d), 1, "the coordinator hears of it");
+    assert!(s.queued_turns["c5"].is_empty(), "nothing starts it later");
+    assert_eq!(s.threads["c5"].queued_turns, 0);
+    // Its chat keeps the task, so that Retry finds it, and the message.
+    let rows: Vec<&str> = d
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            DomainEvent::TurnItemUpserted(TurnItem {
+                kind: TurnItemKind::UserMessage { text, .. },
+                ..
+            }) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows, ["Task of c5", "Read the footer too"]);
+
+    // A place gets free: the next one goes, not the stopped one.
+    let d = run(&mut s, stop("c1"), 2200);
+    assert_eq!(drained(&d), ["c6"]);
+    // Released, but its task did not start yet: Stop still ends it, and its place is free.
+    run(&mut s, delegate_cmd("c7", "t1"), 2300);
+    let d = run(&mut s, stop("c6"), 2310);
+    assert_eq!(card_status(&s, "c6"), status::CANCELLED);
+    assert_eq!(drained(&d), ["c7"]);
+}
+
+#[test]
+fn a_message_to_a_waiting_sub_agent_goes_behind_its_task() {
+    let mut s = full_chat(1);
+    let texts = |s: &OrchestratorState| -> Vec<String> {
+        s.queued_turns["c5"]
+            .iter()
+            .map(|q| q.text.clone())
+            .collect()
+    };
+    let d = run(&mut s, message("c5", "run_more"), 2100);
+    assert!(!starts(&d), "the limit still holds");
+    assert_eq!(card_status(&s, "c5"), status::WAITING_TO_START);
+    assert_eq!(texts(&s), ["Task of c5", "Read the footer too"]);
+    assert_eq!(s.threads["c5"].queued_turns, 2);
+
+    // Its turn comes: the task goes first, then the message waits for the end of the task.
+    let d = run(&mut s, stop("c1"), 2200);
+    assert_eq!(drained(&d), ["c5"]);
+    let d = run(&mut s, message("c5", "run_later"), 2210);
+    assert!(!starts(&d), "the task is about to start");
+    let task = s.queued_turns["c5"][0].clone();
+    let d = run(
+        &mut s,
+        task.choices
+            .send_turn("c5".into(), task.run_id, task.text, vec![], None),
+        2220,
+    );
+    assert!(starts(&d), "the task itself starts");
+}
+
+#[test]
+fn a_higher_limit_or_a_restart_fills_the_free_places() {
+    let mut s = full_chat(3);
+    let d = release_all(&s, MAX_RUNNING_CHILDREN, 2100);
+    assert!(d.events.is_empty() && d.effects.is_empty(), "no free place");
+    let d = release_all(&s, MAX_RUNNING_CHILDREN + 2, 2100);
+    assert_eq!(drained(&d), ["c5", "c6"], "the oldest ones");
+    // A child whose task is gone holds no one back.
+    s.queued_turns.remove("c5");
+    let d = release_all(&s, MAX_RUNNING_CHILDREN + 1, 2100);
+    assert_eq!(drained(&d), ["c6"]);
+}
+
+#[test]
+fn a_sub_agent_keeps_the_title_it_was_given() {
+    let mut s = base_state();
+    let OrchestrationCommand::DelegateSubagent {
+        parent_thread_id,
+        child_thread_id,
+        role,
+        prompt,
+        provider_instance_id,
+        model_id,
+        use_worktree,
+        ..
+    } = delegate_cmd("c1", "t1")
+    else {
+        unreachable!()
+    };
+    let cmd = OrchestrationCommand::DelegateSubagent {
+        parent_thread_id,
+        child_thread_id,
+        role,
+        title: Some("Check the links".into()),
+        prompt,
+        provider_instance_id,
+        model_id,
+        use_worktree,
+    };
+    run(&mut s, cmd, 2000);
+    assert_eq!(s.threads["c1"].title, "Check the links");
+    assert!(
+        matches!(card(&s, "c1"), TurnItemKind::Subagent { title: Some(t), .. } if t == "Check the links")
+    );
+}
+
+#[test]
+fn a_chat_with_sub_agents_at_work_is_not_deleted() {
+    let mut s = full_chat(1);
+    let delete = || OrchestrationCommand::DeleteThread {
+        thread_id: "t1".into(),
+    };
+    for i in 1..=MAX_RUNNING_CHILDREN {
+        assert!(matches!(
+            decide(&s, delete(), 2100),
+            Err(OrchestratorError::SubagentsWorking)
+        ));
+        run(&mut s, stop(&format!("c{i}")), 2100 + i as i64);
+    }
+    assert!(decide(&s, delete(), 2200).is_err(), "c5 is about to start");
+    run(&mut s, stop("c5"), 2210);
+    assert!(decide(&s, delete(), 2220).is_ok());
+}
+
+/// The person picks a stricter mode in the chat: the sub-agents that did not start go down to it,
+/// with the messages that wait for them. A wider mode raises none, and the ones at work keep theirs.
+#[test]
+fn a_stricter_mode_of_the_chat_holds_for_the_sub_agents_that_wait() {
+    let pick = |mode| OrchestrationCommand::UpdateThread {
+        thread_id: "t1".into(),
+        title: None,
+        provider_instance_id: None,
+        model_id: None,
+        runtime_mode: Some(mode),
+        interaction_mode: None,
+        pinned: None,
+        group_name: None,
+        project_id: None,
+    };
+    let sent = |mode| OrchestrationCommand::QueueTurn {
+        thread_id: "t1".into(),
+        run_id: "run_next".into(),
+        text: "Then the changelog".into(),
+        attachments: vec![],
+        sender: None,
+        choices: TurnChoices {
+            runtime_mode: Some(mode),
+            ..Default::default()
+        },
+    };
+    for by_message in [false, true] {
+        let mut s = base_state();
+        s.threads.get_mut("t1").unwrap().runtime_mode = RuntimeMode::FullAccess;
+        for i in 1..=MAX_RUNNING_CHILDREN + 1 {
+            run(
+                &mut s,
+                delegate_cmd(&format!("c{i}"), "t1"),
+                2000 + i as i64,
+            );
+        }
+        let slot = OrchestrationCommand::MarkAccountSlotWait {
+            thread_id: "c4".into(),
+            waiting: true,
+        };
+        run(&mut s, slot, 2050);
+        let more = OrchestrationCommand::QueueTurn {
+            thread_id: "c5".into(),
+            run_id: "run_more".into(),
+            text: "Read the footer too".into(),
+            attachments: vec![],
+            sender: None,
+            choices: TurnChoices {
+                runtime_mode: Some(RuntimeMode::FullAccess),
+                ..Default::default()
+            },
+        };
+        run(&mut s, more, 2060);
+        if by_message {
+            crate::tests::send_and_start(&mut s, "r1", 2090);
+            run(&mut s, sent(RuntimeMode::Supervised), 2100);
+        } else {
+            run(&mut s, pick(RuntimeMode::Supervised), 2100);
+        }
+        run(&mut s, pick(RuntimeMode::FullAccess), 2110);
+        let modes = |s: &OrchestratorState| ["c1", "c4", "c5"].map(|c| s.threads[c].runtime_mode);
+        assert_eq!(
+            modes(&s),
+            [
+                RuntimeMode::FullAccess,
+                RuntimeMode::Supervised,
+                RuntimeMode::Supervised
+            ],
+            "by_message: {by_message}"
+        );
+        assert_eq!(card_status(&s, "c4"), status::WAITING_FOR_SLOT);
+        assert_eq!(card_status(&s, "c5"), status::WAITING_TO_START);
+        assert_eq!(
+            s.queued_turns["c5"][1].choices.runtime_mode,
+            Some(RuntimeMode::Supervised)
+        );
+        // Its turn comes: the agent starts with the lowered mode.
+        run(&mut s, stop("c1"), 2200);
+        let task = s.queued_turns["c5"][0].clone();
+        let d = run(
+            &mut s,
+            task.choices
+                .send_turn("c5".into(), task.run_id, task.text, vec![], None),
+            2210,
+        );
+        assert!(d.effects.iter().any(|e| matches!(
+            e,
+            OutboxEffect::StartProviderTurn {
+                runtime_mode: RuntimeMode::Supervised,
+                ..
+            }
+        )));
+    }
 }

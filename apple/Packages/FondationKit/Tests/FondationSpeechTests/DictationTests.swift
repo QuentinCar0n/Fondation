@@ -133,10 +133,26 @@ struct TranscriptTextTests {
         #expect(TranscriptText.applyVocabulary("lance cargo test sur le work space", ["workspace"]) == "lance cargo test sur le workspace")
     }
 
+    /// What a take keeps of the answer of an engine. `live`: the words Apple showed for the same segment.
+    private func kept(_ text: String, _ language: DictationLanguage = .en, engine: String = "whisper:large-v3-turbo", live: String = "") -> String {
+        TranscriptText.finish(ChunkTranscript(text: text, language: language, engine: engine), live: live, language: language,
+                              vocabulary: [], removeFillers: false)
+    }
+
     @Test func dropsWhisperHallucinations() {
-        #expect(TranscriptText.finish("Sous-titres réalisés par la communauté d'Amara.org", language: .fr, vocabulary: [], removeFillers: false) == "")
-        #expect(TranscriptText.finish(" Thanks for watching! ", language: .en, vocabulary: [], removeFillers: false) == "")
-        #expect(TranscriptText.finish("ajoute un test", language: .fr, vocabulary: [], removeFillers: false) == "Ajoute un test")
+        #expect(kept("Sous-titres réalisés par la communauté d'Amara.org", .fr) == "")
+        #expect(kept(" Thanks for watching! ") == "")
+        #expect(kept("ajoute un test", .fr) == "Ajoute un test")
+        #expect(kept("Thank you.", engine: "cloud:openai") == "")
+        #expect(kept("Thank you.", live: "so") == "")
+    }
+
+    /// #18: Apple invents nothing, and the live words tell when someone really said it.
+    @Test func keepsAPhraseThatSomeoneSaid() {
+        #expect(kept("Thank you.", engine: "apple") == "Thank you.")
+        #expect(kept("Thank you.", live: "thank you") == "Thank you.")
+        #expect(TranscriptText.finish("Thank you.", language: .en, vocabulary: [], removeFillers: false) == "Thank you.")
+        #expect(TranscriptText.finish(" ... ", language: .en, vocabulary: [], removeFillers: false) == "")
     }
 }
 

@@ -17,6 +17,10 @@ use fondation_store::FondationStore;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, os, sys, urllib.request
 here = os.path.dirname(os.path.abspath(__file__))
@@ -29,6 +33,8 @@ if "--input-format" in sys.argv:
         pass
 log.write("ARGV " + json.dumps(sys.argv[1:]) + "\n"); log.flush()
 cfg = next((a[len("--mcp-config="):] for a in sys.argv if a.startswith("--mcp-config=")), None)
+cfg = cfg and open(cfg).read()
+log.write("CONFIG " + (cfg or "null") + "\n"); log.flush()
 if cfg:
     srv = json.loads(cfg)["mcpServers"].get("fondation-devices")
     if srv:
@@ -51,12 +57,7 @@ const FAKE_SIMCTL: &str = "#!/bin/sh\necho '{\"devices\":{}}'\n";
 /// without `Library/Android/sdk`). Set before the runtime starts any thread that reads them.
 fn hermetic_devices(dir: &Path) {
     let simctl = dir.join("fake-simctl");
-    std::fs::write(&simctl, FAKE_SIMCTL).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&simctl, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(&simctl, FAKE_SIMCTL);
     let path = std::env::var_os("PATH").unwrap_or_default();
     let path =
         std::env::join_paths(std::env::split_paths(&path).filter(|p| !p.join("adb").exists()))
@@ -76,12 +77,7 @@ fn hermetic_devices(dir: &Path) {
 async fn spawn(dir: &Path) -> Arc<FondationRuntime> {
     hermetic_devices(dir);
     let bin = dir.join("fake-claude");
-    std::fs::write(&bin, FAKE_CLAUDE).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(&bin, FAKE_CLAUDE);
     let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(dir).unwrap());
     let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
@@ -193,11 +189,7 @@ async fn agent_session_gets_the_device_tools_and_can_list_them() {
     send(&rt, "r1");
     let lines = wait_log(dir.path(), "CALL ").await;
     let argv: Vec<String> = serde_json::from_value(line(&lines, "ARGV ")).unwrap();
-    let cfg = argv
-        .iter()
-        .find_map(|a| a.strip_prefix("--mcp-config="))
-        .expect("--mcp-config");
-    let cfg: Value = serde_json::from_str(cfg).unwrap();
+    let cfg = line(&lines, "CONFIG ");
     let srv = &cfg["mcpServers"]["fondation-devices"];
     assert_eq!(srv["type"], "http");
     assert!(
@@ -284,13 +276,7 @@ async fn turning_agent_access_off_refuses_a_running_session_and_on_allows_it_aga
     let rt = spawn(dir.path()).await;
     send(&rt, "r1");
     let lines = wait_log(dir.path(), "CALL ").await;
-    let argv: Vec<String> = serde_json::from_value(line(&lines, "ARGV ")).unwrap();
-    let cfg: Value = serde_json::from_str(
-        argv.iter()
-            .find_map(|a| a.strip_prefix("--mcp-config="))
-            .unwrap(),
-    )
-    .unwrap();
+    let cfg = line(&lines, "CONFIG ");
     let srv = cfg["mcpServers"]["fondation-devices"].clone();
     wait_done(&rt, "r1").await;
 

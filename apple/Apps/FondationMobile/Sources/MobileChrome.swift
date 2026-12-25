@@ -8,21 +8,24 @@ enum TimelineBlock: Identifiable {
     case work(runId: String, items: [TurnItem], durationMs: Int64, running: Bool)
     /// [threads-B] Consecutive subagent cards of a run, outside the fold.
     case agents(runId: String, items: [TurnItem])
+    /// Artifacts of one message, drawn together (#30).
+    case artifacts([TurnItem])
 
     /// Premier élément du bloc (ligne "skipped turns" placée avant lui).
     var firstItemId: String? {
         switch self {
         case .item(let i): return i.id
         case .work(_, let items, _, _): return items.first?.id
-        case .agents(_, let items): return items.first?.id
+        case .agents(_, let items), .artifacts(let items): return items.first?.id
         }
     }
 
     var id: String {
         switch self {
         case .item(let i): return i.id
-        case .work(let r, let items, _, _): return "work_\(r)_\(items.first?.id ?? "")"
+        case .work(let r, let items, _, _): return TimelinePlanRows.foldId(r, items)
         case .agents(let r, let items): return "agents_\(r)_\(items.first?.id ?? "")"
+        case .artifacts(let items): return items.first?.id ?? "artifacts"
         }
     }
 
@@ -33,9 +36,9 @@ enum TimelineBlock: Identifiable {
     /// [bots] Replies a bot wrote on its own in the last page built: shown with "✦ Proactive".
     @MainActor static var proactiveIds: Set<String> = []
     private struct MemoKey: Equatable {
-        let count: Int, firstId: String?, lastId: String?, lastUpdated: Int64?, lastTextCount: Int?, running: String?
-        /// Simple mode with the Auto indicator: the running fold is hidden (TimelinePlanRows).
-        let hideRunning: Bool
+        let count: Int, firstId: String?, lastId: String?, lastUpdated: Int64?, lastTextCount: Int?, running: String?, ended: String?
+        /// How the running turn's steps show: fold, hidden or opened from the working row (Simple mode).
+        let runningWork: TimelineRunningWork
         /// [ios-threads] Newest update anywhere in the page: an answered card in the middle of the thread
         /// (LinkRequest "Declined", approval decision) changes it without touching the last item.
         let maxUpdated: Int64
@@ -43,27 +46,32 @@ enum TimelineBlock: Identifiable {
         let toolCalls: String
     }
 
+    /// The turn that ran last: its end comes a frame before its checkpoint (`TimelinePlanRows.split`).
+    @MainActor private static var ranLast: String?
+
     @MainActor
     static func cached(_ items: [TurnItem], workingRunId: String?) -> [TimelineBlock] {
+        if let workingRunId { ranLast = workingRunId }
+        let ended = workingRunId == nil ? ranLast : nil
         let key = MemoKey(count: items.count, firstId: items.first?.id, lastId: items.last?.id,
                           lastUpdated: items.last?.updatedAtMs, lastTextCount: items.last?.kind.text?.utf8.count,
-                          running: workingRunId, hideRunning: TimelinePlanRows.hidesRunningWork, maxUpdated: items.reduce(Int64.min) { max($0, $1.updatedAtMs) },
+                          running: workingRunId, ended: ended, runningWork: .current(runId: workingRunId), maxUpdated: items.reduce(Int64.min) { max($0, $1.updatedAtMs) },
                           toolCalls: UserDefaults.standard.string(forKey: MobilePref.toolCalls.key) ?? MobileToolCalls.defaultValue)
         if key == memoKey { return memoValue }
         // [bots] A bot's heartbeat invites and quiet checks are folded (BotProactiveTimeline);
         // nothing changes in a thread without them. Then the tool calls the setting hides leave.
         let folded = BotProactiveTimeline.fold(MobileToolCalls.visible(items, stored: key.toolCalls, workingRunId: workingRunId))
-        let v = build(folded.items, workingRunId: workingRunId, hideRunning: key.hideRunning)
+        let v = build(folded.items, workingRunId: workingRunId, runningWork: key.runningWork, endedRunId: ended)
         memoKey = key
         memoValue = v
         proactiveIds = folded.proactiveIds
         return v
     }
 
-    static func build(_ items: [TurnItem], workingRunId: String?, hideRunning: Bool = false) -> [TimelineBlock] {
+    static func build(_ items: [TurnItem], workingRunId: String?, runningWork: TimelineRunningWork = .fold, endedRunId: String? = nil) -> [TimelineBlock] {
         // Identical failures in a row show once, with a count (TimelineFailureStreaks, FondationKit).
         // One plan per turn, its latest state, and an open one follows the last message (PlanCard.swift).
-        let items = TimelinePlanRows.arranged(TimelineFailureStreaks.visible(items), workingRunId: workingRunId)
+        let planned = TimelinePlanRows.arranged(TimelineFailureStreaks.visible(items), workingRunId: workingRunId)
         var out: [TimelineBlock] = []
         var i = 0
         // Run start = the user message that opened it: Claude may send its whole reply at once,
@@ -73,7 +81,7 @@ enum TimelineBlock: Identifiable {
             "user_message", "approval_request", "user_input_request", "secret_request",
             // EXTRA Fondation: browser intervention card (captcha, password, 2FA), its own row.
             "browser_intervention",
-            "proposed_plan", "error", "context_compaction", "html_visual", "thread_created",
+            "proposed_plan", "error", "context_compaction", "html_visual", "media", "thread_created",
             // Cartes de demande et lignes de cycle de vie, hors du pli "Worked for".
             "feedback_request", "handoff_request", "link_request", "compaction", "fork", "run_interrupt_result",
             // Ouverture de workflow et thread créé
@@ -81,11 +89,20 @@ enum TimelineBlock: Identifiable {
             "created_thread", "workflow_opening",
             // [threads-B] Provider change divider, its own row.
             "handoff",
-            // #12: a sub-agent's result card in a coordinator chat.
-            "subagent_report",
+            // #12: a sub-agent's result card in a coordinator chat. #28: news of other chats.
+            "subagent_report", "chat_updates",
         ]
+        let items = ArtifactRows.arranged(planned) {
+            standalone.contains($0.kind.type) || $0.isMcpCard || $0.isFreshSessionDivider || ["assistant_message", "subagent"].contains($0.kind.type)
+        }
         while i < items.count {
             let it = items[i]
+            if ArtifactRows.isArtifact(it) {
+                let group = ArtifactRows.group(in: items, from: i)
+                out.append(.artifacts(group))
+                i += group.count
+                continue
+            }
             if it.kind.type == "subagent" {
                 var group: [TurnItem] = []
                 while i < items.count, items[i].kind.type == "subagent", items[i].runId == it.runId {
@@ -108,17 +125,17 @@ enum TimelineBlock: Identifiable {
                 i += 1
             }
             let finalIdx = run.lastIndex(where: { $0.kind.type == "assistant_message" })
-            let isRunning = workingRunId == rid
+            let isRunning = TimelinePlanRows.stillRuns(rid, workingRunId: workingRunId, next: i, count: items.count, runningWork: runningWork)
             var work = run
             var final: TurnItem?
             if let f = finalIdx, !isRunning {
                 final = run[f]
                 work.remove(at: f)
             }
-            // The plan stays visible after the fold (its latest state); simple mode hides the running fold.
-            let parts = TimelinePlanRows.split(work, running: isRunning, hideRunning: hideRunning)
+            // The plan stays visible after the fold (its latest state); simple mode hides the running fold until the answer.
+            let parts = TimelinePlanRows.split(work, running: isRunning, runningWork: runningWork, justEnded: final != nil && rid == endedRunId)
             work = parts.work
-            if !work.isEmpty {
+            if !work.isEmpty || parts.keepsPlace && i >= items.count {
                 let itemsStart = run.map(\.createdAtMs).min() ?? 0
                 // Only the run's first fold counts from the user message; later folds keep their own span.
                 let start = min(runStart.removeValue(forKey: rid) ?? itemsStart, itemsStart)
@@ -166,138 +183,165 @@ struct WorkedForStats: Equatable {
 
 struct WorkedForSummary: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     let stats: WorkedForStats
 
     var body: some View {
-        HStack(spacing: 8) {
-            if stats.commands > 0 {
-                Label { Text("\(stats.commands)") } icon: { Image(systemName: "terminal") }
-                    .accessibilityLabel("\(stats.commands) \(stats.commands == 1 ? "command" : "commands")")
-            }
-            if stats.tools > 0 {
-                Label { Text("\(stats.tools)") } icon: { Image(systemName: "wrench.and.screwdriver") }
-                    .accessibilityLabel("\(stats.tools) \(stats.tools == 1 ? "tool" : "tools")")
-            }
-            if stats.files > 0 {
-                HStack(spacing: 4) {
-                    Image(systemName: "doc")
-                    Text("\(stats.files)")
-                    if stats.added > 0 { Text("+\(stats.added)").foregroundStyle(FondationPalette.doneGreen.opacity(0.9)) }
-                    if stats.removed > 0 { Text("\u{2212}\(stats.removed)").foregroundStyle(FondationPalette.diffRed.opacity(0.9)) }
+        Group {
+            if typeSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { counts }
+                    VStack(alignment: .leading, spacing: 4) { counts }
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(stats.files) \(stats.files == 1 ? "file" : "files"), \(stats.added) added, \(stats.removed) removed")
-            }
-            if stats.failed > 0 {
-                Label { Text("\(stats.failed)") } icon: { Image(systemName: "xmark.circle") }
-                    .foregroundStyle(FondationPalette.diffRed.opacity(0.85))
-                    .accessibilityLabel("\(stats.failed) failed")
+            } else {
+                HStack(spacing: 8) { counts }
             }
         }
         .labelStyle(WorkedForLabelStyle())
-        .font(.system(size: 12, weight: .regular).monospacedDigit())
+        .textFont(12, weight: .regular).monospacedDigit()
         .foregroundStyle(FStyle.textDim(scheme))
+    }
+
+    @ViewBuilder private var counts: some View {
+        if stats.commands > 0 {
+            Label { Text("\(stats.commands)") } icon: { Image(systemName: "terminal") }
+                .accessibilityLabel("\(stats.commands) \(stats.commands == 1 ? "command" : "commands")")
+        }
+        if stats.tools > 0 {
+            Label { Text("\(stats.tools)") } icon: { Image(systemName: "wrench.and.screwdriver") }
+                .accessibilityLabel("\(stats.tools) \(stats.tools == 1 ? "tool" : "tools")")
+        }
+        if stats.files > 0 {
+            HStack(spacing: 4) {
+                Image(systemName: "doc")
+                Text("\(stats.files)")
+                if stats.added > 0 { Text("+\(stats.added)").foregroundStyle(FondationPalette.doneGreen.opacity(0.9)) }
+                if stats.removed > 0 { Text("\u{2212}\(stats.removed)").foregroundStyle(FondationPalette.diffRed.opacity(0.9)) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(stats.files) \(stats.files == 1 ? "file" : "files"), \(stats.added) added, \(stats.removed) removed")
+        }
+        if stats.failed > 0 {
+            Label { Text("\(stats.failed)") } icon: { Image(systemName: "xmark.circle") }
+                .foregroundStyle(FondationPalette.diffRed.opacity(0.85))
+                .accessibilityLabel("\(stats.failed) failed")
+        }
     }
 }
 
 private struct WorkedForLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 3) { configuration.icon.font(.system(size: 10.5)); configuration.title }
+        HStack(spacing: 3) { configuration.icon.textFont(10.5); configuration.title }
     }
 }
 
 struct WorkedForRow: View {
+    /// The header is 28 pt high and is touched over 44 pt: the rest is the empty space above the row, so it takes
+    /// nothing from the message before it nor from the links of the answer under it.
+    static let touchLead: CGFloat = 18
     static func hint(expanded: Bool, count: Int) -> String {
         let noun = count == 1 ? "tool call" : "tool calls"
         return "Double tap to \(expanded ? "hide" : "show") \(count) \(noun)."
     }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.mobileBotChrome) private var botChrome
+    @Environment(\.timelineStore) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     let items: [TurnItem]
     let durationMs: Int64
     let running: Bool
     let render: (TurnItem) -> AnyView
     /// [threads-B] Run fold chip ("N agents", ThreadFeed agentsLabel), at the end of the header row.
     var trailing: AnyView? = nil
-    /// Server start of the running turn (`runState.startedAtMs`): the header ticks from it each second.
-    var liveStartMs: Int64? = nil
     /// Open or closed, kept outside the row so a rebuild while the turn streams keeps it (issue #7).
     @State private var folds = WorkFoldExpansion.shared
     private var expanded: Bool {
-        folds.isExpanded(runId: items.first?.runId ?? "", firstItemId: items.first?.id, running: running)
+        withLiveLine ? folds.isActivityOpen(runId: items.first?.runId) : folds.isExpanded(items, running: running)
     }
     private func toggle() {
-        folds.set(!expanded, runId: items.first?.runId ?? "", firstItemId: items.first?.id, running: running)
+        if withLiveLine { return folds.setActivityOpen(!expanded, runId: items.first?.runId) }
+        let waiting = store?.currentPage?.thread.runState.waitingRunId
+        folds.set(!expanded, items, waiting: waiting != nil && waiting == items.first?.runId && FActivity.usesActivityRow(mode))
     }
     @UIModeSetting private var mode
 
-    /// Simple mode, finished fold: "Ran 3 commands, edited 2 files" (FondationKit); nil otherwise.
+    /// Simple mode: "Ran 3 commands, edited 2 files" (FondationKit); nil otherwise.
     private var simpleSentence: String? {
+        if withLiveLine { return TimelineWorkLabels.soFar(TimelineWorkStats(items)) }
         guard mode == .simple, !running else { return nil }
         let s = TimelineWorkStats(items).sentence
         return s.isEmpty ? nil : s
     }
 
-    /// "Working for Xs": live from the turn start while running, else the fold's own duration.
+    /// "Worked for Xs". No time while the turn runs: the live line under the chat has the timer (#23).
     @ViewBuilder private var workedLabel: some View {
-        if botChrome != nil {
+        if botChrome != nil || running {
             // [bots] A bot's thread shows no time: "Working" then "Worked".
             Text(running ? "Working" : "Worked")
-                .font(.system(size: 13))
+                .textFont(13)
                 .foregroundStyle(FStyle.textMuted(scheme))
-        } else if running, let start = liveStartMs {
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                workedText(max(durationMs, Int64(ctx.date.timeIntervalSince1970 * 1000) - start))
-            }
         } else {
-            workedText(durationMs)
+            // Calm timeline: system font at 13 pt in every theme, never monospaced, digits kept steady.
+            Text(TimelineWorkLabels.worked(running: false, duration: FStyle.duration(durationMs)))
+                .textFont(13)
+                .monospacedDigit()
+                .foregroundStyle(FStyle.textMuted(scheme))
         }
     }
 
-    private func workedText(_ ms: Int64) -> some View {
-        // Calm timeline: system font at 13 pt in every theme, never monospaced, digits kept steady.
-        Text(TimelineWorkLabels.worked(running: running, duration: FStyle.duration(ms)))
-            .font(.system(size: 13))
-            .monospacedDigit()
-            .foregroundStyle(FStyle.textMuted(scheme))
-    }
+    /// Simple mode, the turn runs: the working row under the thread opens and closes the same steps (issue #7).
+    /// The header is there from the first word of the answer, so nothing moves at the end (issue #23).
+    private var withLiveLine: Bool { running && FActivity.usesActivityRow(mode) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-            Button {
-                withAnimation(MobileMotion.snappy) { toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    if let sentence = simpleSentence {
-                        // Simple mode: one plain sentence, "Ran 3 commands, edited 2 files" (same as the Mac).
-                        Text(sentence)
-                            .font(.system(size: 13))
-                            .foregroundStyle(FStyle.textMuted(scheme))
+            // The agents go under the header at the accessibility text sizes: no word of either is cut (#21).
+            TextStack(spacing: 0) {
+                Button {
+                    withAnimation(MobileMotion.snappy) { toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if let sentence = simpleSentence {
+                            // Simple mode: one plain sentence, "Ran 3 commands, edited 2 files" (same as the Mac).
+                            Text(sentence)
+                                .textFont(13)
+                                .foregroundStyle(FStyle.textMuted(scheme))
+                                .layoutPriority(1)
+                        } else if typeSize.isAccessibilitySize {
+                            VStack(alignment: .leading, spacing: 4) {
+                                workedLabel
+                                WorkedForSummary(stats: .init(items))
+                            }
+                        } else {
+                        workedLabel
                             .layoutPriority(1)
-                    } else {
-                    workedLabel
-                        .layoutPriority(1)
-                    // [chat-ui] Résumé compact du pli (Claude Code / Codex) : commandes, fichiers, +/-, échecs.
-                    WorkedForSummary(stats: .init(items))
+                        // [chat-ui] Résumé compact du pli (Claude Code / Codex) : commandes, fichiers, +/-, échecs.
+                        WorkedForSummary(stats: .init(items))
+                        }
+                        Image(systemName: "chevron.right")
+                            .glyphFont(10, weight: .semibold)
+                            .foregroundStyle(FStyle.textDim(scheme))
+                            .rotationEffect(.degrees(expanded ? 90 : 0))
                     }
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(FStyle.textDim(scheme))
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .textLines(1)
+                    .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
+                    .padding(.vertical, 6)
+                    // Toute la largeur de la ligne ouvre le pli (zone exposée à l'accessibilité, fil UIKit compris).
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, Self.touchLead)
+                    .contentShape(Rectangle())
                 }
-                .lineLimit(1)
-                .padding(.vertical, 6)
-                // Toute la largeur de la ligne ouvre le pli (zone exposée à l'accessibilité, fil UIKit compris).
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .padding(.top, -Self.touchLead)
+                // [ios-threads] Thread-work-log.tsx group header hint.
+                .accessibilityHint(Self.hint(expanded: expanded, count: items.count))
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                if let trailing { trailing.frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 220, alignment: typeSize.isAccessibilitySize ? .leading : .trailing) }
             }
-            .buttonStyle(.plain)
-            // [ios-threads] Thread-work-log.tsx group header hint.
-            .accessibilityHint(Self.hint(expanded: expanded, count: items.count))
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            if let trailing { trailing.frame(maxWidth: 220, alignment: .trailing) }
-            }
+            // No step yet: only the place of the header.
+            .opacity(items.isEmpty ? 0 : 1)
+            .allowsHitTesting(!items.isEmpty)
+            .accessibilityHidden(items.isEmpty)
 
             // Collapsed while running, the fold shows nothing more: the inline Working row under the
             // thread already names the current step (issue #9), and the steps show once it is opened.
@@ -306,6 +350,7 @@ struct WorkedForRow: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(items) { render($0) }
                 }
+                .environment(\.timelineLiveStepId, running && items.last?.kind.type == "reasoning" ? items.last?.id : nil)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) {
                     Rectangle().fill(FStyle.divider(scheme)).frame(width: 1)

@@ -94,6 +94,7 @@ struct MobilePRListContent: View {
     @State private var confirm: (entry: MobilePullRequest, action: String, label: String)?
     @State private var alert: MobilePRAlert?
     @State private var reviewersFor: MobilePullRequest?
+    @State private var addingComputer = false
 
     private var viewer: String? { list?.viewer }
     private var entries: [MobilePullRequest] {
@@ -123,6 +124,7 @@ struct MobilePRListContent: View {
         .sheet(item: $reviewersFor) { pr in
             MobilePRReviewersScreen(store: store, projectId: pr.projectId, number: pr.number, requested: [], open: pr.state == "open")
         }
+        .sheet(isPresented: $addingComputer) { MobileAddEnvironmentSheet(store: store) }
         .alert(confirm.map { "\($0.label)?" } ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {
             Button("Cancel", role: .cancel) { confirm = nil }
             if let c = confirm {
@@ -205,8 +207,8 @@ struct MobilePRListContent: View {
                 let envs = MobileEnvironmentStore.shared.saved
                 if envs.count > 1 {
                     let current = envs.first { $0.url == store.baseURL.absoluteString }
-                    chip(current?.label ?? "Environment", icon: "desktopcomputer", active: false, a11y: "Choose pull request environment") {
-                        Section("Environment") {
+                    chip(current?.label ?? "Computer", icon: "desktopcomputer", active: false, a11y: "Choose the computer of the pull requests") {
+                        Section("Computer") {
                             choices(envs.map { ($0.url, $0.label) }, current?.url ?? "") { url in
                                 if let u = URL(string: url), url != store.baseURL.absoluteString { store.reconnect(to: u) }
                             }
@@ -257,12 +259,12 @@ struct MobilePRListContent: View {
     private func chip<M: View>(_ title: String, icon: String? = nil, active: Bool, a11y: String, chevron: Bool = true, @ViewBuilder items: () -> M) -> some View {
         Menu { items() } label: {
             HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).font(.scaled(12)) }
-                Text(title).font(.scaled(14))
-                if chevron { Image(systemName: "chevron.down").font(.scaled(10, weight: .semibold)) }
+                if let icon { Image(systemName: icon).glyphFont(12) }
+                Text(title).textFont(14)
+                if chevron { Image(systemName: "chevron.down").glyphFont(10, weight: .semibold) }
             }
             .foregroundStyle(active ? MStyle.fg : MStyle.muted)
-            .padding(.horizontal, 11).frame(height: 30)
+            .padding(.horizontal, 11).frame(minHeight: 30)
             .background(active ? MStyle.primary.opacity(0.22) : MStyle.groupedCard, in: Capsule())
             // A 44 pt touch target around the 30 pt capsule, laid out at 30 pt: the bar keeps its height.
             .frame(minHeight: 44)
@@ -279,6 +281,7 @@ struct MobilePRListContent: View {
         let items = entries
         // Défilement infini : les 8 dernières lignes demandent la page suivante en apparaissant.
         let prefetchIds = Set(items.suffix(8).map(\.id))
+        let sharedNames = Self.sharedRepositoryNames(items)
         List {
             filterBar
                 .listRowInsets(EdgeInsets())
@@ -287,18 +290,19 @@ struct MobilePRListContent: View {
             // [perf] Une ligne repliée pour toutes les erreurs ; projets sans remote ignorés.
             MobileListErrorsSummary(errors: MobileListErrorsSummary.visible((list?.errors ?? []).map { ($0.projectTitle, $0.message) }))
             if items.isEmpty && loading && list == nil {
-                MobileListSkeletonRows(a11y: "Loading pull requests", gate: reveal)
+                MobileForgeSkeletonRows(a11y: "Loading pull requests", gate: reveal)
             } else if items.isEmpty {
                 emptyState.listRowBackground(MStyle.screen).listRowSeparator(.hidden)
             }
             ForEach(Array(items.enumerated()), id: \.element.id) { index, pr in
-                MobileScreensDetailLink(value: pr) { MobilePRListRow(item: pr, busy: busy == pr.id).mobileZoomSource(.pullRequest(pr.id), background: MStyle.screen) } // [ios-screens] iPad : détail ; [motion] zoom
-                    .mobileSkeletonReveal(index: index, gate: reveal) { MobileListSkeletonRow(index: index) }
+                let source = Self.repositoryName(pr.repository, shared: sharedNames)
+                MobileScreensDetailLink(value: pr) { MobilePRListRow(item: pr, source: source, busy: busy == pr.id).mobileZoomSource(.pullRequest(pr.id), background: MStyle.screen) } // [ios-screens] iPad : détail ; [motion] zoom
+                    .mobileSkeletonReveal(index: index, gate: reveal) { MobileForgeSkeletonRow(index: index) }
                     .disabled(busy == pr.id)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
                     .listRowBackground(MStyle.screen)
                     .listRowSeparatorTint(MStyle.borderSubtle)
-                    .contextMenu { rowMenu(pr) } preview: { MobilePRListRow(item: pr, busy: false).frame(width: 360).padding(.horizontal, 12).background(MStyle.screen) }
+                    .contextMenu { rowMenu(pr) } preview: { MobilePRListRow(item: pr, source: source, busy: false).frame(width: 360).padding(.horizontal, 12).background(MStyle.screen) }
                     .onAppear { if prefetchIds.contains(pr.id) { loadMore() } }
             }
             footer.listRowBackground(MStyle.screen).listRowSeparator(.hidden)
@@ -306,6 +310,19 @@ struct MobilePRListContent: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .refreshable { await load(fresh: true) }
+    }
+
+    /// Repository names that two owners use in this list (lowercased): their rows keep the owner.
+    private static func sharedRepositoryNames(_ items: [MobilePullRequest]) -> Set<String> {
+        var seen = Set<String>()
+        return Set(Set(items.map { $0.repository.lowercased() }).map { ($0 as NSString).lastPathComponent }
+            .filter { !seen.insert($0).inserted })
+    }
+
+    /// "fondation" for "owner/fondation"; the full name when another owner has a repository of that name.
+    private static func repositoryName(_ full: String, shared: Set<String>) -> String {
+        let name = (full as NSString).lastPathComponent
+        return shared.contains(name.lowercased()) ? full : name
     }
 
     @ViewBuilder
@@ -329,32 +346,41 @@ struct MobilePRListContent: View {
         if loading && list == nil {
             EmptyView() // [perf] squelette dans la liste
         } else {
-            let (title, detail): (String, String) = {
-                if let error { return ("Couldn't load pull requests", error) }
-                if store.shell == nil && !store.isConnected { return ("Connect an environment", "Add an environment in Settings to browse its pull requests.") }
-                if !store.isConnected { return ("Environment offline", "Reconnect to load pull requests that aren't saved on this device.") }
-                if !query.isEmpty { return ("Nothing matches \u{201C}\(query)\u{201D}", "Try another word.") }
-                return ("You're all caught up", "No pull requests in these projects right now. New ones show up here.")
-            }()
-            // [ui-mode] Shared empty state (FondationUI).
-            FEmptyState(title, systemImage: error != nil ? "exclamationmark.triangle" : "arrow.triangle.pull", message: detail,
-                        action: retryAction)
-                .padding(.vertical, 24).frame(maxWidth: .infinity)
+            emptyContent.padding(.vertical, 24).frame(maxWidth: .infinity)
         }
     }
 
-    /// Try again, only after a failed load.
-    private var retryAction: (String, () -> Void)? {
-        guard error != nil else { return nil }
-        let reload: () -> Void = { Task { await load() } }
-        return ("Try again", reload)
+    // [ui-mode] Shared empty state (FondationUI).
+    @ViewBuilder
+    private var emptyContent: some View {
+        if let error {
+            FEmptyState("Couldn't load pull requests", systemImage: "exclamationmark.triangle", message: error,
+                        action: ("Try again", { Task { await load() } }))
+        } else if !store.isConnected && MobileEnvironmentStore.shared.saved.isEmpty {
+            FEmptyState(String(localized: "No computer connected"), systemImage: "desktopcomputer", prominent: true,
+                        action: ("Add computer", { addingComputer = true }))
+        } else if !store.isConnected {
+            FEmptyState("Computer offline", systemImage: "desktopcomputer",
+                        message: "Pull requests load once \(store.presenceMachineName) is back.",
+                        action: ("Reconnect", { store.retryConnectionNow() }))
+        } else if !query.isEmpty {
+            FEmptyState("Nothing matches \u{201C}\(query)\u{201D}", systemImage: "magnifyingglass")
+        } else if filters.count > 0 {
+            FEmptyState("No matching pull requests", systemImage: "line.3.horizontal.decrease",
+                        action: ("Reset filters", { filters = MobilePRFilters() }))
+        } else {
+            FEmptyState("You're all caught up", systemImage: "checkmark.circle", message: "No open pull requests.")
+        }
     }
 
     // MARK: Actions (usePullRequestListActions)
 
     @ViewBuilder
     private func rowMenu(_ pr: MobilePullRequest) -> some View {
-        Section("#\(pr.number) · \(pr.repository)") {
+        // The row shows checks and review as symbols: the menu says them in words.
+        Section(["#\(pr.number) · \(pr.repository)", MobilePR.checks(pr.checksState)?.label,
+                 MobilePR.review(decision: pr.reviewDecision, requested: pr.viewerReviewRequested)?.label]
+            .compactMap { $0 }.joined(separator: " · ")) {
             NavigationLink(value: pr) { Label("Open \(mobilePRTerm(pr))", systemImage: "arrow.up.right") }
             if pr.state == "open" {
                 Button { Task { await requestReview(pr) } } label: { Label("Request review", systemImage: "person.badge.plus") }
@@ -433,7 +459,7 @@ struct MobilePRListContent: View {
             return
         }
         #endif
-        // Environnement hors ligne : pas de requête, l'état vide dit « Environment offline ».
+        // Environnement hors ligne : pas de requête, l'état vide dit « Computer offline ».
         guard store.isConnected else {
             // Les résultats gardés ne valent que pour l'état demandé : un autre état n'a rien sur l'appareil.
             if loadedState != filters.state { list = nil }
@@ -489,9 +515,11 @@ struct MobilePRListContent: View {
     }
 }
 
-/// `PullRequestListRow`.
+/// `PullRequestListRow`: the title, one quiet meta line, then the labels when there are some.
 struct MobilePRListRow: View, Equatable {
     let item: MobilePullRequest
+    /// Repository name on the meta line, without its owner when that is enough. VoiceOver says the full one.
+    let source: String
     let busy: Bool
 
     var body: some View {
@@ -503,38 +531,36 @@ struct MobilePRListRow: View, Equatable {
             MobilePRGlyph(status: status)
                 .overlay(alignment: .bottomTrailing) {
                     if conflict {
-                        Image(systemName: "exclamationmark.triangle.fill").font(.scaled(9)).foregroundStyle(MStyle.danger)
+                        Image(systemName: "exclamationmark.triangle.fill").glyphFont(9).foregroundStyle(MStyle.danger)
                             .background(Circle().fill(MStyle.screen).frame(width: 13, height: 13)).offset(x: 4, y: 4)
                     }
                 }
-                .padding(.top, 10)
+                .modifier(MobileForgeRowGlyphTop())
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    MobilePRAvatar(login: item.author)
-                    (Text(item.repository).foregroundStyle(MStyle.muted) + Text(" #\(item.number)").foregroundStyle(MStyle.tertiary))
-                        .font(.scaled(12)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                    if item.visibility == "private" { Image(systemName: "lock.fill").font(.scaled(10)).foregroundStyle(MStyle.muted) }
+                let age = MobilePR.relative(item.updatedAt)
+                MobileForgeRowTitle(title: item.title, age: age)
+                MobileForgeRowMeta(author: item.author, source: source, number: "#\(item.number)", age: age) {
+                    if item.visibility == "private" { Image(systemName: "lock.fill").glyphFont(10).foregroundStyle(MStyle.muted) }
                     if let s = item.stack {
                         HStack(spacing: 3) {
-                            Image(systemName: "square.3.layers.3d").font(.scaled(11))
-                            Text("\(s.position)/\(s.size)").font(.scaled(11).monospacedDigit())
+                            Image(systemName: "square.3.layers.3d").glyphFont(11)
+                            Text("\(s.position)/\(s.size)").textFont(11).monospacedDigit()
                         }
                         .foregroundStyle(MStyle.muted)
                     }
-                    Text(MobilePR.relative(item.updatedAt)).font(.scaled(11).monospacedDigit()).foregroundStyle(MStyle.tertiary)
-                }
-                Text(item.title).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
-                HStack(spacing: 6) {
-                    HStack(spacing: 4) {
-                        ForEach(item.labels.prefix(2), id: \.name) { MobilePRLabelPill(label: $0) }
-                        if item.labels.count > 2 { Text("+\(item.labels.count - 2)").font(.scaled(11)).foregroundStyle(MStyle.tertiary) }
+                    if let checks { Image(systemName: Self.checksSymbol(item.checksState)).glyphFont(13).foregroundStyle(checks.tint) }
+                    if let review {
+                        Image(systemName: Self.reviewSymbol(item.reviewDecision, requested: item.viewerReviewRequested))
+                            .glyphFont(13).foregroundStyle(review.tint)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    if let checks { Image(systemName: checks.icon).font(.scaled(12)).foregroundStyle(checks.tint).accessibilityLabel(checks.label) }
-                    if let review { Image(systemName: review.icon).font(.scaled(12)).foregroundStyle(review.tint).accessibilityLabel(review.label) }
                     if item.additions > 0 || item.deletions > 0 { MobilePRDiffStats(additions: item.additions, deletions: item.deletions) }
                 }
-                .frame(minHeight: 20)
+                if !item.labels.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(item.labels.prefix(2), id: \.name) { MobilePRLabelPill(label: $0) }
+                        if item.labels.count > 2 { Text("+\(item.labels.count - 2)").textFont(11).foregroundStyle(MStyle.tertiary) }
+                    }
+                }
             }
             .padding(.vertical, 10)
         }
@@ -545,9 +571,27 @@ struct MobilePRListRow: View, Equatable {
         .accessibilityAddTraits(.isButton)
     }
 
+    /// Checks are a filled circle, a review is a person: side by side, the two never look alike.
+    private static func checksSymbol(_ state: String?) -> String {
+        switch state {
+        case "passing": "checkmark.circle.fill"
+        case "failing": "xmark.circle.fill"
+        default: "clock.fill"
+        }
+    }
+
+    private static func reviewSymbol(_ decision: String?, requested: Bool) -> String {
+        if requested { return "person.badge.clock.fill" }
+        return switch decision {
+        case "approved": "person.fill.checkmark"
+        case "changes-requested": "person.fill.xmark"
+        default: "person.fill.questionmark"
+        }
+    }
+
     private func accessibilityText(status: MobilePR.Status, conflict: Bool, review: String?, checks: String?) -> String {
         [
-            "Pull request \(item.number)", item.title, status.label,
+            "Pull request \(item.number)", item.title, status.label, item.repository,
             item.visibility == "private" ? "Private" : nil,
             conflict ? "conflicts with \(item.baseBranch)" : nil,
             "by \(item.author ?? "unknown author")",
@@ -556,6 +600,114 @@ struct MobilePRListRow: View, Equatable {
             item.labels.isEmpty ? nil : item.labels.map(\.name).joined(separator: ", "),
             "\(item.additions) additions, \(item.deletions) deletions",
         ].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+/// The title of a pull request or issue row, with the age at the right end: the ages line up down the list.
+struct MobileForgeRowTitle: View {
+    let title: String
+    let age: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).textFont(16, weight: .medium).foregroundStyle(MStyle.fg)
+                .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            // At the accessibility sizes the title takes the whole width, the meta line has the age.
+            if !typeSize.isAccessibilitySize && !age.isEmpty {
+                Text(age).textFont(12).monospacedDigit().foregroundStyle(MStyle.muted).lineLimit(1).fixedSize()
+            }
+        }
+    }
+}
+
+/// Puts the 20 pt status symbol of a row in the middle of the title's first line, at every text size.
+struct MobileForgeRowGlyphTop: ViewModifier {
+    @TextSize private var title: CGFloat = 16
+    func body(content: Content) -> some View { content.padding(.top, 10 + max(0, (title * 1.2 - 20) / 2)) }
+}
+
+/// The meta line of a pull request or issue row: who, where and number, then the status.
+struct MobileForgeRowMeta<Status: View>: View {
+    let author: String?
+    let source: String
+    let number: String
+    let age: String
+    @ViewBuilder let status: () -> Status
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if Status.self == EmptyView.self {
+                origin
+            } else if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    origin
+                    FlowRow(spacing: 6) { status() } // wraps: at these sizes the counts alone can fill a line
+                }
+            } else {
+                // One line when everything fits whole, else the status goes under the source.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        origin
+                        HStack(spacing: 6) { status() }
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        origin
+                        HStack(spacing: 6) { status() }.lineLimit(1)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
+    }
+
+    private var origin: some View {
+        HStack(spacing: 4) {
+            MobilePRAvatar(login: author).padding(.trailing, 2)
+            // A long repository name gives way, the number stays whole.
+            Text(source).lineLimit(1).truncationMode(.middle)
+            Text(typeSize.isAccessibilitySize && !age.isEmpty ? "\(number) · \(age)" : number)
+                .monospacedDigit().lineLimit(1).fixedSize()
+        }
+        .textFont(12).foregroundStyle(MStyle.muted)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Loading rows with the geometry of the real ones (title, meta line): the list appears without a jump.
+struct MobileForgeSkeletonRows: View {
+    let a11y: String
+    /// Armed while the skeleton shows: the rows that replace it crossfade in place (MobileSkeletonReveal).
+    let gate: MobileRevealGate
+
+    var body: some View {
+        ForEach(0..<8, id: \.self) { i in
+            MobileForgeSkeletonRow(index: i)
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 12))
+                .listRowBackground(MStyle.screen)
+                .listRowSeparatorTint(MStyle.borderSubtle)
+                .accessibilityHidden(i > 0)
+                .accessibilityLabel(a11y)
+                .onAppear { if i == 0 { gate.skeletonShown() } }
+        }
+    }
+}
+
+struct MobileForgeSkeletonRow: View {
+    var index = 0
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Circle().fill(MobilePR.subtleStrong).frame(width: 20, height: 20).padding(.top, 10)
+            VStack(alignment: .leading, spacing: 4) {
+                MobilePRSkeleton(width: index % 2 == 0 ? nil : 220, height: 14).frame(height: 21)
+                MobilePRSkeleton(width: 140, height: 10).frame(height: 18)
+            }
+            .padding(.vertical, 10)
+        }
+        .redacted(reason: .placeholder)
     }
 }
 
@@ -585,9 +737,9 @@ struct MobilePRFilterSearchScreen: View {
                     ProgressView().frame(maxWidth: .infinity).padding(.vertical, 32).listRowBackground(MStyle.screen)
                 } else if matches.isEmpty {
                     VStack(spacing: 6) {
-                        Text(hostFailed ? "Couldn't search the host" : isAuthors ? "No matching authors" : "No matching labels").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                        Text(hostFailed ? "Couldn't search the host" : isAuthors ? "No matching authors" : "No matching labels").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                         Text(hostFailed ? "The host didn't answer. Try again in a moment." : isAuthors ? "Search people by name or handle on the repositories' hosts." : "Search the labels of the repositories this list covers.")
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                            .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 40).listRowBackground(MStyle.screen)
                 }
@@ -657,14 +809,14 @@ struct MobileListFooter: View {
             case .loading:
                 ProgressView().controlSize(.small).accessibilityLabel("Loading more \(noun)")
             case .end:
-                Text("End of list").font(.scaled(12)).foregroundStyle(MStyle.muted.opacity(0.8))
+                Text("End of list").textFont(12).foregroundStyle(MStyle.muted.opacity(0.8))
             case .failed:
                 Button(action: onRetry) {
                     HStack(spacing: 4) {
                         Text("Couldn't load more.").foregroundStyle(MStyle.muted)
                         Text("Retry").foregroundStyle(MStyle.fg).underline()
                     }
-                    .font(.scaled(13))
+                    .textFont(13)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
                 }

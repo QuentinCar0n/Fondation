@@ -2,7 +2,7 @@ use serde_json::{Map, Value, json};
 
 use super::resolve::{After, FondationData, apply_action, parse_output, read_source, shape};
 use super::spec::{Widget, validate};
-use super::{WidgetStore, templates};
+use super::{Saver, WidgetStore, commands, templates};
 
 fn minimal() -> Widget {
     Widget::from_value(json!({
@@ -214,9 +214,10 @@ async fn failing_source_keeps_last_value() {
         json!({ "kind": "command", "command": "exit 1" }),
     );
     w.resolved.data.insert("n".into(), json!(7));
+    commands::record(&mut w, None, commands::PERSON, None, 1);
     super::resolve::resolve_all(&mut w, &FondationData::default(), 5).await;
     assert_eq!(w.resolved.data["n"], json!(7));
-    assert!(w.resolved.errors.contains_key("n"));
+    assert_eq!(w.resolved.errors["n"], json!("exit 1: "));
     assert_eq!(w.resolved.updated_at_ms, 5);
 }
 
@@ -224,7 +225,7 @@ async fn failing_source_keeps_last_value() {
 fn store_creates_replaces_and_keeps_taps() {
     let dir = tempfile::tempdir().unwrap();
     let store = WidgetStore::open(dir.path());
-    let saved = store.save(minimal(), 10).unwrap();
+    let saved = store.save(minimal(), 10, Saver::Person).unwrap();
     assert!(saved.id.starts_with("wgt_"));
     assert_eq!(store.version(), 1);
     store.update(&saved.id, |w| {
@@ -234,7 +235,7 @@ fn store_creates_replaces_and_keeps_taps() {
     let mut edit = minimal();
     edit.id = saved.id.clone();
     edit.name = "Water today".into();
-    let edited = store.save(edit, 20).unwrap();
+    let edited = store.save(edit, 20, Saver::Person).unwrap();
     assert_eq!(edited.created_at_ms, 10);
     assert_eq!(edited.live_state["glasses"], json!(3));
     assert_eq!(edited.effective_state()["glasses"], json!(3));
@@ -242,7 +243,7 @@ fn store_creates_replaces_and_keeps_taps() {
     let mut edit = minimal();
     edit.id = saved.id.clone();
     edit.state.insert("glasses".into(), json!(1));
-    let edited = store.save(edit, 30).unwrap();
+    let edited = store.save(edit, 30, Saver::Person).unwrap();
     assert!(edited.live_state.is_empty());
     // Persisted and reloaded.
     let again = WidgetStore::open(dir.path());
@@ -253,7 +254,7 @@ fn store_creates_replaces_and_keeps_taps() {
     // Invalid: refused with errors, nothing saved.
     let mut bad = minimal();
     bad.layouts.clear();
-    assert!(again.save(bad, 40).is_err());
+    assert!(again.save(bad, 40, Saver::Person).is_err());
     assert!(again.list().is_empty());
 }
 
@@ -263,7 +264,7 @@ fn caller_cannot_forge_resolved_data() {
     let store = WidgetStore::open(dir.path());
     let mut w = minimal();
     w.resolved.data.insert("fake".into(), json!(1));
-    let saved = store.save(w, 1).unwrap();
+    let saved = store.save(w, 1, Saver::Person).unwrap();
     assert!(saved.resolved.data.is_empty());
 }
 

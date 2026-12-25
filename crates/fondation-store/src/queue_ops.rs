@@ -5,6 +5,21 @@
 use super::*;
 
 impl FondationStore {
+    /// Messages of `thread_id` that wait outside this queue (the inbox of a bot): they count in
+    /// `ThreadSummary.queued_turns` at its next commit. `true` when the number changed.
+    pub fn set_waiting_elsewhere(&self, thread_id: &str, n: u32) -> bool {
+        self.waiting_elsewhere
+            .lock()
+            .insert(thread_id.into(), n)
+            .unwrap_or(0)
+            != n
+    }
+
+    pub(crate) fn waiting_elsewhere(&self, thread_id: &str) -> i64 {
+        let waiting = self.waiting_elsewhere.lock();
+        waiting.get(thread_id).copied().unwrap_or(0).into()
+    }
+
     /// Queued messages of a thread, oldest (next to send) first.
     pub fn list_queued_turns(&self, thread_id: &str) -> Result<Vec<QueuedTurn>, StoreError> {
         let conn = self.readers.get()?;

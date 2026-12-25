@@ -29,9 +29,9 @@ struct HealthDayView: View {
     private func headline(_ l: HealthLatest) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(metric.kind == .measure ? "Latest" : metric == .sleep ? "Last night" : "Total")
-                .font(DataType.captionStrong).foregroundStyle(DataSurface.secondary(scheme))
-            DataCountingValue(l.value, format: metric.parts, numberFont: DataType.hero, unitFont: .system(.title3, design: .rounded, weight: .semibold))
-            Text(HealthDates.label(l.date, bucket: .day)).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                .textFont(DataType.captionStrong).foregroundStyle(DataSurface.secondary(scheme))
+            DataCountingValue(l.value, format: metric.parts, numberFont: DataType.hero, unitFont: .style(.title3, weight: .semibold, design: .rounded))
+            Text(HealthDates.label(l.date, bucket: .day)).textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
         }
         .accessibilityElement(children: .combine)
     }
@@ -43,8 +43,8 @@ struct HealthDayView: View {
                                  diameter: 96, text: "\(RingMath.percent(l.value, goal: goal))%", caption: "of goal")
                 VStack(alignment: .leading, spacing: 4) {
                     Text(l.value >= goal ? "Goal reached" : "\(metric.format(goal - l.value)) to go")
-                        .font(DataType.sentence).foregroundStyle(DataSurface.primary(scheme))
-                    Text("Daily goal \(metric.format(goal))").font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                        .textFont(DataType.sentence).foregroundStyle(DataSurface.primary(scheme))
+                    Text("Daily goal \(metric.format(goal))").textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                 }
             }
         }

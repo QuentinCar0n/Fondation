@@ -6,21 +6,13 @@ import SwiftUI
 // destination « Into » (nouveau profil ou profil existant, limite de profils), navigateur à quitter,
 // Full Disk Access pour Safari, puis « Imported <n> cookies ».
 
-enum CookieImportLimits {
-    /// Nombre maximal de profils de navigateur (un nouveau profil n'est plus proposé au-delà).
-    static let maxProfiles = 10
-}
-
 struct BrowserCookieImportSheet: View {
     @Environment(\.colorScheme) private var scheme
     @Bindable var store: FondationStoreViewModel
     let source: BrowserCookieReader.Source
-    let profiles: [String]
-    /// Ajoute un profil créé pour ces cookies à la liste des profils.
-    let onCreateProfile: (String) -> Void
     let onClose: () -> Void
 
-    enum Destination: Hashable { case new, existing(String) }
+    enum Destination: Hashable { case new, existing(UUID) }
     enum Phase: Equatable { case choose, quit, fullDiskAccess, importing, done(String), failed(String) }
 
     @State private var destination: Destination = .new
@@ -28,11 +20,12 @@ struct BrowserCookieImportSheet: View {
     @State private var settingsError = false
 
     private var envName: String { store.shell?.environment.name ?? "This Mac" }
-    private var atLimit: Bool { profiles.count >= CookieImportLimits.maxProfiles }
+    private var browser: BrowserProfiles { .shared }
+    private var atLimit: Bool { browser.profiles.count >= BrowserProfiles.maxProfiles }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Import cookies from \(source.name)").font(SFont.ui(15, .semibold)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("Import cookies from \(source.name)").settingsFont(15, .semibold).foregroundStyle(SettingsColors.strong(scheme))
             switch phase {
             case .choose: chooseView
             case .quit: quitView
@@ -43,23 +36,23 @@ struct BrowserCookieImportSheet: View {
                 SMuted(message)
                 HStack { Spacer(); SButton("Done", prominent: true) { onClose() } }
             case .failed(let message):
-                Text(message).font(SFont.ui(12)).foregroundStyle(FStyle.removed).fixedSize(horizontal: false, vertical: true)
+                Text(message).settingsFont(12).foregroundStyle(FStyle.removed).fixedSize(horizontal: false, vertical: true)
                 HStack { Spacer(); SButton("Close") { onClose() }; SButton("Try again", prominent: true) { phase = .choose } }
             }
         }
         .padding(20)
         .frame(width: 460)
-        .onAppear { if atLimit, let first = profiles.first { destination = .existing(first) } }
+        .onAppear { if atLimit, let first = browser.profiles.first { destination = .existing(first.id) } }
     }
 
     // ── Destination ──
 
     private var chooseView: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Into").font(SFont.ui(11, .medium)).textCase(.uppercase).tracking(0.6).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Into").settingsFont(11, .medium).textCase(.uppercase).tracking(0.6).foregroundStyle(SettingsColors.muted(scheme))
             if atLimit {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("You’ve reached the profile limit").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("You’ve reached the profile limit").settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                     SMuted("You've reached the profile limit. Choose an existing profile to import into.")
                 }
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading).sField()
@@ -68,8 +61,8 @@ struct BrowserCookieImportSheet: View {
             }
             ScrollView {
                 VStack(spacing: 4) {
-                    ForEach(profiles, id: \.self) { p in
-                        option(title: p, subtitle: "Existing profile", selected: destination == .existing(p)) { destination = .existing(p) }
+                    ForEach(browser.profiles) { p in
+                        option(title: p.name, subtitle: "Existing profile", selected: destination == .existing(p.id)) { destination = .existing(p.id) }
                     }
                 }
             }
@@ -89,8 +82,8 @@ struct BrowserCookieImportSheet: View {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
                     .foregroundStyle(selected ? SettingsColors.switchOn : SettingsColors.muted(scheme))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(SFont.ui(13)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text(subtitle).font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(title).settingsFont(13).foregroundStyle(SettingsColors.strong(scheme))
+                    Text(subtitle).settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                 }
                 Spacer()
             }
@@ -105,7 +98,7 @@ struct BrowserCookieImportSheet: View {
 
     private var quitView: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Quit \(source.name) to import").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+            Text("Quit \(source.name) to import").settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
             SMuted("\(source.name) keeps its cookie file locked while it runs. Quit it, then continue.")
             HStack {
                 Spacer()
@@ -120,17 +113,17 @@ struct BrowserCookieImportSheet: View {
     private var fullDiskAccessView: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "lock.shield").font(.system(size: 22)).foregroundStyle(SettingsColors.muted(scheme))
+                Image(systemName: "lock.shield").glyphFont(22).foregroundStyle(SettingsColors.muted(scheme))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Full Disk Access").font(SFont.ui(13, .medium)).foregroundStyle(SettingsColors.strong(scheme))
+                    Text("Full Disk Access").settingsFont(13, .medium).foregroundStyle(SettingsColors.strong(scheme))
                     SMuted("Read \(source.name)'s cookies for this import.")
                 }
             }
             SMuted("To import cookies from \(source.name), Fondation needs Full Disk Access. Turn it on in System Settings, then come back to finish the import. You can revoke it again once the import is done.")
             if settingsError {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Could not open System Settings").font(SFont.ui(12, .medium)).foregroundStyle(FStyle.removed)
-                    Text("Could not open System Settings. Try Allow again.").font(SFont.ui(12)).foregroundStyle(FStyle.removed)
+                    Text("Could not open System Settings").settingsFont(12, .medium).foregroundStyle(FStyle.removed)
+                    Text("Could not open System Settings. Try Allow again.").settingsFont(12).foregroundStyle(FStyle.removed)
                 }
             }
             HStack {
@@ -156,16 +149,7 @@ struct BrowserCookieImportSheet: View {
         if BrowserCookieReader.isRunning(source) { phase = .quit; return }
         phase = .importing
         let src = source
-        let target: String
-        switch destination {
-        case .existing(let p): target = p
-        case .new:
-            var name = "\(src.name) cookies"
-            var n = 2
-            while profiles.contains(name) { name = "\(src.name) cookies \(n)"; n += 1 }
-            target = name
-        }
-        let isNew = destination == .new
+        let into = destination
         Task {
             let result: Result<[ImportedCookie], CookieReadError> = await Task.detached(priority: .userInitiated) {
                 do { return .success(try BrowserCookieReader.read(src)) } catch let e as CookieReadError { return .failure(e) } catch { return .failure(.failed(error.localizedDescription)) }
@@ -180,11 +164,18 @@ struct BrowserCookieImportSheet: View {
             case .success(let cookies):
                 guard !cookies.isEmpty else { phase = .done("No cookies found"); return }
                 do {
-                    let count = try BrowserCookieReader.store(cookies, profile: target)
-                    if isNew { onCreateProfile(target) }
+                    let target: BrowserProfile
+                    switch into {
+                    case .new:
+                        target = try browser.add(BrowserProfileName.free("\(src.name) cookies", others: browser.profiles.map(\.name)))
+                    case .existing(let id):
+                        guard let p = browser.profiles.first(where: { $0.id == id }) else { phase = .choose; return }
+                        target = p
+                    }
+                    let count = await browser.importCookies(cookies, into: target.id)
                     let formatted = NumberFormatter.localizedString(from: NSNumber(value: count), number: .decimal)
                     phase = .done("Imported \(formatted) cookies")
-                    _ = ToastCenter.shared.show(.success, "Imported \(formatted) cookies", description: target)
+                    _ = ToastCenter.shared.show(.success, "Imported \(formatted) cookies", description: target.name)
                 } catch {
                     phase = .failed("No cookies were imported for \(envName). \(error.localizedDescription)")
                 }

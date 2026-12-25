@@ -1,18 +1,11 @@
-// [ios-threads A] Apps/mobile ChildThreadApprovals.tsx : au-dessus du composer du parent, chaque
-// approbation en attente d'un fil enfant (sous-agent, fil lié) avec « Approval from <titre> » et la
-// carte PendingApprovalCard ; un échec affiche le message du démon ou « Failed to submit approval
-// decision. » (accessibilityRole alert). Hauteur max min(320, moitié de l'écran), défilement.
+// Above the composer of a chat, on the iPhone and iPad: the request of a sub-agent that waits
+// (CoordinatorChildRequests.swift, issue #12), at most 320 pt or half of the screen.
 #if os(iOS)
 import SwiftUI
-import FondationWidgetCore
-
-typealias MobileThreadAChildApproval = ChildRequestEntry
 
 public struct MobileThreadAChildApprovals: View {
     let store: FondationStoreViewModel
     let threadId: String
-    @State private var approvals: [MobileThreadAChildApproval] = []
-    @State private var contentHeight: CGFloat = 1
 
     public init(store: FondationStoreViewModel, threadId: String) {
         self.store = store
@@ -20,85 +13,10 @@ public struct MobileThreadAChildApprovals: View {
     }
 
     public var body: some View {
-        // VStack, not Group: an empty Group has no view, so its .task would never start polling.
-        VStack(spacing: 0) {
-            if !approvals.isEmpty {
-                // A ScrollView has no ideal height: measure the rows and cap the list at its maximum.
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(approvals) { entry in
-                            // #12: a sub-agent's question is answered here too (CoordinatorChildQuestions.swift).
-                            if entry.item.kind.type == "user_input_request" {
-                                ChildQuestionRow(store: store, threadId: entry.threadId, title: entry.title,
-                                                 item: entry.item) { await refresh() }
-                            } else {
-                                MobileThreadAChildApprovalRow(store: store, entry: entry) { await refresh() }
-                            }
-                        }
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: max(1, min(contentHeight, 320, UIScreen.main.bounds.height / 2)))
-            }
-        }
-        .task(id: threadId) {
-            while !Task.isCancelled {
-                await refresh()
-                try? await Task.sleep(for: .seconds(3))
-            }
-        }
-    }
-
-    private func refresh() async {
-        // #12: approvals and simple questions of the sub-agents (CoordinatorChildRequests.swift).
-        guard let shown = await ChildRequestsAPI.inline(store, threadId: threadId) else { return }
-        if shown != approvals { approvals = shown }
-    }
-}
-
-private struct MobileThreadAChildApprovalRow: View {
-    @Environment(\.colorScheme) private var scheme
-    let store: FondationStoreViewModel
-    let entry: MobileThreadAChildApproval
-    let onDone: () async -> Void
-    @State private var responding = false
-    @State private var error: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Approval from \(entry.title)")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(MThread.fg(scheme))
-            // [CORE-1] The shared card; this endpoint takes no note.
-            ApprovalCard(
-                subject: .command,
-                message: entry.item.kind.title ?? "Approval",
-                command: entry.item.kind.command,
-                disabled: responding || entry.item.kind.requestId == nil,
-                allowsNote: false
-            ) { answer in
-                if let rid = entry.item.kind.requestId { respond(rid, answer.scope.childDecision) }
-            }
-            if let error {
-                Text(error)
-                    .font(.system(size: 14))
-                    .foregroundStyle(MThread.dangerFg(scheme))
-                    .accessibilityAddTraits(.updatesFrequently)
-                    .onAppear { UIAccessibility.post(notification: .announcement, argument: error) }
-            }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 8)
-    }
-
-    private func respond(_ rid: String, _ decision: String) {
-        guard !responding else { return }
-        responding = true
-        error = nil
-        Task {
-            error = await ChildRequestsAPI.approve(store, entry: entry, requestId: rid, decision: decision)
-            if error == nil { await onDone() }
-            responding = false
+        // The main chat (#28) answers for every chat, read again on events.
+        if threadId == MainChat.threadId, MainChatCenter.shared.isOn { MainChatComposerStack(store: store) } else {
+            ChildRequestsCard(store: store, threadId: threadId, tallest: min(320, UIScreen.main.bounds.height / 2))
+                .id(threadId)
         }
     }
 }

@@ -10,8 +10,12 @@
 //! - [`page::Page`] is one tab: navigation, input, snapshots, dialogs, file chooser, downloads,
 //!   screencast frames and recordings.
 
+pub mod login;
+mod notices;
 pub mod page;
 pub mod scripts;
+#[cfg(unix)]
+mod watcher;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -166,7 +170,11 @@ pub struct CdpEvent {
     pub session_id: Option<String>,
 }
 
-type Pending = Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>;
+/// The calls that wait for a result. `None` once the connection ended: a later call has nobody to
+/// answer it.
+type Pending = Mutex<Option<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
+
+const CLOSED: &str = "browser connection closed";
 
 /// One WebSocket to the browser endpoint, with flattened target sessions.
 pub struct Cdp {
@@ -186,7 +194,7 @@ impl Cdp {
             .map_err(|e| format!("cdp connect: {e}"))?;
         let (mut sink, mut stream) = ws.split();
         let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
-        let pending: Arc<Pending> = Arc::new(Mutex::new(HashMap::new()));
+        let pending: Arc<Pending> = Arc::new(Mutex::new(Some(HashMap::new())));
         let (events, _) = broadcast::channel(4096);
         tokio::spawn(async move {
             while let Some(m) = rx.recv().await {
@@ -209,7 +217,8 @@ impl Cdp {
                     continue;
                 };
                 if let Some(id) = v.get("id").and_then(Value::as_u64) {
-                    if let Some(tx) = p2.lock().remove(&id) {
+                    let waiting = p2.lock().as_mut().and_then(|calls| calls.remove(&id));
+                    if let Some(tx) = waiting {
                         let res = match v.get("error") {
                             Some(e) => Err(e
                                 .get("message")
@@ -229,8 +238,8 @@ impl Cdp {
                 }
             }
             // Socket gone: fail every waiting call.
-            for (_, tx) in p2.lock().drain() {
-                let _ = tx.send(Err("browser connection closed".into()));
+            for (_, tx) in p2.lock().take().into_iter().flatten() {
+                let _ = tx.send(Err(CLOSED.into()));
             }
         });
         Ok(Arc::new(Cdp {
@@ -269,16 +278,17 @@ impl Cdp {
             msg["sessionId"] = json!(s);
         }
         let (tx, rx) = oneshot::channel();
-        self.pending.lock().insert(id, tx);
+        self.pending.lock().as_mut().ok_or(CLOSED)?.insert(id, tx);
+        let forget = || self.pending.lock().as_mut().map(|calls| calls.remove(&id));
         if self.tx.send(Message::Text(msg.to_string().into())).is_err() {
-            self.pending.lock().remove(&id);
-            return Err("browser connection closed".into());
+            forget();
+            return Err(CLOSED.into());
         }
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(r)) => r,
-            Ok(Err(_)) => Err("browser connection closed".into()),
+            Ok(Err(_)) => Err(CLOSED.into()),
             Err(_) => {
-                self.pending.lock().remove(&id);
+                forget();
                 Err(format!("{method} timed out"))
             }
         }
@@ -295,12 +305,15 @@ impl Cdp {
     }
 }
 
+/// Start of the name of a user data folder.
+const FOLDER_PREFIX: &str = "fondation-browser-";
+
 /// A running headless browser. Dropping it kills the process.
 pub struct Browser {
     pub cdp: Arc<Cdp>,
     pub executable: BrowserExecutable,
     pub download_dir: PathBuf,
-    child: Mutex<Option<Child>>,
+    process: Mutex<Option<BrowserProcess>>,
     _profile: tempfile::TempDir,
     _downloads: tempfile::TempDir,
 }
@@ -308,7 +321,7 @@ pub struct Browser {
 impl Browser {
     pub async fn launch(exe: &BrowserExecutable) -> Result<Arc<Self>, String> {
         let profile = tempfile::Builder::new()
-            .prefix("fondation-browser-")
+            .prefix(FOLDER_PREFIX)
             .tempdir()
             .map_err(|e| e.to_string())?;
         let downloads = tempfile::Builder::new()
@@ -348,15 +361,13 @@ impl Browser {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let mut child = cmd
+        let child = cmd
             .spawn()
             .map_err(|e| format!("could not start {}: {e}", exe.path.display()))?;
-        if let Some(pid) = child.id() {
-            live_browsers().lock().insert(pid);
-        }
+        let mut process = BrowserProcess::new(child, profile.path());
         #[cfg(unix)]
         stop_browsers_on_exit_signals();
-        let stderr = child.stderr.take().ok_or("no stderr")?;
+        let stderr = process.child.stderr.take().ok_or("no stderr")?;
         let mut lines = BufReader::new(stderr).lines();
         let ws_url = tokio::time::timeout(Duration::from_secs(20), async {
             while let Ok(Some(line)) = lines.next_line().await {
@@ -392,7 +403,7 @@ impl Browser {
             cdp,
             executable: exe.clone(),
             download_dir,
-            child: Mutex::new(Some(child)),
+            process: Mutex::new(Some(process)),
             _profile: profile,
             _downloads: downloads,
         }))
@@ -435,11 +446,45 @@ impl Browser {
     }
 
     pub fn kill(&self) {
-        if let Some(mut c) = self.child.lock().take() {
-            if let Some(pid) = c.id() {
-                live_browsers().lock().remove(&pid);
-            }
-            let _ = c.start_kill();
+        self.process.lock().take();
+    }
+}
+
+/// The process of a browser. Dropping it stops the browser.
+struct BrowserProcess {
+    child: Child,
+    pid: Option<u32>,
+    #[cfg(unix)]
+    watcher: Option<std::process::Child>,
+}
+
+impl BrowserProcess {
+    fn new(child: Child, profile: &Path) -> Self {
+        let pid = child.id();
+        if let Some(pid) = pid {
+            live_browsers().lock().insert(pid);
+        }
+        Self {
+            child,
+            pid,
+            #[cfg(unix)]
+            watcher: pid.and_then(|pid| watcher::watch(pid, profile).ok()),
+        }
+    }
+}
+
+impl Drop for BrowserProcess {
+    fn drop(&mut self) {
+        if let Some(pid) = self.pid {
+            live_browsers().lock().remove(&pid);
+        }
+        let _ = self.child.start_kill();
+        // The end of its input: the watcher removes the folder once the helpers of the browser are
+        // gone, which takes a moment. Nobody waits for it here.
+        #[cfg(unix)]
+        if let Some(mut watcher) = self.watcher.take() {
+            drop(watcher.stdin.take());
+            std::thread::spawn(move || watcher.wait());
         }
     }
 }
@@ -474,10 +519,9 @@ pub fn stop_all_browsers() {
     }
 }
 
-/// `kill_on_drop` does not run when the daemon is stopped by a signal, which left Chromium running
-/// with no parent. Once a browser exists, SIGTERM, SIGINT and SIGHUP stop every browser first, then
-/// end the process with the usual 128 + signal status, except SIGTERM and SIGINT in a host that
-/// handles them itself ([`host_handles_exit_signals`]).
+/// Once a browser exists, SIGTERM, SIGINT and SIGHUP stop every browser first, then end the process
+/// with the usual 128 + signal status, except SIGTERM and SIGINT in a host that handles them itself
+/// ([`host_handles_exit_signals`]).
 #[cfg(unix)]
 fn stop_browsers_on_exit_signals() {
     static ONCE: OnceLock<()> = OnceLock::new();
@@ -555,6 +599,25 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A browser that crashed: nobody waits 30 seconds to learn it, and the next tab gets a new one.
+    #[tokio::test]
+    async fn a_call_after_the_browser_ended_fails_at_once() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
+            let _ = ws.next().await;
+        });
+        let cdp = Cdp::connect(&url).await.unwrap();
+        for n in 0..3 {
+            let call = cdp.call(None, "Browser.getVersion", json!({}));
+            let out = tokio::time::timeout(Duration::from_secs(2), call).await;
+            let closed = Err("browser connection closed".to_string());
+            assert_eq!(out, Ok(closed), "call {n}");
+        }
+    }
 
     #[test]
     fn playwright_shell_is_preferred_and_newest_first() {

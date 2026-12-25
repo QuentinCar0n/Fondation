@@ -212,4 +212,11 @@ async fn heartbeat_prompt_names_the_tools_when_the_source_is_on() {
     assert!(body.contains("calendar_events for today and tomorrow"));
     let brief = proactive::briefing_body(&t.rt, &bot, &s, "evening", t.rt.supervisor.now_ms());
     assert!(brief.contains("from day set to tomorrow"), "{brief}");
+    // An earlier failure must not become the answer of every later check.
+    for prompt in [&body, &brief] {
+        assert!(
+            prompt.contains("Read every source above with its tools now"),
+            "{prompt}"
+        );
+    }
 }

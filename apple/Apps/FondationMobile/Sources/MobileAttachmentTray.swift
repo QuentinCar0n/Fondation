@@ -62,33 +62,18 @@ enum MobileAttachmentIntake {
         return MobileIncomingFile(filename: base + ".jpg", mime: "image/jpeg", data: d)
     }
 
-    static func load(photos: [PhotosPickerItem]) async -> [MobileIncomingFile] {
-        var out: [MobileIncomingFile] = []
-        for (i, item) in photos.enumerated() {
-            let type = item.supportedContentTypes.first { $0.conforms(to: .image) || $0.conforms(to: .movie) } ?? item.supportedContentTypes.first
-            guard let data = try? await item.loadTransferable(type: Data.self) else {
-                readWarnings.append(.failedToRead(name: "Photo\(i + 1)")); continue
-            }
-            if let type, !type.conforms(to: .image), !type.conforms(to: .movie) {
-                readWarnings.append(.unsupportedFileType(name: "Photo\(i + 1)")); continue
-            }
-            let ext = type?.preferredFilenameExtension ?? "jpg"
-            out.append(.init(filename: "Photo\(i + 1).\(ext)", mime: type?.preferredMIMEType ?? "image/jpeg", data: data))
-        }
-        return out
-    }
-
     /// Plafond de lecture d'une image avant normalisation (une image plus lourde que la limite peut
     /// repasser dessous une fois convertie ou réduite). Les autres fichiers : `AttachmentLimits.maxFileBytes`.
     nonisolated private static var imageReadCap: Int { 4 * AttachmentLimits.maxFileBytes }
 
     /// Photos choisies dans la bande du plateau (originaux, iCloud autorisé). Une ressource à la fois, lue
     /// en flux et abandonnée dès que le plafond est dépassé : un original de plusieurs Go n'entre jamais
-    /// en mémoire. Chaque image est normalisée avant de lire la suivante.
-    static func load(assets: [PHAsset]) async -> [MobileIncomingFile] {
+    /// en mémoire. Chaque image est normalisée avant de lire la suivante. `first` : rang de la première, pour
+    /// le nom "Photo<n>" de celle qui n'en a pas.
+    static func load(assets: [PHAsset], first: Int = 0) async -> [MobileIncomingFile] {
         var out: [MobileIncomingFile] = []
         for (i, a) in assets.enumerated() {
-            let fallback = "Photo\(i + 1)"
+            let fallback = "Photo\(first + i + 1)"
             let resources = PHAssetResource.assetResources(for: a)
             let base = resources.first.map { ($0.originalFilename as NSString).deletingPathExtension } ?? fallback
             let isVideo = a.mediaType == .video
@@ -201,16 +186,8 @@ enum MobileAttachmentIntake {
         return .file(MobileIncomingFile(filename: name, mime: mime, data: data))
     }
 
-    /// Glisser-déposer et presse-papiers. Un simple texte (sans nom de fichier) est laissé au champ de saisie.
-    static func load(providers: [NSItemProvider]) async -> [MobileIncomingFile] {
-        var out: [MobileIncomingFile] = []
-        for (i, p) in providers.enumerated() {
-            if let f = await load(provider: p, index: i) { out.append(f) }
-        }
-        return out
-    }
-
-    private static func load(provider p: NSItemProvider, index: Int) async -> MobileIncomingFile? {
+    /// Un fichier déposé ou collé (MobileAttachmentSources.swift).
+    static func load(provider p: NSItemProvider, index: Int) async -> MobileIncomingFile? {
         let types = p.registeredContentTypes
         if types.contains(where: { $0.conforms(to: .fileURL) }), let url = await fileURL(p) {
             return await load(urls: [url]).first
@@ -243,10 +220,6 @@ enum MobileAttachmentIntake {
         if pb.hasImages { return true }
         let ids = [UTType.pdf, .fileURL, .zip, .movie, .mpeg4Movie, .quickTimeMovie, .spreadsheet, .presentation].map(\.identifier)
         return pb.contains(pasteboardTypes: ids)
-    }
-
-    static func readPasteboard() async -> [MobileIncomingFile] {
-        await load(providers: UIPasteboard.general.itemProviders)
     }
 
     /// Limites : garde ce qui tient, message doux pour le reste.
@@ -348,8 +321,9 @@ final class MobileAttachmentMedia {
     private(set) var localFiles: [String: URL] = [:]
     /// Pièces qui viennent d'arriver : coche verte qui s'efface.
     private(set) var justUploaded: Set<String> = []
-    /// Pièce envoyée -> clé de sa puce d'envoi : la même puce reste à l'écran (#25, rien ne saute).
-    private(set) var chipOrigin: [String: String] = [:]
+    /// Pièce envoyée -> clé de sa puce d'envoi : la même puce reste à l'écran (#25, rien ne saute). Par
+    /// fichier, pas par contenu : deux documents de même contenu ont chacun leur puce.
+    private(set) var chipOrigin: [AssetRef: String] = [:]
     /// Avis de limite affiché sous la bande (s'efface seul).
     private(set) var notice: String?
     private var noticeToken = 0
@@ -383,7 +357,7 @@ final class MobileAttachmentMedia {
     func promote(upload id: UUID, ref: AssetRef, data: Data) {
         let key = Self.uploadKey(id)
         if let t = thumbs.removeValue(forKey: key) { thumbs[ref.hashBlake3] = t }
-        chipOrigin[ref.hashBlake3] = key
+        chipOrigin[ref] = key
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fondation-preview/\(ref.hashBlake3)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent(ref.filename.replacingOccurrences(of: "/", with: "_"))
@@ -416,12 +390,12 @@ struct MobileAttachmentNoticeView: View {
     var body: some View {
         if let text = media.notice {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.circle.fill").font(.scaled(13)).foregroundStyle(.orange)
-                Text(text).font(.scaled(12)).foregroundStyle(MStyle.fg.opacity(0.85))
+                Image(systemName: "exclamationmark.circle.fill").glyphFont(13).foregroundStyle(.orange)
+                Text(text).textFont(12).foregroundStyle(MStyle.fg.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button { media.dismissNotice() } label: {
-                    Image(systemName: "xmark").font(.scaled(10, weight: .bold)).foregroundStyle(MStyle.muted)
+                    Image(systemName: "xmark").glyphFont(10, weight: .bold).foregroundStyle(MStyle.muted)
                         .frame(width: 22, height: 22).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -441,7 +415,7 @@ struct MobileAttachmentNoticeView: View {
 
 /// Une puce : vignette carrée pour une image, carte pour un document.
 struct MobileAttachmentChip: View {
-    enum Phase: Equatable { case uploading(Double), failed(String), ready, done }
+    enum Phase: Equatable { case reading, uploading(Double), failed(String), ready, done }
 
     let filename: String
     let mime: String
@@ -467,6 +441,7 @@ struct MobileAttachmentChip: View {
     private var kind: AttachmentKind { .of(filename: filename, mime: mime) }
     private var isImage: Bool { kind == .image }
     private var failed: String? { if case let .failed(r) = phase { r } else { nil } }
+    private var sent: Double { if case let .uploading(p) = phase { p } else { 0 } }
     private static let radius: CGFloat = 14
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Self.radius, style: .continuous) }
 
@@ -481,6 +456,7 @@ struct MobileAttachmentChip: View {
 
     private var accessibilityText: String {
         switch phase {
+        case .reading: "Preparing \(filename)"
         case let .uploading(p): "Uploading \(filename), \(MobileScreensUploadQueue.percent(p))%"
         case .failed: "Retry uploading \(filename)"
         case .ready, .done: "Open \(filename)"
@@ -493,7 +469,7 @@ struct MobileAttachmentChip: View {
                 Image(uiImage: thumb).resizable().scaledToFill()
             } else {
                 Color.primary.opacity(0.08)
-                Image(systemName: "photo").font(.scaled(18)).foregroundStyle(.secondary)
+                Image(systemName: "photo").glyphFont(18).foregroundStyle(.secondary)
             }
             statusOverlay(size: 28)
         }
@@ -506,21 +482,21 @@ struct MobileAttachmentChip: View {
         HStack(spacing: 10) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous).fill(kind.tint.opacity(0.18))
-                Image(systemName: kind.symbol).font(.scaled(16, weight: .semibold)).foregroundStyle(kind.tint)
+                Image(systemName: kind.symbol).glyphFont(16, weight: .semibold).foregroundStyle(kind.tint)
                 statusOverlay(size: 24).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 2) {
                 // [w4] Enregistrement « Raw audio » : « Audio ».
-                Text(W4RawAudio.displayName(filename: filename, mime: mime)).font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text(W4RawAudio.displayName(filename: filename, mime: mime)).textFont(13, weight: .semibold).foregroundStyle(MStyle.fg)
                     .lineLimit(1).truncationMode(.middle)
-                Text(subtitle).font(.scaled(11)).foregroundStyle(failed != nil ? MStyle.danger : MStyle.muted).lineLimit(1)
+                Text(subtitle).textFont(11).foregroundStyle(failed != nil ? MStyle.danger : MStyle.muted).lineLimit(1)
                     .contentTransition(.numericText())
             }
             .frame(maxWidth: 118, alignment: .leading)
         }
         .padding(.leading, 10).padding(.trailing, 14)
-        .frame(height: 60)
+        .frame(minHeight: 60)
         .background(chipBackground)
         .clipShape(shape)
     }
@@ -528,6 +504,7 @@ struct MobileAttachmentChip: View {
     private var subtitle: String {
         let badge = AttachmentKind.badge(filename: filename, mime: mime)
         switch phase {
+        case .reading: return "Preparing…"
         case let .uploading(p): return p > 0.02 ? "Uploading \(MobileScreensUploadQueue.percent(p))%" : "Uploading…"
         case .failed: return "Failed · Tap to retry"
         case .ready, .done: return sizeBytes > 0 ? "\(badge) · \(AttachmentLimits.byteLabel(sizeBytes))" : badge
@@ -550,16 +527,16 @@ struct MobileAttachmentChip: View {
     @ViewBuilder
     private func statusOverlay(size: CGFloat) -> some View {
         switch phase {
-        case let .uploading(p):
+        case .reading, .uploading: // one ring from the choice to the end of the upload
             ZStack {
                 Color.black.opacity(0.38)
-                MobileProgressRing(progress: p).frame(width: size, height: size)
+                MobileProgressRing(progress: sent).frame(width: size, height: size)
             }
             .transition(.opacity)
         case .failed:
             ZStack {
                 MStyle.danger.opacity(0.35)
-                Image(systemName: "arrow.clockwise").font(.scaled(size * 0.55, weight: .bold)).foregroundStyle(.white)
+                Image(systemName: "arrow.clockwise").glyphFont(size * 0.55, weight: .bold).foregroundStyle(.white)
             }
             .transition(.opacity)
         case .done:
@@ -568,7 +545,7 @@ struct MobileAttachmentChip: View {
                 Image(systemName: "checkmark.circle.fill")
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(.white, Color.green)
-                    .font(.scaled(size * 0.85))
+                    .glyphFont(size * 0.85)
             }
             .transition(.scale(scale: 0.6).combined(with: .opacity))
         case .ready:
@@ -579,7 +556,7 @@ struct MobileAttachmentChip: View {
     private var removeButton: some View {
         Button(action: onRemove) {
             Image(systemName: "xmark")
-                .font(.scaled(9, weight: .bold))
+                .glyphFont(9, weight: .bold)
                 .foregroundStyle(.white)
                 .frame(width: 20, height: 20)
                 .background(Color.black.opacity(0.72), in: Circle())
@@ -615,7 +592,7 @@ struct MobileProgressRing: View {
                 .trim(from: 0, to: known ? min(progress, 1) : 0.28)
                 .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(known ? -90 : (spin ? 270 : -90)))
-                .animation(known ? .easeOut(duration: 0.3) : .linear(duration: 0.9).repeatForever(autoreverses: false), value: known ? progress : (spin ? 1 : 0))
+                .animation(known ? .easeOut(duration: 0.3) : FMotion.looping(.linear(duration: 0.9).repeatForever(autoreverses: false)), value: known ? progress : (spin ? 1 : 0))
         }
         .onAppear { spin = true }
     }
@@ -632,7 +609,8 @@ struct MobileAttachmentPreviewScreen: View {
     let store: FondationStoreViewModel
     let asset: AssetRef
     let onRemove: () -> Void
-    @Environment(\.dismiss) private var dismiss
+    /// True: back into its thumbnail. False: the thumbnail goes too.
+    let onClose: (Bool) -> Void
     @State private var url: URL?
     @State private var image: UIImage?
     @State private var failed = false
@@ -644,41 +622,47 @@ struct MobileAttachmentPreviewScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if isImage, let image {
-                MobileZoomableImage(image: image).ignoresSafeArea()
+                MobileZoomableImage(image: image).hiddenInImageZoom().ignoresSafeArea()
             } else if !isImage, let url {
                 MobileQuickLookView(url: url).ignoresSafeArea(edges: .bottom).padding(.top, 52)
             } else if failed {
                 VStack(spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle").font(.scaled(28)).foregroundStyle(.white.opacity(0.7))
-                    Text("Could not open \(asset.filename)").font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
+                    Image(systemName: "exclamationmark.triangle").glyphFont(28).foregroundStyle(.white.opacity(0.7))
+                    Text("Could not open \(asset.filename)").textFont(15, weight: .semibold).foregroundStyle(.white)
                     Button("Try again") { failed = false; Task { await load() } }.buttonStyle(.bordered).tint(.white)
                 }
             } else if let thumb = MobileAttachmentMedia.shared.thumb(asset.hashBlake3) {
-                Image(uiImage: thumb).resizable().scaledToFit().ignoresSafeArea()
+                thumbnail(thumb).ignoresSafeArea()
             } else {
                 ProgressView().tint(.white)
             }
         }
         .overlay(alignment: .top) { topBar }
         .statusBarHidden(isImage)
+        .accessibilityAction(.escape) { onClose(true) }
         .task { await load() }
         .sheet(isPresented: $sharing) {
             if let url { MobileFilesShareSheet(items: [url]).presentationDetents([.medium, .large]) }
         }
     }
 
+    /// Until the file is read. It is the picture that flies out of the chip (#25).
+    private func thumbnail(_ thumb: UIImage) -> some View {
+        Image(uiImage: thumb).resizable().scaledToFit().imageZoomPicture(thumb)
+    }
+
     private var topBar: some View {
         HStack(spacing: 10) {
-            glassButton("xmark", label: "Done") { dismiss() }
+            glassButton("xmark", label: "Done") { onClose(true) }
             Spacer()
             VStack(spacing: 1) {
-                Text(asset.filename).font(.scaled(14, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                Text("Draft attachment · \(AttachmentLimits.byteLabel(asset.sizeBytes))").font(.scaled(11)).opacity(0.7)
+                Text(asset.filename).textFont(14, weight: .semibold).lineLimit(1).truncationMode(.middle)
+                Text("Draft attachment · \(AttachmentLimits.byteLabel(asset.sizeBytes))").textFont(11).opacity(0.7)
             }
             .foregroundStyle(.white)
             Spacer()
             if isImage { glassButton("square.and.arrow.up", label: "Share") { sharing = true }.disabled(url == nil) } // QuickLook a son propre partage
-            glassButton("trash", label: "Remove from draft") { dismiss(); onRemove() }
+            glassButton("trash", label: "Remove from draft") { onClose(false); onRemove() }
         }
         .padding(.horizontal, 14)
         .padding(.top, 6)
@@ -687,7 +671,7 @@ struct MobileAttachmentPreviewScreen: View {
     @ViewBuilder
     private func glassButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         let b = Button(action: action) {
-            Image(systemName: symbol).font(.scaled(15, weight: .semibold)).foregroundStyle(.white)
+            Image(systemName: symbol).glyphFont(15, weight: .semibold).foregroundStyle(.white)
                 .frame(width: 40, height: 40)
         }
         .buttonStyle(.plain)
@@ -717,7 +701,8 @@ struct MobileZoomableImage: UIViewRepresentable {
     let image: UIImage
 
     func makeUIView(context: Context) -> UIScrollView {
-        let sv = UIScrollView()
+        let sv = Scroll()
+        sv.sized = { [coordinator = context.coordinator] in coordinator.layout($0) }
         sv.delegate = context.coordinator
         sv.minimumZoomScale = 1
         sv.maximumZoomScale = 5
@@ -730,6 +715,11 @@ struct MobileZoomableImage: UIViewRepresentable {
         iv.isUserInteractionEnabled = true
         iv.accessibilityLabel = "Image"
         sv.addSubview(iv)
+        let mark = ImageZoomPicture(image) // it flies back into its thumbnail (#25)
+        mark.frame = iv.bounds
+        mark.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        iv.addSubview(mark)
+        context.coordinator.mark = mark
         context.coordinator.imageView = iv
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
         tap.numberOfTapsRequired = 2
@@ -739,20 +729,32 @@ struct MobileZoomableImage: UIViewRepresentable {
 
     func updateUIView(_ sv: UIScrollView, context: Context) {
         context.coordinator.imageView?.image = image
-        DispatchQueue.main.async { context.coordinator.layout(sv) }
+        context.coordinator.mark?.image = image
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    /// The picture takes the size of the page in the same frame as the page, also after a rotation.
+    private final class Scroll: UIScrollView {
+        var sized: (UIScrollView) -> Void = { _ in }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            sized(self)
+        }
+    }
+
     @MainActor final class Coordinator: NSObject, UIScrollViewDelegate {
         weak var imageView: UIImageView?
+        weak var mark: ImageZoomPicture?
         private var lastSize: CGSize = .zero
 
         func layout(_ sv: UIScrollView) {
-            guard sv.bounds.size != lastSize, sv.zoomScale == 1 else { return }
+            guard sv.bounds.size != lastSize, sv.bounds.width > 0, sv.bounds.height > 0 else { return }
             lastSize = sv.bounds.size
-            imageView?.frame = sv.bounds
-            sv.contentSize = sv.bounds.size
+            sv.zoomScale = 1
+            imageView?.frame = CGRect(origin: .zero, size: lastSize)
+            sv.contentSize = lastSize
         }
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
@@ -894,21 +896,21 @@ struct MobileAttachmentTray: View {
     private var menu: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Add to message").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text("Add to message").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if !selection.isEmpty {
                     addButton.transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
             }
-            .frame(height: 36)
+            .frame(minHeight: 36)
             .animation(MobileMotion.bounce, value: selection.isEmpty)
             if actions.room > 0 {
                 MobileRecentPhotosStrip(selection: $selection, limit: min(actions.room, 20))
                     .frame(height: 96)
             } else {
                 Text("The attachment limit has been reached.")
-                    .font(.scaled(13)).foregroundStyle(MStyle.muted)
+                    .textFont(13).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity, minHeight: 60)
             }
             HStack(spacing: 10) {
@@ -950,14 +952,14 @@ struct MobileAttachmentTray: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: symbol).font(.scaled(17, weight: .medium)).frame(width: 24)
-                Text(title).font(.scaled(16))
+                Image(systemName: symbol).glyphFont(17, weight: .medium).frame(width: 24)
+                Text(title).textFont(16)
                 Spacer()
-                Image(systemName: "chevron.right").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                Image(systemName: "chevron.right").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.chevron)
             }
             .foregroundStyle(MStyle.fg)
             .padding(.horizontal, 14)
-            .frame(height: 52)
+            .frame(minHeight: 52)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -970,7 +972,7 @@ struct MobileAttachmentTray: View {
             close()
             actions.onAssets(picked)
         } label: {
-            Text("Add \(selection.count)").font(.scaled(15, weight: .semibold)).contentTransition(.numericText())
+            Text("Add \(selection.count)").textFont(15, weight: .semibold).contentTransition(.numericText())
                 .padding(.horizontal, 6)
         }
         .accessibilityLabel("Add \(selection.count) photo\(selection.count == 1 ? "" : "s")")
@@ -992,8 +994,8 @@ struct MobileAttachmentTray: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { tile.action() }
         } label: {
             VStack(spacing: 7) {
-                Image(systemName: tile.symbol).font(.scaled(21, weight: .medium))
-                Text(tile.id).font(.scaled(12, weight: .medium))
+                Image(systemName: tile.symbol).glyphFont(21, weight: .medium)
+                Text(tile.id).textFont(12, weight: .medium)
             }
             .foregroundStyle(MStyle.fg)
             .frame(maxWidth: .infinity, minHeight: 74)
@@ -1066,8 +1068,8 @@ struct MobileRecentPhotosStrip: View {
     private func placeholder(text: String, action: (() -> Void)?) -> some View {
         Button { action?() } label: {
             HStack(spacing: 8) {
-                Image(systemName: "photo.stack").font(.scaled(18))
-                Text(text).font(.scaled(14, weight: .medium))
+                Image(systemName: "photo.stack").glyphFont(18)
+                Text(text).textFont(14, weight: .medium)
             }
             .foregroundStyle(action == nil ? MStyle.muted : MStyle.fg)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1098,7 +1100,7 @@ struct MobileRecentPhotosStrip: View {
                 ZStack {
                     Circle().fill(index != nil ? MStyle.primary : Color.black.opacity(0.25))
                     Circle().strokeBorder(Color.white, lineWidth: 1.5)
-                    if let index { Text("\(index + 1)").font(.scaled(12, weight: .bold)).foregroundStyle(.white) }
+                    if let index { Text("\(index + 1)").textFont(12, weight: .bold).foregroundStyle(.white) }
                 }
                 .frame(width: 22, height: 22)
                 .scaleEffect(index != nil ? 1.12 : 1)
@@ -1184,20 +1186,20 @@ struct MobilePhotoGrid: View {
     private var header: some View {
         HStack(spacing: 8) {
             Button(action: onBack) {
-                Image(systemName: "chevron.left").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Image(systemName: "chevron.left").glyphFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
-            Text("Photos").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text("Photos").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             if !selection.isEmpty {
                 Button { onAdd(selection) } label: {
-                    Text("Add \(selection.count)").font(.scaled(15, weight: .semibold))
+                    Text("Add \(selection.count)").textFont(15, weight: .semibold)
                         .contentTransition(.numericText())
                         .foregroundStyle(MStyle.onPrimary)
-                        .padding(.horizontal, 16).frame(height: 36)
+                        .padding(.horizontal, 16).frame(minHeight: 36)
                         .background(MStyle.primary, in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -1213,7 +1215,7 @@ struct MobilePhotoGrid: View {
     private var grid: some View {
         ScrollView {
             if assets.isEmpty {
-                Text("No photos").font(.scaled(14)).foregroundStyle(MStyle.muted)
+                Text("No photos").textFont(14).foregroundStyle(MStyle.muted)
                     .frame(maxWidth: .infinity).padding(.top, 60)
             }
             LazyVGrid(columns: columns, spacing: 3) {
@@ -1246,7 +1248,7 @@ struct MobilePhotoGrid: View {
                     ZStack {
                         Circle().fill(index != nil ? MStyle.primary : Color.black.opacity(0.25))
                         Circle().strokeBorder(Color.white, lineWidth: 1.5)
-                        if let index { Text("\(index + 1)").font(.scaled(12, weight: .bold)).foregroundStyle(MStyle.onPrimary) }
+                        if let index { Text("\(index + 1)").textFont(12, weight: .bold).foregroundStyle(MStyle.onPrimary) }
                     }
                     .frame(width: 24, height: 24)
                     .scaleEffect(index != nil ? 1.1 : 1)
@@ -1263,13 +1265,13 @@ struct MobilePhotoGrid: View {
 
     private var limitedBanner: some View {
         HStack(spacing: 10) {
-            Image(systemName: "photo.badge.checkmark").font(.scaled(16)).foregroundStyle(MStyle.muted)
+            Image(systemName: "photo.badge.checkmark").glyphFont(16).foregroundStyle(MStyle.muted)
             Text("You shared only some photos with Fondation.")
-                .font(.scaled(13)).foregroundStyle(MStyle.muted)
+                .textFont(13).foregroundStyle(MStyle.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button("Manage") { manageLimited() }
-                .font(.scaled(14, weight: .semibold))
+                .textFont(14, weight: .semibold)
                 .foregroundStyle(MStyle.primary)
                 .frame(minHeight: 44)
         }
@@ -1281,14 +1283,14 @@ struct MobilePhotoGrid: View {
         VStack(spacing: 14) {
             Spacer(minLength: 8)
             Image(systemName: "photo.stack.fill")
-                .font(.scaled(44)).foregroundStyle(MStyle.primary)
+                .glyphFont(44).foregroundStyle(MStyle.primary)
                 .symbolEffect(.bounce, options: .repeat(1), value: status)
-            Text("Attach photos from your library").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Text("Attach photos from your library").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
             Text("Fondation shows your recent photos here, so you can add them without leaving the chat.")
-                .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
             Button { Task { await request() } } label: {
-                Text("Allow Access").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.onPrimary)
+                Text("Allow Access").textFont(16, weight: .semibold).foregroundStyle(MStyle.onPrimary)
                     .frame(maxWidth: 260, minHeight: 48)
                     .background(MStyle.primary, in: Capsule())
             }
@@ -1303,15 +1305,15 @@ struct MobilePhotoGrid: View {
     private var deniedCard: some View {
         VStack(spacing: 12) {
             Spacer(minLength: 8)
-            Image(systemName: "photo.badge.exclamationmark").font(.scaled(40)).foregroundStyle(MStyle.muted)
-            Text("Photo access is off").font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+            Image(systemName: "photo.badge.exclamationmark").glyphFont(40).foregroundStyle(MStyle.muted)
+            Text("Photo access is off").textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
             Text("Turn on Photos access for Fondation in Settings to attach photos.")
-                .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
             Button("Open Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             }
-            .font(.scaled(16, weight: .semibold))
+            .textFont(16, weight: .semibold)
             .foregroundStyle(MStyle.primary)
             .frame(minHeight: 44)
             Spacer(minLength: 8)
@@ -1386,11 +1388,11 @@ struct MobileAttachmentDropZone: ViewModifier {
                 if targeted {
                     let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     ZStack {
-                        shape.fill(Color.accentColor.opacity(0.16))
-                        shape.strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
+                        shape.fill(FStyle.accentAuto.opacity(0.16))
+                        shape.strokeBorder(FStyle.accentAuto, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
                         Label("Drop to attach", systemImage: "paperclip")
-                            .font(.scaled(14, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
+                            .textFont(14, weight: .semibold)
+                            .foregroundStyle(FStyle.accentAuto)
                     }
                     .allowsHitTesting(false)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))

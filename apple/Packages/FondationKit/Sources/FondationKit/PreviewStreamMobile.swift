@@ -97,9 +97,9 @@ public struct PreviewDriveBar: View {
                 if mode.offersTake {
                     Button(action: onTake) {
                         Label("Take control", systemImage: "hand.raised.fill")
-                            .font(.system(size: 15, weight: .semibold))
+                            .textFont(15, weight: .semibold)
                             .lineLimit(1).fixedSize()
-                            .padding(.horizontal, 6).frame(height: 36)
+                            .padding(.horizontal, 6).frame(minHeight: 36)
                             .symbolEffect(.bounce, value: nudge)
                     }
                     .driveProminentGlass()
@@ -110,9 +110,9 @@ public struct PreviewDriveBar: View {
                 } else if mode == .you {
                     Button(action: onGiveBack) {
                         Label("Give back to agent", systemImage: "arrow.uturn.backward")
-                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                            .textFont(15, weight: .semibold).foregroundStyle(.white)
                             .lineLimit(1).fixedSize()
-                            .padding(.horizontal, 6).frame(height: 36)
+                            .padding(.horizontal, 6).frame(minHeight: 36)
                     }
                     .driveGlassButton()
                     .driveGlassID("action", in: glass)
@@ -136,7 +136,7 @@ public struct PreviewDriveBar: View {
             ZStack {
                 Circle().fill(mode.tint.opacity(mode == .you || mode == .agent ? 0.22 : 0.12))
                 Image(systemName: mode.symbol)
-                    .font(.system(size: 13, weight: .semibold))
+                    .glyphFont(13, weight: .semibold)
                     .foregroundStyle(mode.tint == .secondary ? Color.primary.opacity(0.7) : mode.tint)
                     .contentTransition(.symbolEffect(.replace))
                     .symbolEffect(.pulse, options: .repeating, isActive: mode == .agent)
@@ -144,18 +144,18 @@ public struct PreviewDriveBar: View {
             .frame(width: 30, height: 30)
             VStack(alignment: .leading, spacing: 1) {
                 Text(mode.title)
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.primary)
+                    .textFont(14, weight: .semibold).foregroundStyle(.primary)
                     .contentTransition(.interpolate)
                     .accessibilityIdentifier("previewStreamControlLabel")
                 if let d = mode.detail {
-                    Text(d).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(d).textFont(11).foregroundStyle(.secondary)
                         .contentTransition(.interpolate)
                 }
             }
             .lineLimit(1).minimumScaleFactor(0.85)
         }
         .padding(.leading, 8).padding(.trailing, 14)
-        .frame(height: 48)
+        .frame(minHeight: 48)
         .frame(maxWidth: .infinity, alignment: .leading)
         .driveGlass(Capsule())
         .driveGlassID("status", in: glass)
@@ -177,8 +177,8 @@ struct PreviewWatchHint: View {
     var body: some View {
         Label(mode == .otherViewer || mode == .readOnly ? "You can only watch this tab" : "Take control to interact",
               systemImage: "hand.raised.slash")
-            .font(.system(size: 14, weight: .semibold))
-            .padding(.horizontal, 16).frame(height: 40)
+            .textFont(14, weight: .semibold)
+            .padding(.horizontal, 16).frame(minHeight: 40)
             .driveGlass(Capsule())
             .transition(.scale(scale: 0.85).combined(with: .opacity))
             .accessibilityAddTraits(.isStaticText)

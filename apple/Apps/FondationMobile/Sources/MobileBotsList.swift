@@ -62,6 +62,7 @@ struct MobileBotsList: View {
             .frame(maxWidth: .infinity)
         }
         .background(DataSurface.page(scheme).ignoresSafeArea())
+        .mobileConnectionStatus(store, visible: !store.bots.isEmpty) // the bots stay through a cut (issue #8)
         .navigationTitle("Bots")
         .navigationBarTitleDisplayMode(.inline)
         .mobileFadingHeader()
@@ -120,10 +121,10 @@ struct MobileBotsList: View {
         VStack(alignment: .leading, spacing: 10) {
             if store.botsStopped {
                 HStack(spacing: 10) {
-                    Image(systemName: "stop.circle.fill").font(.scaled(20)).foregroundStyle(FondationPalette.diffRed)
+                    Image(systemName: "stop.circle.fill").glyphFont(20).foregroundStyle(FondationPalette.diffRed)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("All bots are stopped").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
-                        Text("None of them acts until you resume them.").font(.scaled(13)).foregroundStyle(MStyle.muted)
+                        Text("All bots are stopped").textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
+                        Text("None of them acts until you resume them.").textFont(13).foregroundStyle(MStyle.muted)
                     }
                     Spacer(minLength: 0)
                 }
@@ -141,7 +142,7 @@ struct MobileBotsList: View {
                 // The summary, then a quiet "..." menu: stopping every bot is rare, so it is a
                 // destructive item behind a confirmation, not a red button on top of the page.
                 HStack(spacing: 12) {
-                    Text(countLine).font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
+                    Text(countLine).textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Menu {
                         Button(role: .destructive) { confirmStopAll = true } label: {
@@ -151,7 +152,7 @@ struct MobileBotsList: View {
                     } label: {
                         Group {
                             if busy { ProgressView() } else {
-                                Image(systemName: "ellipsis").font(.scaled(15, weight: .semibold))
+                                Image(systemName: "ellipsis").glyphFont(15, weight: .semibold)
                             }
                         }
                         .foregroundStyle(MStyle.muted)
@@ -273,16 +274,16 @@ struct MobileBotRow: View {
         HStack(spacing: 12) {
             BotAvatar(bot: bot, size: 38, needsYou: word.isNeedsYou, ringGap: DataSurface.card(scheme))
             VStack(alignment: .leading, spacing: 2) {
-                Text(bot.name).font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
+                Text(bot.name).textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
                     .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 HStack(spacing: 6) {
                     Circle().fill(dot(word)).frame(width: 7, height: 7)
-                    Text(line).font(.scaled(13.5)).foregroundStyle(MStyle.muted)
+                    Text(line).textFont(13.5).foregroundStyle(MStyle.muted)
                         .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 }
             }
             Spacer(minLength: 8)
-            Image(systemName: "chevron.forward").font(.scaled(13, weight: .semibold)).foregroundStyle(MStyle.muted)
+            Image(systemName: "chevron.forward").glyphFont(13, weight: .semibold).foregroundStyle(MStyle.muted)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
@@ -344,16 +345,16 @@ struct MobileBotsEntry: View {
         VStack(spacing: 0) {
             Button { MobileScreens.replaceRoot(.bots()) } label: {
                 HStack(spacing: 6) {
-                    Text("Bots").font(.scaled(13, weight: .medium))
+                    Text("Bots").textFont(13, weight: .medium)
                     Spacer()
                     if store.botsStopped {
-                        Text("All stopped").font(.scaled(12, weight: .medium)).foregroundStyle(FondationPalette.diffRed)
+                        Text("All stopped").textFont(12, weight: .medium).foregroundStyle(FondationPalette.diffRed)
                     }
-                    Image(systemName: "chevron.right").font(.scaled(11, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                    Image(systemName: "chevron.right").glyphFont(11, weight: .semibold).foregroundStyle(MStyle.chevron)
                 }
                 .foregroundStyle(MStyle.muted)
                 .padding(.horizontal, 20)
-                .frame(height: 32)
+                .frame(minHeight: 32)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -362,12 +363,12 @@ struct MobileBotsEntry: View {
             if store.bots.isEmpty {
                 Button { MobileScreens.replaceRoot(.bots(newBot: true)) } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: "plus").font(.scaled(14, weight: .medium)).frame(width: 22)
-                        Text("New bot").font(.scaled(15))
+                        Image(systemName: "plus").glyphFont(14, weight: .medium).frame(width: 22)
+                        Text("New bot").textFont(15)
                         Spacer()
                     }
                     .foregroundStyle(MStyle.muted)
-                    .padding(.horizontal, 20).frame(height: 40)
+                    .padding(.horizontal, 20).frame(minHeight: 40)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(MobileRowPressStyle())
@@ -379,12 +380,12 @@ struct MobileBotsEntry: View {
                 Button { MobileScreens.replaceRoot(.bot(id: bot.id)) } label: {
                     HStack(spacing: 10) {
                         BotAvatar(bot: bot, size: 24, needsYou: word.isNeedsYou, ringGap: MStyle.screen)
-                        Text(bot.name).font(.scaled(15, weight: active ? .semibold : .regular))
+                        Text(bot.name).textFont(15, weight: active ? .semibold : .regular)
                             .foregroundStyle(MStyle.fg).lineLimit(1)
                         Spacer(minLength: 4)
                         MobileBotStatusText(word: word, size: 12)
                     }
-                    .padding(.horizontal, 12).frame(height: 40)
+                    .padding(.horizontal, 12).frame(minHeight: 40)
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(active ? MStyle.fg.opacity(0.08) : .clear))
                     .padding(.horizontal, 8)
                     .contentShape(Rectangle())
@@ -495,13 +496,13 @@ struct MobileBotHolderLine: View {
         let color: Color = holder == nil ? MStyle.muted : (forBotId == nil || holder == forBotId ? FondationPalette.workingBlue : FondationPalette.amber)
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 7) {
-                Image(systemName: "display").font(.scaled(13)).foregroundStyle(color)
+                Image(systemName: "display").glyphFont(13).foregroundStyle(color)
                 Text(name.map { "\($0) is using the screen" } ?? "No bot is using the screen")
-                    .font(.scaled(14, weight: .medium)).foregroundStyle(holder == nil ? MStyle.muted : MStyle.fg)
+                    .textFont(14, weight: .medium).foregroundStyle(holder == nil ? MStyle.muted : MStyle.fg)
             }
             if let holder, let forBotId, holder != forBotId {
                 Text("This bot waits for the screen before it acts on it.")
-                    .font(.scaled(13)).foregroundStyle(MStyle.muted)
+                    .textFont(13).foregroundStyle(MStyle.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -519,8 +520,8 @@ struct MobileBotWideButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if busy { ProgressView().tint(.white) } else { Image(systemName: icon).font(.scaled(14, weight: .bold)) }
-                Text(title).font(.scaled(16, weight: .bold))
+                if busy { ProgressView().tint(.white) } else { Image(systemName: icon).glyphFont(14, weight: .bold) }
+                Text(title).textFont(16, weight: .bold)
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 48)
@@ -543,7 +544,7 @@ struct MobileBotStatusDot: View {
         Group {
             if let glyph = Self.glyph(status) {
                 Image(systemName: glyph)
-                    .font(.scaled(size + 5, weight: .semibold))
+                    .glyphFont(size + 5, weight: .semibold)
                     .foregroundStyle(status.color)
                     .frame(width: size + 5, height: size + 5)
             } else {
@@ -570,10 +571,10 @@ struct MobileBotTag: View {
 
     var body: some View {
         Text(text)
-            .font(.scaled(12, weight: .medium))
+            .textFont(12, weight: .medium)
             .foregroundStyle(color)
             .padding(.horizontal, 7)
-            .frame(height: 20)
+            .frame(minHeight: 20)
             .background(Capsule().fill(color.opacity(0.15)))
             .lineLimit(1)
             .fixedSize()
@@ -621,8 +622,8 @@ struct MobileBotNoticeView: View {
                 Image(systemName: n.success ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(n.success ? FondationPalette.doneGreen : FondationPalette.diffRed)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(n.title).font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.fg)
-                    if let d = n.detail { Text(d).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(3) }
+                    Text(n.title).textFont(14, weight: .semibold).foregroundStyle(MStyle.fg)
+                    if let d = n.detail { Text(d).textFont(13).foregroundStyle(MStyle.muted).lineLimit(3) }
                 }
                 Spacer(minLength: 0)
             }

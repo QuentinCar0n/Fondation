@@ -109,7 +109,8 @@ pub struct McpOAuth {
     pending: Mutex<HashMap<String, Pending>>,
     file_lock: Mutex<()>,
     /// One refresh at a time: refresh tokens rotate, so a second concurrent refresh would
-    /// present a spent token and lose the sign-in.
+    /// present a spent token and lose the sign-in. Held by everything that writes a sign-in after
+    /// it waited for the server, and by `rename`: tokens never land under a name that is gone.
     refresh_lock: tokio::sync::Mutex<()>,
 }
 
@@ -159,27 +160,39 @@ impl McpOAuth {
             .unwrap_or_default()
     }
 
-    fn save(&self, f: &GrantsFile) {
-        let Ok(bytes) = serde_json::to_vec(f) else {
-            return;
-        };
+    fn save(&self, f: &GrantsFile) -> std::io::Result<()> {
+        let bytes = serde_json::to_vec(f)?;
         let tmp = self.path.with_extension("json.tmp");
-        if std::fs::write(&tmp, bytes).is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-            }
-            let _ = std::fs::rename(&tmp, &self.path);
+        std::fs::write(&tmp, bytes)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
         }
+        std::fs::rename(&tmp, &self.path)
     }
 
     fn update<R>(&self, f: impl FnOnce(&mut GrantsFile) -> R) -> R {
         let _g = self.file_lock.lock();
         let mut file = self.load();
         let r = f(&mut file);
-        self.save(&file);
+        if let Err(e) = self.save(&file) {
+            tracing::error!(error = %e, "mcp_oauth_not_saved");
+        }
         r
+    }
+
+    /// `update` that says when the file cannot be read or written; nothing changed then.
+    fn try_update<R>(&self, f: impl FnOnce(&mut GrantsFile) -> R) -> std::io::Result<R> {
+        let _g = self.file_lock.lock();
+        let mut file = match std::fs::read(&self.path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => GrantsFile::default(),
+            Err(e) => return Err(e),
+        };
+        let r = f(&mut file);
+        self.save(&file)?;
+        Ok(r)
     }
 
     pub fn grant(&self, server: &str) -> Option<Grant> {
@@ -190,6 +203,50 @@ impl McpOAuth {
     /// Drops a sign-in without calling the server (used when a config is removed offline).
     pub fn forget(&self, server: &str) {
         self.update(|f| f.grants.remove(server));
+    }
+
+    /// Renames the server `from` to `cfg`, whose configuration `save` renames. Its sign-in, and one
+    /// that waits for its code, move too when they belong to the address of `cfg`. The sign-in is
+    /// under both names while `save` runs, so a failure or a crash leaves the old server whole;
+    /// what a crash leaves under a name without a server is dropped when a server takes that name.
+    /// There is no `await` after the lock: a client that goes away does not stop it halfway.
+    pub(crate) async fn rename<E>(
+        &self,
+        from: &str,
+        cfg: &McpServerConfig,
+        save: impl FnOnce() -> Result<(), E>,
+    ) -> std::io::Result<Result<(), E>> {
+        let _one = self.refresh_lock.lock().await;
+        let to = cfg.name.as_str();
+        let grant = self.grant(from).filter(|g| belongs(g, cfg));
+        let known = self.grant(to);
+        let put = |grant: Option<Grant>| {
+            self.try_update(|f| match grant {
+                Some(g) => f.grants.insert(to.to_string(), g),
+                None => f.grants.remove(to),
+            })
+        };
+        let copied = grant.is_some() || known.is_some();
+        if copied {
+            put(grant.clone())?;
+        }
+        if let Err(e) = save() {
+            if copied && let Err(e) = put(known) {
+                tracing::error!(server = to, error = %e, "mcp_oauth_not_saved");
+            }
+            return Ok(Err(e));
+        }
+        if grant.is_some() {
+            self.forget(from);
+        }
+        let mut pending = self.pending.lock();
+        if let Some(mut p) = pending.remove(from)
+            && belongs(&p.grant, cfg)
+        {
+            p.server = to.to_string();
+            pending.insert(to.to_string(), p);
+        }
+        Ok(Ok(()))
     }
 
     /// Step 1: the page to approve the sign-in on.
@@ -359,6 +416,7 @@ impl McpOAuth {
             err("This address has no sign-in code. Paste the full address of the page.")
         })?;
         let q: HashMap<String, String> = cb.query_pairs().into_owned().collect();
+        let _one = self.refresh_lock.lock().await;
         let pending = self
             .pending
             .lock()
@@ -454,9 +512,46 @@ impl McpOAuth {
 
     /// Revokes the tokens when the server allows it, then forgets them.
     pub async fn sign_out(&self, server: &str) -> Result<(), SignInError> {
+        let _one = self.refresh_lock.lock().await;
         let Some(grant) = self.grant(server) else {
             return Ok(());
         };
+        self.revoke(&grant).await;
+        self.forget(server);
+        tracing::info!(server, "mcp_oauth_signed_out");
+        Ok(())
+    }
+
+    /// Drops the sign-in of `server`, and one that waits for its code, unless it belongs to the
+    /// address of `cfg`. Forgotten at once; the old address hears of it in the background, since
+    /// it may no longer answer.
+    pub(crate) async fn drop_sign_in(
+        self: &Arc<Self>,
+        server: &str,
+        cfg: Option<&McpServerConfig>,
+    ) {
+        let stays = |g: &Grant| cfg.is_some_and(|c| belongs(g, c));
+        let left = self.grant(server).is_some_and(|g| !stays(&g));
+        let waits = |p: &HashMap<String, Pending>| p.get(server).is_some_and(|p| !stays(&p.grant));
+        if !left && !waits(&self.pending.lock()) {
+            return;
+        }
+        let _one = self.refresh_lock.lock().await;
+        let mut pending = self.pending.lock();
+        if waits(&pending) {
+            pending.remove(server);
+        }
+        drop(pending);
+        let Some(grant) = self.grant(server).filter(|g| !stays(g)) else {
+            return;
+        };
+        self.forget(server);
+        tracing::info!(server, "mcp_oauth_signed_out");
+        let oauth = Arc::clone(self);
+        tokio::spawn(async move { oauth.revoke(&grant).await });
+    }
+
+    async fn revoke(&self, grant: &Grant) {
         if let Some(ep) = grant.revocation_endpoint.clone() {
             let mut hints: Vec<(&str, String)> = Vec::new();
             if let Some(rt) = &grant.refresh_token {
@@ -466,18 +561,15 @@ impl McpOAuth {
             for (hint, token) in hints {
                 let mut form = vec![("token", token), ("token_type_hint", hint.to_string())];
                 let mut req = self.http.post(&ep);
-                req = add_client_auth(req, &grant, &mut form);
+                req = add_client_auth(req, grant, &mut form);
                 let _ = req.form(&form).send().await;
             }
         }
-        self.forget(server);
-        tracing::info!(server, "mcp_oauth_signed_out");
-        Ok(())
     }
 
     /// Sign-in state of one configured server ("Check again").
     pub async fn status(&self, cfg: &McpServerConfig) -> ServerSignIn {
-        let grant = self.grant(&cfg.name);
+        let grant = self.grant(&cfg.name).filter(|g| belongs(g, cfg));
         let mut out = ServerSignIn {
             name: cfg.name.clone(),
             sign_in: "no-sign-in".into(),
@@ -486,9 +578,6 @@ impl McpOAuth {
         };
         if cfg.transport != "http" {
             out.unavailable = Some("runs-locally".into());
-            if grant.is_some() {
-                out.sign_in = "signed-in".into();
-            }
             return out;
         }
         let Ok(url) = reqwest::Url::parse(cfg.command_or_url.trim()) else {
@@ -814,6 +903,16 @@ pub fn secure_enough(u: &reqwest::Url) -> bool {
 
 fn origin(u: &reqwest::Url) -> String {
     u.origin().ascii_serialization()
+}
+
+/// A sign-in belongs to the address it was made for, whatever the server is called.
+fn belongs(grant: &Grant, cfg: &McpServerConfig) -> bool {
+    cfg.transport == "http" && same_address(&grant.resource, &cfg.command_or_url)
+}
+
+/// The same scheme, host and port: another path is still the same server.
+pub(crate) fn same_address(a: &str, b: &str) -> bool {
+    a.trim() == b.trim() || same_origin(a.trim(), b.trim())
 }
 
 fn same_origin(a: &str, b: &str) -> bool {

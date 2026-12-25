@@ -13,6 +13,7 @@ enum WhatsNewSnapshots {
         let out = URL(fileURLWithPath: dir, isDirectory: true)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         guard let edition = ReleaseNotes.bundled.editions.first else { exit(1) }
+        WhatsNewPictures.load(edition)
         for scheme in [ColorScheme.dark, .light] {
             let tag = scheme == .dark ? "dark" : "light"
             let sheet = MacWhatsNewSheet(edition: edition, onContinue: {}, still: true)

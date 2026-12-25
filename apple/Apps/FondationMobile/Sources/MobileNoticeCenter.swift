@@ -13,6 +13,14 @@ import FondationKit
 // - Storage, dedupe, coalescing, rate limit, badge and cross-device read state live in FondationKit's
 //   NoticeCenter (design/notifications/inventory.md); this file adapts it to the iOS views.
 
+extension View {
+    /// Over the whole app, under the header of the page on screen: a request stays until someone answers it, and Back
+    /// must answer meanwhile.
+    func mobileNotices(_ center: NoticeCenter = .shared) -> some View {
+        overlay { NoticeSurfaceHost(center: center).underMobileHeader() }
+    }
+}
+
 // MARK: - Preferences
 
 enum MobileNoticeEvent: String, Codable, CaseIterable, Sendable {
@@ -21,10 +29,10 @@ enum MobileNoticeEvent: String, Codable, CaseIterable, Sendable {
     init(_ c: NoticeCategory) {
         switch c {
         case .turnFinished: self = .finished
-        case .approval: self = .approval
+        case .approval, .expired: self = .approval
         case .question: self = .question
         case .failed: self = .failed
-        case .error: self = .error
+        case .limit, .error: self = .error
         case .pullRequest: self = .pullRequest
         case .hostHealth: self = .hostHealth
         case .info: self = .info
@@ -244,14 +252,14 @@ struct MobileNotificationInbox: View {
     var body: some View {
         let today = center.inbox.filter { Calendar.current.isDateInToday($0.date) }
         let earlier = center.inbox.filter { !Calendar.current.isDateInToday($0.date) }
-        List {
+        FGroupedList {
             if !today.isEmpty { Section("Today") { ForEach(today) { row($0) } } }
             if !earlier.isEmpty { Section("Earlier") { ForEach(earlier) { row($0) } } }
         }
         .overlay {
             if center.inbox.isEmpty {
                 ContentUnavailableView("No notifications", systemImage: "bell.slash",
-                                       description: Text("Finished runs, approvals, failures and machine health show up here."))
+                                       description: Text("Finished runs, approvals, failures and computer health show up here."))
             }
         }
         .navigationTitle("Notifications")
@@ -281,7 +289,7 @@ struct MobileNotificationInbox: View {
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: e.event.icon)
-                    .font(.scaled(15, weight: .semibold))
+                    .glyphFont(15, weight: .semibold)
                     .foregroundStyle(e.event.tint)
                     .frame(width: 30, height: 30)
                     .background(e.event.tint.opacity(0.15), in: Circle())
@@ -312,7 +320,7 @@ struct MobileNotificationInbox: View {
             Button(role: .destructive) { withAnimation { center.remove(e.id) } } label: { Label("Delete", systemImage: "trash") }
             if let tid = e.threadId {
                 Button { center.setMuted(thread: tid, !muted) } label: {
-                    Label(muted ? "Unmute thread" : "Mute thread", systemImage: muted ? "bell" : "bell.slash")
+                    Label(muted ? "Unmute chat" : "Mute chat", systemImage: muted ? "bell" : "bell.slash")
                 }
                 .tint(.indigo)
             }
@@ -322,7 +330,7 @@ struct MobileNotificationInbox: View {
                 center.setRead(e.id, !e.read)
             }
             if let tid = e.threadId {
-                Button(muted ? "Unmute thread" : "Mute thread", systemImage: muted ? "bell" : "bell.slash") {
+                Button(muted ? "Unmute chat" : "Mute chat", systemImage: muted ? "bell" : "bell.slash") {
                     center.setMuted(thread: tid, !muted)
                 }
             }
@@ -330,7 +338,7 @@ struct MobileNotificationInbox: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(e.read ? "" : "Unread")
-        .accessibilityHint(e.threadId == nil ? "" : "Opens the thread.")
+        .accessibilityHint(e.threadId == nil ? "" : "Opens the chat.")
     }
 
     private func open(_ tid: String) {

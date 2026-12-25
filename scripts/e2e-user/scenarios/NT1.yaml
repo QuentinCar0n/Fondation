@@ -11,7 +11,9 @@ devices: [ios]
 # (contrast, clipping, Dynamic Type) on each state, G3 style. Tracked debt: the audit reports the
 # outcome line "Declined" as partly without Dynamic Type although it scales like its neighbours, and
 # "Text clipped" on an element without label: a zero-size button outside the sheet (no identifier,
-# no text on screen), not one of the sheet's rows or buttons. Run after A2 in the nightly lane.
+# no text on screen), not one of the sheet's rows or buttons. The last line on screen, "Finished in ...",
+# is cut by the bottom edge and then fails contrast, although it has the grey of "Declined" above it
+# (measured on the captures: 5.4:1 light, 6.7:1 dark). Run after A2 in the nightly lane.
 simulators: [iPhone]
 steps:
   - simulator: { appearance: "light" }
@@ -24,7 +26,7 @@ steps:
   - ios: { tap: "fd.chats.notifications" }
   - sleep: 1500
   - ios: { screenshot: "NT1-empty-light" }
-  - audit: { screen: "notices-empty-light", debt_items: [{ type: textClipped, element: "^$" }] }
+  - audit: { screen: "notices-empty-light", debt_items: [{ type: textClipped, element: "^(no element)?$" }] }
   # With requests.
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
@@ -34,12 +36,12 @@ steps:
   - ios: { openURL: "fondation://debug/notices-inbox" }
   - sleep: 1500
   - ios: { screenshot: "NT1-items-light" }
-  - audit: { screen: "notices-items-light", debt_items: [{ type: dynamicType, element: "^Declined$" }, { type: textClipped, element: "^$" }] }
+  - audit: { screen: "notices-items-light", debt_items: [{ type: dynamicType, element: "^Declined$" }, { type: contrast, element: "^Finished in" }, { type: textClipped, element: "^(no element)?$" }] }
   # Dark.
   - simulator: { appearance: "dark" }
   - sleep: 1000
   - ios: { screenshot: "NT1-items-dark" }
-  - audit: { screen: "notices-items-dark", debt_items: [{ type: dynamicType, element: "^Declined$" }, { type: textClipped, element: "^$" }] }
+  - audit: { screen: "notices-items-dark", debt_items: [{ type: dynamicType, element: "^Declined$" }, { type: contrast, element: "^Finished in" }, { type: textClipped, element: "^(no element)?$" }] }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
   - ios: { tap: "fd.chats.avatar" }
@@ -47,7 +49,7 @@ steps:
   - ios: { tap: "fd.chats.notifications" }
   - sleep: 1500
   - ios: { screenshot: "NT1-empty-dark" }
-  - audit: { screen: "notices-empty-dark", debt_items: [{ type: textClipped, element: "^$" }] }
+  - audit: { screen: "notices-empty-dark", debt_items: [{ type: textClipped, element: "^(no element)?$" }] }
   # Largest accessibility size, with requests.
   - simulator: { content_size: "accessibility-extra-extra-extra-large" }
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }

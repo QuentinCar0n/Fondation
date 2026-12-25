@@ -19,10 +19,8 @@ struct BotsRoomSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Team room").font(.system(size: 16, weight: .semibold))
-                Text("Member bots post the report of each finished turn in one shared thread. You read it, they write it.")
-                    .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
-                    .fixedSize(horizontal: false, vertical: true)
+                Text("Team room").textFont(16, weight: .semibold)
+                SNote("Member bots post the report of each finished turn in one shared chat. You read it, they write it.")
             }
             if !loaded && room == nil {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 80)
@@ -36,7 +34,7 @@ struct BotsRoomSheet: View {
                 }
                 SSection("Members", gap: 0) {
                     if store.bots.isEmpty {
-                        SBlock { Text("No bot yet.").font(.system(size: 12.5)).foregroundStyle(FStyle.textMuted(scheme)) }
+                        SBlock { Text("No bot yet.").textFont(12.5).foregroundStyle(FStyle.textMuted(scheme)) }
                     }
                     ForEach(store.bots) { bot in
                         SRow(bot.name, "Posts its reports here") {
@@ -48,7 +46,7 @@ struct BotsRoomSheet: View {
                 }
             }
             if let error {
-                Text(verbatim: error).font(SFont.ui(12.5)).foregroundStyle(FondationPalette.diffRed)
+                Text(verbatim: error).settingsFont(12.5).foregroundStyle(FondationPalette.diffRed)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
@@ -65,6 +63,7 @@ struct BotsRoomSheet: View {
         }
         .padding(20)
         .frame(width: 460)
+        .pageInfoHost("Team room")
         .task {
             await BotRoomState.shared.refresh(store)
             loaded = true

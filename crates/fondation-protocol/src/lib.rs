@@ -1,18 +1,25 @@
 use serde::{Deserialize, Serialize};
 
 mod accounts;
+mod approvals;
+mod artifacts;
 mod coordinator;
 mod device_approval;
 pub mod ext_ui;
 mod follow_up;
 mod lenient;
+pub mod main_chat;
+pub mod memories;
 mod settings_patch;
 mod wire;
 pub use accounts::*;
+pub use approvals::*;
+pub use artifacts::{ArtifactCard, MediaFile, artifact_state};
 pub use coordinator::{ThreadMode, subagent_status};
 pub use device_approval::DeviceApproval;
-pub use follow_up::FollowUpSetting;
+pub use follow_up::{FollowUpSetting, QueuedSender, QueuedTurn, TurnChoices};
 pub use lenient::lenient_scopes;
+pub use main_chat::{ChatUpdate, ChatUpdates, MainChatOpen};
 #[cfg(test)]
 use wire::FLAG_ZSTD;
 pub use wire::{MIN_PROTOCOL_VERSION, WireError, negotiate_protocol};
@@ -166,6 +173,10 @@ pub struct ProviderCapabilities {
     pub can_steer_mid_turn: bool,
     pub can_stream_reasoning: bool,
     pub can_inject_mcp: bool,
+    /// `can_inject_mcp` is not known yet: the agent was not asked, or did not answer (#12).
+    /// Absent once it is known.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mcp_unchecked: bool,
     pub supported_runtime_modes: Vec<RuntimeMode>,
     pub has_native_plan_mode: bool,
     pub supports_subagents: bool,
@@ -728,6 +739,10 @@ pub struct ThreadSummary {
     /// and "Approval" otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_request_kind: Option<String>,
+    /// The last turn ended while a request still waited for the user: the lists show "Expired"
+    /// until the next turn starts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub request_expired: bool,
     /// `normal` or `coordinator` (#12): a coordinator chat starts sub-agents for real work.
     #[serde(default, skip_serializing_if = "ThreadMode::is_normal")]
     pub mode: ThreadMode,
@@ -953,40 +968,6 @@ pub fn format_user_input_answers(
     parts.join("\n\n")
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct QueuedTurn {
-    pub run_id: String,
-    pub text: String,
-    pub attachments: Vec<AssetRef>,
-    pub queued_at_ms: i64,
-    /// Who queued it when not the user: the app itself, an agent or an automation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sender: Option<QueuedSender>,
-    /// Provider the message was sent to when it differs from the thread's: a provider switch made
-    /// while a turn runs waits here and starts on that provider, with the context handoff.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<String>,
-    /// Model picked with that provider switch.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model_id: Option<String>,
-}
-
-/// Sender of a queued message.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct QueuedSender {
-    /// `app` ("Sent by Fondation"), `agent` (title of the sending thread) or `automation` (task title).
-    pub attribution: String,
-    /// Thread or task title shown next to the icon; empty falls back to "Agent" / "Automation".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    /// `senderThreadId` / `linkedSender.threadId`: the thread that sent it ("Open thread").
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thread_id: Option<String>,
-    /// `scheduledTaskId`: the automation that sent it ("Open automation").
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub task_id: Option<String>,
-}
-
 // ── Exhaustive RunState Machine ──
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1060,6 +1041,12 @@ pub struct SteerEntry {
     pub text: String,
     pub created_at_ms: i64,
     pub delivered_at_ms: Option<i64>,
+    /// Kept for the turn that takes over a steer the agent did not get.
+    #[serde(default, skip_serializing_if = "TurnChoices::is_empty")]
+    pub choices: TurnChoices,
+    /// The agent wrote a row after it got this message.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read: bool,
 }
 
 // ── All 28 Timeline TurnItem Kinds ──
@@ -1184,6 +1171,10 @@ pub enum TurnItemKind {
         cwd: Option<String>,
         exit_code: Option<i32>,
         duration_ms: Option<u64>,
+        /// The agent started it in the background and went on: it has no exit code and no
+        /// duration, even when the turn ended.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        background: bool,
     },
     FileChange {
         path: String,
@@ -1194,10 +1185,17 @@ pub enum TurnItemKind {
     FileSearch {
         query: String,
         matches: u32,
+        /// `running`, `completed`, `failed` or `stopped`, as for `DynamicTool`. Empty in a row an
+        /// older daemon wrote.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        status: String,
     },
     WebSearch {
         query: String,
         results: u32,
+        /// As for `FileSearch`.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        status: String,
     },
     DynamicTool {
         name: String,
@@ -1301,7 +1299,7 @@ pub enum TurnItemKind {
         tab_id: String,
         url: String,
         title: String,
-        /// "captcha" | "password" | "two_factor" | "dialog"
+        /// "captcha" | "password" | "two_factor" | "dialog" | "onepass" (the login is saved there)
         reasons: Vec<String>,
         /// "pending" | "resolved"
         status: String,
@@ -1403,7 +1401,19 @@ pub enum TurnItemKind {
         title: String,
         html: String,
         height_px: u32,
+        /// Set since artifacts have an identity (#30): id, kind, state and versions.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        artifact: Option<ArtifactCard>,
     },
+    /// Images, or one video or audio file, sent by the agent (#29).
+    Media {
+        media: Vec<MediaFile>,
+        /// One line for the whole group.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+    },
+    /// What happened in other chats, in the main chat (#28).
+    ChatUpdates(ChatUpdates),
     /// `thread_created`: a tool (`fondation_thread_launch`, side chat) created another thread.
     /// The row reads "Created thread · <title>" with an "Open chat" button.
     CreatedThread {
@@ -1483,19 +1493,6 @@ pub struct TodoEntry {
     pub title: String,
     pub status: String,
 }
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ApprovalDecision {
-    ApproveOnce,
-    ApproveSession,
-    Deny { feedback: Option<String> },
-}
-
-/// `text` of the `ResolveProviderRequest` effect for [`ApprovalDecision::ApproveSession`]
-/// (`approved` is true for both approvals): adapters that can remember a tool for the session
-/// (Claude Code `updatedPermissions`) read it, the others ignore it.
-pub const APPROVE_SESSION_TEXT: &str = "approve_session";
 
 /// [wave19] `PROVIDER_SEND_TURN_MAX_ATTACHMENTS`: most files one answer (or turn) may carry.
 pub const USER_INPUT_MAX_ATTACHMENTS: usize = 100;
@@ -1620,12 +1617,16 @@ pub enum OrchestrationCommand {
         attachments: Vec<AssetRef>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender: Option<QueuedSender>,
+        #[serde(flatten)]
+        choices: TurnChoices,
     },
     SteerRun {
         thread_id: String,
         steer_id: String,
         text: String,
         decline_pending_request: bool,
+        #[serde(flatten)]
+        choices: TurnChoices,
     },
     CancelRun {
         thread_id: String,
@@ -1763,6 +1764,10 @@ pub enum OrchestrationCommand {
         parent_thread_id: String,
         child_thread_id: String,
         role: String,
+        /// The name of the sub-agent. Absent: made from its role and task, then by the titles
+        /// model.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
         prompt: String,
         provider_instance_id: String,
         model_id: Option<String>,
@@ -1772,6 +1777,16 @@ pub enum OrchestrationCommand {
     SetThreadMode {
         thread_id: String,
         mode: ThreadMode,
+    },
+    /// Free places go to the sub-agents waiting to start: after a restart, or a higher limit in
+    /// Settings (#12). Built by the daemon only.
+    #[serde(skip_deserializing)]
+    ReleaseSubagents {},
+    /// A restart cut the turn of this sub-agent and nothing resumed it: its card fails and its
+    /// report is written (#12). Built by the daemon only.
+    #[serde(skip_deserializing)]
+    EndCutSubagent {
+        thread_id: String,
     },
     /// The report of a sub-agent's ended turn, added to its parent (#12). Built by the daemon
     /// only: no client can send it.
@@ -1891,6 +1906,7 @@ pub enum DomainEvent {
         thread_id: String,
         from_ordinal: u64,
     },
+    /// A message waits for its turn. One with a run id already in the queue changes in place.
     TurnQueued {
         thread_id: String,
         queued: QueuedTurn,
@@ -1949,6 +1965,16 @@ pub enum DomainEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
     },
+    /// The main chat opens a chat (#28). Pushed live with sequence 0, never stored.
+    #[serde(rename = "main_chat.open")]
+    MainChatOpen(MainChatOpen),
+    /// The main chat was opened or turned off: a device reads its status again (#28). Pushed live
+    /// with sequence 0, never stored.
+    #[serde(rename = "main_chat.changed")]
+    MainChatChanged,
+    /// The central memory changed (#15). Pushed live with sequence 0, never stored.
+    #[serde(rename = "memories.updated")]
+    MemoriesUpdated(memories::MemoryCounts),
     /// An event from a newer peer. Clients and the projector skip it.
     #[serde(other)]
     Unknown,
@@ -2017,6 +2043,9 @@ pub enum OutboxEffect {
         parent_thread_id: String,
         child_thread_id: String,
         outcome: String,
+        /// The turn that ended: the child may already run its next one.
+        #[serde(default)]
+        run_id: String,
     },
     /// An effect written by a newer build. Skipped, never retried.
     #[serde(other)]
@@ -2202,18 +2231,6 @@ pub struct PreviewTabInfo {
     pub headless: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
-}
-
-/// One input of a multi-value secret card.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SecretRequestField {
-    pub name: String,
-    pub label: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub placeholder: Option<String>,
-    /// `false` shows what the user types, such as an email.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub secret: Option<bool>,
 }
 
 fn secret_status_pending() -> String {

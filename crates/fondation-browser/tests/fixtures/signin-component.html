@@ -1,0 +1,17 @@
+<!doctype html>
+<title>Sign in</title>
+<sign-in></sign-in>
+<!-- A frame that asks for nothing. -->
+<iframe srcdoc="<p>News</p>" width="200" height="60"></iframe>
+<script>
+  customElements.define('sign-in', class extends HTMLElement {
+    connectedCallback() {
+      setTimeout(() => {
+        this.attachShadow({ mode: 'open' }).innerHTML =
+          '<form><input name="user" autocomplete="username"><input name="pass" type="password"></form>';
+        this.dataset.ready = '1';
+        this.classList.add('ready');
+      }, 200);
+    }
+  });
+</script>

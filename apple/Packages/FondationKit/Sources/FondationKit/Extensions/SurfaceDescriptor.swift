@@ -40,9 +40,11 @@ public struct SurfaceDescriptor: Hashable, Identifiable, Sendable, CustomStringC
     public let extensionId: String?
     public let platforms: Set<UIPlatform>
     public let order: Int
+    /// Seconds between two renders of a declarative surface while it is visible; nil = once.
+    public let refreshSeconds: Int?
 
     public init(id: String, title: String, shortcutLetter: String? = nil, fIcon: String = "", sfSymbol: String,
-                extensionId: String? = nil, platforms: Set<UIPlatform>, order: Int) {
+                extensionId: String? = nil, platforms: Set<UIPlatform>, order: Int, refreshSeconds: Int? = nil) {
         self.id = id
         self.title = title
         self.shortcutLetter = shortcutLetter
@@ -51,6 +53,7 @@ public struct SurfaceDescriptor: Hashable, Identifiable, Sendable, CustomStringC
         self.extensionId = extensionId
         self.platforms = platforms
         self.order = order
+        self.refreshSeconds = refreshSeconds
     }
 
     public var description: String { id }
@@ -58,6 +61,27 @@ public struct SurfaceDescriptor: Hashable, Identifiable, Sendable, CustomStringC
     // Identity is the id: two descriptors with the same key are the same surface.
     public static func == (a: SurfaceDescriptor, b: SurfaceDescriptor) -> Bool { a.id == b.id }
     public func hash(into h: inout Hasher) { h.combine(id) }
+}
+
+/// Icons an extension may name in its manifest. A name the app does not know draws the generic one.
+public enum ExtensionIcon {
+    public static let generic = "puzzlepiece.extension"
+    private static let symbols = [
+        "gauge": "gauge.with.dots.needle.50percent", "chart": "chart.xyaxis.line", "bell": "bell",
+        "calendar": "calendar", "cloud": "cloud", "database": "cylinder.split.1x2", "globe": "globe",
+        "terminal": "terminal", "tray": "tray", "wrench": "wrench.and.screwdriver",
+    ]
+    public static func symbol(_ name: String?) -> String { name.flatMap { symbols[$0] } ?? generic }
+}
+
+extension SurfaceDescriptor {
+    /// The surface a declarative (tier B) extension lists in its manifest. No platform = all.
+    static func fromManifest(_ e: ExtensionInfo, _ c: ExtensionContribution, order: Int) -> SurfaceDescriptor {
+        let listed = Set(c.platforms.compactMap(UIPlatform.init(rawValue:)))
+        return SurfaceDescriptor(id: c.id, title: c.title, fIcon: c.icon ?? "", sfSymbol: ExtensionIcon.symbol(c.icon),
+                                 extensionId: e.id, platforms: c.platforms.isEmpty ? Set(UIPlatform.allCases) : listed,
+                                 order: order, refreshSeconds: c.refreshSeconds)
+    }
 }
 
 /// A Settings page (Mac sidebar, iOS settings list).

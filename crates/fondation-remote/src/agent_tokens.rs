@@ -2,8 +2,8 @@
 //!
 //! Every agent session gets, in its MCP entries, a random token tied to its own thread. The
 //! daemon's agent servers (`/mcp/agent-browser`, `/mcp/agent-devices`, `/mcp/widgets`,
-//! `/mcp/health`, `/mcp/memory`, `/mcp/bot`, and `/mcp` itself) accept a token only for the
-//! thread it was issued to, and `/mcp` takes the calling thread (`sender_thread_id`) from the
+//! `/mcp/health`, `/mcp/memory`, `/mcp/secrets`, `/mcp/visuals`, `/mcp/bot`, and `/mcp` itself) accept a
+//! token only for the thread it was issued to, and `/mcp` takes the calling thread (`sender_thread_id`) from the
 //! token, never from the arguments. Agents never receive the API token. Tokens live in memory
 //! for the daemon's run: a new run gives every session a new token on its next turn.
 
@@ -13,11 +13,13 @@ use std::sync::{Arc, LazyLock};
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use futures_util::future::BoxFuture;
 use parking_lot::Mutex;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::FondationRuntime;
-use crate::local_guard::current_request_auth;
+use crate::local_guard::{current_request_auth, with_auth};
+use crate::mcp_wait::reply_when_ready;
 
 /// thread id -> token.
 static TOKENS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
@@ -88,8 +90,9 @@ pub async fn as_calling_thread<F: std::future::Future>(thread_id: String, f: F) 
     CALLING_THREAD.scope(thread_id, f).await
 }
 
-/// Binds the caller fields of an MCP call to the calling thread (`sender_thread_id`, and the
-/// parent of a delegated task), whatever the agent wrote. Unchanged outside an agent call.
+/// Binds the caller fields of an MCP call to the calling thread (`sender_thread_id`, the parent
+/// of a delegated task, the chat a secret or a new browser tab is asked for), whatever the agent
+/// wrote. Unchanged outside an agent call.
 pub fn bind_caller(tool: &str, mut args: Value) -> Value {
     let Some(thread) = calling_thread() else {
         return args;
@@ -102,6 +105,14 @@ pub fn bind_caller(tool: &str, mut args: Value) -> Value {
         obj.insert("sender_thread_id".into(), Value::String(thread.clone()));
         if tool == "delegate_task" {
             obj.insert("parent_thread_id".into(), Value::String(thread));
+        } else if matches!(
+            tool,
+            "request_secret" | "preview_open" | "html_render" | "html_read" | "media_send"
+        ) {
+            // The approvals of saved secrets belong to that chat's project, bot or automation.
+            // A page or a file is shown in the chat that made it, never in another one.
+            obj.remove("threadId");
+            obj.insert("thread_id".into(), Value::String(thread));
         }
     }
     args
@@ -127,15 +138,37 @@ pub async fn mcp_route(
     headers: HeaderMap,
     body: axum::Json<fondation_mcp::JsonRpcReq>,
 ) -> Response {
+    match mcp_caller(&headers) {
+        Some(McpCaller::App) => answer_mcp(rt, &headers, body, None, None).await,
+        Some(McpCaller::Agent(thread)) => answer_mcp(rt, &headers, body, Some(thread), None).await,
+        None => unauthorized(),
+    }
+}
+
+/// Runs one request to the Fondation MCP server as `agent`'s thread and as `bot`, when it is one
+/// of theirs. Some tools wait for the person.
+pub(crate) async fn answer_mcp(
+    rt: Arc<FondationRuntime>,
+    headers: &HeaderMap,
+    axum::Json(req): axum::Json<fondation_mcp::JsonRpcReq>,
+    agent: Option<String>,
+    bot: Option<String>,
+) -> Response {
+    let call = json!({ "params": req.params });
     let state = fondation_mcp::McpState {
         bridge: Arc::new(crate::mcp_bridge::RuntimeMcpBridge { rt }),
     };
-    let call = fondation_mcp::handle_mcp(State(state), body);
-    match mcp_caller(&headers) {
-        Some(McpCaller::App) => call.await.into_response(),
-        Some(McpCaller::Agent(thread)) => as_calling_thread(thread, call).await.into_response(),
-        None => unauthorized(),
+    let mut answer: BoxFuture<'static, Value> = Box::pin(async move {
+        let axum::Json(answer) = fondation_mcp::handle_mcp(State(state), axum::Json(req)).await;
+        json!(answer)
+    });
+    if let Some(bot) = bot {
+        answer = Box::pin(crate::bots_glue::as_calling_bot(bot, answer));
     }
+    if let Some(thread) = agent {
+        answer = Box::pin(as_calling_thread(thread, answer));
+    }
+    reply_when_ready(headers, &call, with_auth(answer)).await
 }
 
 /// 401 of an agent route called without its thread's token.
@@ -195,6 +228,8 @@ mod tests {
             "widgets",
             "health",
             "memory",
+            "secrets",
+            "visuals",
         ] {
             for (auth, want_ok) in [
                 (None, false),
@@ -230,6 +265,18 @@ mod tests {
         assert_eq!(bound["sender_thread_id"], "thr_me");
         assert!(bound.get("senderThreadId").is_none());
         assert_eq!(bound["decision"], "accept");
+        // The chat whose approvals of saved secrets apply.
+        for tool in ["request_secret", "preview_open"] {
+            let asked = as_calling_thread("thr_me".into(), async {
+                bind_caller(
+                    tool,
+                    json!({ "thread_id": "thr_other", "threadId": "thr_x" }),
+                )
+            })
+            .await;
+            assert_eq!(asked["thread_id"], "thr_me", "{tool}");
+            assert!(asked.get("threadId").is_none());
+        }
         let d = as_calling_thread("thr_me".into(), async {
             bind_caller(
                 "delegate_task",

@@ -25,7 +25,7 @@ struct MobileSettingsDetail: View {
             MobileSettingsAdvancedSection(store: store, title: title)
         // Pages existantes, joignables par leur titre (recherche, palette, liens profonds).
         case "Appearance": MobileAppearanceSettings(store: store)
-        case "Thread rows": MobileThreadRowsSettings()
+        case "Chat rows": MobileThreadRowsSettings()
         case "Chat": MobileChatSettings(store: store)
         case "Navigation tabs": MobileNavigationTabsSettings()
         case "Keyboard": MobileKeyboardSettings()
@@ -100,7 +100,7 @@ struct MobileGeneralSettings: View {
                 }
             }
             // Plan, 3.3 : « Send with » (iOS Return key, Mac Send shortcut), même réglage que Keyboard.
-            MSSection("Send with", footer: "With a hardware keyboard.") {
+            MSSection("Send with", info: "With a hardware keyboard.") {
                 MSChoiceGroup(options: [(true, "Return", "Return sends the message. Shift-Return inserts a new line."),
                                         (false, "Command-Return", "Return inserts a new line. Command-Return sends the message.")],
                               selection: enterSends) { enterSends = $0 }
@@ -109,19 +109,19 @@ struct MobileGeneralSettings: View {
                 MSSwitch(label: "Haptics", hint: "Feel taps, sends, successes and errors.", isOn: $haptics)
             }
             if uiMode == .advanced {
-                MSSection("Project grouping", footer: "Applies when chats are grouped by project.") {
+                MSSection("Project grouping", info: "Applies when chats are grouped by project.") {
                     MSChoiceGroup(options: ProjectGrouping.options.map { ($0.id, $0.label, $0.detail) }, selection: grouping) { grouping = $0 }
                 }
-                MSSection("Sidebar", footer: "Applies when chats are not grouped by project. Grouped, a working thread stays in its project.") {
-                    MSSwitch(icon: "bolt.circle", label: "Working section", hint: "Fold working threads into a Working section. They return to the list when they need you. Off, they stay in the list with their status.", isOn: $workingSection)
+                MSSection("Sidebar", info: "Applies when chats are not grouped by project. Grouped, a working chat stays in its project.") {
+                    MSSwitch(icon: "bolt.circle", label: "Working section", hint: "Fold working chats into a Working section. They return to the list when they need you. Off, they stay in the list with their status.", isOn: $workingSection)
                 }
-                MSSection("New threads") {
-                    MSSwitch(icon: "square.and.pencil", label: "Use last project", hint: "Start new threads in the last project you used on this device.", isOn: $useLastProject)
+                MSSection("New chats") {
+                    MSSwitch(icon: "square.and.pencil", label: "Use last project", hint: "Start new chats in the last project you used on this device.", isOn: $useLastProject)
                 }
                 MobileOpenOnLaunchSection()
                 MSSection {
                     MSLinkRow(icon: "bubble.left.and.bubble.right", label: "Chat") { MobileChatSettings(store: store).msPageChrome("Chat") }
-                    MSLinkRow(icon: "text.alignleft", label: "Thread rows", separated: true) { MobileThreadRowsSettings().msPageChrome("Thread rows") }
+                    MSLinkRow(icon: "text.alignleft", label: "Chat rows", separated: true) { MobileThreadRowsSettings().msPageChrome("Chat rows") }
                     MSLinkRow(icon: "line.3.horizontal", label: "Navigation tabs", separated: true) { MobileNavigationTabsSettings().msPageChrome("Navigation tabs") }
                 }
             }
@@ -144,8 +144,8 @@ struct MobileChatSettings: View {
         MSPage {
             MobileFollowUpSection(store: store, localFollowUp: $followUp)
             // [w4] SettingsFollowUpRouteScreen « Opening threads », lu par le fil à son ouverture.
-            MSSection("Opening threads") {
-                MSSwitch(label: "Open threads at your last message",
+            MSSection("Opening chats") {
+                MSSwitch(label: "Open chats at your last message",
                          hint: "Show your last message at the top with the reply below it, instead of jumping to the end.",
                          isOn: $openAtLastMessage)
             }
@@ -160,8 +160,8 @@ struct MobileChatSettings: View {
                                         ("icon", "Icon only", "Provider logo with a small reasoning dot.")],
                               selection: MobileModelPickerPrefs.resolvedChipLabel(chipLabel)) { chipLabel = $0 }
             }
-            MSSection("Attachments", footer: "Up to 2000 px on the longest edge.") {
-                MSSwitch(label: "Resize image attachments", hint: "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long threads.", isOn: $resize)
+            MSSection("Attachments") {
+                MSSwitch(label: "Resize image attachments", hint: "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long chats.", isOn: $resize)
             }
         }
     }
@@ -177,21 +177,21 @@ struct MobileNavigationTabsSettings: View {
 
     var body: some View {
         MSPage(spacing: 14) {
-            MSSection("Navigation entries", footer: "Settings always stays visible.") {
+            MSSection("Navigation entries", info: "Settings always stays visible.") {
                 ForEach(Array(Self.entries.enumerated()), id: \.element.id) { i, e in
                     let isHidden = hidden.contains(e.id)
                     if i > 0 { MSSeparator(icon: true) }
                     HStack(spacing: MSMetrics.rowIconGap) {
                         Group {
-                            if e.id == "PRs" { FIcon(name: .pullRequests, size: 22, color: MStyle.fg, strokeScale: 0.9) } else { Image(systemName: e.icon).font(.scaled(19)) }
+                            if e.id == "PRs" { FIcon(name: .pullRequests, size: 22, color: MStyle.fg, strokeScale: 0.9) } else { Image(systemName: e.icon).glyphFont(19) }
                         }
                         .frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
                         .accessibilityHidden(true)
-                        Text(e.id).font(MSType.body)
+                        Text(e.id).textFont(MSType.body)
                         Spacer()
-                        if isHidden { Text("Hidden").font(MSType.footnote).foregroundStyle(MStyle.muted) }
+                        if isHidden { Text("Hidden").textFont(MSType.footnote).foregroundStyle(MStyle.muted) }
                         Button { toggle(e.id) } label: {
-                            Image(systemName: isHidden ? "eye.slash" : "eye").font(.scaled(18)).frame(width: 44, height: 44)
+                            Image(systemName: isHidden ? "eye.slash" : "eye").glyphFont(18).frame(width: 44, height: 44)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(isHidden ? "Show \(e.id)" : "Hide \(e.id)")
@@ -217,7 +217,7 @@ struct MobileKeyboardSettings: View {
     @AppStorage(MobilePref.enterSends.key) private var enterSends = false
     var body: some View {
         MSPage {
-            MSSection("Return key", footer: "With a hardware keyboard.") {
+            MSSection("Return key", info: "With a hardware keyboard.") {
                 MSChoiceGroup(options: [(true, "Send message", "Return sends the message. Shift-Return inserts a new line."),
                                         (false, "Insert new line", "Return inserts a new line. Command-Return sends the message.")],
                               selection: enterSends) { enterSends = $0 }
@@ -233,7 +233,7 @@ struct MSNoTarget: View {
     let projectSelected: Bool
     var body: some View {
         Text(projectSelected ? "Select a project with a checkout on a connected environment." : "Use the filter above to select a connected environment.")
-            .font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
+            .textFont(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, MSMetrics.hig.textInset)
     }
 }
 
@@ -280,8 +280,8 @@ struct MobileThreadsSettings: View {
 
     private static let workspaces: [(String, String, String?)] = [
         ("inherit", "Inherit", "Use the repository's fondation.json, or the current checkout."),
-        ("local", "Current checkout", "Start new threads in the existing workspace."),
-        ("worktree", "New worktree", "Give each new thread a separate checkout."),
+        ("local", "Current checkout", "Start new chats in the existing workspace."),
+        ("worktree", "New worktree", "Give each new chat a separate checkout."),
     ]
     static let modes: [(String, String, String?)] = [
         ("supervised", "Supervised", "Ask before commands and file changes."),
@@ -330,40 +330,43 @@ struct MobileThreadsSettings: View {
                     }
                 }
                 if filter.projectId == nil { MobileTitleGenerationSection(store: store) }
+                if filter.projectId == nil { MobileMainChatSection() } // #28
                 if filter.projectId == nil { MobileCoordinatorLimitsSection(store: store) }
                 MSSection("Preview browser") {
                     MSSwitch(icon: "globe", label: "Agent browser access", subtitle: MSManagedPolicy.shared.subtitle("agentBrowserAccess"), hint: "Allow agents to use the in-app preview browser.", isOn: prefs.bool(store, msScopedKey("agentBrowserAccess")), disabled: MSManagedPolicy.shared.locked("agentBrowserAccess"))
                 }
                 if filter.projectId == nil {
-                    MSSection("Usage limits", footer: "You can cancel auto-resume in each thread.") {
+                    MSSection("Usage limits") {
                         // [ios-screens] ListToggleRow + uniformMobileSetting : « Mixed » quand les environnements diffèrent.
-                        ForEach([("resumeAfterLimits", "Resume after usage limits", "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread."),
-                                 ("snoozeUntilReset", "Snooze until limits reset", "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.")], id: \.0) { k, label, sub in
+                        ForEach([("resumeAfterLimits", "Resume after usage limits", "Automatically resume chats when their usage limits reset. You can cancel auto-resume in each chat."),
+                                 ("snoozeUntilReset", "Snooze until limits reset", "Snooze chats until their usage limits reset. Enable auto-resume to continue the agent after the reset.")], id: \.0) { k, label, sub in
                             let local = prefs.bool(store, k)
                             let mixed = targets.remotes.contains { targets.kvBool($0, k, default: false) != local.wrappedValue }
                             MobileScreensListToggleRow(icon: "clock", label: label, hint: sub, value: mixed ? nil : local.wrappedValue, separated: k != "resumeAfterLimits") { v in
                                 local.wrappedValue = v
                                 Task { await targets.writeKV(k, json: (try? JSONEncoder().encode(v)) ?? Data("false".utf8)) }
                             }
+                            // "Mixed" shows a button, not the switch that hands its hint to the info button.
+                            .pageInfoNote(PageInfoText.localized(label), mixed ? PageInfoText.localized(sub) : nil)
                         }
                     }
                 }
                 MSSection("Auto-settle") {
                     let merged = msScopedKey("autoSettleMerged")
-                    MSSwitch(icon: "arrow.triangle.branch", label: "Auto-settle merged threads", isOn: Binding(
+                    MSSwitch(icon: "arrow.triangle.branch", label: "Auto-settle merged chats", isOn: Binding(
                         get: { prefs.values[merged] ?? true },
                         set: { prefs.bool(store, merged).wrappedValue = $0; writeAll(merged, $0) }))
-                    MSSwitch(icon: "clock", label: "Auto-settle inactive threads", isOn: Binding(
+                    MSSwitch(icon: "clock", label: "Auto-settle inactive chats", isOn: Binding(
                         get: { (prefs.strings[inactive] ?? "") != "" },
                         set: { let v = $0 ? String(msAutoSettleDefaultDays) : ""; prefs.set(store, inactive, v); writeAll(inactive, v) }), separated: true)
                     if let days = Int(prefs.strings[inactive] ?? "") {
                         MSSeparator(icon: true)
                         HStack(spacing: MSMetrics.rowIconGap) {
                             Color.clear.frame(width: MSMetrics.rowIcon, height: 1)
-                            Text("Inactive days").font(MSType.body)
+                            Text("Inactive days").textFont(MSType.body)
                             Spacer()
                             Stepper(value: Binding(get: { days }, set: { prefs.set(store, inactive, String(max(1, $0))); writeAll(inactive, String(max(1, $0))) }), in: 1...90) {
-                                Text("\(days)").font(MSType.body).monospacedDigit()
+                                Text("\(days)").textFont(MSType.body).monospacedDigit()
                             }
                             .fixedSize()
                             // « Days before auto-settle », valeur « N day(s) ».
@@ -412,6 +415,7 @@ struct MobileScheduledTasksSettings: View {
     }
 
     private func loadOptions() async {
+        guard store.isConnected else { return } // the options shown stay through a cut
         var map: [String: MSTaskOptions] = [:]
         for t in store.schedules {
             if let o = await MSTaskOptions.load(store, t.id) { map[t.id] = o }
@@ -430,7 +434,7 @@ struct MobileScheduledTasksSettings: View {
     private var page: some View {
         MSPage(spacing: 17.5) {
             // Aucun environnement connecté (la copie locale du shell ne compte pas).
-            if !store.isConnected {
+            if MobileReconnectRules.replacesPage(connected: store.isConnected, loaded: !store.schedules.isEmpty) {
                 MSNote("Connect an environment to view and create scheduled tasks.")
             } else if let pid = filter.projectId, store.shell?.projects.contains(where: { $0.id == pid }) == false {
                 // Le projet du filtre n'a de checkout sur aucun environnement connecté.
@@ -447,10 +451,10 @@ struct MobileScheduledTasksSettings: View {
         return MSSection(msHostLabel(store), titleIcon: "laptopcomputer") {
             if !listLoaded && store.schedules.isEmpty {
                 Text("Loading tasks…")
-                    .font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    .textFont(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
             } else if tasks.isEmpty {
                 Text(emptyText)
-                    .font(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
+                    .textFont(MSType.body).foregroundStyle(MStyle.muted).padding(.horizontal, 16).padding(.vertical, 12)
             }
             ForEach(rows, id: \.element.id) { i, t in
                 taskRow(i, t)
@@ -466,14 +470,14 @@ struct MobileScheduledTasksSettings: View {
             HStack(alignment: .top, spacing: 4) {
                 Button { editing = t.id } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(t.title).font(MSType.body).foregroundStyle(MStyle.fg).lineLimit(1)
+                        Text(t.title).textFont(MSType.body).foregroundStyle(MStyle.fg).textLines(1, large: 3)
                         Text(subtitle)
-                            .font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(2)
+                            .textFont(MSType.footnote).foregroundStyle(MStyle.muted).textLines(2, large: 4)
                         // [ios-parity2] Échec du dernier lancement, sinon la prochaine exécution.
                         if let e = lastErrors[t.id] {
-                            Text("Last run failed: \(e)").font(MSType.footnote).foregroundStyle(MStyle.danger).lineLimit(2)
+                            Text("Last run failed: \(e)").textFont(MSType.footnote).foregroundStyle(MStyle.danger).lineLimit(2)
                         } else if t.enabled, let next = MSTaskNextRun.next(t, options[t.id]) {
-                            Text(MSTaskNextRun.format(next)).font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+                            Text(MSTaskNextRun.format(next)).textFont(MSType.footnote).foregroundStyle(MStyle.muted).textLines(1, large: 3)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -482,7 +486,7 @@ struct MobileScheduledTasksSettings: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Edit \(t.title)")
                 Menu { taskMenu(t) } label: {
-                    Image(systemName: "ellipsis").font(.scaled(17)).frame(width: 44, height: 44)
+                    Image(systemName: "ellipsis").glyphFont(17).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Actions for \(t.title)")
             }
@@ -492,7 +496,7 @@ struct MobileScheduledTasksSettings: View {
 
     @ViewBuilder private func taskMenu(_ t: ScheduledTask) -> some View {
         Button("Edit") { editing = t.id }
-        if let tid = t.lastThreadId { Button("Open thread") { store.selectedThreadId = tid } }
+        if let tid = t.lastThreadId { Button("Open chat") { store.selectedThreadId = tid } }
         Button(t.enabled ? "Pause" : "Resume") {
             Task { report("Could not update task", await store.setScheduleEnabledReporting(t, enabled: !t.enabled)) }
         }
@@ -511,6 +515,7 @@ struct MobileScheduledTasksSettings: View {
 
     private func chrome<V: View>(_ content: V) -> some View {
         content
+            .mobileConnectionStatus(store, visible: !store.schedules.isEmpty)
             .navigationTitle("Scheduled tasks")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -518,7 +523,7 @@ struct MobileScheduledTasksSettings: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     // Le bouton reste actif ; le formulaire dit pourquoi aucune tâche ne peut être créée.
                     Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(MStyle.fg) }
-                        .accessibilityLabel("New task")
+                        .accessibilityLabel("New chat")
                 }
             }
             .navigationDestination(isPresented: $creating) { MobileSettingsTaskEditor(store: store, task: nil).modifier(MobileHidesDock()) }
@@ -596,9 +601,9 @@ struct MobileProjectsSettings: View {
             MobileProjectOverview(store: store, project: p)
         } else if filter.projectId != nil {
             // [w4] Projet choisi sans checkout sur les environnements filtrés.
-            MSPage { Text("This project has no checkout on the selected connected environments. Change the filter above.").font(MSType.body).foregroundStyle(MStyle.muted).lineSpacing(MSType.bodyLineSpacing).padding(.horizontal, MSMetrics.hig.textInset) }
+            MSPage { Text("This project has no checkout on the selected connected environments. Change the filter above.").textFont(MSType.body).foregroundStyle(MStyle.muted).lineSpacing(MSType.bodyLineSpacing).padding(.horizontal, MSMetrics.hig.textInset) }
         } else {
-            MSPage { Text("Choose a project with the filter above to manage its name, checkouts and removal.").font(MSType.body).foregroundStyle(MStyle.muted).lineSpacing(MSType.bodyLineSpacing).padding(.horizontal, MSMetrics.hig.textInset) }
+            MSPage { Text("Choose a project with the filter above to manage its name, checkouts and removal.").textFont(MSType.body).foregroundStyle(MStyle.muted).lineSpacing(MSType.bodyLineSpacing).padding(.horizontal, MSMetrics.hig.textInset) }
         }
     }
 }
@@ -689,7 +694,7 @@ struct MobileSourceControlSettings: View {
             MSSection("Default branch") {
                 MSSwitch(icon: "arrow.down.circle", label: "Automatically pull", subtitle: MSManagedPolicy.shared.subtitle("autoPullDefault"), hint: "Keep the default branch current when there are no local changes.", isOn: prefs.bool(store, msScopedKey("autoPullDefault")), disabled: MSManagedPolicy.shared.locked("autoPullDefault"))
             }
-            MSSection("Clones", footer: filter.projectId != nil ? msGlobalOnlyFooter : "Uses github.com/owner/repo folders, like ghq.") {
+            MSSection("Clones", footer: filter.projectId != nil ? msGlobalOnlyFooter : nil) {
                 MSSwitch(icon: "folder", label: "Clone into host folders", hint: "Clones go to github.com/owner/repo under the Add project folder, like ghq.", isOn: prefs.bool(store, "cloneHostFolders"), disabled: filter.projectId != nil)
             }
         }
@@ -746,10 +751,12 @@ struct MSProviderRow: View {
             if separated { MSSeparator(icon: true) }
             HStack(spacing: 12) {
                 HStack(spacing: MSMetrics.rowIconGap) {
-                    Image(systemName: icon).font(.scaled(17)).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
-                    Text(label).font(MSType.body).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(ready ? (detail ?? "") : "Not installed").font(MSType.footnote).foregroundStyle(MStyle.muted).lineLimit(1)
+                    Image(systemName: icon).glyphFont(17).frame(width: MSMetrics.rowIcon, height: MSMetrics.rowIcon)
+                    TextStack(spacing: 4) { // the state goes under the name at the accessibility sizes (#21)
+                        Text(label).textFont(MSType.body).textLines(1, large: 3)
+                        Spacer(minLength: 0)
+                        Text(ready ? (detail ?? "") : "Not installed").textFont(MSType.footnote).foregroundStyle(MStyle.muted).textLines(1, large: 3)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
@@ -916,15 +923,15 @@ struct MobileLabsSettings: View {
         let host = msHostLabel(store)
         MSPage(spacing: 21) {
             MSSection("Sidebar") {
-                MSSwitch(icon: "folder", label: "Group chats by project", hint: "Chats without a project first, then each project with its latest chats. Pinned threads stay on top, and Snoozed and Settled stay below.", isOn: $boringSidebar)
+                MSSwitch(icon: "folder", label: "Group chats by project", hint: "Chats without a project first, then each project with its latest chats. Pinned chats stay on top, and Snoozed and Settled stay below.", isOn: $boringSidebar)
             }
             if store.shell != nil {
-                MSSection("Beta: Thread groups", info: "Long-press a thread. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started threads join automatically. Subagents stay separate.") {
+                MSSection("Beta: Chat groups", info: "Long-press a chat. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started chats join automatically. Subagents stay separate.") {
                     MSSwitch(icon: "square.grid.2x2", label: host, isOn: prefs.bool(store, "threadGroupsEnabled"))
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     MSSection("Beta: Guest links", footer: "Needs Fondation Connect. Turning it off stops every guest link.",
-                              info: "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs Fondation Connect: sign in and link this machine in Sharing & access. Turning it off stops every guest link.") {
+                              info: "Share a chat with a guest who watches it live in a browser and sends messages you approve. Needs Fondation Connect: sign in and link this machine in Sharing & access. Turning it off stops every guest link.") {
                         MSSwitch(icon: "person.badge.plus", label: host, isOn: Binding(get: { guestLinks }, set: { on in
                             guestLinks = on
                             Task { try? await store.setGuestShareEnabled(on) }
@@ -963,7 +970,7 @@ struct MobileAboutSettings: View {
     var body: some View {
         MSPage(spacing: 21) {
             // [ui-mode] Simple by default; on: the full interface (FondationKit UIMode).
-            MSSection("Interface", footer: UIMode.toggleDetail) {
+            MSSection("Interface", info: UIMode.toggleDetail) {
                 MSSwitch(icon: "slider.horizontal.3", label: UIMode.toggleTitle, isOn: $uiMode)
             }
             MobileHelpSection(store: store) // MobileHelpSettings.swift
@@ -1004,22 +1011,22 @@ struct MobileClientStorage: View {
             MSSection("Environment caches") {
                 if unavailable {
                     VStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle").font(.scaled(28)).foregroundStyle(MStyle.muted)
-                        Text("Storage unavailable").font(MSType.body)
-                        Text("Client storage is temporarily unavailable. Try again after restarting the app.").font(MSType.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                        Image(systemName: "exclamationmark.triangle").glyphFont(28).foregroundStyle(MStyle.muted)
+                        Text("Storage unavailable").textFont(MSType.body)
+                        Text("Client storage is temporarily unavailable. Try again after restarting the app.").textFont(MSType.footnote).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
                     .accessibilityElement(children: .combine)
                 } else if bytes == nil {
                     VStack(spacing: 12) {
                         ProgressView()
-                        Text("Inspecting cached data…").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                        Text("Inspecting cached data…").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                     }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
                 } else if (bytes ?? 0) > 0 {
                     MSActionRow(icon: "laptopcomputer", label: host, value: size, disabled: clearing, danger: true, chevron: false) { confirmEnv = true }
                 } else {
                     VStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle").font(.scaled(28)).foregroundStyle(MStyle.muted)
-                        Text("No cached data").font(MSType.body)
+                        Image(systemName: "checkmark.circle").glyphFont(28).foregroundStyle(MStyle.muted)
+                        Text("No cached data").textFont(MSType.body)
                     }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 32)
                 }
             }
@@ -1031,7 +1038,7 @@ struct MobileClientStorage: View {
         .alert("Clear cache for \(host)?", isPresented: $confirmEnv) {
             Button("Cancel", role: .cancel) {}
             Button("Clear Cache", role: .destructive) { clear() }
-        } message: { Text("This removes offline threads, server metadata, and cached branches for this environment. The saved connection and credentials stay intact.") }
+        } message: { Text("This removes offline chats, server metadata, and cached branches for this environment. The saved connection and credentials stay intact.") }
         .alert("Clear all client caches?", isPresented: $confirmAll) {
             Button("Cancel", role: .cancel) {}
             Button("Clear All Caches", role: .destructive) { clear() }
@@ -1083,8 +1090,8 @@ struct MobileDiagnosticsPage: View {
                         VStack(alignment: .leading, spacing: 0) {
                             if i > 0 { MSSeparator() }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(p.command).font(.scaled(14, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                                Text(verbatim: "PID \(p.pid) · \(String(format: "%.1f", p.cpu))% CPU · \(p.rssKb / 1024) MB").font(MSType.caption).foregroundStyle(MStyle.muted)
+                                Text(p.command).textFont(14, design: .monospaced).lineLimit(1).truncationMode(.middle)
+                                Text(verbatim: "PID \(p.pid) · \(String(format: "%.1f", p.cpu))% CPU · \(p.rssKb / 1024) MB").textFont(MSType.caption).foregroundStyle(MStyle.muted)
                             }
                             .padding(.horizontal, MSMetrics.hig.hPad).padding(.vertical, MSMetrics.hig.vPad)
                         }
@@ -1123,16 +1130,16 @@ struct MobileLicensesPage: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if Self.entries.isEmpty {
-                    Text("This build ships no third-party packages.").font(MSType.body).foregroundStyle(MStyle.muted)
+                    Text("This build ships no third-party packages.").textFont(MSType.body).foregroundStyle(MStyle.muted)
                         .multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 48)
                 } else if filtered.isEmpty {
-                    Text("No licenses match that search.").font(MSType.body).foregroundStyle(MStyle.muted)
+                    Text("No licenses match that search.").textFont(MSType.body).foregroundStyle(MStyle.muted)
                         .multilineTextAlignment(.center).padding(.horizontal, 24).padding(.vertical, 48)
                 }
                 ForEach(filtered) { e in
                     NavigationLink { MobileLicenseNotice(entry: e) } label: {
                         MSRowLayout(label: e.name, description: [e.version, e.license].compactMap { $0 }.joined(separator: " · ")) {
-                            Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.muted)
+                            Image(systemName: "chevron.right").glyphFont(14, weight: .semibold).foregroundStyle(MStyle.muted)
                         }
                     }.buttonStyle(.plain)
                     Divider()
@@ -1148,7 +1155,7 @@ struct MobileLicensesPage: View {
                         .accessibilityLabel("Clear package search")
                 }
             }
-            .padding(.horizontal, 16).frame(height: 48)
+            .padding(.horizontal, 16).frame(minHeight: 48)
             .mobileGlassCapsule()
             .padding(.horizontal, 20).padding(.bottom, 8)
         }
@@ -1161,18 +1168,18 @@ struct MobileLicenseNotice: View {
     var body: some View {
         MSPage(spacing: 17.5) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(entry.name).font(.scaled(24, weight: .bold))
-                Text([entry.version, entry.license].compactMap { $0 }.joined(separator: " · ")).font(MSType.body).foregroundStyle(MStyle.muted)
+                Text(entry.name).textFont(24, weight: .bold)
+                Text([entry.version, entry.license].compactMap { $0 }.joined(separator: " · ")).textFont(MSType.body).foregroundStyle(MStyle.muted)
                 if let url = entry.sourceURL {
                     Link(destination: url) {
                         HStack(spacing: 8) {
-                            Text("Project source").font(.scaled(16, weight: .medium))
-                            Image(systemName: "arrow.up.right").font(.scaled(16, weight: .semibold))
+                            Text("Project source").textFont(16, weight: .medium)
+                            Image(systemName: "arrow.up.right").glyphFont(16, weight: .semibold)
                         }.frame(minHeight: 48)
                     }.accessibilityHint("Opens the project website")
                 }
             }.padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading)
-            Text(entry.notice).font(.scaled(16, design: .monospaced)).textSelection(.enabled)
+            Text(entry.notice).textFont(16, design: .monospaced).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                 .msCard()
         }
@@ -1218,18 +1225,18 @@ struct MobileLegalPage: View {
     var body: some View {
         // Même politique que le Mac (FondationKit PrivacyPolicy.swift).
         MSPage(spacing: 14) {
-            Text(PrivacyPolicy.summary).font(MSType.body).foregroundStyle(MStyle.fg)
+            Text(PrivacyPolicy.summary).textFont(MSType.body).foregroundStyle(MStyle.fg)
             ForEach(PrivacyPolicy.sections) { section in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(section.title).font(MSType.body.weight(.semibold)).foregroundStyle(MStyle.fg)
+                    Text(section.title).textFont(MSType.body).fontWeight(.semibold).foregroundStyle(MStyle.fg)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(Array(section.paragraphs.enumerated()), id: \.offset) { _, p in
-                        Text(p).font(MSType.body).foregroundStyle(MStyle.muted).fixedSize(horizontal: false, vertical: true)
+                        Text(p).textFont(MSType.body).foregroundStyle(MStyle.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("Updated \(PrivacyPolicy.updated)").font(MSType.body).foregroundStyle(MStyle.muted)
+            Text("Updated \(PrivacyPolicy.updated)").textFont(MSType.body).foregroundStyle(MStyle.muted)
         }
         .msPageChrome("Legal")
     }
@@ -1298,7 +1305,7 @@ struct MobileTitleGenerationSection: View {
 
     private var options: [(String, String, String?)] {
         var out: [(String, String, String?)] = [
-            ("", "Same as the thread", "The thread's provider, with a small model."),
+            ("", "Same as the chat", "The chat's provider, with a small model."),
             ("off", "Off", "Titles come from the first message."),
         ]
         for p in store.providers where ["claude", "codex"].contains(p.driverKind) {
@@ -1309,19 +1316,22 @@ struct MobileTitleGenerationSection: View {
     }
 
     var body: some View {
-        MSSection("Text generation", footer: "Writes thread titles with your signed-in provider. A title you rename stays.") {
+        MSSection("Text generation", info: "Writes chat titles with your signed-in provider. A title you rename stays.") {
             MSMenuRow(icon: "textformat.abc", label: "Text generation model", options: options, selection: Binding(
                 get: { setting.selection },
                 set: { v in
+                    let before = setting
                     setting.setSelection(v)
-                    let s = setting
-                    Task { await store.saveTitleGenerationSetting(s) }
+                    // The instructions typed on the Mac stay: only the model changes (#22).
+                    Task { setting = await store.changeTitleGenerationSetting { $0.setSelection(v) } ?? before }
                 }
             ))
-            .disabled(!loaded)
+            .disabled(!loaded || !store.isConnected)
         }
-        .task {
-            setting = await store.loadTitleGenerationSetting()
+        .task(id: "\(store.baseURL.absoluteString)|\(store.isConnected)") {
+            loaded = false
+            guard let saved = await store.waitForTitleGenerationSetting() else { return }
+            setting = saved
             loaded = true
         }
     }

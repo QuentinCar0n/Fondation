@@ -23,17 +23,17 @@ struct BotIssueCard: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: issue.symbol)
-                .font(.system(size: 14, weight: .semibold))
+                .glyphFont(14, weight: .semibold)
                 .foregroundStyle(tint)
                 .frame(width: 32, height: 32)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tint.opacity(0.14)))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(issue.title)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .textFont(13.5, weight: .semibold)
                     .foregroundStyle(FStyle.fg(scheme))
                 Text(issue.message)
-                    .font(.system(size: 12.5))
+                    .textFont(12.5)
                     .foregroundStyle(FStyle.textMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 if case .permission(let permission) = issue.kind {
@@ -41,7 +41,7 @@ struct BotIssueCard: View {
                 }
                 if let detail = issue.detail {
                     Text(detail)
-                        .font(.system(size: 11.5))
+                        .textFont(11.5)
                         .foregroundStyle(FStyle.textMuted(scheme).opacity(0.8))
                         .lineLimit(2)
                         .help(detail)
@@ -80,11 +80,11 @@ struct BotIssueCard: View {
             ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
                 if i > 0 {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .bold))
+                        .glyphFont(8, weight: .bold)
                         .foregroundStyle(FStyle.textMuted(scheme).opacity(0.7))
                 }
                 Text(part)
-                    .font(.system(size: 11, weight: .medium))
+                    .textFont(11, weight: .medium)
                     .foregroundStyle(i == parts.count - 1 ? FStyle.fg(scheme) : FStyle.textMuted(scheme))
                     .padding(.horizontal, 7)
                     .frame(height: 20)

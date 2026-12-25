@@ -16,7 +16,7 @@ struct ComposerContextRow: View {
         HStack(spacing: 4) {
             ComposerFooterLabel(icon: worktreeName == nil ? .folder : .folderGit,
                                 text: worktreeName.map { "Worktree \($0)" } ?? "Local")
-                .help(thread.worktreePath ?? "This thread works in the project folder")
+                .help(thread.worktreePath ?? "This chat works in the project folder")
             Spacer(minLength: 4)
             if let branch = thread.branch, !branch.isEmpty {
                 ComposerFooterLabel(icon: .branch, text: branch)

@@ -15,6 +15,8 @@ public enum MarkdownMediaSource: Hashable, Sendable {
     /// A file on the host, read through the daemon. `path` is the cited path, unchanged
     /// (the daemon resolves `~` and relative paths against the thread folder).
     case host(path: String)
+    /// A picture an agent sent with a `media` item (#29), kept on disk by `MediaFileCache`.
+    case media(MediaFileRef)
 
     /// Classifies a Markdown image target. `fileExists` says whether an absolute path is
     /// readable here (true on the Mac that runs the daemon, false on the phone).
@@ -53,13 +55,16 @@ public enum MarkdownMediaSource: Hashable, Sendable {
 
     var fileName: String {
         switch self {
-        case .web(let u): u.lastPathComponent.isEmpty ? "image" : u.lastPathComponent
+        // The path of a `data:` address is the image itself.
+        case .web(let u): u.scheme?.lowercased() == "data" || u.lastPathComponent.isEmpty ? "image" : u.lastPathComponent
         case .local(let u): u.lastPathComponent
         case .host(let p): (p as NSString).lastPathComponent
+        case .media(let ref): ref.filename
         }
     }
 
     var isHost: Bool { if case .host = self { true } else { false } }
+    var isMedia: Bool { if case .media = self { true } else { false } }
 }
 
 /// The daemon that serves host images, and the thread whose folder relative paths are read in.
@@ -133,6 +138,7 @@ public struct MarkdownMediaError: Error, Hashable, Sendable {
 
     static func from(_ error: Error) -> MarkdownMediaError {
         if let e = error as? MarkdownMediaError { return e }
+        if let e = error as? MediaFileError { return MarkdownMediaError(reason: e.isFinal ? "gone" : "media", message: e.message) }
         if let u = error as? URLError {
             return u.code == .timedOut ? .timedOut : .offline
         }
@@ -176,8 +182,7 @@ public actor MarkdownImageLoader {
     private var inflight: [String: (task: Task<MarkdownDecodedImage, Error>, waiters: Int)] = [:]
 
     init() {
-        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("fondation-markdown-media", isDirectory: true)
+        let dir = AppFile.markdownMedia.url()
         diskCache = URLCache(memoryCapacity: 4 << 20, diskCapacity: 256 << 20, directory: dir)
         let cfg = URLSessionConfiguration.default
         cfg.urlCache = diskCache
@@ -195,17 +200,31 @@ public actor MarkdownImageLoader {
     }
 
     static func metaKey(_ source: MarkdownMediaSource, host: MarkdownMediaHost?) -> String {
-        "\(host?.baseURL.absoluteString ?? "-")|\(host?.threadId ?? "-")|\(source)"
+        // The same bytes, whatever the address of the host is now.
+        if case .media(let ref) = source { return "media|\(ref.hash)" }
+        return "\(host?.baseURL.absoluteString ?? "-")|\(host?.threadId ?? "-")|\(source)"
     }
 
     static func imageKey(_ source: MarkdownMediaSource, host: MarkdownMediaHost?, width: Int?) -> String {
         "\(metaKey(source, host: host))|\(width.map(String.init) ?? "full")"
     }
 
+    /// Readers share a download only from the same address: the old one of a host answers late or never.
+    static func flightKey(_ source: MarkdownMediaSource, host: MarkdownMediaHost?, width: Int?) -> String {
+        let key = imageKey(source, host: host, width: width)
+        if case .media(let ref) = source { return "\(ref.baseURL.absoluteString)|\(key)" }
+        return key
+    }
+
     /// The decoded image if it is already in memory (no work, no wait).
     public nonisolated func cached(_ source: MarkdownMediaSource, host: MarkdownMediaHost?, width: Int?) -> MarkdownDecodedImage? {
         // NSCache is thread safe.
         decodedRef.value.object(forKey: Self.imageKey(source, host: host, width: width) as NSString)
+    }
+
+    /// The largest copy in memory, to show while the full image loads.
+    public nonisolated func largestCached(_ source: MarkdownMediaSource, host: MarkdownMediaHost?) -> MarkdownDecodedImage? {
+        Self.widthSteps.reversed().lazy.compactMap { self.cached(source, host: host, width: $0) }.first
     }
 
     private nonisolated let decodedRef = UncheckedBox(NSCache<NSString, MarkdownDecodedImage>())
@@ -240,6 +259,9 @@ public actor MarkdownImageLoader {
             return nil
         case .local(let url):
             meta = await Task.detached(priority: .userInitiated) { Self.localMeta(url) }.value
+        case .media(let ref):
+            // The item gives the size in pixels; the name of the bytes is their version.
+            meta = MarkdownMediaMeta(name: ref.filename, width: 0, height: 0, bytes: ref.size, version: ref.hash)
         case .host(let path):
             guard let host else { throw MarkdownMediaError.noHost }
             var req = URLRequest(url: host.metaURL(path: path), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
@@ -277,46 +299,41 @@ public actor MarkdownImageLoader {
     public func image(_ source: MarkdownMediaSource, host: MarkdownMediaHost?, width: Int?, meta: MarkdownMediaMeta?) async throws -> MarkdownDecodedImage {
         let key = Self.imageKey(source, host: host, width: width)
         if let hit = decodedRef.value.object(forKey: key as NSString) { return hit }
+        let flight = Self.flightKey(source, host: host, width: width)
         let task: Task<MarkdownDecodedImage, Error>
-        if let running = inflight[key] {
-            inflight[key]?.waiters = running.waiters + 1
+        if let running = inflight[flight] {
+            inflight[flight]?.waiters = running.waiters + 1
             task = running.task
         } else {
             let session = session
-            let big = (meta?.bytes ?? 0) > 1_500_000
+            let big = (meta?.bytes ?? 0) > 1_500_000 || source.isMedia
             task = Task { try await Self.fetch(source, host: host, width: width, meta: meta, key: key, reportProgress: big, session: session) }
-            inflight[key] = (task, 1)
+            inflight[flight] = (task, 1)
         }
         do {
             let img = try await withTaskCancellationHandler {
                 try await task.value
             } onCancel: {
-                Task { await self.leave(key) }
+                Task { await self.leave(flight) }
             }
-            done(key, img)
+            inflight[flight] = nil
+            decodedRef.value.setObject(img, forKey: key as NSString, cost: img.cgImage.bytesPerRow * img.cgImage.height)
             return img
         } catch {
             if Task.isCancelled { throw CancellationError() }
-            done(key, nil)
+            inflight[flight] = nil
             throw MarkdownMediaError.from(error)
         }
     }
 
-    private func leave(_ key: String) {
-        guard var entry = inflight[key] else { return }
+    private func leave(_ flight: String) {
+        guard var entry = inflight[flight] else { return }
         entry.waiters -= 1
         if entry.waiters <= 0 {
             entry.task.cancel()
-            inflight[key] = nil
+            inflight[flight] = nil
         } else {
-            inflight[key] = entry
-        }
-    }
-
-    private func done(_ key: String, _ img: MarkdownDecodedImage?) {
-        inflight[key] = nil
-        if let img {
-            decodedRef.value.setObject(img, forKey: key as NSString, cost: img.cgImage.bytesPerRow * img.cgImage.height)
+            inflight[flight] = entry
         }
     }
 
@@ -341,15 +358,34 @@ public actor MarkdownImageLoader {
             guard let host else { throw MarkdownMediaError.noHost }
             let req = URLRequest(url: host.imageURL(path: path, width: width, version: meta?.version), timeoutInterval: 25)
             data = try await download(req, key: key, reportProgress: reportProgress, session: session)
+        case .media(let ref):
+            do {
+                let file = try await MediaFileCache.shared.file(ref) { f in
+                    if reportProgress { Task { @MainActor in MarkdownMediaProgress.shared.set(key, f) } }
+                }
+                if reportProgress { await MarkdownMediaProgress.shared.set(key, nil) }
+                data = try await Task.detached(priority: .userInitiated) { try Data(contentsOf: file, options: .mappedIfSafe) }.value
+            } catch {
+                if reportProgress { await MarkdownMediaProgress.shared.set(key, nil) }
+                throw error
+            }
         }
         try Task.checkCancellation()
-        let maxPixel: Int? = width.map { w in
+        var maxPixel: Int? = width.map { w in
             guard let meta, meta.width > 0 else { return w * 2 }
             return Int((Double(w) * max(1, Double(meta.height) / Double(meta.width))).rounded(.up))
         }
+        // An agent can send up to 64 MB: the whole picture, at a size a phone can hold in memory.
+        if maxPixel == nil, case .media = source { maxPixel = mediaFullPixels }
         guard let cg = decode(data, maxPixel: maxPixel) else { throw MarkdownMediaError.undecodable }
         return MarkdownDecodedImage(cgImage: cg, data: width == nil ? data : nil)
     }
+
+    #if os(iOS)
+    static let mediaFullPixels = 4_096
+    #else
+    static let mediaFullPixels = 8_192
+    #endif
 
     /// Bytes of `req`, from the disk cache when the address is versioned, reporting progress.
     private static func download(_ req: URLRequest, key: String, reportProgress: Bool, session: URLSession) async throws -> Data {

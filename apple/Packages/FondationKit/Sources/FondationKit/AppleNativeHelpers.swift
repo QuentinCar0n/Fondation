@@ -2,7 +2,6 @@ import AVFoundation
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
-import Security
 import SwiftUI
 
 #if os(macOS)
@@ -42,8 +41,11 @@ public final class VoiceController {
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var playerObserver: HostedPlayerObserver?
     @ObservationIgnored private var hostedTask: Task<Void, Never>?
+    @ObservationIgnored private let arbiter: AudioSessionArbiter
+    @ObservationIgnored private var dictation: (any NSObjectProtocol)?
 
-    public init() {
+    public init(arbiter: AudioSessionArbiter = .shared) {
+        self.arbiter = arbiter
         let obs = SpeechFinishObserver()
         synthesizer.delegate = obs
         finishObserver = obs
@@ -55,6 +57,18 @@ public final class VoiceController {
         }
         if let v = UserDefaults.standard.object(forKey: "pref.readAloud.speed") as? Double { speed = v }
         VoiceController.active = self
+        // Dictation wins (#19): the voice would end up in the recording.
+        dictation = NotificationCenter.default.addObserver(forName: AudioSessionArbiter.dictationBegan, object: arbiter, queue: .main) { @Sendable [weak self] _ in
+            MainActor.assumeIsolated { self?.pause() }
+        }
+    }
+
+    /// True when a dictation holds the microphone: the reason was shown.
+    private func refused() -> Bool {
+        guard let reason = arbiter.refusal(for: .readAloud) else { return false }
+        lastError = reason
+        VoiceController.onError?(reason)
+        return true
     }
 
     /// Un clic sur "Read aloud" lit le message, un second ("Stop reading") arrête.
@@ -64,12 +78,10 @@ public final class VoiceController {
             return
         }
         // Dictation wins (#19): reading aloud during a take would end up in the recording, or stop it.
-        if let reason = AudioSessionArbiter.shared.refusal(for: .readAloud) {
-            lastError = reason
-            VoiceController.onError?(reason)
-            return
-        }
+        if refused() { return }
+        MediaPlayback.pauseAll()
         synthesizer.stopSpeaking(at: .immediate)
+        Self.setCategory()
         if HostedSpeech.isSelected { speakHosted(text); return }
         // Settings > Voice > Read aloud : Skip code blocks, voix choisie.
         let d = UserDefaults.standard
@@ -99,6 +111,19 @@ public final class VoiceController {
         }
     }
 
+    /// The setting "Background playback", before each reading: a sound, a video or a dictation leaves its
+    /// own category behind, and the voice would go on behind the lock screen (#29). Off, it is the category
+    /// of an app that never chose one.
+    public static func setCategory() {
+        #if os(iOS)
+        let background = UserDefaults.standard.bool(forKey: "pref.readAloud.background")
+        // During a dictation the session stays the dictation's (#19).
+        _ = AudioSessionArbiter.shared.unlessDictating {
+            try? AVAudioSession.sharedInstance().setCategory(background ? .playback : .soloAmbient, mode: background ? .spokenAudio : .default)
+        }
+        #endif
+    }
+
     /// Fournisseur hébergé (Settings > Voice > Read aloud > OpenAI) : synthèse puis lecture du MP3.
     private func speakHosted(_ text: String) {
         stopHosted()
@@ -121,7 +146,7 @@ public final class VoiceController {
                 self.player = p
                 self.preparing = false
                 p.enableRate = true
-                p.play()
+                if !self.isPaused { p.play() } // paused while the voice was on its way
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.lastError = error.localizedDescription
@@ -153,13 +178,16 @@ public final class VoiceController {
             isPaused = true
             return
         }
+        if hostedTask != nil, preparing, !synthesizer.isSpeaking { isPaused = true; return }
         guard synthesizer.isSpeaking, !isPaused else { return }
         synthesizer.pauseSpeaking(at: .word)
         isPaused = true
     }
 
     public func resume() {
-        guard isPaused else { return }
+        guard isPaused, !refused() else { return }
+        MediaPlayback.pauseAll()
+        Self.setCategory()
         if let p = player { p.play(); isPaused = false; return }
         synthesizer.continueSpeaking()
         isPaused = false
@@ -226,37 +254,18 @@ private extension Float {
     func clamped(_ lo: Float, _ hi: Float) -> Float { Swift.min(Swift.max(self, lo), hi) }
 }
 
-/// Native Apple Keychain wrapper for host pairing tokens and user secrets.
+/// Passwords and tokens of the app (`AppKeychain.vault`). Each build of the Mac app has its own.
 public enum KeychainVault {
-    private static let service = "com.ultra.fondation.vault"
-
-    public static func save(key: String, value: String) {
-        guard let data = value.data(using: .utf8) else { return }
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key
-        ]
-        SecItemDelete(query as CFDictionary)
-        var add = query
-        add[kSecValueData as String] = data
-        SecItemAdd(add as CFDictionary, nil)
+    public static func save(key: String, value: String, in passwords: AppPasswords = .app) {
+        passwords.save(value, .vault, key)
     }
 
-    public static func load(key: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else {
-            return nil
-        }
-        return String(data: data, encoding: .utf8)
+    public static func load(key: String, in passwords: AppPasswords = .app) -> String? {
+        passwords.text(.vault, key)
+    }
+
+    static func delete(key: String, in passwords: AppPasswords = .app) {
+        passwords.delete(.vault, key)
     }
 }
 
@@ -270,7 +279,7 @@ public struct QRCodeView: View {
 
     public var body: some View {
         if let cgImage = generateQR(from: payload) {
-            Image(decorative: cgImage, scale: 1.0)
+            Image(cgImage, scale: 1.0, label: Text("QR code"))
                 .interpolation(.none)
                 .resizable()
                 .scaledToFit()
@@ -279,7 +288,7 @@ public struct QRCodeView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
         } else {
             Image(systemName: "qrcode")
-                .font(.system(size: 48))
+                .glyphFont(48)
                 .foregroundStyle(.secondary)
         }
     }

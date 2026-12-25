@@ -26,6 +26,8 @@ public struct NoticeBannerStyle {
         switch c {
         case .turnFinished: return FStyle.done
         case .approval, .question: return FStyle.working
+        case .expired: return FStyle.hex(0xF59E0B)
+        case .limit: return FStatus.needsYouColor
         case .failed, .error: return FStyle.removed
         case .pullRequest: return FStyle.working
         case .hostHealth: return FStyle.hex(0xF59E0B)
@@ -51,60 +53,36 @@ public struct NoticeBanner: View {
     }
 
     private var tint: Color { NoticeBannerStyle.tint(record.category) }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public var body: some View {
-        HStack(spacing: 8) {
+        // Accessibility text sizes: the words take the width and wrap, and "Open" goes under them. Three lines each at
+        // most: the banner stands over the chat.
+        let large = typeSize.isAccessibilitySize
+        HStack(alignment: large ? .firstTextBaseline : .center, spacing: 8) {
             Image(systemName: record.category.systemImage)
-                .font(.system(size: 12, weight: .semibold))
+                .glyphFont(12, weight: .semibold)
                 .foregroundStyle(tint)
                 .frame(width: 16)
-            HStack(spacing: 6) {
-                Text(record.title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(FStyle.textStrong(scheme))
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                if !record.body.isEmpty {
-                    Text(record.body)
-                        .font(.system(size: 12))
-                        .foregroundStyle(FStyle.fgMuted(scheme))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                if record.count > 1 {
-                    Text("\u{00D7}\(record.count)")
-                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(FStyle.fgMuted(scheme))
-                        .padding(.horizontal, 5).frame(height: 16)
-                        .background(FStyle.pill(scheme), in: Capsule())
-                        .accessibilityLabel("\(record.count) times")
-                }
+            if large {
+                VStack(alignment: .leading, spacing: 4) { words; open }
+            } else {
+                HStack(spacing: 6) { words }
             }
             Spacer(minLength: 6)
-            if let onOpen {
-                Button(action: onOpen) {
-                    Text("Open")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(FStyle.fg(scheme))
-                        .padding(.horizontal, 9).frame(height: 24)
-                        .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open thread")
-            }
+            if !large { open }
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
+                    .glyphFont(9, weight: .semibold)
                     .foregroundStyle(FStyle.fgMuted(scheme))
                     .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .iconTouch(22)
             .help("Dismiss")
             .accessibilityLabel("Dismiss notice")
         }
         .padding(.leading, 12).padding(.trailing, 6)
-        .frame(minHeight: 36)
+        .textRow(height: 36)
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous).fill(FStyle.canvas(scheme))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint.opacity(0.08)))
@@ -117,7 +95,7 @@ public struct NoticeBanner: View {
                     onSilence(NoticeDismissal(scope: .key, value: record.key, until: Date().addingTimeInterval(3600)))
                 }
                 if let t = record.threadId {
-                    Button("Don't notify for this thread") {
+                    Button("Don't notify for this chat") {
                         onSilence(NoticeDismissal(scope: .thread, value: t, until: nil))
                     }
                 }
@@ -125,6 +103,43 @@ public struct NoticeBanner: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(record.category.label): \(record.title). \(record.body)")
+    }
+
+    @ViewBuilder private var words: some View {
+        Text(record.title)
+            .textFont(13, weight: .medium)
+            .foregroundStyle(FStyle.textStrong(scheme))
+            .textLines(1, large: 3)
+            .layoutPriority(1)
+        if !record.body.isEmpty {
+            Text(record.body)
+                .textFont(12)
+                .foregroundStyle(FStyle.fgMuted(scheme))
+                .textLines(1, large: 3)
+                .truncationMode(.tail)
+        }
+        if record.count > 1 {
+            Text("\u{00D7}\(record.count)")
+                .textFont(11, weight: .semibold).monospacedDigit()
+                .foregroundStyle(FStyle.fgMuted(scheme))
+                .padding(.horizontal, 5).padding(.vertical, 1).frame(minHeight: 16)
+                .background(FStyle.pill(scheme), in: Capsule())
+                .accessibilityLabel("\(record.count) times")
+        }
+    }
+
+    @ViewBuilder private var open: some View {
+        if let onOpen {
+            Button(action: onOpen) {
+                Text("Open")
+                    .textFont(12, weight: .medium)
+                    .foregroundStyle(FStyle.fg(scheme))
+                    .padding(.horizontal, 9).frame(minHeight: 24)
+                    .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open chat")
+        }
     }
 }
 
@@ -139,12 +154,12 @@ struct NoticeMoreChip: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Text(expanded ? "Show less" : "+\(hidden) more")
-                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .textFont(11, weight: .semibold).monospacedDigit()
                 Image(systemName: expanded ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 8, weight: .bold))
+                    .glyphFont(8, weight: .bold)
             }
             .foregroundStyle(FStyle.fgMuted(scheme))
-            .padding(.horizontal, 8).frame(height: 20)
+            .padding(.horizontal, 8).frame(minHeight: 20)
             .background(FStyle.canvas(scheme), in: Capsule())
             .overlay(Capsule().strokeBorder(FStyle.border(scheme), lineWidth: 1))
             .contentShape(Capsule())
@@ -166,10 +181,14 @@ public struct NoticeBannerHost: View {
     var center: NoticeCenter
     /// Space around the banner, applied only while one shows (no empty gap otherwise).
     var insets: EdgeInsets
+    /// The chat on screen waits for an answer: only what also needs the person shows above it.
+    /// The rest ("Finished" in another chat) stays in the chat list and the bell.
+    var urgentOnly: Bool
     @State private var expanded = false
 
-    public init(placement: Placement, center: NoticeCenter = .shared, insets: EdgeInsets = EdgeInsets()) {
+    public init(placement: Placement, center: NoticeCenter = .shared, insets: EdgeInsets = EdgeInsets(), urgentOnly: Bool = false) {
         self.placement = placement
+        self.urgentOnly = urgentOnly
         self.center = center
         self.insets = insets
     }
@@ -178,7 +197,7 @@ public struct NoticeBannerHost: View {
         switch placement {
         case .embedded:
             // Each banner is its own subview; the surrounding NoticeStackLimit folds them.
-            ForEach(center.banners) { b in
+            ForEach(center.banners.filter { !urgentOnly || $0.record.priority >= .high }) { b in
                 banner(b).noticeStackPriority(b.record.priority >= .high ? 1 : b.record.priority == .low ? -1 : 0)
             }
         case .composer:
@@ -319,10 +338,10 @@ public struct NoticeHistoryList: View {
         VStack(spacing: 0) {
             if rows.isEmpty {
                 VStack(spacing: 6) {
-                    Image(systemName: "bell.slash").font(.system(size: 20)).foregroundStyle(FStyle.fgMuted(scheme))
-                    Text("No notifications yet").font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                    Image(systemName: "bell.slash").glyphFont(20).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text("No notifications yet").textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                     Text("Finished turns, approvals, failures and pull request updates show up here.")
-                        .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).multilineTextAlignment(.center)
+                        .textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 24)
@@ -332,6 +351,18 @@ public struct NoticeHistoryList: View {
                 NoticeHistoryRow(record: r, center: center)
             }
         }
+    }
+}
+
+/// Time of a notice: "6m" as in the chat lists, read in full by VoiceOver ("6 minutes ago").
+struct NoticeTime: View {
+    let date: Date
+
+    init(_ date: Date) { self.date = date }
+
+    var body: some View {
+        Text(FStyle.relative(Int64(date.timeIntervalSince1970 * 1000)))
+            .accessibilityLabel(Text(date, format: .relative(presentation: .named, unitsStyle: .wide)))
     }
 }
 
@@ -350,25 +381,25 @@ public struct NoticeHistoryRow: View {
         Button { center.open(record) } label: {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: record.category.systemImage)
-                    .font(.system(size: 12, weight: .semibold))
+                    .glyphFont(12, weight: .semibold)
                     .foregroundStyle(tint)
                     .frame(width: 24, height: 24)
                     .background(tint.opacity(0.14), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(record.displayTitle)
-                            .font(.system(size: 13, weight: record.read ? .regular : .semibold))
+                            .textFont(13, weight: record.read ? .regular : .semibold)
                             .foregroundStyle(FStyle.textStrong(scheme))
-                            .lineLimit(1)
+                            .textLines(1)
                         Spacer(minLength: 4)
-                        Text(record.lastAt, format: .relative(presentation: .named, unitsStyle: .abbreviated))
-                            .font(.system(size: 11))
+                        NoticeTime(record.lastAt)
+                            .textFont(11)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                     }
                     Text(record.body.isEmpty ? record.category.label : record.body)
-                        .font(.system(size: 12))
+                        .textFont(12)
                         .foregroundStyle(FStyle.fgMuted(scheme))
-                        .lineLimit(2)
+                        .textLines(2)
                 }
                 Circle().fill(record.read ? Color.clear : FStyle.working).frame(width: 7, height: 7).padding(.top, 6)
             }
@@ -381,9 +412,9 @@ public struct NoticeHistoryRow: View {
             Button(record.read ? "Mark as unread" : "Mark as read") { center.setRead(record.key, !record.read) }
             if let t = record.threadId {
                 if center.isDismissed(thread: t) {
-                    Button("Notify for this thread again") { center.removeDismissal(scope: .thread, value: t) }
+                    Button("Notify for this chat again") { center.removeDismissal(scope: .thread, value: t) }
                 } else {
-                    Button("Don't notify for this thread") {
+                    Button("Don't notify for this chat") {
                         center.dismissBanner(record.key, dismissal: NoticeDismissal(scope: .thread, value: t, until: nil))
                     }
                 }
@@ -392,6 +423,6 @@ public struct NoticeHistoryRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(record.read ? "" : "Unread")
-        .accessibilityHint(record.threadId == nil ? "" : "Opens the thread.")
+        .accessibilityHint(record.threadId == nil ? "" : "Opens the chat.")
     }
 }

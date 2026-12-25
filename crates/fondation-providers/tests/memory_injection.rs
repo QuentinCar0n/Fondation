@@ -90,13 +90,13 @@ fn prompt_text_puts_memory_first_then_handoff_then_message() {
 async fn echo(dir: &Path, session_id: Option<&str>) -> String {
     let p = dir.join("echo-agent");
     std::fs::write(&p, ECHO_AGENT).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Python reads the script: running the file itself fails with "Text file busy" on Linux when
+    // another test starts a program while this one writes.
     let a = Arc::new(AcpStdioAdapter::new(
         "echo-acp",
         "Echo",
-        p.display().to_string(),
-        vec![],
+        "python3",
+        vec![p.display().to_string()],
     ));
     let (tx, mut rx) = fondation_providers::event_channel();
     tokio::time::timeout(

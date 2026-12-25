@@ -23,6 +23,30 @@ struct ContributionRegistryTests {
         #expect(r.surfaces(.macos, catalog: ExtensionCatalog(sample: [], legacy: true)).isEmpty)
     }
 
+    /// A tier B extension needs no code in the apps: its manifest is enough.
+    @Test func manifestSurfacesFollowTheCatalog() {
+        func ext(_ id: String, _ surfaces: [ExtensionContribution], tier: String = "declarative", enabled: Bool = true) -> ExtensionInfo {
+            ExtensionInfo(id: id, name: id, tier: tier, enabled: enabled, contributes: ExtensionContributions(surface: surfaces))
+        }
+        let r = ContributionRegistry()
+        r.register(surface: Self.surface("files"))
+        let vitals = ExtensionContribution(id: "vitals", title: "Mac vitals", platforms: ["macos", "ios"], icon: "gauge", refreshSeconds: 2)
+        let on = ExtensionCatalog(sample: [ext("dev.a.vitals", [vitals])])
+        let s = r.surfaces(.macos, catalog: on)
+        #expect(s.map(\.id) == ["files", "vitals"])
+        #expect(s[1].extensionId == "dev.a.vitals" && s[1].refreshSeconds == 2 && s[1].title == "Mac vitals")
+        #expect(s[1].sfSymbol == "gauge.with.dots.needle.50percent")
+        #expect(r.manifestSurfaces(.ipados, catalog: on).isEmpty)
+        #expect(r.manifestSurfaces(.macos, catalog: ExtensionCatalog(sample: [ext("dev.a.vitals", [vitals], enabled: false)])).isEmpty)
+        #expect(r.manifestSurfaces(.macos, catalog: ExtensionCatalog(sample: [ext("dev.a.vitals", [vitals], tier: "builtin")])).isEmpty)
+        #expect(r.manifestSurfaces(.macos, catalog: nil).isEmpty)
+        // A registered id, then the first extension, keep the key of saved tabs.
+        let twins = ExtensionCatalog(sample: [ext("dev.a.one", [ExtensionContribution(id: "files", title: "Mine"), ExtensionContribution(id: "x", title: "One", icon: "nope")]),
+                                              ext("dev.a.two", [ExtensionContribution(id: "x", title: "Two")])])
+        #expect(r.surfaces(.ipados, catalog: twins).map(\.title) == ["One"])
+        #expect(r.surfaces(.ipados, catalog: twins).first?.sfSymbol == ExtensionIcon.generic)
+    }
+
     @Test func coreContributionsAlwaysListed() {
         let r = ContributionRegistry()
         r.register(surface: Self.surface("files"))

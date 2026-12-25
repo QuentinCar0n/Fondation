@@ -1,0 +1,413 @@
+id: MEM1
+title: Memory page, add, search, edit, delete from every list, approve, bring back, import, in light, dark and the largest text (iPhone and Mac)
+persona: P4
+lane: [nightly]
+# Issue #15, docs/specs/2026-12-21-central-memory.md. The page is Settings > Memory. `/learn` makes the
+# replay agent propose each following line as a memory, unasked: it waits in Pending, and the open
+# page shows it by itself (live event memories.updated). Only made-up facts.
+# Import reads the memory files of the home folder (~/.claude, ~/.codex). The daemon gets a made-up home first, and
+# the scenario stops there unless its process has that home and no account points to another folder.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - sh: "mkdir -p '${root}/home/.claude' '${root}/home/.codex' && rm -f '${root}/home/.claude/CLAUDE.md' '${root}/home/.codex/AGENTS.md'"
+  - daemon: { restart: "SIGTERM", env: { HOME: "${root}/home" } }
+  - sh: "ps eww -o command= -p $(lsof -nti tcp:${port} -sTCP:LISTEN) | tr ' ' '\\n' | grep '^HOME='"
+  - check: { daemon: "vars.sh === 'HOME=' + vars.root + '/home'", blocking: true }
+  - sh: "sqlite3 -readonly '${root}/data/state.sqlite' \"SELECT count(*) FROM provider_configs WHERE json LIKE '%CLAUDE_CONFIG_DIR%'\""
+  - check: { daemon: "vars.sh === '0'", blocking: true }
+  # What the bots of another scenario left comes in now, so that the page finds the made-up lines only.
+  - daemon: { post: "/api/memories/import", body: { apply: true } }
+  - daemon: { settings: { theme: "light" } }
+  - daemon: { put: "/api/memories/config", body: { inject: true, extract: true } }
+  - let: { pid: "shell.projects.find((p) => p.name === 'notes-app').id" }
+  - daemon: { delete: "/api/memories?scope=user" }
+  - daemon: { delete: "/api/memories?scope=project:${pid}" }
+  - daemon: { post: "/api/memories", body: { scope: "user", text: "Answer in short sentences.", pinned: true } }
+  - daemon: { post: "/api/memories", body: { scope: "project:${pid}", subject: "deploy day", text: "Staging deploys on Friday." } }
+  - daemon: { post: "/api/memories", body: { scope: "project:${pid}", subject: "deploy day", text: "Staging deploys on Monday." } }
+  - daemon: { create_thread: { title: "MEM1 learning", project: "notes-app" } }
+
+  # iPhone, light. The page opens on Pending and fills by itself.
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Memory", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "#central-memory-row", timeout_ms: 15000 }
+  - ios: { visible: "Staging deploys on Monday." }
+  - ios: { gone: "Staging deploys on Friday.", timeout_ms: 2000 }
+  - sleep: 800
+  - ios: { screenshot: "MEM1-list-light" }
+  - ios: { dump: "MEM1-list" }
+  - ios: { min_size: "#central-memory-add" }
+  - ios: { tap: { label: "Pending" } }
+  - ios: { visible: "Nothing to review", timeout_ms: 5000 }
+  - daemon: { send: "Notes from the team\n/learn\ntest command: The tests run with make check.\ndeploy day: Staging deploys on Tuesday.\noffice plants: The plants are watered on Sundays." }
+  - ios: { visible: "The tests run with make check.", timeout_ms: 15000 }
+  - ios: { visible: "Replaces: Staging deploys on Monday." }
+  - ios: { count: "#central-memory-approve", equals: 3 }
+  - ios: { min_size: "#central-memory-approve" }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-pending-light" }
+  - ios: { dump: "MEM1-pending" }
+  # The newest is first: the plants go, the two others stay for good.
+  - ios: { tap: "#central-memory-reject" }
+  - ios: { gone: "The plants are watered on Sundays.", timeout_ms: 8000 }
+  - ios: { tap: "#central-memory-approve" }
+  - ios: { gone: "Staging deploys on Tuesday.", timeout_ms: 8000 }
+  - ios: { tap: "#central-memory-approve" }
+  - ios: { visible: "Nothing to review", timeout_ms: 8000 }
+  - daemon: { get: "/api/memories?status=active", as: list }
+  - let: { active: "vars.list.json.memories.map((m) => m.text)" }
+  - check: { daemon: "vars.active.includes('Staging deploys on Tuesday.') && vars.active.includes('The tests run with make check.')", blocking: true }
+  - check: { daemon: "!vars.active.includes('Staging deploys on Monday.')", blocking: true }
+
+  # Add. A password is refused and the text stays in the editor.
+  - ios: { tap: { label: "Memories" } }
+  - ios: { visible: "#central-memory-search", timeout_ms: 5000 }
+  - ios: { tap: "#central-memory-add" }
+  - ios: { visible: "#central-memory-text", timeout_ms: 5000 }
+  - ios: { type: "#central-memory-text", text: "The wifi password is Tulip-Garden-4821" }
+  - ios: { tap: "#central-memory-save" }
+  - ios: { visible: "#central-memory-refusal", timeout_ms: 8000 }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-refusal-light" }
+  - ios: { tap: "Cancel" }
+  - ios: { gone: "#central-memory-text", timeout_ms: 5000 }
+  - ios: { tap: "#central-memory-add" }
+  - ios: { visible: "#central-memory-text", timeout_ms: 5000 }
+  - ios: { type: "#central-memory-text", text: "Design reviews are on Wednesday" }
+  - ios: { tap: "#central-memory-save" }
+  - ios: { gone: "#central-memory-text", timeout_ms: 8000 }
+  - ios: { visible: "Design reviews are on Wednesday" }
+
+  # Search, edit and delete it.
+  - ios: { type: "#central-memory-search", text: "wednes" }
+  - ios: { gone: "Answer in short sentences.", timeout_ms: 5000 }
+  - ios: { gone: "Staging deploys on Tuesday.", timeout_ms: 5000 }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-search-light" }
+  - ios: { tap: "Memory actions" }
+  - ios: { tap: { label: "Edit" } }
+  - ios: { visible: "#central-memory-text", timeout_ms: 5000 }
+  - ios: { type: "#central-memory-text", text: " at ten " }
+  - ios: { screenshot: "MEM1-edit-light" }
+  - ios: { tap: "#central-memory-save" }
+  - ios: { gone: "#central-memory-text", timeout_ms: 8000 }
+  - daemon: { get: "/api/memories?status=active", as: list }
+  - let: { edited: "vars.list.json.memories.filter((m) => m.text.includes('at ten')).length" }
+  - check: { daemon: "vars.edited === 1", blocking: true }
+  - ios: { tap: "Memory actions" }
+  - ios: { tap: "#trash" } # The keyboard has a key "delete".
+  - ios: { visible: "#central-memory-delete-confirm", timeout_ms: 5000 }
+  - ios: { visible: "#central-memory-delete-text" } # The question names the memory.
+  - sleep: 400
+  - ios: { screenshot: "MEM1-delete-light" }
+  - ios: { tap: "#central-memory-delete-confirm" }
+  - ios: { visible: "No memory matches this search.", timeout_ms: 8000 }
+  - ios: { tap: "Clear search" }
+  - ios: { visible: "Answer in short sentences.", timeout_ms: 5000 }
+
+  # Two past memories, Friday and Monday: Friday comes back in the place of Tuesday.
+  - ios: { tap: "#central-memory-past", timeout_ms: 5000 }
+  - ios: { visible: "Replaced by: Staging deploys on Tuesday.", timeout_ms: 5000 }
+  - ios: { count: "#central-memory-unused-actions", equals: 2 }
+  - ios: { min_size: "#central-memory-unused-actions", size: 42 } # 44 pt in a half-height sheet, which iOS draws at 96 %.
+  - sleep: 600
+  - ios: { screenshot: "MEM1-past-light" }
+  - ios: { tap: { id: "central-memory-unused-actions", index: 1 } }
+  - ios: { tap: { label: "Use again" } }
+  - ios: { visible: "Replaced by: Staging deploys on Friday.", timeout_ms: 8000 }
+  # Delete the past Monday: asked first, then gone from the list and from the Mac.
+  - ios: { tap: { id: "central-memory-unused-actions", index: 1 } }
+  - ios: { tap: "#trash" } # The keyboard has a key "delete".
+  - ios: { visible: "#central-memory-delete-confirm", timeout_ms: 5000 }
+  - ios: { visible: "#central-memory-delete-text" }
+  - sleep: 400
+  - ios: { above: "#central-memory-close", below: "#central-memory-delete-confirm" } # At its row, not over the top of the list.
+  - ios: { screenshot: "MEM1-past-delete-light" }
+  - ios: { tap: "#central-memory-delete-confirm" }
+  - ios: { gone: "Staging deploys on Monday.", timeout_ms: 8000 }
+  - ios: { count: "#central-memory-unused-actions", equals: 1 }
+  - daemon: { get: "/api/memories?status=active&closed=true", as: closed }
+  - let: { past: "vars.closed.json.memories.map((m) => m.text)" }
+  - check: { daemon: "vars.past.length === 1 && vars.past[0] === 'Staging deploys on Tuesday.'", blocking: true }
+  - ios: { tap: "#central-memory-close" }
+  - ios: { gone: "Replaced by:", timeout_ms: 5000 }
+
+  # A memory of more than two lines: the question shows two and an ellipsis, and its label holds the whole text.
+  # The wiki line is hidden as after 90 days without use, which only the store of this daemon can do now.
+  - daemon: { post: "/api/memories", body: { scope: "user", text: "Old wiki pages are read only." } }
+  - sh: "sqlite3 '${root}/data/memory.sqlite' \"UPDATE memories SET hidden_at = 1000 * strftime('%s', 'now') WHERE text LIKE 'Old wiki%'; SELECT changes();\""
+  - check: { daemon: "vars.sh === '1'", blocking: true }
+  - daemon: { post: "/api/memories", body: { scope: "project:${pid}", subject: "invoice day", text: "Invoices go out on the first working day of the month, after Ana has read the totals and the customer list, and a copy stays in the shared folder for ten years." } }
+  - ios: { visible: "for ten years.", timeout_ms: 8000 }
+  - ios: { gone: "Old wiki pages are read only.", timeout_ms: 5000 }
+  - ios: { type: "#central-memory-search", text: "invoic" }
+  - ios: { gone: "Answer in short sentences.", timeout_ms: 5000 }
+  - ios: { tap: "Memory actions" }
+  - ios: { tap: "#trash" }
+  - ios: { visible: { id: "central-memory-delete-text", label: "Invoices go out on the first working day of the month, after Ana has read the totals and the customer list, and a copy stays in the shared folder for ten years." }, timeout_ms: 5000 }
+  - sleep: 400
+  - ios: { screenshot: "MEM1-delete-long-light" }
+  - ios: { dump: "MEM1-delete-long" }
+  - ios: { tap: { label: "Cancel" } }
+  - ios: { gone: "#central-memory-delete-text", timeout_ms: 5000 }
+  - ios: { tap: "Clear search" }
+  # The history of a memory: its past version has the same question, at its row.
+  - ios: { type: "#central-memory-search", text: "stagi" }
+  - ios: { gone: "Answer in short sentences.", timeout_ms: 5000 }
+  - ios: { tap: "Memory actions" }
+  - ios: { tap: { label: "History", exact: true } }
+  - ios: { visible: "#central-memory-unused-actions", timeout_ms: 5000 }
+  - ios: { visible: "Staging deploys on Tuesday." }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-history-light" }
+  - ios: { tap: "#central-memory-unused-actions" }
+  - ios: { tap: "#trash" }
+  - ios: { visible: { id: "central-memory-delete-text", label: "Staging deploys on Tuesday." }, timeout_ms: 5000 }
+  - sleep: 400
+  - ios: { above: "#central-memory-close", below: "#central-memory-delete-confirm" }
+  - ios: { screenshot: "MEM1-history-delete-light" }
+  - ios: { tap: { label: "Cancel" } }
+  - ios: { gone: "#central-memory-delete-text", timeout_ms: 5000 }
+  - ios: { tap: "#central-memory-close" }
+  - ios: { gone: "#central-memory-close", timeout_ms: 5000 }
+  - ios: { tap: "Clear search" }
+  # The hidden list: the last one goes, and the list closes by itself.
+  - ios: { tap: "#central-memory-hidden", timeout_ms: 5000 }
+  - ios: { visible: "Hidden since", timeout_ms: 5000 }
+  - ios: { tap: "#central-memory-unused-actions" }
+  - ios: { tap: "#trash" }
+  - ios: { visible: { id: "central-memory-delete-text", label: "Old wiki pages are read only." }, timeout_ms: 5000 }
+  - sleep: 400
+  - ios: { above: "#central-memory-close", below: "#central-memory-delete-confirm" }
+  - ios: { screenshot: "MEM1-hidden-delete-light" }
+  - ios: { tap: "#central-memory-delete-confirm" }
+  - ios: { gone: "#central-memory-close", timeout_ms: 8000 }
+  - ios: { gone: "#central-memory-hidden", timeout_ms: 5000 }
+  - daemon: { get: "/api/memories?status=active&hidden=true", as: hidden }
+  - let: { wiki: "vars.hidden.json.memories.filter((m) => m.text.startsWith('Old wiki')).length" }
+  - check: { daemon: "vars.wiki === 0", blocking: true }
+
+  # Import: the check says what is new and writes nothing, then one line comes in and the password stays out.
+  - sh: "printf '# Made up\\n\\n- Screenshots are kept in the proofs folder.\\n- The door password is Maple-River-2207\\n' > '${root}/home/.claude/CLAUDE.md'; shasum '${root}/home/.claude/CLAUDE.md' | cut -c1-40"
+  - let: { file: "vars.sh" }
+  - ios: { swipe: "up" }
+  - ios: { tap: "#central-memory-import-check", timeout_ms: 8000 }
+  - ios: { visible: "1 new memory found", timeout_ms: 8000 }
+  - ios: { visible: "CLAUDE.md 1" }
+  - ios: { visible: { id: "central-memory-import-left-out", label: "1 refused" } }
+  - ios: { min_size: "#central-memory-import-apply" }
+  - daemon: { get: "/api/memories", as: list }
+  - let: { early: "vars.list.json.memories.filter((m) => m.source.startsWith('import:claude-md')).length" }
+  - check: { daemon: "vars.early === 0", blocking: true }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-import-check-light" }
+  - ios: { tap: "#central-memory-import-apply" }
+  - ios: { visible: "1 memory imported.", timeout_ms: 8000 }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-import-done-light" }
+  - ios: { swipe: "down" }
+  - ios: { swipe: "down" }
+  - ios: { visible: "Screenshots are kept in the proofs folder.", timeout_ms: 5000 }
+  - ios: { visible: "Imported from CLAUDE.md" }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-imported-light" }
+  - daemon: { get: "/api/memories", as: list }
+  - let: { came: "vars.list.json.memories.filter((m) => m.source === 'import:claude-md').map((m) => m.text)", door: "JSON.stringify(vars.list.json).includes('Maple')" }
+  - check: { daemon: "vars.came.length === 1 && vars.came[0] === 'Screenshots are kept in the proofs folder.' && !vars.door", blocking: true }
+  - sh: "shasum '${root}/home/.claude/CLAUDE.md' | cut -c1-40"
+  - check: { daemon: "vars.sh === vars.file", blocking: true } # The file is only read.
+
+  # Dark, then the largest text: nothing is cut, the buttons stay on screen.
+  - daemon: { send: "One more\n/learn\nrelease notes: Release notes are written before the build, never after it." }
+  - simulator: { appearance: "dark" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Memory", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "Pending 1", timeout_ms: 15000 }
+  - sleep: 800
+  - ios: { screenshot: "MEM1-list-dark" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - sleep: 1200
+  - ios: { screenshot: "MEM1-list-dark-largest" }
+  - ios: { tap: { label: "Pending 1" } }
+  - ios: { visible: "#central-memory-approve", timeout_ms: 5000 }
+  - ios: { min_size: "#central-memory-approve" }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-pending-dark-largest" }
+  - ios: { dump: "MEM1-pending-largest" }
+  - simulator: { appearance: "light" }
+  - sleep: 800
+  - ios: { screenshot: "MEM1-pending-light-largest" }
+  # The question before a deletion is a sheet here: no room for it around a row. Cancel keeps the memory.
+  - ios: { tap: { label: "Memories" } }
+  - ios: { tap: "Memory actions" }
+  - ios: { tap: "#trash" }
+  - ios: { visible: "#central-memory-delete-text", timeout_ms: 5000 }
+  - ios: { visible: "Answer in short sentences." }
+  - sleep: 800
+  - ios: { screenshot: "MEM1-delete-light-largest" }
+  - ios: { dump: "MEM1-delete-largest" }
+  - ios: { min_size: "#central-memory-delete-confirm" }
+  - ios: { inside: "#central-memory-delete-confirm", of: "screen" }
+  - ios: { tap: { label: "Cancel" } }
+  - ios: { gone: "#central-memory-delete-text", timeout_ms: 5000 }
+  - ios: { visible: "Answer in short sentences." }
+  - simulator: { content_size: "large" }
+
+  # The Mac, light: the same page, the memory that waits is approved here.
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "memory" } }
+  - mac: { visible: "=central-memory-row", timeout_ms: 20000 }
+  - mac: { visible: "Staging deploys on Friday." }
+  - sleep: 1500
+  - mac: { screenshot: "MEM1-list-light" }
+  - mac: { dump: "MEM1-list" }
+  - mac: { press: "Pending 1" }
+  - mac: { visible: "Release notes are written before the build", timeout_ms: 5000 }
+  - sleep: 600
+  - mac: { screenshot: "MEM1-pending-light" }
+  - mac: { press: "=central-memory-approve" }
+  - mac: { visible: "Nothing to review", timeout_ms: 8000 }
+  # The page is open: what an agent proposes now appears without a reload.
+  - daemon: { send: "Another one\n/learn\nmeeting room: The team meets in the blue room." }
+  - mac: { visible: "The team meets in the blue room.", timeout_ms: 15000 }
+  - mac: { press: "=central-memory-reject" }
+  - mac: { visible: "Nothing to review", timeout_ms: 8000 }
+  - mac: { press: "AXButton||Memories" }
+  - mac: { press: "=central-memory-add" }
+  - mac: { visible: "=central-memory-text", timeout_ms: 5000 }
+  - mac: { type: "=central-memory-text", text: "Icons come from the shared set" }
+  - sleep: 400
+  - mac: { screenshot: "MEM1-add-light" }
+  - mac: { press: "=central-memory-save" }
+  - mac: { gone: "=central-memory-text", timeout_ms: 8000 }
+  - mac: { visible: "Icons come from the shared set", timeout_ms: 5000 }
+  - mac: { type: "=central-memory-search", text: "icons" }
+  - mac: { gone: "Answer in short sentences.", timeout_ms: 5000 }
+  - mac: { gone: "Staging deploys on Friday.", timeout_ms: 5000 }
+  - mac: { press: "Memory actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|Edit" }
+  - mac: { visible: "=central-memory-text", timeout_ms: 5000 }
+  - mac: { type: "=central-memory-text", text: " always " }
+  - mac: { press: "=central-memory-save" }
+  - mac: { gone: "=central-memory-text", timeout_ms: 8000 }
+  - daemon: { get: "/api/memories?status=active", as: list }
+  - let: { edited: "vars.list.json.memories.filter((m) => m.text.includes('always')).length" }
+  - check: { daemon: "vars.edited === 1", blocking: true }
+  - mac: { press: "Memory actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|Delete" }
+  - mac: { visible: "=central-memory-delete-confirm", timeout_ms: 5000 }
+  # The dialog closes during the press, which macOS answers with an error: the next line is the check.
+  - mac: { press: "=central-memory-delete-confirm", optional: true }
+  - mac: { visible: "No memory matches this search.", timeout_ms: 8000 }
+  - mac: { press: "Clear search" }
+  - mac: { visible: "Answer in short sentences.", timeout_ms: 5000 }
+  # The same three questions as on the iPhone: a long memory, the history, the hidden list.
+  - daemon: { post: "/api/memories", body: { scope: "user", text: "Old wiki pages are read only." } }
+  - sh: "sqlite3 '${root}/data/memory.sqlite' \"UPDATE memories SET hidden_at = 1000 * strftime('%s', 'now') WHERE text LIKE 'Old wiki%'; SELECT changes();\""
+  - check: { daemon: "vars.sh === '1'", blocking: true }
+  - daemon: { post: "/api/memories", body: { scope: "user", text: "Meetings start on time." } }
+  - mac: { visible: "Meetings start on time.", timeout_ms: 8000 }
+  - mac: { type: "=central-memory-search", text: "invoic" }
+  - mac: { gone: "Answer in short sentences.", timeout_ms: 5000 }
+  - mac: { press: "Memory actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|Delete" }
+  - mac: { visible: "=central-memory-delete-text", timeout_ms: 5000 }
+  - sleep: 400
+  - mac: { screenshot: "MEM1-delete-long-light" }
+  - mac: { dump: "MEM1-delete-long" }
+  - mac: { press: "AXButton||Cancel", optional: true } # The question closes during the press, as below.
+  - mac: { gone: "=central-memory-delete-text", timeout_ms: 5000 }
+  - mac: { press: "Clear search" }
+  - mac: { type: "=central-memory-search", text: "stagi" }
+  - mac: { gone: "Answer in short sentences.", timeout_ms: 5000 }
+  - mac: { press: "Memory actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|History" }
+  - mac: { visible: "=central-memory-unused-actions", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-unused-actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|Delete" }
+  - mac: { visible: "=central-memory-delete-text", timeout_ms: 5000 }
+  - sleep: 400
+  - mac: { screenshot: "MEM1-history-delete-light" }
+  - mac: { press: "AXButton||Cancel", optional: true }
+  - mac: { gone: "=central-memory-delete-text", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-close" }
+  - mac: { gone: "=central-memory-close", timeout_ms: 5000 }
+  - mac: { press: "Clear search" }
+  - mac: { visible: "Answer in short sentences.", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-hidden" }
+  - mac: { visible: "Hidden since", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-unused-actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|Delete" }
+  - mac: { visible: "=central-memory-delete-text", timeout_ms: 5000 }
+  - sleep: 400
+  - mac: { screenshot: "MEM1-hidden-delete-light" }
+  - mac: { press: "=central-memory-delete-confirm", optional: true }
+  - mac: { gone: "=central-memory-close", timeout_ms: 8000 }
+  - mac: { gone: "=central-memory-hidden", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-past" }
+  - mac: { visible: "Replaced by: Staging deploys on Friday.", timeout_ms: 5000 }
+  - sleep: 600
+  - mac: { screenshot: "MEM1-past-light" }
+  - mac: { press: "=central-memory-close" }
+  - mac: { gone: "=central-memory-close", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-past" }
+  - mac: { visible: "=central-memory-unused-actions", timeout_ms: 5000 }
+  - mac: { press: "=central-memory-unused-actions" }
+  - sleep: 300
+  - mac: { press: "AXMenuItem|Delete" }
+  - mac: { visible: "=central-memory-delete-confirm", timeout_ms: 5000 }
+  - mac: { visible: "=central-memory-delete-text" }
+  - mac: { screenshot: "MEM1-past-delete-light" }
+  # The dialog closes during the press, which macOS answers with an error: the next line is the check.
+  - mac: { press: "=central-memory-delete-confirm", optional: true }
+  - mac: { gone: "Replaced by: Staging deploys on Friday.", timeout_ms: 8000 }
+  # It was the last one: the list closes by itself.
+  - mac: { gone: "=central-memory-close", timeout_ms: 5000 }
+  - daemon: { get: "/api/memories?status=active&closed=true", as: closed }
+  - check: { daemon: "vars.closed.json.memories.length === 0", blocking: true }
+  # Import on the Mac: a line of AGENTS.md. The line of the iPhone is not brought in twice.
+  - sh: "printf -- '- Branch names start with the ticket number.\\n' > '${root}/home/.codex/AGENTS.md'"
+  - mac: { press: "=central-memory-import-check" }
+  - mac: { visible: "1 new memory found", timeout_ms: 8000 }
+  - mac: { visible: "AGENTS.md 1" }
+  - mac: { visible: "1 refused" }
+  - mac: { wheel: "=central-memory-search", by: -60, events: 12 }
+  - sleep: 600
+  - mac: { screenshot: "MEM1-import-check-light" }
+  - mac: { press: "=central-memory-import-apply" }
+  - mac: { visible: "1 memory imported.", timeout_ms: 8000 }
+  - mac: { visible: "Branch names start with the ticket number.", timeout_ms: 5000 }
+  - mac: { visible: "Imported from AGENTS.md" }
+  - sleep: 400
+  - mac: { screenshot: "MEM1-import-done-light" }
+  - mac: { dump: "MEM1-import" }
+  - mac: { wheel: "=central-memory-import-check", by: 60, events: 12 }
+  - sleep: 600
+  - mac: { screenshot: "MEM1-imported-light" }
+  - daemon: { get: "/api/memories", as: list }
+  - let: { came: "vars.list.json.memories.filter((m) => m.source === 'import:claude-md' || m.source === 'import:agents-md').length" }
+  - check: { daemon: "vars.came === 2", blocking: true }
+  # Dark, with the largest text of the Mac app.
+  - daemon: { send: "Last one\n/learn\ncode review: Every change is read by a second person before it ships." }
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "memory", E2E_TEXT_SIZE: "20" } }
+  - mac: { visible: "Pending 1", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { screenshot: "MEM1-list-dark-largest" }
+  - mac: { press: "Pending 1" }
+  - mac: { visible: "=central-memory-approve", timeout_ms: 5000 }
+  - sleep: 600
+  - mac: { screenshot: "MEM1-pending-dark-largest" }
+  - mac: { launch: true, env: { FONDATION_SETTINGS: "1", FONDATION_SETTINGS_PAGE: "memory" } }
+  - mac: { visible: "=central-memory-row", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { screenshot: "MEM1-list-dark" }
+teardown:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "system" } }
+  - daemon: { delete: "/api/memories?scope=user" }
+  - daemon: { delete: "/api/memories?scope=project:${pid}" }
+  - daemon: { restart: "SIGTERM", env: {} }

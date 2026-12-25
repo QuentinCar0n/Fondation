@@ -36,6 +36,10 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 use tracing::{debug, info, warn};
 
+mod cards;
+
+use cards::{OPEN_CATEGORY, open_request, secret_category, shape_category, without_category};
+
 use crate::notice_presence::PresenceSnapshot;
 use crate::{FondationRuntime, cloud_relay, cloud_webhooks, notice_presence, now_ms};
 
@@ -58,6 +62,8 @@ pub enum PushKind {
     Question,
     Failed,
     Limit,
+    /// A request ended with nobody answering it.
+    Expired,
     Finished,
 }
 
@@ -69,6 +75,7 @@ impl PushKind {
             Self::Question => "question",
             Self::Failed => "failed",
             Self::Limit => "error",
+            Self::Expired => "finished",
             Self::Finished => "finished",
         }
     }
@@ -76,7 +83,7 @@ impl PushKind {
     /// The phone's event toggle (`MobileNoticeEvent` raw value) that governs this kind.
     pub fn event(self) -> &'static str {
         match self {
-            Self::Approval => "approval",
+            Self::Approval | Self::Expired => "approval",
             Self::Question => "question",
             Self::Failed | Self::Limit => "failed",
             Self::Finished => "finished",
@@ -89,20 +96,28 @@ impl PushKind {
             Self::Approval | Self::Question => format!("attention:{thread}"),
             Self::Failed => format!("failed:{thread}"),
             Self::Limit => format!("limit:{thread}"),
-            Self::Finished => format!("finished:{thread}"),
+            Self::Finished | Self::Expired => format!("finished:{thread}"),
         }
     }
 
     /// Generic text: `(title, body)`. With `thread_title` (the phone chose to show titles) the
     /// thread title becomes the title and the status moves to the body.
-    pub fn text(self, project: &str, thread_title: Option<&str>) -> (String, String) {
+    /// `precise`: a more precise status than the kind's own ([`limit_status`]).
+    fn text_with(
+        self,
+        project: &str,
+        thread_title: Option<&str>,
+        precise: Option<&str>,
+    ) -> (String, String) {
         let (generic, status) = match self {
             Self::Approval => ("Approval needed", "Needs your approval"),
             Self::Question => ("Question", "Needs your answer"),
             Self::Failed => ("Turn failed", "Failed"),
             Self::Limit => ("Usage limit reached", "Usage limit reached"),
+            Self::Expired => ("Request expired", "Request expired"),
             Self::Finished => ("Turn finished", "Finished"),
         };
+        let (generic, status) = precise.map_or((generic, status), |p| (p, p));
         let place = if project.trim().is_empty() {
             "Fondation"
         } else {
@@ -113,6 +128,26 @@ impl PushKind {
             None => (format!("{generic} in {}", clip(place, 60)), String::new()),
         }
     }
+}
+
+/// How a phone writes a time: its UTC offset (minutes) and whether it reads a 24-hour clock.
+type Clock = (i64, bool);
+
+/// "Usage limit until 9:03 PM", at the phone's own time, as the apps' notices say it
+/// (`UsageLimitPlan.notice`). None when the reset is unknown or past.
+fn limit_status(reset_at_ms: i64, now_ms: i64, (offset, hour24): Clock) -> Option<String> {
+    if reset_at_ms <= now_ms {
+        return None;
+    }
+    let local = |ms: i64| chrono::DateTime::from_timestamp_millis(ms + offset * 60_000);
+    let (reset, now) = (local(reset_at_ms)?, local(now_ms)?);
+    let hour = if hour24 { "%H:%M" } else { "%-I:%M %p" };
+    let format = if reset.date_naive() == now.date_naive() {
+        hour.to_string()
+    } else {
+        format!("%b %-d at {hour}")
+    };
+    Some(format!("Usage limit until {}", reset.format(&format)))
 }
 
 fn clip(s: &str, max_chars: usize) -> String {
@@ -126,10 +161,6 @@ fn clip(s: &str, max_chars: usize) -> String {
 
 // ── Bot cards ──
 
-/// Notification category of a bot's approval card, with "Go" and "Not now". The same string as
-/// `Category.botApproval` in the iOS app (`MobileSettingsNotifications.swift`).
-pub const BOT_APPROVAL_CATEGORY: &str = "fondation.approval.bot";
-
 /// The open card of a bot's home thread that an approval push is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BotCard {
@@ -141,7 +172,7 @@ pub struct BotCard {
 
 impl BotCard {
     /// Words an approval alert request as the bot: its name as the title, the card text as the
-    /// body's first line, the bot category ("Go", "Not now"), and the card id in `occurrence`
+    /// body's first line, the category with "Open" and "Not now", and the card id in `occurrence`
     /// (`card:<request id>`, as `FondationBotNotice.cardOccurrence`), so the phone answers this
     /// card and no other. Other requests (Live Activity updates) stay as they are.
     pub fn shape(&self, req: &mut Value) {
@@ -167,7 +198,7 @@ impl BotCard {
         } else {
             clip(&line, 200)
         });
-        req["category"] = json!(BOT_APPROVAL_CATEGORY);
+        req["category"] = json!(OPEN_CATEGORY);
         req["occurrence"] = json!(format!("card:{}", self.request_id));
     }
 }
@@ -191,16 +222,10 @@ pub fn humanize_card_text(text: &str) -> String {
         .join(" ")
 }
 
-/// The newest open card of a bot's home thread, None for any other thread.
-fn bot_card(rt: &FondationRuntime, thread_id: &str) -> Option<BotCard> {
-    let bot = rt
-        .bots()?
-        .store
-        .bot_by_home_thread(thread_id)
-        .ok()
-        .flatten()?;
+/// The newest open approval card of a thread: its id and its text.
+fn open_card(rt: &FondationRuntime, thread_id: &str) -> Option<(String, String)> {
     let state = rt.store.load_orchestrator_state().ok()?;
-    let (request_id, text) = state
+    state
         .open_requests
         .values()
         .filter(|i| i.thread_id == thread_id)
@@ -212,9 +237,10 @@ fn bot_card(rt: &FondationRuntime, thread_id: &str) -> Option<BotCard> {
                 decision: None,
                 ..
             } => {
+                // The title of a secret card says what is asked; its detail lists the values.
                 let text = command
                     .as_deref()
-                    .filter(|c| !c.trim().is_empty())
+                    .filter(|c| !c.trim().is_empty() && secret_category(request_id).is_none())
                     .unwrap_or(title);
                 Some((
                     (i.created_at_ms, i.ordinal),
@@ -225,7 +251,22 @@ fn bot_card(rt: &FondationRuntime, thread_id: &str) -> Option<BotCard> {
             _ => None,
         })
         .max_by_key(|(at, _, _)| *at)
-        .map(|(_, rid, text)| (rid, text))?;
+        .map(|(_, rid, text)| (rid, text))
+}
+
+/// The card of a bot's home thread, None for any other thread.
+fn bot_card(
+    rt: &FondationRuntime,
+    thread_id: &str,
+    open: Option<&(String, String)>,
+) -> Option<BotCard> {
+    let (request_id, text) = open?.clone();
+    let bot = rt
+        .bots()?
+        .store
+        .bot_by_home_thread(thread_id)
+        .ok()
+        .flatten()?;
     Some(BotCard {
         bot_name: bot.name,
         request_id,
@@ -314,7 +355,12 @@ pub fn classify_for(before: &str, t: &ThreadSummary, coordinator_child: bool) ->
         "paused_usage_limit" => Some(PushKind::Limit),
         "failed" => Some(PushKind::Failed),
         "completed" | "idle" if is_working(before) || before == "awaiting_input" => {
-            Some(PushKind::Finished)
+            // The lists say "Expired" for this chat: the push does not call it finished.
+            Some(if t.request_expired {
+                PushKind::Expired
+            } else {
+                PushKind::Finished
+            })
         }
         _ => None,
     }
@@ -395,6 +441,11 @@ pub struct PhoneRegistration {
     pub push: bool,
     #[serde(default)]
     pub live_activities: bool,
+    /// The phone's UTC offset when it registered (minutes east of UTC).
+    #[serde(default)]
+    pub utc_offset_minutes: Option<i64>,
+    #[serde(default)]
+    pub hour24: bool,
 }
 
 impl PhoneRegistration {
@@ -442,9 +493,18 @@ pub fn alert_requests(
     phones: &[PhoneRegistration],
     now_ms: i64,
 ) -> Vec<Value> {
-    let mut groups: Vec<((bool, bool), Vec<String>)> = vec![];
+    // Phones in different time zones do not read the same reset time.
+    let precise = |p: &PhoneRegistration| match &t.run_state {
+        RunState::PausedUsageLimit { reset_at_ms, .. } if kind == PushKind::Limit => p
+            .utc_offset_minutes
+            .and_then(|offset| limit_status(*reset_at_ms, now_ms, (offset, p.hour24))),
+        _ => None,
+    };
+    // Phones that get the same text: shows titles, quiet, precise status.
+    type Wording = (bool, bool, Option<String>);
+    let mut groups: Vec<(Wording, Vec<String>)> = vec![];
     for p in phones.iter().filter(|p| wants_alert(p, kind, t)) {
-        let k = (p.push_titles, p.quiet(now_ms));
+        let k = (p.push_titles, p.quiet(now_ms), precise(p));
         let id = p.account_device_id.clone().unwrap_or_default();
         match groups.iter_mut().find(|(g, _)| *g == k) {
             Some((_, ids)) if !ids.contains(&id) => ids.push(id),
@@ -454,8 +514,9 @@ pub fn alert_requests(
     }
     groups
         .into_iter()
-        .map(|((titles, silent), devices)| {
-            let (title, body) = kind.text(project_name, titles.then_some(t.title.as_str()));
+        .map(|((titles, silent, precise), devices)| {
+            let title = titles.then_some(t.title.as_str());
+            let (title, body) = kind.text_with(project_name, title, precise.as_deref());
             json!({
                 "kind": kind.wire(),
                 "title": title,
@@ -525,6 +586,8 @@ pub struct Change {
     pub alert: Option<PushKind>,
     /// `(event, phase, started_at_ms)`.
     pub activity: Option<(&'static str, &'static str, Option<i64>)>,
+    /// The request the alert is about, when it is not the one the turn waits for.
+    pub request: Option<String>,
 }
 
 /// Compares successive run states per thread (pure, unit tested).
@@ -580,20 +643,48 @@ impl Watcher {
         if let Some(k) = alert {
             // The same occurrence never alerts twice (a replayed update, a reconnect).
             let id = format!("{}|{}:{}", k.key(&t.id), after, run_id(&t.run_state));
-            if self.sent_set.contains(&id) {
+            if !self.first(id) {
                 alert = None;
-            } else {
-                self.sent_set.insert(id.clone());
-                self.sent.push_back(id);
-                if self.sent.len() > DEDUPE
-                    && let Some(old) = self.sent.pop_front()
-                {
-                    self.sent_set.remove(&old);
-                }
+            } else if let RunState::AwaitingInput { request_id, .. } = &t.run_state
+                && !self.first(format!("request|{request_id}"))
+            {
+                alert = None;
             }
         }
         let activity = activity_change(before, after).map(|(e, p)| (e, p, started));
-        (alert.is_some() || activity.is_some()).then_some(Change { alert, activity })
+        (alert.is_some() || activity.is_some()).then_some(Change {
+            alert,
+            activity,
+            request: None,
+        })
+    }
+
+    /// True the first time `id` is seen.
+    fn first(&mut self, id: String) -> bool {
+        if !self.sent_set.insert(id.clone()) {
+            return false;
+        }
+        self.sent.push_back(id);
+        if self.sent.len() > DEDUPE
+            && let Some(old) = self.sent.pop_front()
+        {
+            self.sent_set.remove(&old);
+        }
+        true
+    }
+
+    /// The alert of a request card that did not change the run state of `t`: another request of a
+    /// turn that waits already, or a card outside any turn.
+    pub fn request_opened(&mut self, t: &ThreadSummary, card: &TurnItemKind) -> Option<Change> {
+        let (kind, id) = open_request(card)?;
+        if t.archived_at_ms.is_some() || !self.first(format!("request|{id}")) {
+            return None;
+        }
+        Some(Change {
+            alert: Some(kind),
+            activity: None,
+            request: Some(id.into()),
+        })
     }
 }
 
@@ -645,7 +736,13 @@ pub fn plan(
     if let Some(kind) = change.alert
         && !user_present(presence)
     {
-        out.extend(alert_requests(kind, t, project, phones, now_ms));
+        let mut alerts = alert_requests(kind, t, project, phones, now_ms);
+        if let Some(id) = &change.request {
+            for a in &mut alerts {
+                a["occurrence"] = json!(format!("{}:{id}", kind.wire()));
+            }
+        }
+        out.extend(alerts);
     }
     out
 }
@@ -686,15 +783,17 @@ async fn deliver(rt: Arc<FondationRuntime>, t: ThreadSummary, change: Change) {
         debug!(thread_id = %t.id, "mobile_push_skipped_user_present");
     }
     // A card in a bot's home thread: worded as the bot, with "Go" and "Not now".
-    let card = match change.alert {
-        Some(PushKind::Approval) => bot_card(&rt, &t.id),
+    let open = match change.alert {
+        Some(PushKind::Approval) => open_card(&rt, &t.id),
         _ => None,
     };
+    let card = bot_card(&rt, &t.id, open.as_ref());
     let st = cloud_relay::state(&rt);
     for mut body in plan(&t, &change, &phones, &presence, &project, now_ms()) {
         if let Some(card) = &card {
             card.shape(&mut body);
         }
+        shape_category(&mut body, open.as_ref().map(|(id, _)| id.as_str()));
         let cfg = st.config();
         let Some(token) = cfg.host_token.as_deref() else {
             return;
@@ -703,12 +802,8 @@ async fn deliver(rt: Arc<FondationRuntime>, t: ThreadSummary, change: Change) {
             return;
         }
         let mut sent = send_request(st.http(), &cfg.account_url, token, &body).await;
-        // An account service that does not know the bot category yet refuses it: send again
-        // with the shared approval category (Approve, Deny), which answers the same card.
         if matches!(sent, Ok((400, _))) && body.get("category").is_some() {
-            if let Some(o) = body.as_object_mut() {
-                o.remove("category");
-            }
+            without_category(&mut body);
             sent = send_request(st.http(), &cfg.account_url, token, &body).await;
         }
         match sent {
@@ -760,6 +855,15 @@ pub fn spawn(rt: Arc<FondationRuntime>) {
                         if linked {
                             tokio::spawn(deliver(Arc::clone(&rt), t, change));
                         }
+                    }
+                }
+                Ok((_, DomainEvent::TurnItemUpserted(i))) if open_request(&i.kind).is_some() => {
+                    let state = rt.store.load_orchestrator_state().ok();
+                    if let Some(t) = state.and_then(|s| s.threads.get(&i.thread_id).cloned())
+                        && let Some(change) = w.request_opened(&t, &i.kind)
+                        && cloud_relay::state(&rt).config().status == "linked"
+                    {
+                        tokio::spawn(deliver(Arc::clone(&rt), t, change));
                     }
                 }
                 Ok((_, DomainEvent::ThreadDeleted { thread_id })) => w.forget(&thread_id),
@@ -855,6 +959,9 @@ mod tests {
         assert_eq!(classify("running", &t), Some(PushKind::Finished));
         assert_eq!(classify("awaiting_input", &t), Some(PushKind::Finished));
         assert_eq!(classify("idle", &t), None);
+        t.request_expired = true;
+        assert_eq!(classify("awaiting_input", &t), Some(PushKind::Expired));
+        t.request_expired = false;
         t.run_state = RunState::Cancelled {
             run_id: "run_1".into(),
         };
@@ -915,6 +1022,59 @@ mod tests {
         assert_eq!(c.alert, None);
         // A thread first seen in a final state is only recorded.
         assert_eq!(w.update(&thread("thr_new", completed())), None);
+    }
+
+    /// Each request alerts once: the second of a turn, and one outside any turn, too.
+    #[test]
+    fn every_request_alerts_once() {
+        let card = |id: &str| TurnItemKind::ApprovalRequest {
+            request_id: id.into(),
+            title: "Allow".into(),
+            command: None,
+            hook_digest: None,
+            subagent_name: None,
+            decision: None,
+            preview_path: None,
+            preview_target: None,
+        };
+        let mut w = Watcher::default();
+        w.prime(&[thread("thr_a", running()), thread("thr_b", completed())]);
+        let mut a = thread("thr_a", awaiting());
+        a.pending_approvals = 1;
+        assert!(w.update(&a).unwrap().alert.is_some());
+        assert_eq!(w.request_opened(&a, &card("req_1")), None);
+        a.pending_approvals = 2;
+        let change = w.request_opened(&a, &card("req_2")).unwrap();
+        assert_eq!(
+            (change.alert, change.activity),
+            (Some(PushKind::Approval), None)
+        );
+        let nobody = PresenceSnapshot {
+            now_ms: 0,
+            stale_ms: 0,
+            devices: vec![],
+            reads: Default::default(),
+            remote_push: false,
+        };
+        let body = &plan(&a, &change, &[phone("p")], &nobody, "P", 0)[0];
+        assert_eq!(body["occurrence"], "approval:req_2");
+        assert_eq!(w.request_opened(&a, &card("req_2")), None);
+        // The turn goes on to wait for the second one: already told.
+        a.run_state = running();
+        w.update(&a);
+        a.run_state = awaiting();
+        assert_eq!(w.update(&a).unwrap().alert, None);
+
+        let mut b = thread("thr_b", completed());
+        b.pending_approvals = 1;
+        assert!(w.request_opened(&b, &card("secapr_1")).is_some());
+        let mut done = card("secapr_2");
+        if let TurnItemKind::ApprovalRequest { decision, .. } = &mut done {
+            *decision = Some(fondation_protocol::ApprovalDecision::ApproveOnce);
+        }
+        assert_eq!(w.request_opened(&b, &done), None);
+        b.archived_at_ms = Some(1);
+        assert_eq!(w.request_opened(&b, &card("secapr_3")), None);
     }
 
     #[test]
@@ -1003,6 +1163,48 @@ mod tests {
         assert_eq!(reqs[0]["title"], "Turn failed in Fondation");
     }
 
+    /// Each phone reads the reset at its own time; one that never said its offset gets no time.
+    #[test]
+    fn a_limit_push_says_until_when() {
+        let hour = 3_600_000;
+        // 1970-01-10 20:00 UTC, reset two hours later.
+        let now = 9 * 24 * hour + 20 * hour;
+        let mut t = thread("thr_a", running());
+        t.run_state = RunState::PausedUsageLimit {
+            run_id: "run_1".into(),
+            reset_at_ms: now + 2 * hour + 180_000,
+            auto_resume: false,
+            snoozed: false,
+            delivered_steers: vec![],
+        };
+        let mut pacific = phone("pacific");
+        pacific.utc_offset_minutes = Some(-480);
+        let mut paris = phone("paris");
+        paris.utc_offset_minutes = Some(180);
+        paris.hour24 = true;
+        paris.push_titles = true;
+        let phones = [pacific, paris, phone("old")];
+        let reqs = alert_requests(PushKind::Limit, &t, "fondation", &phones, now);
+        assert_eq!(reqs.len(), 3);
+        assert_eq!(reqs[0]["title"], "Usage limit until 2:03 PM in fondation");
+        // Another day for this phone.
+        assert_eq!(reqs[1]["title"], "Fix the login bug");
+        assert_eq!(
+            reqs[1]["body"],
+            "Usage limit until Jan 11 at 01:03 in fondation"
+        );
+        assert_eq!(reqs[2]["title"], "Usage limit reached in fondation");
+        // Reset already past: no time.
+        let late = alert_requests(
+            PushKind::Limit,
+            &t,
+            "fondation",
+            &phones[..1],
+            now + 3 * hour,
+        );
+        assert_eq!(late[0]["title"], "Usage limit reached in fondation");
+    }
+
     /// Approve / Deny on an approval push answer the request it names, never "the latest open".
     #[test]
     fn approval_pushes_name_their_request() {
@@ -1023,12 +1225,12 @@ mod tests {
             request_id: "botreq_7".into(),
             text: "Open com.apple.TextEdit with com.evil.TextEdit\nsecond line".into(),
         };
-        // Titles hidden (the default): generic words, but the bot category and the card id.
+        // Titles hidden (the default): generic words, but the buttons and the card id.
         let mut hidden = alert_requests(PushKind::Approval, &a, "fondation", &[phone("d")], 0);
         card.shape(&mut hidden[0]);
         assert_eq!(hidden[0]["title"], "Your bot");
         assert_eq!(hidden[0]["body"], "Needs your approval");
-        assert_eq!(hidden[0]["category"], BOT_APPROVAL_CATEGORY);
+        assert_eq!(hidden[0]["category"], OPEN_CATEGORY);
         assert_eq!(hidden[0]["occurrence"], "card:botreq_7");
         assert!(!hidden[0].to_string().contains("Scout"));
 
@@ -1039,8 +1241,7 @@ mod tests {
         card.shape(&mut reqs[0]);
         let r = &reqs[0];
         assert_eq!(r["kind"], "approval");
-        assert_eq!(r["category"], "fondation.approval.bot");
-        assert_eq!(r["category"], BOT_APPROVAL_CATEGORY);
+        assert_eq!(r["category"], "fondation.approval.open");
         assert_eq!(r["title"], "Scout");
         assert_eq!(r["body"], "Open TextEdit with com.evil.TextEdit");
         assert_eq!(r["occurrence"], "card:botreq_7");
@@ -1063,6 +1264,72 @@ mod tests {
         let before = activity.clone();
         card.shape(&mut activity);
         assert_eq!(activity, before);
+    }
+
+    /// "Allow for this session" is a button of the shared approval category: the alert of a
+    /// secret card never uses it, in a chat, outside a turn, or as a bot.
+    #[test]
+    fn secret_pushes_never_offer_the_session() {
+        let alert = |request_id: &str| {
+            let mut a = thread("thr_a", awaiting());
+            a.pending_approvals = 1;
+            if let RunState::AwaitingInput { request_id: id, .. } = &mut a.run_state {
+                *id = request_id.into();
+            }
+            alert_requests(PushKind::Approval, &a, "fondation", &[phone("d")], 0).remove(0)
+        };
+        for (id, category) in [
+            ("secapr_1", "fondation.approval.secret"),
+            ("secapr_unlock_1", "fondation.approval.unlock"),
+        ] {
+            // In a turn. A newer card of another kind changes nothing.
+            let mut req = alert(id);
+            shape_category(&mut req, Some("req_2"));
+            assert_eq!(req["category"], category);
+            assert_eq!(req["occurrence"], format!("approval:{id}"));
+            // Outside a turn: the alert names no request, the newest open card says which.
+            let mut req = alert("");
+            shape_category(&mut req, Some(id));
+            assert_eq!(req["category"], category);
+            assert_eq!(req["occurrence"], format!("approval:{id}"));
+            // In a bot's home thread: worded as the bot, without its "Go".
+            let mut req = alert(id);
+            let card = BotCard {
+                bot_name: "Scout".into(),
+                request_id: id.into(),
+                text: "FakePass is locked".into(),
+            };
+            card.shape(&mut req);
+            shape_category(&mut req, Some(id));
+            assert_eq!(req["category"], category);
+            assert_eq!(req["occurrence"], format!("card:{id}"));
+            // A service that refuses the category: a notice without any button.
+            without_category(&mut req);
+            assert_eq!(req["kind"], "info");
+            assert_eq!(req.get("category"), None);
+        }
+    }
+
+    /// A push does not hold the whole request: it offers "Open" and "Not now", in a turn or not.
+    #[test]
+    fn any_other_approval_push_opens_the_request() {
+        let mut a = thread("thr_a", awaiting());
+        a.pending_approvals = 1;
+        let alert = alert_requests(PushKind::Approval, &a, "fondation", &[phone("d")], 0).remove(0);
+        for open in [Some("req_1"), Some("secapr_2"), None] {
+            let mut req = alert.clone();
+            shape_category(&mut req, open);
+            assert_eq!(req["category"], "fondation.approval.open", "{open:?}");
+            assert_eq!(req["occurrence"], alert["occurrence"]);
+            // A service that refuses the category: a notice without any button.
+            without_category(&mut req);
+            assert_eq!((&req["kind"], req.get("category")), (&json!("info"), None));
+        }
+        // An alert that is not an approval keeps the buttons of its kind.
+        let mut other = alert.clone();
+        other["kind"] = json!("question");
+        shape_category(&mut other, None);
+        assert_eq!(other.get("category"), None);
     }
 
     #[test]

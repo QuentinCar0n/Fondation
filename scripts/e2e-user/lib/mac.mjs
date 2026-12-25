@@ -21,6 +21,30 @@ export function appExecutable(appPath) {
   return { exe: path.join(appPath, "Contents/MacOS", exe), bundleId };
 }
 
+/// Launch arguments of a text size. A plist integer: the app reads the key as a number, and an
+/// argument is a string otherwise.
+export function textSizeArgs(value) {
+  if (value === undefined || value === "") return [];
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 12 || n > 20) throw new Error(`E2E_TEXT_SIZE must be a whole number from 12 to 20, got ${value}`);
+  return ["-pref.appearance.uiFontSize", `<integer>${n}</integer>`];
+}
+
+/// What the bench app keeps of its daemon between two launches, in the caches folder that all apps share
+/// (FondationKit `DaemonIdentity.cacheKey`): the files of this bundle only, never the installed app's.
+export function cacheFiles(bundleId, base, home = os.homedir()) {
+  if (!bundleId.endsWith(".e2e")) throw new Error(`refusing the caches of ${bundleId}`);
+  const url = base.toLowerCase().replace(/^(https?:\/\/)(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?/, (_, scheme) => `${scheme}127.0.0.1`);
+  const key = `${url.replace(/[^\p{L}\p{N}]/gu, "_")}_${bundleId}`;
+  return ["shell-cache-v3", "providers-cache-v1"].map((k) => path.join(home, "Library/Caches", `fondation-${k}-${key}.json`));
+}
+
+/// The place of the pointer on the screen, from the top left.
+function pointerPlace() {
+  const js = 'ObjC.import("CoreGraphics"); const p = $.CGEventGetLocation($.CGEventCreate(null)); `${Math.round(p.x)},${Math.round(p.y)}`';
+  try { return execFileSync("/usr/bin/osascript", ["-l", "JavaScript", "-e", js], { encoding: "utf8", timeout: 5000 }).trim(); } catch { return "an unknown place"; }
+}
+
 export class MacDriver {
   constructor({ appPath, axBin, daemon, log, env = {} }) {
     this.appPath = appPath;
@@ -48,18 +72,22 @@ export class MacDriver {
       for (const k of ["onboarding.completed", "onboarding.inProgress", "onboarding.skippedSteps"]) {
         try { execFileSync("defaults", ["delete", bundleId, k], { stdio: "ignore" }); } catch { /* not set */ }
       }
-      // A first launch has no cached shell either. The app keeps one per daemon URL in
-      // ~/Library/Caches (FondationAPI shellCacheURL); the throwaway daemons reuse their port, so
-      // the cache of an earlier scenario's daemon ("1 project") made the app skip the guide (A7
-      // after A7). Only the file of this daemon's URL, never the installed app's.
-      const url = this.env.FONDATION_DAEMON_URL ?? this.daemon.base;
-      if (!/:50338\b/.test(url)) {
-        const key = url.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "_");
-        try { fs.rmSync(path.join(os.homedir(), "Library/Caches", `fondation-shell-cache-v3-${key}.json`)); } catch { /* none */ }
+    }
+    // A first launch has no cached chats either (the cache of an earlier scenario's daemon, "1 project", made the
+    // app skip the guide: A7 after A7). `E2E_FRESH_CACHE=1`: the same without the guide (SK2).
+    if (firstRun || this.env.E2E_FRESH_CACHE === "1") {
+      for (const file of cacheFiles(bundleId, this.env.FONDATION_DAEMON_URL ?? this.daemon.base)) {
+        try { fs.rmSync(file); } catch { /* none */ }
       }
     }
+    // The bench app has the icon of the installed app: without this its scenarios' notices
+    // ("106") showed in the Dock as if they were the user's. `<false/>`, not NO: an argument is a
+    // string unless it is a plist value, and the app reads this key as a Bool.
+    const noBadge = ["-pref.notify.dockBadge", "<false/>"];
+    // E2E_TEXT_SIZE=12..20: Settings > Appearance > Text size, for this launch only (TS1).
+    const textSize = textSizeArgs(this.env.E2E_TEXT_SIZE);
     const fd = fs.openSync(this.logPath, "a");
-    this.app = spawn(exe, firstRun || resume ? [] : ["-onboarding.completed", "YES"], {
+    this.app = spawn(exe, [...(firstRun || resume ? [] : ["-onboarding.completed", "YES"]), ...noBadge, ...textSize], {
       env: { ...process.env, FONDATION_DAEMON_URL: this.daemon.base, FONDATION_DAEMON_TOKEN_FILE: this.daemon.tokenFile, ...this.env },
       stdio: ["ignore", fd, fd], detached: true,
     });
@@ -99,14 +127,18 @@ export class MacDriver {
     if (typeof target !== "string") return { ok: true };
     return this.cmd("wait", target, ms);
   }
-  /// Moves the pointer over the middle of an element and leaves it there.
+  /// Moves the pointer over the middle of an element and leaves it there. A control that only shows under the pointer
+  /// (MD6) can be missing because the pointer is elsewhere: the error says where it was sent and where it is.
   async hover(target) {
     const w = await this.ready(target);
-    if (!w.ok) return { ok: false, error: `not found after 5 s: ${target}` };
+    if (!w.ok) return { ok: false, error: `not found after 5 s: ${target} (pointer at ${pointerPlace()}, ${this.hovered ?? "no hover before"})` };
     const f = await this.cmd("frame", target);
     if (!f.ok) return f;
     const [x, y, wd, h] = String(f.value).split(/\s+/).map(Number);
-    return this.cmd("hover", Math.round(x + wd / 2), Math.round(y + h / 2));
+    const [cx, cy] = [Math.round(x + wd / 2), Math.round(y + h / 2)];
+    const r = await this.cmd("hover", cx, cy);
+    this.hovered = `last sent to ${cx},${cy} over ${target}`;
+    return r.ok ? { ...r, value: `${cx},${cy}` } : r;
   }
   async press(target, nth = 0) {
     const w = await this.ready(target);
@@ -132,6 +164,26 @@ export class MacDriver {
         return { ok: false, error: `${target} moved during the click (frame ${f.value} then ${g.value}): the click at ${cx},${cy} hit another element` };
       }
     }
+    return r;
+  }
+  /// Right clicks `target` and chooses `item` in its context menu, by its exact words.
+  async menu(target, item) {
+    const w = await this.ready(target);
+    if (!w.ok) return { ok: false, error: `not found after 5 s: ${target}` };
+    const f = await this.cmd("frame", target);
+    if (!f.ok) return f;
+    const [x, y, wd, h] = String(f.value).split(/\s+/).map(Number);
+    const c = await this.cmd("rightclick", Math.round(x + wd / 2), Math.round(y + h / 2));
+    if (!c.ok) return c;
+    const row = `AXMenuItem|${item}|`;
+    if (!(await this.cmd("wait", row, 3000)).ok) {
+      await this.cmd("key", "esc");
+      return { ok: false, error: `no "${item}" in the context menu of ${target}` };
+    }
+    const r = await this.cmd("press", row);
+    // The menu closes under the press, which may then answer -25200 (see lib/press.mjs). A closed menu says that the item was
+    // chosen, not that it did its work: the scenario checks that.
+    if (!r.ok && /^AXPress error -25200$/.test(r.error ?? "") && (await this.cmd("gone", row, 1000)).ok) return { ok: true, value: `${item} (${r.error}, the menu closed)` };
     return r;
   }
   async type(target, text) {
@@ -163,7 +215,9 @@ export class MacDriver {
   value(target) { return this.cmd("value", target); }
   /// Scrolls `target` up in `steps` wheel steps of `dy` points; ok when no visible message jumps
   /// more than `maxJump` points away from the steady move (scripts/local/mac-ax.swift scrollprobe).
-  async scrollProbe(target, steps, dy, maxJump) {
+  /// `everyStep`: a step after which no message of the last look is left on screen is a jump too.
+  /// The probe has nothing to compare then and leaves the step out of its moves.
+  async scrollProbe(target, steps, dy, maxJump, everyStep = false) {
     const w = await this.ready(target);
     if (!w.ok) return { ok: false, error: `not found after 5 s: ${target}` };
     const r = await this.cmd("scrollprobe", target, steps, dy);
@@ -171,6 +225,8 @@ export class MacDriver {
     const jump = Number(/max_jump=(-?\d+)/.exec(String(r.value))?.[1] ?? NaN);
     const moved = Number(/steps=(\d+)/.exec(String(r.value))?.[1] ?? 0);
     if (!(moved > 0)) return { ok: false, value: r.value, error: `scroll probe: the list did not move (${r.value})` };
+    const seen = (/moves=(\S*)/.exec(String(r.value))?.[1] ?? "").split(",").filter(Boolean).length;
+    if (everyStep && seen < steps) return { ok: false, value: r.value, error: `the list was thrown: no message stayed on screen in ${steps - seen} of ${steps} steps (${r.value})` };
     return { ok: jump <= maxJump, value: r.value, error: `scroll jumped ${jump} pt (max ${maxJump}): ${r.value}` };
   }
   async count(target) { const r = await this.cmd("count", target); return r.ok ? Number(r.value) : 0; }
@@ -221,6 +277,14 @@ export class MacDriver {
       execFileSync("screencapture", ["-x", "-o", `-l${w.value}`, file]);
       return { ok: true, value: file };
     } catch (e) { return { ok: false, error: String(e.message) }; }
+  }
+
+  /// A window that covers a whole display, and its picture: what the press answered proves nothing (MD2).
+  async fullScreen(file, ms) {
+    const w = await this.cmd("fullscreen", ms);
+    if (!w.ok) return { ok: false, error: `no window of the app covers a display after ${ms} ms` };
+    await sleep(1200); // the system's own motion
+    try { execFileSync("screencapture", ["-x", "-o", `-l${w.value}`, file]); return { ok: true, value: file }; } catch (e) { return { ok: false, error: String(e.message) }; }
   }
 
   async tree() { return this.cmd("dump", 40); }

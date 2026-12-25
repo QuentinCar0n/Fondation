@@ -16,6 +16,9 @@ struct FondationWidgetsBundle: WidgetBundle {
         FondationTurnLiveActivity()
         FondationDictationLiveActivity()
         FondationBotLiveActivity()
+        // Control Center, Lock Screen and Action button (FondationControls.swift).
+        DictateChatControl()
+        NewChatControl()
     }
 }
 

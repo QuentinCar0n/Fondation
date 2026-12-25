@@ -80,11 +80,11 @@ extension FondationStoreViewModel {
             activePaging.base = nil
             activePaging.extras = []
             activePaging.rerun = false
-            return snap
+            return withCreating(snap)
         }
         activePaging.base = snap
         scheduleActivePaging()
-        return Self.mergingActive(snap, extras: activePaging.extras, excluding: closedThreadIds)
+        return withCreating(Self.mergingActive(snap, extras: activePaging.extras, excluding: closedThreadIds))
     }
 
     /// Environment switch (`reconnect(to:)`): the paged threads belong to the daemon that was left.
@@ -130,7 +130,7 @@ extension FondationStoreViewModel {
         var seen = Set<String>()
         activePaging.extras = (complete ? collected : collected + activePaging.extras).filter { seen.insert($0.id).inserted }
         if let snap = activePaging.base {
-            let merged = Self.mergingActive(snap, extras: activePaging.extras, excluding: closedThreadIds)
+            let merged = withCreating(Self.mergingActive(snap, extras: activePaging.extras, excluding: closedThreadIds))
             if shell != merged { shell = merged }
         }
         if activePaging.rerun {

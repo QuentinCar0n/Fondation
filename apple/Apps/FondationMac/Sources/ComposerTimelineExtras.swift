@@ -1,7 +1,6 @@
 import AppKit
 import FondationKit
 import SwiftUI
-import AVFoundation
 import UniformTypeIdentifiers
 
 // Compléments du composer et de la timeline, branchés par de petites lignes dans
@@ -24,12 +23,21 @@ private let debugEnv = ProcessInfo.processInfo.environment
 @Observable
 final class ComposerExtras {
     /// "Expand composer" : le composer réduit a été ouvert.
-    var expanded = false
+    var expanded: Bool { get { short.isOpen } set { short.isOpen = newValue } }
+    var short = ShortComposer()
     /// Calque "Drop files to attach" visible.
     var dropTargeted = false
-    /// Envoi retenu : texte en attente de connexion.
-    var heldText: String?
-    @ObservationIgnored private var heldTask: Task<Void, Never>?
+    /// Envoi retenu : texte qui attend ses fichiers en cours d'envoi, ou l'hôte (FondationKit, testé).
+    let held = HeldSend(text: debugEnv["FONDATION_HELD_SEND"] == "1" ? debugEnv["FONDATION_COMPOSER_TEXT"] ?? "" : nil)
+    var heldText: String? { held.text }
+    /// Touches tenues au Return d'un message qui part plus tard : il part comme demandé (file ou réorientation).
+    @ObservationIgnored private(set) var heldFlags: NSEvent.ModifierFlags?
+    /// Navigation demandée avec l'envoi (⌘↵, ⌘⌥↵) : elle suit le message retenu.
+    @ObservationIgnored private var afterHeld: (() -> Void)?
+    /// Suite du message retenu quand son chat quitte l'écran, avec les touches de son Return (#25).
+    @ObservationIgnored private var whenLeft: (@MainActor (NSEvent.ModifierFlags?) -> Void)?
+    /// Drafts whose message goes on without the composer: their files leave with it (#25).
+    @ObservationIgnored var goingOn: Set<String> = []
     /// Bascule de compaction : `true` = "Keep" (garder tout l'historique).
     var keepFullHistory = false
     /// Bannières fermées (identifiants).
@@ -92,6 +100,27 @@ final class ComposerExtras {
         return Self.quoted(q) + "\n\n" + out
     }
 
+    /// Quotes of the chats not on screen: a quote goes out with the next message of its own chat (#16).
+    @ObservationIgnored private var parkedQuotes: [String: (reply: String?, citations: [ComposerCitation])] = [:]
+    @ObservationIgnored private var quotesKey: String?
+
+    /// Another chat is on screen. Called by each composer of the window: the second call changes nothing.
+    func showQuotes(of key: String, leaving old: String) {
+        guard quotesKey ?? old != key else { return }
+        parkedQuotes[quotesKey ?? old] = (replyQuote, citations)
+        quotesKey = key
+        (replyQuote, citations) = parkedQuotes.removeValue(forKey: key) ?? (nil, [])
+    }
+
+    /// The quotes of a chat left before its message went out, in front of `text`.
+    func applyParkedQuotes(of key: String, to text: String) -> String {
+        guard let parked = parkedQuotes.removeValue(forKey: key) else { return text }
+        let shown = (replyQuote, citations, triage)
+        (replyQuote, citations, triage) = (parked.reply, parked.citations, false)
+        defer { (replyQuote, citations, triage) = shown }
+        return applyReply(text)
+    }
+
     /// Envoi du composer visible (⌘Entrée de l'éditeur de commentaire de citation).
     func sendNow() { keySend?(false) }
     /// "Start in background" : revenir au brouillon dès que le thread est créé.
@@ -102,9 +131,6 @@ final class ComposerExtras {
     @ObservationIgnored private var keyMonitor: Any?
 
     init() {
-        if debugEnv["FONDATION_HELD_SEND"] == "1" {
-            heldText = debugEnv["FONDATION_COMPOSER_TEXT"] ?? ""
-        }
         // ⌘⌥↵ passe avant le champ de texte (⌥↵ y insérerait un retour à la ligne).
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             let mods = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -178,30 +204,51 @@ final class ComposerExtras {
 
     // ── Envoi retenu ──
 
-    /// À appeler en tête de `submitPrompt`. Retient l'envoi tant que le daemon est hors ligne
-    /// (le texte reste dans le composer) et rappelle `resume` dès que la connexion revient.
+    /// À appeler en tête de `submitPrompt`. Retient l'envoi tant que `waits` le demande : l'hôte pour ce que la
+    /// file d'envoi ne porte pas (#16), ses fichiers pour un message (#25). Le texte reste dans le composer, puis
+    /// `resume` est rappelé et dit si le message est parti. `left` : le chat a quitté l'écran avant.
     /// Renvoie `true` si l'envoi est retenu.
-    func interceptSend(store: FondationStoreViewModel, text: String, resume: @escaping @MainActor () -> Void) -> Bool {
-        if heldText != nil { return true }
-        guard !store.isConnected else { return false }
-        heldText = text
-        heldTask?.cancel()
-        heldTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled, !store.isConnected {
-                try? await Task.sleep(for: .milliseconds(400))
-            }
-            guard let self, !Task.isCancelled, self.heldText != nil else { return }
-            self.heldText = nil
-            self.heldTask = nil
-            resume()
+    func interceptSend(text: String, waits: @escaping @MainActor () -> Bool, resume: @escaping @MainActor () -> Bool,
+                       left: @escaping @MainActor (NSEvent.ModifierFlags?) -> Void) -> Bool {
+        let kept = heldText == nil ? heldFlags : nil // envoyé pendant une dictée : ses touches d'alors
+        let holds = held.hold(text, while: waits, then: { [weak self] in
+            guard let self else { return }
+            let next = self.afterHeld
+            (self.afterHeld, self.whenLeft) = (nil, nil)
+            if resume() { next?() }
+            self.heldFlags = nil
+        })
+        if holds { // le dernier Return décide des touches et de la navigation
+            keepKeys()
+            if let kept { heldFlags = kept }
+            (afterHeld, whenLeft) = (nil, left)
         }
-        return true
+        return holds
     }
 
+    /// Le message partira plus tard : il part avec les touches de son Return, `keys` au retour dans un chat quitté.
+    func keepKeys(_ keys: NSEvent.ModifierFlags? = nil) { heldFlags = keys ?? NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags }
+
+    func releaseKeys() { if heldText == nil { heldFlags = nil } }
+
     func cancelHeld() {
-        heldTask?.cancel()
-        heldTask = nil
-        heldText = nil
+        held.cancel()
+        heldFlags = nil
+        (afterHeld, whenLeft) = (nil, nil)
+    }
+
+    /// Un autre chat est à l'écran : ce composer n'attend plus, `left` décide de la suite.
+    func leaveHeld() {
+        let (left, keys) = (whenLeft, heldFlags)
+        cancelHeld()
+        left?(keys)
+    }
+
+    /// Ce que l'envoi retenu attend : ses fichiers, sinon l'hôte.
+    func heldTitle(_ store: FondationStoreViewModel) -> String {
+        let left = AttachmentUploads.shared.queue.waiting(for: store.composerDraftKey).filter { $0.ref == nil }.count
+        guard left > 0 else { return "Sending message" }
+        return left == 1 ? "Waiting for 1 upload" : "Waiting for \(left) uploads"
     }
 
     // ── Compaction ──
@@ -253,8 +300,8 @@ final class ComposerExtras {
     /// Libellé accessible du bouton d'envoi.
     func sendLabel(store: FondationStoreViewModel, editingQueued: Bool, followUp: String) -> String {
         let working = store.selectedThread?.runState.isWorking == true
-        if !store.isConnected { return heldText != nil ? "Sending when ready" : "Environment disconnected" }
-        if isPaused(store) && !editingQueued { return "Resume thread" }
+        if heldText != nil { return "Sending when ready" }
+        if isPaused(store) && !editingQueued { return "Resume chat" }
         if editingQueued { return "Update queued message" }
         if compactsBeforeSend(store) { return "Compact and send" }
         if working { return followUp == "queue" ? "Queue message" : followUp == "steer" ? "Steer message" : "Send follow-up" }
@@ -282,7 +329,6 @@ final class ComposerExtras {
         let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
         let cmd = flags.contains(.command) || forceCommand
         let opt = flags.contains(.option) || forceNewThread
-        let draft = store.selectedThreadId == nil
         let working = store.selectedThread?.runState.isWorking == true
         if !canSend {
             // "Resume thread" : relance un thread en pause même sans texte.
@@ -291,7 +337,16 @@ final class ComposerExtras {
         }
         let current = store.selectedThreadId
         submit()
-        if draft {
+        let next: () -> Void = { [weak self] in
+            guard let self else { return }
+            self.navigate(store: store, from: current, working: working, cmd: cmd, opt: opt, sendShortcut: sendShortcut)
+        }
+        if heldText == nil { next() } else { afterHeld = next }
+    }
+
+    /// Après l'envoi : ⌘↵ et ⌘⌥↵ changent de vue. `current` : le thread du message, nil pour un brouillon.
+    private func navigate(store: FondationStoreViewModel, from current: String?, working: Bool, cmd: Bool, opt: Bool, sendShortcut: String) {
+        if current == nil {
             // ⌘↵ / ⌘⌥↵ sur un brouillon : "Start in background".
             if (cmd && sendShortcut == "enter") || (cmd && opt) {
                 returnToDraft = true
@@ -375,12 +430,19 @@ struct ComposerShell<Content: View>: View {
     let width: CGFloat
     @Binding var prompt: String
     var newThread = false
+    /// A take is in progress, in this chat or in another one.
+    var dictating = false
+    var onDictate: () -> Void = {}
     @ViewBuilder let content: () -> Content
     @UIModeSetting private var uiMode
 
+    /// "Not sent" and its Retry are in the full field: a chat that holds such a message keeps it (#16).
+    private var holdsUnsent: Bool { store.selectedThreadId.map { MessageOutbox.shared.holdsUnsent($0) } ?? false }
+
     /// `max-sm` : 640 pt.
     private var collapsed: Bool {
-        width < 640 && !cx.expanded && !prompt.contains(" ") && !prompt.contains("\n") && cx.heldText == nil
+        // A usage limit sits at the top of the full field: a paused chat keeps it.
+        cx.short.isShort(width: width, draft: prompt, keepsField: cx.isPaused(store) || holdsUnsent || cx.heldText != nil, dictating: dictating)
     }
 
     var body: some View {
@@ -398,7 +460,7 @@ struct ComposerShell<Content: View>: View {
                     onAskSide: {
                         guard let sel = cx.consumeSelection() else { return }
                         // "/side" ouvre la discussion latérale à l'envoi, avec la citation.
-                        prompt = "/side " + ComposerExtras.quoted(sel) + "\n\n"
+                        prompt = "/side " + ComposerExtras.quoted(sel) + "\n\n" + prompt // what was typed stays (#16)
                         cx.expanded = true
                     })
             }
@@ -415,11 +477,16 @@ struct ComposerShell<Content: View>: View {
                 ReadOnlyComposerBar(label: ro.label, via: ro.via, working: ro.working)
             } else if collapsed {
                 CollapsedComposerBar(prompt: prompt, placeholder: newThread ? "Ask anything..." : "Ask anything...",
-                                     sendLabel: cx.compactsBeforeSend(store) ? "Open composer to compact and send" : "Submit message") {
+                                     sendLabel: cx.compactsBeforeSend(store) ? "Open composer to compact and send" : "Submit message",
+                                     onDictate: { cx.short.dictate() }) {
                     cx.expanded = true
                 }
             } else {
                 content().environment(\.composerCompact, width < 560)
+                    .onAppear {
+                        // Next turn of the loop: the take looks for its field in the window (#20).
+                        if cx.short.takeDictation() { DispatchQueue.main.async(execute: onDictate) }
+                    }
             }
         }
         // "Preview media" d'un lien de fichier : aperçu agrandi (FondationKit ExpandedMediaView).
@@ -433,15 +500,19 @@ struct ComposerShell<Content: View>: View {
         .onChange(of: prompt) { _, new in
             if let held = cx.heldText, new != held { cx.cancelHeld() }
         }
+        .onChange(of: cx.held.shows) { _, shown in
+            if shown { AccessibilityNotification.Announcement(cx.heldTitle(store)).post() }
+        }
         .onKeyPress(.escape) {
             guard cx.heldText != nil else { return .ignored }
             cx.cancelHeld()
             return .handled
         }
-        .onChange(of: store.selectedThreadId) { _, new in
+        .onChange(of: store.selectedThreadId) { old, new in
+            cx.showQuotes(of: new ?? ComposerDraftStore.newThreadKey, leaving: old ?? ComposerDraftStore.newThreadKey)
             if new != nil { cx.triage = false }
             cx.keepFullHistory = false
-            if width < 640 { cx.expanded = false }
+            cx.short.changeChat(width: width)
         }
         // "Add to chat" / "Use template" : texte ajouté au composer visible (règle O7 pour les modèles).
         .onReceive(NotificationCenter.default.publisher(for: .fondationAddToChat)) { note in
@@ -474,13 +545,14 @@ struct CollapsedComposerBar: View {
     let placeholder: String
     /// "Open composer to compact and send" quand l'envoi compacte d'abord.
     var sendLabel = "Submit message"
+    let onDictate: () -> Void
     let onExpand: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
             Button(action: onExpand) {
                 Text(prompt.trimmingCharacters(in: .whitespaces).isEmpty ? placeholder : prompt)
-                    .font(.system(size: 14))
+                    .textFont(14)
                     .foregroundStyle(prompt.isEmpty ? FStyle.fgMuted(scheme) : FStyle.fg(scheme))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -492,6 +564,7 @@ struct CollapsedComposerBar: View {
             .help("Expand composer")
             // E2E bench: narrow window, the field and send of the reduced composer (both expand it).
             .e2eMarker("fd.composer.field", value: prompt)
+            ShortBarMicButton(action: onDictate)
             Button(action: onExpand) {
                 FIcon(name: .submit, size: 14, color: FStyle.fgMuted(scheme))
                     .frame(width: 32, height: 32)
@@ -533,10 +606,10 @@ struct ComposerBannerStack: View {
 
     private var notices: [ComposerNotice] {
         var out: [ComposerNotice] = []
-        if cx.heldText != nil {
+        if cx.held.shows {
             out.append(ComposerNotice(
                 id: "held-composer-send", icon: "", spinning: true,
-                title: "Sending message", description: "Edit or press Esc to cancel",
+                title: cx.heldTitle(store), description: "Edit or press Esc to cancel",
                 actionTitle: "Cancel", action: { cx.cancelHeld() }))
         }
         // Coupure : plus de grosse carte au-dessus du composer. La ligne fine du fil (ReconnectLine,
@@ -545,7 +618,7 @@ struct ComposerBannerStack: View {
             out.append(ComposerNotice(
                 id: "fresh-session", icon: "arrow.counterclockwise",
                 title: "Your next message starts a fresh session",
-                description: "The agent won't see earlier messages in this thread.",
+                description: "The agent won't see earlier messages in this chat.",
                 dismissLabel: "Keep the current session", onDismiss: { cx.freshSessionThreads.remove(tid) }))
         }
         if let q = cx.replyQuote {
@@ -594,25 +667,25 @@ struct ComposerNoticeRow: View {
                     if notice.spinning {
                         ProgressView().controlSize(.small).scaleEffect(0.7)
                     } else {
-                        Image(systemName: notice.icon).font(.system(size: 13)).foregroundStyle(tint)
+                        Image(systemName: notice.icon).glyphFont(13).foregroundStyle(tint)
                     }
                 }
                 .frame(width: 16, height: 16)
                 Text(notice.title)
-                    .font(.system(size: 14, weight: .medium))
+                    .textFont(14, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme))
                     .lineLimit(1)
                     .layoutPriority(1)
                 if let d = notice.description {
                     Text(d)
-                        .font(.system(size: 14))
+                        .textFont(14)
                         .foregroundStyle(FStyle.fgMuted(scheme))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if notice.id != "reply-to" {
                     Button { showDetails.toggle() } label: {
                         Image(systemName: "info.circle")
-                            .font(.system(size: 13))
+                            .glyphFont(13)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .frame(width: 24, height: 24)
                             .contentShape(Rectangle())
@@ -622,8 +695,8 @@ struct ComposerNoticeRow: View {
                     .help("Show details")
                     .popover(isPresented: $showDetails, arrowEdge: .top) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(notice.title).font(.system(size: 13, weight: .medium))
-                            Text(d).font(.system(size: 13)).foregroundStyle(.secondary)
+                            Text(notice.title).textFont(13, weight: .medium)
+                            Text(d).textFont(13).foregroundStyle(.secondary)
                         }
                         .padding(12).frame(maxWidth: 360, alignment: .leading)
                     }
@@ -634,7 +707,7 @@ struct ComposerNoticeRow: View {
             if let t = notice.actionTitle, let a = notice.action {
                 Button(t, action: a)
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                    .textFont(12, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme))
                     .padding(.horizontal, 8)
                     .frame(height: 24)
@@ -690,10 +763,10 @@ struct ReadOnlyComposerBar: View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
                 FIcon(name: .lock, size: 16, color: FStyle.fgMuted(scheme))
-                Text("Read-only").font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                Text("Read-only").textFont(14, weight: .medium).foregroundStyle(FStyle.fg(scheme))
             }
             Text(detail)
-                .font(.system(size: 14))
+                .textFont(14)
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .lineLimit(via == Self.roomVia ? 2 : 1)
                 .fixedSize(horizontal: false, vertical: via == Self.roomVia)
@@ -755,6 +828,8 @@ struct ComposerDropTarget: ViewModifier {
     let store: FondationStoreViewModel
     @Binding var attachments: [AssetRef]
     @Binding var prompt: String
+    /// Files uploaded, with the key of the draft they were added to.
+    let onAttached: DraftUploadQueue.Join
 
     func body(content: Content) -> some View {
         content
@@ -774,22 +849,24 @@ struct ComposerDropTarget: ViewModifier {
             // "Add to chat" de l'aperçu d'image : le fichier (annoté ou non) devient une pièce jointe.
             .onReceive(NotificationCenter.default.publisher(for: .fondationAttachFileToChat)) { note in
                 guard let url = note.object as? URL else { return }
-                Task { await attach(url) }
+                let draft = store.composerDraftKey
+                Task { await attach([url], to: draft) }
             }
     }
 
     /// Coller des images ou des fichiers dans le composer les joint. Renvoie `false` s'il n'y a
     /// que du texte (le collage normal du champ s'applique alors).
     @MainActor private func paste(from pb: NSPasteboard) -> Bool {
+        let draft = store.composerDraftKey
         let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         if !urls.isEmpty {
-            Task { for u in urls { await attach(u) } }
+            Task { await attach(urls, to: draft) }
             return true
         }
         if let text = pb.string(forType: .string), LargePaste.shouldAttach(text) {
             let name = LargePaste.nextName(taken: Set(attachments.map(\.filename)))
             guard let url = MacAttachmentIntake.temporaryFile(data: Data(text.utf8), name: name) else { return false }
-            Task { attachments += await AttachmentUploads.shared.upload([url], store: store) }
+            Task { await attach([url], to: draft) }
             let size = ByteCountFormatter.string(fromByteCount: Int64(text.utf8.count), countStyle: .file)
             _ = ToastCenter.shared.show(.info, "Large paste attached as \(name)",
                                         description: "\(size) · Use ⌘⇧V to keep a large paste inline.")
@@ -803,7 +880,7 @@ struct ComposerDropTarget: ViewModifier {
                 let stamp = Int(Date().timeIntervalSince1970)
                 // Même chemin que les fichiers : progression, limites et Retry (AttachmentUploads).
                 guard let url = MacAttachmentIntake.temporaryFile(data: data, name: "Pasted image \(stamp).\(ext)") else { return false }
-                Task { attachments += await AttachmentUploads.shared.upload([url], store: store) }
+                Task { await attach([url], to: draft) }
                 return true
             }
         }
@@ -853,13 +930,14 @@ struct ComposerDropTarget: ViewModifier {
     }
 
     private func handle(_ providers: [NSItemProvider]) -> Bool {
+        let draft = store.composerDraftKey
         var accepted = false
         for p in providers {
             if p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
                 accepted = true
                 _ = p.loadObject(ofClass: URL.self) { url, _ in
                     guard let url else { return }
-                    Task { @MainActor in await attach(url) }
+                    Task { @MainActor in await attach([url], to: draft) }
                 }
             } else if p.canLoadObject(ofClass: String.self) {
                 accepted = true
@@ -872,15 +950,18 @@ struct ComposerDropTarget: ViewModifier {
         return accepted
     }
 
-    @MainActor private func attach(_ url: URL) async {
-        var isDir: ObjCBool = false
-        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
-            insertText("@" + url.path)
-            return
+    @MainActor private func attach(_ urls: [URL], to draft: String) async {
+        var files: [URL] = []
+        for url in urls {
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                insertText("@" + url.path)
+            } else {
+                files.append(url)
+            }
         }
         // Progression, limites et Retry dans la rangée de puces (AttachmentUploads, MacAttachmentTray.swift).
-        AttachmentUploads.shared.onAttached = { attachments += $0 }
-        attachments += await AttachmentUploads.shared.upload([url], store: store)
+        await AttachmentUploads.shared.upload(files, to: draft, store: store, join: onAttached)
     }
 
     /// Un thread glissé depuis la sidebar arrive comme son identifiant : il devient un lien de contexte.
@@ -901,19 +982,19 @@ struct DropFilesOverlay: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.accentColor.opacity(0.035))
+                .fill(FStyle.accentAuto.opacity(0.035))
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(0.6), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                .strokeBorder(FStyle.accentAuto.opacity(0.6), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
             HStack(spacing: 8) {
-                FIcon(name: .attach, size: 16, color: .accentColor)
+                FIcon(name: .attach, size: 16, color: FStyle.accentAuto)
                 Text("Drop files to attach")
-                    .font(.system(size: 14, weight: .medium))
+                    .textFont(14, weight: .medium)
                     .foregroundStyle(FStyle.fg(scheme))
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(Capsule().fill(FStyle.canvas(scheme).opacity(0.95)))
-            .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.25), lineWidth: 1))
+            .overlay(Capsule().strokeBorder(FStyle.accentAuto.opacity(0.25), lineWidth: 1))
             .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.updatesFrequently)
@@ -966,7 +1047,7 @@ struct TimelineExtras: ViewModifier {
                 Task { await PlanWorkspaceSave.save(store: store, projectId: pid, path: path, content: content) }
             })
             .onScrollGeometryChange(for: Bool.self) { g in
-                g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 60
+                TimelineFollowRule.isAtEnd(g)
             } action: { _, v in
                 atBottom = v
             }
@@ -1011,8 +1092,8 @@ struct ScrollToEndButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Image(systemName: "arrow.down").font(.system(size: 11, weight: .medium))
-                Text("Scroll to end").font(.system(size: 12, weight: .medium))
+                Image(systemName: "arrow.down").glyphFont(11, weight: .medium)
+                Text("Scroll to end").textFont(12, weight: .medium)
             }
             .foregroundStyle(FStyle.fg(scheme))
             .padding(.horizontal, 10)
@@ -1126,11 +1207,11 @@ struct ProviderStatusBanner: View {
                 logo(p)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
-                        Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(FStyle.done)
-                        Text("\(p.label) is ready").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(FStyle.fg(scheme))
+                        Image(systemName: "checkmark.circle.fill").glyphFont(12).foregroundStyle(FStyle.done)
+                        Text("\(p.label) is ready").textFont(13.5, weight: .semibold).foregroundStyle(FStyle.fg(scheme))
                     }
                     Text(p.version.map { "Version \($0). New messages use it." } ?? "New messages use it.")
-                        .font(.system(size: 12.5)).foregroundStyle(FStyle.fgMuted(scheme))
+                        .textFont(12.5).foregroundStyle(FStyle.fgMuted(scheme))
                 }
                 Spacer(minLength: 0)
                 closeButton("Dismiss \(p.label) provider ready") { ready = nil }
@@ -1146,18 +1227,18 @@ struct ProviderStatusBanner: View {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(installed ? "\(p.label) is unavailable" : "\(p.label) is not set up on this computer")
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .textFont(13.5, weight: .semibold)
                             .foregroundStyle(FStyle.fg(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                         Text(installed ? "It stopped answering its status check. Open its settings to see why."
                                        : "Install it and sign in. It takes about a minute.")
-                            .font(.system(size: 12.5)).foregroundStyle(FStyle.fgMuted(scheme))
+                            .textFont(12.5).foregroundStyle(FStyle.fgMuted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     HStack(spacing: 8) {
                         Button(installed ? "Open provider setup" : "Set up \(p.label)") { ComposerCommands.post("settings") }
                             .buttonStyle(.plain)
-                            .font(.system(size: 12, weight: .semibold))
+                            .textFont(12, weight: .semibold)
                             .foregroundStyle(OnbColor.onAccent(scheme))
                             .padding(.horizontal, 10).frame(height: 26)
                             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(OnbColor.accent(scheme)))
@@ -1170,7 +1251,7 @@ struct ProviderStatusBanner: View {
                                     FIcon(name: .refresh, size: 11, color: FStyle.fgMuted(scheme))
                                     Text(refreshing ? "Refreshing…" : "Refresh")
                                 }
-                                .font(.system(size: 12, weight: .medium))
+                                .textFont(12, weight: .medium)
                                 .foregroundStyle(FStyle.fg(scheme))
                                 .padding(.horizontal, 10).frame(height: 26)
                                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(FStyle.fg(scheme).opacity(0.07)))
@@ -1181,7 +1262,7 @@ struct ProviderStatusBanner: View {
                         }
                         Button("Not now") { dismiss(p) }
                             .buttonStyle(.plain)
-                            .font(.system(size: 12, weight: .medium))
+                            .textFont(12, weight: .medium)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .padding(.horizontal, 6).frame(height: 26)
                             .accessibilityLabel(installed ? "Dismiss \(p.label) provider error" : "Dismiss \(p.label) setup")
@@ -1223,7 +1304,7 @@ struct TimelineSelectionBar: View {
                 .disabled(tooLong)
                 .help(tooLong ? "Selection is too long to cite" : "Cite selection in composer")
             item("Ask in side chat", "bubble.left.and.text.bubble.right", onAskSide)
-            item("Read from here", "speaker.wave.2") { SelectionSpeaker.shared.speak(selection) }
+            item("Read from here", "speaker.wave.2") { VoiceController.active?.speak(selection) }
         }
         .padding(3)
         .background(RoundedRectangle(cornerRadius: 10).fill(FStyle.cardBg(scheme)))
@@ -1238,23 +1319,13 @@ struct TimelineSelectionBar: View {
     private func item(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.system(size: 12.5, weight: .medium))
+                .textFont(12.5, weight: .medium)
                 .padding(.horizontal, 9).padding(.vertical, 5)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(FStyle.fg(scheme))
         .accessibilityLabel(title)
-    }
-}
-
-/// Lecture à voix haute de la sélection ("Read from here").
-@MainActor final class SelectionSpeaker {
-    static let shared = SelectionSpeaker()
-    private let synth = AVSpeechSynthesizer()
-    func speak(_ text: String) {
-        synth.stopSpeaking(at: .immediate)
-        synth.speak(AVSpeechUtterance(string: text))
     }
 }
 
@@ -1267,20 +1338,20 @@ struct GroupedRowHoverActions<Choices: View>: View {
     var body: some View {
         HStack(spacing: 2) {
             Menu { snooze() } label: {
-                Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
+                Image(systemName: "clock").glyphFont(11).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(width: 22, height: 18).contentShape(Rectangle())
-                    .accessibilityLabel("Snooze thread")
+                    .accessibilityLabel("Snooze chat")
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("Snooze thread")
-            .accessibilityLabel("Snooze thread")
+            .help("Snooze chat")
+            .accessibilityLabel("Snooze chat")
             Button(action: settle) {
-                Image(systemName: "checkmark.circle").font(.system(size: 11)).foregroundStyle(FStyle.textMuted(scheme))
+                Image(systemName: "checkmark.circle").glyphFont(11).foregroundStyle(FStyle.textMuted(scheme))
                     .frame(width: 22, height: 18).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Settle thread")
-            .accessibilityLabel("Settle thread")
+            .help("Settle chat")
+            .accessibilityLabel("Settle chat")
         }
     }
 }
@@ -1297,11 +1368,11 @@ enum MultiModelLabel {
 
 /// Envoi "Choose models" : un thread par modèle (worktree dédié), même message, même titre.
 @MainActor enum MultiModelSend {
-    static func run(store: FondationStoreViewModel, cx: ComposerExtras, projectId: String, text: String,
-                    attachments: [AssetRef], fallbackProvider: String, runtimeMode: String, interactionMode: String) async {
+    static func run(store: FondationStoreViewModel, cx: ComposerExtras, projectId: String, title: String, from draft: String,
+                    fallbackProvider: String, message: (ComposerSendTarget.Target) -> OutboxMessage) -> Bool {
         let ids = cx.multiModels
         cx.multiModels = []
-        let base = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
+        var sent = false // none left: the message stays in the composer (#16)
         let models = ModelOption.merged(with: store.providers)
         for id in ids {
             let name = models.first(where: { $0.id == id })?.shortLabel ?? id
@@ -1312,18 +1383,12 @@ enum MultiModelLabel {
                 continue
             }
             let provider = owners.first(where: \.available)?.instanceId ?? fallbackProvider
-            let tid = await store.createThread(
-                projectId: projectId,
-                title: base.isEmpty ? name : "\(base) (\(name))",
-                provider: provider,
-                modelId: id,
-                runtimeMode: runtimeMode,
-                interactionMode: interactionMode,
-                useWorktree: true
-            )
-            await store.sendTurn(text: text, threadId: tid, attachments: attachments, provider: provider,
-                                 modelId: id, runtimeMode: runtimeMode, interactionMode: interactionMode)
+            var m = message(.init(provider: provider, model: id))
+            m.create = .init(projectId: projectId, title: title.isEmpty ? name : "\(title) (\(name))", provider: provider, model: id, useWorktree: true)
+            MacMessageSend.send(m, store: store, from: draft, select: id == ids.last)
+            sent = true
         }
+        return sent
     }
 }
 
@@ -1343,12 +1408,12 @@ struct ComposerSuggestedPrompt: ViewModifier {
                 if let s {
                     HStack(spacing: 8) {
                         Text(s)
-                            .font(.system(size: ReadingMetrics.macMessage))
+                            .textFont(ReadingMetrics.macMessage)
                             .foregroundStyle(FStyle.fgMuted(scheme))
                             .lineLimit(1)
                         Button { text = s } label: {
                             Text("⇥ Tab")
-                                .font(.system(size: 11, weight: .medium))
+                                .textFont(11, weight: .medium)
                                 .foregroundStyle(FStyle.fgMuted(scheme))
                                 .padding(.horizontal, 5)
                                 .frame(height: 18)
@@ -1440,7 +1505,7 @@ struct TriageDraftHero: View {
     var body: some View {
         VStack(spacing: 8) {
             Text("What went wrong?")
-                .font(.system(size: 30))
+                .textFont(30)
                 .kerning(-0.75)
                 .foregroundStyle(FStyle.fg(scheme))
                 .frame(height: 36)
@@ -1463,7 +1528,7 @@ struct TriageDraftHero: View {
                     } else {
                         HStack(spacing: 4) {
                             Text("or run")
-                            Text(Self.command).font(.system(size: 12, design: .monospaced))
+                            Text(Self.command).textFont(12, design: .monospaced)
                         }
                     }
                 }
@@ -1472,7 +1537,7 @@ struct TriageDraftHero: View {
                 .help("Copy command, for a terminal")
                 .accessibilityLabel("Copy command, for a terminal")
             }
-            .font(.system(size: 14))
+            .textFont(14)
             .frame(height: 24)
         }
         .padding(.bottom, 16)
@@ -1583,7 +1648,7 @@ struct AddProjectToMachineDialog: View {
                     cloneOver
                     folderField
                     ignoredFiles
-                    if let error { Text(error).font(.system(size: 13)).foregroundStyle(FStyle.removed) }
+                    if let error { Text(error).textFont(13).foregroundStyle(FStyle.removed) }
                     HStack {
                         Spacer()
                         SidebarDialogButton(title: "Cancel", action: onClose)
@@ -1610,9 +1675,9 @@ struct AddProjectToMachineDialog: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Add to another machine").font(.system(size: 16, weight: .semibold)).foregroundStyle(FStyle.textStrong(scheme))
+            Text("Add to another machine").textFont(16, weight: .semibold).foregroundStyle(FStyle.textStrong(scheme))
             (Text("Clone ") + Text(project.name).fontWeight(.semibold) + Text(" and bring the local files git does not track."))
-                .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                .textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
         }
     }
 
@@ -1620,8 +1685,8 @@ struct AddProjectToMachineDialog: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Label(sourceLabel.isEmpty ? "This machine" : sourceLabel, systemImage: "laptopcomputer")
-                    .font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Text(project.rootPath).font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.fgMuted(scheme))
+                    .textFont(13, weight: .medium).lineLimit(1)
+                Text(project.rootPath).textFont(11, design: .monospaced).foregroundStyle(FStyle.fgMuted(scheme))
                     .lineLimit(1).truncationMode(.head)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1630,19 +1695,19 @@ struct AddProjectToMachineDialog: View {
                 Image(systemName: "arrow.right")
                 Text(picked.isEmpty ? "no files" : (picked.count == 1 ? "+ 1 file" : "+ \(picked.count) files"))
             }
-            .font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 96)
+            .textFont(11).foregroundStyle(FStyle.fgMuted(scheme)).frame(width: 96)
             VStack(alignment: .leading, spacing: 4) {
                 if machines.count > 1 {
                     Picker("Machine to add the project to", selection: Binding(get: { target?.environmentId }, set: { targetId = $0; error = nil })) {
-                        ForEach(machines) { m in Text(m.name).tag(Optional(m.environmentId)) }
+                        ForEach(machines) { m in Text(m.name).tag(Optional(m.environmentId)) }.controlText()
                     }
                     .labelsHidden().controlSize(.small)
                     .accessibilityLabel("Machine to add the project to")
                 } else {
                     Label(target?.name ?? "No machine available", systemImage: "desktopcomputer")
-                        .font(.system(size: 13, weight: .medium)).lineLimit(1)
+                        .textFont(13, weight: .medium).lineLimit(1)
                 }
-                Text(destination).font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(destination).textFont(11, design: .monospaced).foregroundStyle(FStyle.fgMuted(scheme))
                     .lineLimit(1).truncationMode(.head)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1651,25 +1716,23 @@ struct AddProjectToMachineDialog: View {
 
     private var cloneOver: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Clone over").font(.system(size: 13, weight: .medium))
+            Text("Clone over").textFont(13, weight: .medium)
             if source?.sshUrl != nil, source?.httpsUrl != nil {
-                Picker("Clone protocol", selection: $protocolChoice) {
+                FSegmentedPicker("Clone protocol", selection: $protocolChoice) {
                     Text("SSH").tag("ssh")
                     Text("HTTPS").tag("https")
                 }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .accessibilityLabel("Clone protocol")
             }
-            Text(cloneURL ?? (source == nil ? "…" : "No remote")).font(.system(size: 11, design: .monospaced))
+            Text(cloneURL ?? (source == nil ? "…" : "No remote")).textFont(11, design: .monospaced)
                 .foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1).truncationMode(.middle)
         }
     }
 
     private var folderField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(target.map { "Folder on \($0.name)" } ?? "Folder on the other machine").font(.system(size: 13, weight: .medium))
+            Text(target.map { "Folder on \($0.name)" } ?? "Folder on the other machine").textFont(13, weight: .medium)
             TextField("", text: Binding(get: { destination }, set: { folder = $0; error = nil }))
-                .textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                .textFieldStyle(.roundedBorder).textFont(12, design: .monospaced)
                 .accessibilityLabel(target.map { "Folder on \($0.name)" } ?? "Folder on the other machine")
         }
     }
@@ -1677,22 +1740,22 @@ struct AddProjectToMachineDialog: View {
     private var ignoredFiles: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text("Copy ignored files").font(.system(size: 13, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Copy ignored files").textFont(13, weight: .medium).frame(maxWidth: .infinity, alignment: .leading)
                 if !allFiles.isEmpty {
-                    Text("\(picked.count) of \(source?.total ?? allFiles.count)").font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
-                    Button("All") { selected = Set(allFiles.filter { !$0.overLimit }.prefix(200).map(\.path)) }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
-                    Button("None") { selected = [] }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                    Text("\(picked.count) of \(source?.total ?? allFiles.count)").textFont(11).foregroundStyle(FStyle.fgMuted(scheme))
+                    Button("All") { selected = Set(allFiles.filter { !$0.overLimit }.prefix(200).map(\.path)) }.buttonStyle(.plain).textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme))
+                    Button("None") { selected = [] }.buttonStyle(.plain).textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                 }
             }
-            TextField("Search ignored files", text: $query).textFieldStyle(.roundedBorder).font(.system(size: 12))
+            TextField("Search ignored files", text: $query).textFieldStyle(.roundedBorder).textFont(12)
                 .accessibilityLabel("Search ignored files")
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     if source == nil {
-                        Text(loadError ?? "Finding ignored files…").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text(loadError ?? "Finding ignored files…").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                     } else if shown.isEmpty {
                         Text(query.isEmpty ? "No ignored files to copy." : "No ignored files match.")
-                            .font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                            .textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                     }
                     ForEach(shown) { f in
                         Toggle(isOn: Binding(get: { picked.contains(f.path) }, set: { on in
@@ -1701,10 +1764,10 @@ struct AddProjectToMachineDialog: View {
                             selected = s
                         })) {
                             HStack {
-                                Text(f.path).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                                Text(f.path).textFont(12, design: .monospaced).lineLimit(1).truncationMode(.middle)
                                 Spacer()
                                 Text(f.overLimit ? "Over 1 MB" : ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file))
-                                    .font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
+                                    .textFont(11).foregroundStyle(FStyle.fgMuted(scheme))
                             }
                         }
                         .toggleStyle(.checkbox).disabled(f.overLimit)
@@ -1793,7 +1856,7 @@ struct WorktreeRepositoriesButton: View {
         Button { open.toggle() } label: {
             HStack(spacing: 4) {
                 FIcon(name: .folderGit, size: 12, color: st.needsChoice ? FStyle.hex(0xD9A23B) : FStyle.fgMuted(scheme))
-                Text(st.label).font(.system(size: 12)).foregroundStyle(st.needsChoice ? FStyle.hex(0xD9A23B) : FStyle.fgMuted(scheme)).lineLimit(1)
+                Text(st.label).textFont(12).foregroundStyle(st.needsChoice ? FStyle.hex(0xD9A23B) : FStyle.fgMuted(scheme)).lineLimit(1)
             }
             .padding(.horizontal, 6).frame(height: 24).contentShape(Rectangle())
         }
@@ -1803,12 +1866,12 @@ struct WorktreeRepositoriesButton: View {
         .fPopover(isPresented: $open, id: "worktreeRepositories", placement: .aboveLeading) {
             VStack(alignment: .leading, spacing: 2) {
                 if choices.count > RepositorySelection.autoSelectLimit {
-                    TextField("Filter repositories", text: $filter).textFieldStyle(.roundedBorder).font(.system(size: 12))
+                    TextField("Filter repositories", text: $filter).textFieldStyle(.roundedBorder).textFont(12)
                         .accessibilityLabel("Filter repositories").padding(.bottom, 4)
                 }
-                sectionLabel(st.needsChoice ? "Choose the repositories this thread works on" : "Each gets its own worktree on the thread's branch")
+                sectionLabel(st.needsChoice ? "Choose the repositories this chat works on" : "Each gets its own worktree on the chat's branch")
                 if shown.isEmpty {
-                    Text("No repositories match").font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme)).padding(.horizontal, 8).frame(height: 28)
+                    Text("No repositories match").textFont(13).foregroundStyle(FStyle.fgMuted(scheme)).padding(.horizontal, 8).frame(height: 28)
                 }
                 ForEach(shown) { r in
                     Toggle(isOn: Binding(get: { st.selected.contains(r.repositoryPath) }, set: { on in
@@ -1818,9 +1881,9 @@ struct WorktreeRepositoriesButton: View {
                         WorktreeRepositoriesPrefs.setChosen(projectId, next); revision += 1
                     })) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(r.name).font(.system(size: 13))
+                            Text(r.name).textFont(13)
                             if r.relativePath != r.name && r.relativePath != "." {
-                                Text(r.relativePath).font(.system(size: 11)).foregroundStyle(FStyle.fgMuted(scheme))
+                                Text(r.relativePath).textFont(11).foregroundStyle(FStyle.fgMuted(scheme))
                             }
                         }
                     }
@@ -1830,7 +1893,7 @@ struct WorktreeRepositoriesButton: View {
                 sectionLabel("Start from this branch where a repository has it")
                 TextField("Each repository's default branch", text: Binding(get: { WorktreeRepositoriesPrefs.base(projectId) },
                                                                             set: { WorktreeRepositoriesPrefs.setBase(projectId, $0.trimmingCharacters(in: .whitespaces)); revision += 1 }))
-                    .textFieldStyle(.roundedBorder).font(.system(size: 12)).padding(.horizontal, 8)
+                    .textFieldStyle(.roundedBorder).textFont(12).padding(.horizontal, 8)
                     .accessibilityLabel("Base branch")
                 Divider().padding(.vertical, 4)
                 menuButton("Select all", disabled: st.selected.count == choices.count) {
@@ -1848,13 +1911,13 @@ struct WorktreeRepositoriesButton: View {
     }
 
     private func sectionLabel(_ t: String) -> some View {
-        Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+        Text(t).textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
             .padding(.horizontal, 8).frame(minHeight: 26, alignment: .leading)
     }
 
     private func menuButton(_ t: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(t).font(.system(size: 13)).foregroundStyle(FStyle.fg(scheme).opacity(disabled ? 0.4 : 1))
+            Text(t).textFont(13).foregroundStyle(FStyle.fg(scheme).opacity(disabled ? 0.4 : 1))
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).frame(height: 26).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(disabled)
@@ -1873,7 +1936,8 @@ final class PendingQuestionModel {
     var picked: Set<String> = []
     /// Demande à plusieurs questions : question affichée et brouillons.
     var index = 0
-    var drafts: [String: PendingUserInputDraft] = [:]
+    /// Kept on this Mac per question: they survive another chat and a quit (#16).
+    var drafts: [String: PendingUserInputDraft] = [:] { didSet { AnswerDraftStore.shared.keep(requestId, drafts) } }
     /// Refus du daemon (réponse incomplète, demande close).
     var error: String?
 
@@ -1887,6 +1951,12 @@ final class PendingQuestionModel {
     var responding = false
     /// Un champ "Other" du questionnaire a le focus : les chiffres y sont tapés, pas choisis.
     var otherFocused = false
+    /// Dictations in the typed answers of a form, per request: their audio stays until the host has them (#18).
+    @ObservationIgnored private var takes: [String: [String]] = [:]
+
+    func setAside(_ draft: String, for requestId: String) { takes[requestId, default: []].append(DictationDraftTakes.shared.setAside(draft)) }
+
+    private func closed(_ requestId: String) { for k in takes.removeValue(forKey: requestId) ?? [] { DictationDraftTakes.shared.confirm(k) } }
 
     /// Réponse des options : l'option choisie, ou les options cochées jointes par ", " (ordre des options).
     func optionAnswer(_ item: TurnItem) -> String? {
@@ -1902,7 +1972,7 @@ final class PendingQuestionModel {
         selected = nil
         picked = []
         index = 0
-        drafts = [:]
+        drafts = AnswerDraftStore.shared.answers(rid)
         error = nil
         collapsed = false
         responding = false
@@ -1916,7 +1986,7 @@ final class PendingQuestionModel {
         error = nil
         Task {
             let err = await store.respondUserInput(threadId: item.threadId, requestId: rid, answers: answers)
-            if let err { self.error = err; self.responding = false }
+            if let err { self.error = err; self.responding = false } else { AnswerDraftStore.shared.drop(rid); self.closed(rid) }
         }
     }
 
@@ -1924,7 +1994,7 @@ final class PendingQuestionModel {
     func dismissForm(_ store: FondationStoreViewModel, item: TurnItem) {
         guard let rid = item.kind.requestId, !responding else { return }
         responding = true
-        Task { if let e = await store.dismissUserInput(threadId: item.threadId, requestId: rid) { self.error = e; self.responding = false } }
+        Task { if let e = await store.dismissUserInput(threadId: item.threadId, requestId: rid) { self.error = e; self.responding = false } else { self.closed(rid) } }
     }
 }
 
@@ -1937,7 +2007,7 @@ enum PendingQuestion {
         guard let page = store.currentPage else { return nil }
         let q = page.items.last { $0.kind.type == "user_input_request" && $0.kind.answer == nil && $0.kind.requestId != nil }
         guard let q else { return nil }
-        if page.thread.id == q.threadId, !(page.thread.runState.isAwaitingInput && page.thread.runState.runId == q.runId) {
+        if page.thread.id == q.threadId, !PendingRequest.isLive(q, runState: page.thread.runState) {
             return nil
         }
         return q
@@ -1947,22 +2017,19 @@ enum PendingQuestion {
     static func placeholder(_ store: FondationStoreViewModel, fallback: String) -> String {
         guard let q = current(store) else { return fallback }
         if let mq = PendingQuestionModel.shared.question(q) {
-            let name = mq.header.isEmpty ? "this question" : mq.header
-            if (q.kind.questions ?? []).count > 1 || !mq.header.isEmpty {
-                return mq.options.isEmpty ? "Type your answer for \(name)" : "Type another answer for \(name), or press Return to submit"
-            }
             if mq.options.isEmpty { return "Type your answer" }
             // Short: the options and Submit answer already say how to answer (UI grid S5, no text
             // that explains the UI). Return with a blank field still sends the selected option.
-            return "Type your own answer"
+            return mq.allowsCustomAnswer ? "Type your own answer" : "Choose an option"
         }
         if (q.kind.options ?? []).isEmpty { return "Type your answer" }
         return "Type your own answer"
     }
 
     /// Réponse = texte tapé, sinon option choisie. Renvoie true si la question a pris l'envoi.
+    /// `draft`: the draft of that text, whose dictations keep their audio until the host has the answer (#18).
     @discardableResult
-    static func submit(_ store: FondationStoreViewModel, text: inout String) -> Bool {
+    static func submit(_ store: FondationStoreViewModel, text: inout String, from draft: String) -> Bool {
         guard let q = current(store), let rid = q.kind.requestId else { return false }
         let m = PendingQuestionModel.shared
         if let mq = m.question(q) {
@@ -1971,6 +2038,7 @@ enum PendingQuestion {
             let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !typed.isEmpty, mq.allowsCustomAnswer {
                 m.drafts[mq.id] = PendingUserInput.setCustom(mq, m.drafts[mq.id], typed)
+                m.setAside(draft, for: rid)
                 text = ""
             }
             advance(store, item: q)
@@ -1979,34 +2047,37 @@ enum PendingQuestion {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let value = typed.isEmpty ? (m.optionAnswer(q) ?? "") : typed
         guard !value.isEmpty, !m.responding else { return true }
+        let takes = typed.isEmpty ? nil : DictationDraftTakes.shared.setAside(draft)
         text = ""
-        answer(store, requestId: rid, threadId: q.threadId, value: value)
+        answer(store, requestId: rid, threadId: q.threadId, value: value, typed: !typed.isEmpty, takes: takes)
         return true
     }
 
     /// Sends the answer to the question's own thread (the chat shown may change during the 200 ms
     /// option delay). A refused or lost answer leaves the question open and usable again: the
-    /// action banner says why, the options and the close button come back for a retry.
-    static func answer(_ store: FondationStoreViewModel, requestId: String, threadId: String?, value: String) {
+    /// window says why (MacActionFailureToast), the options and the close button come back for a retry, and
+    /// typed words return to the field of that chat (#16).
+    static func answer(_ store: FondationStoreViewModel, requestId: String, threadId: String?, value: String, typed: Bool = false, takes: String? = nil) {
         let m = PendingQuestionModel.shared
         guard !m.responding else { return }
         m.responding = true
         Task {
             let ok = await store.respondUserInput(threadId: threadId, requestId: requestId, answer: value)
             if !ok, m.requestId == requestId { m.responding = false }
+            if let takes, let threadId { DictationDraftTakes.shared.settle(takes, delivered: ok, backTo: threadId) }
+            if !ok, typed, let threadId { MessageOutbox.shared.reject(threadId, RejectedMessage(text: value, reason: "")) }
         }
     }
 
-    /// Questionnaire affiché en entier : Return envoie quand tout est répondu, sinon passe à la
-    /// prochaine question sans réponse (qui devient la question active).
+    /// Form: Return does what the card's main button does, the next question or Submit.
     static func advance(_ store: FondationStoreViewModel, item: TurnItem) {
         let m = PendingQuestionModel.shared
         guard let qs = item.kind.questions, !qs.isEmpty, !m.responding else { return }
-        if let answers = PendingUserInput.answers(qs, m.drafts) {
-            m.submitForm(store, item: item, answers: answers)
-            return
+        switch QuestionFormStep.after(min(m.index, qs.count - 1), qs, m.drafts) {
+        case .show(let next): m.index = next
+        case .submit: if let answers = PendingUserInput.answers(qs, m.drafts) { m.submitForm(store, item: item, answers: answers) }
+        case .wait: break
         }
-        if let next = QuestionFormCard.nextUnanswered(qs, m.drafts, after: min(m.index, qs.count - 1)) { m.index = next }
     }
 
     static func canSubmit(_ store: FondationStoreViewModel, text: String) -> Bool {
@@ -2014,9 +2085,21 @@ enum PendingQuestion {
         let m = PendingQuestionModel.shared
         if m.question(q) != nil, let qs = q.kind.questions {
             return !m.responding && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || PendingUserInput.answers(qs, m.drafts) != nil)
+                || QuestionFormStep.after(min(m.index, qs.count - 1), qs, m.drafts) != .wait)
         }
         return !m.responding && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || m.optionAnswer(q) != nil)
+    }
+}
+
+extension PendingQuestion {
+    /// Composer button while a question waits. A form has its own Back, Skip and Next in the card:
+    /// the composer shows its button only for a typed answer, so one action is not drawn twice.
+    static func submitTitle(_ store: FondationStoreViewModel, text: String) -> String? {
+        guard let q = current(store) else { return nil }
+        guard let qs = q.kind.questions, !qs.isEmpty else { return "Submit answer" }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let i = min(PendingQuestionModel.shared.index, qs.count - 1)
+        return QuestionFormCard.mainLabel(i + 1 < qs.count ? .show(i + 1) : .submit, index: i, count: qs.count)
     }
 }
 
@@ -2055,19 +2138,17 @@ struct ComposerPendingQuestionPanel: View {
         HStack(spacing: 0) {
             Button { model.collapsed.toggle() } label: {
                 HStack(spacing: 8) {
-                    Text("Question")
-                        .font(.system(size: 14))
-                        .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
+                    QuestionStepTitle(count: item.kind.questions?.count ?? 1, index: model.index, layout: .mac)
                     if model.collapsed {
                         Rectangle().fill(ComposerDrawerStyle.outline(scheme)).frame(width: 1, height: 12)
                         Text(item.kind.prompt ?? "")
-                            .font(.system(size: 14))
+                            .textFont(14)
                             .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
                     Image(systemName: model.collapsed ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 11, weight: .medium))
+                        .glyphFont(11, weight: .medium)
                         .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                         .frame(width: 24, height: 24)
                 }
@@ -2081,14 +2162,13 @@ struct ComposerPendingQuestionPanel: View {
             Button {
                 guard let rid = item.kind.requestId else { return }
                 if item.kind.dismissible == true {
-                    model.responding = true
-                    Task { if let e = await store.dismissUserInput(threadId: item.threadId, requestId: rid) { model.error = e; model.responding = false } }
+                    model.dismissForm(store, item: item)
                 } else {
                     PendingQuestion.answer(store, requestId: rid, threadId: item.threadId, value: "")
                 }
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .medium))
+                    .glyphFont(11, weight: .medium)
                     .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
@@ -2109,9 +2189,9 @@ struct ComposerPendingQuestionPanel: View {
         }
     }
 
-    /// Questionnaire en entier (Claude `AskUserQuestion`, Codex `requestUserInput`) : une section par
-    /// question, options avec description et aperçu, champ "Other", Skip et Submit. Défile au-delà
-    /// de 440 pt pour laisser le composer visible.
+    /// Form (Claude `AskUserQuestion`, Codex `requestUserInput`), one question at a time: options with
+    /// description and preview, "Other" field, Back, Skip and Next. Scrolls past 440 pt so the composer
+    /// stays in view.
     private func formBody(_ qs: [UserInputQuestionDTO]) -> some View {
         @Bindable var m = model
         let card = QuestionFormCard(
@@ -2135,7 +2215,7 @@ struct ComposerPendingQuestionPanel: View {
     private var singleQuestionBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(item.kind.prompt ?? "")
-                .font(.system(size: 14))
+                .textFont(14)
                 .foregroundStyle(ComposerDrawerStyle.text(scheme).opacity(0.85))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2143,7 +2223,7 @@ struct ComposerPendingQuestionPanel: View {
             if multi && !options.isEmpty {
                 // PendingUserInputCard : indice des questions à choix multiples.
                 Text("Select all that apply")
-                    .font(.system(size: 12))
+                    .textFont(12)
                     .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                     .padding(.top, 4)
             }
@@ -2171,7 +2251,7 @@ struct ComposerPendingQuestionPanel: View {
                             .strokeBorder(ComposerDrawerStyle.text(scheme).opacity(0.55), lineWidth: 1)
                         if on {
                             RoundedRectangle(cornerRadius: 4, style: .continuous).fill(ComposerDrawerStyle.text(scheme))
-                            Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(FStyle.canvas(scheme))
+                            Image(systemName: "checkmark").glyphFont(9, weight: .bold).foregroundStyle(FStyle.canvas(scheme))
                         }
                     }
                     .frame(width: 16, height: 16)
@@ -2186,12 +2266,12 @@ struct ComposerPendingQuestionPanel: View {
                 .frame(width: 16, height: 16)
                 }
                 Text(opt)
-                    .font(.system(size: 14, weight: .medium))
+                    .textFont(14, weight: .medium)
                     .foregroundStyle(ComposerDrawerStyle.text(scheme).opacity(on ? 1 : 0.7))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if i < 9 {
                     Text("\(i + 1)")
-                        .font(.system(size: 11, weight: .medium))
+                        .textFont(11, weight: .medium)
                         .foregroundStyle(ComposerDrawerStyle.secondary(scheme))
                         .frame(minWidth: 18, minHeight: 18)
                         .background(RoundedRectangle(cornerRadius: 4).fill(ComposerDrawerStyle.highlight(scheme)))
@@ -2256,16 +2336,21 @@ struct ComposerPendingQuestionPanel: View {
                 let m = PendingQuestionModel.shared
                 guard !m.collapsed, !m.responding else { return false }
                 if !multiQs.isEmpty {
-                    // Questionnaire : le chiffre coche l'option de la question active (sauf dans un
-                    // champ "Other"), un choix unique passe à la prochaine question sans réponse.
+                    // Form: the digit checks the option of the question shown (not in an "Other" field),
+                    // a single choice then shows the next question, as a click does.
                     guard !m.otherFocused else { return false }
                     let i = min(m.index, multiQs.count - 1)
                     let q = multiQs[i]
                     guard n <= q.options.count else { return false }
                     if !repeatKey {
-                        m.drafts[q.id] = PendingUserInput.toggle(q, m.drafts[q.id], q.options[n - 1].answerValue)
-                        if !q.multiSelect, let next = QuestionFormCard.nextUnanswered(multiQs, m.drafts, after: i) {
-                            m.index = next
+                        let option = q.options[n - 1], request = m.requestId
+                        m.drafts[q.id] = PendingUserInput.toggle(q, m.drafts[q.id], option.answerValue)
+                        if QuestionFormStep.movesOnPick(i, multiQs, option) {
+                            Task { @MainActor in
+                                try? await Task.sleep(for: QuestionFormStep.pickDelay)
+                                guard m.requestId == request, m.index == i, !m.responding else { return }
+                                m.index = i + 1
+                            }
                         }
                     }
                     return true
@@ -2292,16 +2377,17 @@ struct ComposerPendingQuestionPanel: View {
     }
 }
 
-/// Bouton d'envoi pendant une question : "Submit answer" (texte), désactivé sans réponse.
+/// Composer button while a question waits: "Submit answer", or "Next" in a form; off without an answer.
 struct ComposerSubmitAnswerButton: View {
     @Environment(\.colorScheme) private var scheme
+    let title: String
     let enabled: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text("Submit answer")
-                .font(.system(size: 13, weight: .medium))
+            Text(title)
+                .textFont(13, weight: .medium)
                 .foregroundStyle(enabled ? FStyle.canvas(scheme) : FStyle.fgMuted(scheme))
                 .padding(.horizontal, 16)
                 .frame(height: 28)
@@ -2311,7 +2397,7 @@ struct ComposerSubmitAnswerButton: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .keyboardShortcut(.return, modifiers: .command)
-        .accessibilityLabel("Submit answer")
+        .accessibilityLabel(title)
     }
 }
 
@@ -2340,7 +2426,7 @@ struct ComposerSubmitAnswerButton: View {
 }
 
 /// The composer's light zoom while it travels between the home (middle) and a chat (bottom), in
-/// FondationMacApp's conversationStage: it dips to 97 % and springs back, so the move reads as one object
+/// FondationMacApp's conversationStage: it dips to 97 % and comes back, so the move reads as one object
 /// changing place. Restarted from its current value when the trigger flips mid-way. Reduce Motion: the
 /// composer neither moves nor zooms, it fades in at its new place.
 struct ComposerTravel: ViewModifier {
@@ -2354,13 +2440,15 @@ struct ComposerTravel: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .transaction { t in if reduceMotion { t.animation = nil } }
+            // Only for the move itself: at any other change the content would jump while its place, outside of this zoom, still
+            // moves. An image added pushed the composer under the edge of the window for a moment (#25).
+            .transaction(value: trigger) { t in if reduceMotion { t.animation = nil } }
             .keyframeAnimator(initialValue: Frame(), trigger: trigger) { view, f in
                 view.scaleEffect(f.scale).opacity(f.opacity)
             } keyframes: { _ in
                 KeyframeTrack(\.scale) {
                     CubicKeyframe(reduceMotion ? 1 : 0.97, duration: 0.12)
-                    SpringKeyframe(1, duration: 0.24, spring: .snappy)
+                    CubicKeyframe(1, duration: 0.2) // never past its size (#26)
                 }
                 KeyframeTrack(\.opacity) {
                     MoveKeyframe(reduceMotion ? 0 : 1)
@@ -2397,7 +2485,7 @@ struct MacHomeGreetingView: View {
                 }
                 Text("?")
             }
-            .font(.system(size: 30))
+            .textFont(30)
             .kerning(-0.75)
             .foregroundStyle(FStyle.fg(scheme))
             .frame(height: 36)

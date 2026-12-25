@@ -60,17 +60,17 @@ struct HealthTodayCard: View {
                 Button { onOpen(it.metric) } label: {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(it.metric == .exerciseMinutes ? "Exercise" : it.metric == .sleep ? "Sleep last night" : it.metric == .mindfulMinutes ? "Mindful" : it.metric.title)
-                            .font(DataType.captionStrong)
+                            .textFont(DataType.captionStrong)
                             .foregroundStyle(it.metric.hue.ink(scheme))
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
                             if let v = it.value {
                                 DataCountingValue(v, format: it.metric == .sleep ? it.metric.parts : { [DataValuePart($0.formatted(.number.precision(.fractionLength(0))))] },
                                                   numberFont: DataType.smallNumber, unitFont: DataType.caption)
                             } else {
-                                Text("None yet").font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                                Text("None yet").textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                             }
                             Text("/ " + (it.metric == .sleep ? "\(Int(it.goal))\u{00A0}h" : it.metric.format(it.goal)))
-                                .font(DataType.caption)
+                                .textFont(DataType.caption)
                                 .foregroundStyle(DataSurface.secondary(scheme))
                         }
                     }

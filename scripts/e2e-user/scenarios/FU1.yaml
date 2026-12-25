@@ -1,0 +1,55 @@
+id: FU1
+title: A steered and a queued message say so, with one button that switches them (Mac and iPhone)
+persona: P2
+lane: [nightly]
+devices: [mac, ios]
+# Issue #11, docs/specs/2026-12-21-auto-queue-steer.md. The turn hangs, so both messages keep their
+# state while the screens are read. The replay agent takes no steer, so the daemon queues it: first
+# the line says so, then that copy leaves the queue and one tap puts it there again.
+# Both messages leave the choice to the rules: a French correction, and another subject in French.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - daemon: { create_thread: { title: "FU1 follow-ups" } }
+  - daemon: { send: "please run /hang" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 8000 }
+  - daemon: { post: "/api/threads/${thread}/followup", body: { client_msg_id: "fu1-steer-${thread}", text: "Tu as oublié l'iPad", mode: auto }, as: correction }
+  - daemon: { post: "/api/threads/${thread}/followup", body: { client_msg_id: "fu1-queue-${thread}", text: "Et ensuite, écris le changelog", mode: auto }, as: other }
+  - check: "vars.correction.json.mode === 'steer' && vars.correction.json.decided_by === 'rule'"
+  - check: "vars.other.json.mode === 'queue' && vars.other.json.decided_by === 'fallback'"
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "fd.followup.steered", timeout_ms: 20000 }
+  - sleep: 2500
+  - mac: { screenshot: "FU1-undelivered-light" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.followup.steered", timeout_ms: 15000 }
+  - ios: { count: "fd.followup.switch", equals: 0 }
+  - mac: { count: "fd.followup.switch", equals: 0 }
+  - ios: { screenshot: "FU1-undelivered-light" }
+  - daemon: { get: "/api/threads/${thread}/queue", as: queue }
+  - let: { lost: "vars.queue.json.queued.find((q) => q.text.startsWith('Tu as oubli')).run_id" }
+  - daemon: { delete: "/api/threads/${thread}/queue/${lost}" }
+  - ios: { visible: "fd.followup.switch", timeout_ms: 8000 }
+  - mac: { visible: "fd.followup.switch", timeout_ms: 8000 }
+  - mac: { screenshot: "FU1-both-light" }
+  - sleep: 1500
+  - ios: { screenshot: "FU1-both-light" }
+  - simulator: { appearance: "dark" }
+  - sleep: 1500
+  - ios: { screenshot: "FU1-both-dark" }
+  - simulator: { content_size: "accessibility-extra-large" }
+  - sleep: 1500
+  - ios: { screenshot: "FU1-both-dark-large" }
+  - simulator: { content_size: "large" }
+  - sleep: 1000
+  # Steer to a queued copy: the button has done its work and goes away on both devices.
+  - ios: { tap: "fd.followup.switch" }
+  - ios: { gone: "fd.followup.switch", timeout_ms: 5000 }
+  - sleep: 800
+  - ios: { screenshot: "FU1-switched-dark" }
+  - mac: { gone: "fd.followup.switch", timeout_ms: 8000 }
+  - daemon: { get: "/api/threads/${thread}/followups", as: followups }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${thread}", reason: "bench" } }
+  - daemon: { settings: { theme: "dark" } }
+  - simulator: { appearance: "dark", content_size: "large" }

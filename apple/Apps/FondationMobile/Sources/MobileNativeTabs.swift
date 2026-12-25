@@ -50,9 +50,9 @@ struct MobileChooseProjectScreen: View {
                 if store.shell == nil || (listed.isEmpty && (store.shellIsStale || !store.isConnected)) {
                     VStack(spacing: 8) {
                         ProgressView().padding(.bottom, 4)
-                        Text("Loading environments").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
+                        Text("Loading environments").textFont(18, weight: .bold).foregroundStyle(MStyle.fg)
                         Text("Checking saved environments on this device.")
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+                            .textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
                     }
                     .padding(.vertical, 28).padding(.horizontal, 24)
                     .frame(maxWidth: .infinity)
@@ -63,8 +63,8 @@ struct MobileChooseProjectScreen: View {
                 } else {
                     if share.current == nil {
                         group {
-                            projectRow(title: "No project", subtitle: "Start a task without a project", icon: AnyView(
-                                Image(systemName: "text.bubble").font(.scaled(18)).foregroundStyle(MStyle.muted))) { startScratch() }
+                            projectRow(title: "No project", subtitle: "Start a chat without a project", icon: AnyView(
+                                Image(systemName: "text.bubble").glyphFont(18).foregroundStyle(MStyle.muted))) { startScratch() }
                                 .mobileZoomSource(.project(MobileThreadB1Projects.noProjectId), background: MStyle.groupedCard) // [motion]
                         }
                     }
@@ -96,10 +96,10 @@ struct MobileChooseProjectScreen: View {
             ToolbarItem(placement: .topBarLeading) {
                 // [threads-B1] « Start a task » + sous-titre pour un partage entrant.
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(share.current == nil ? "Choose project" : "Start a task").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
+                    Text(share.current == nil ? "Choose project" : "Start a chat").textFont(18, weight: .bold).foregroundStyle(MStyle.fg)
                         .accessibilityAddTraits(.isHeader)
                     if let sub = share.current?.subtitle {
-                        Text(sub).font(.scaled(12)).foregroundStyle(MStyle.muted)
+                        Text(sub).textFont(12).foregroundStyle(MStyle.muted)
                     }
                 }
                 .fixedSize()
@@ -125,9 +125,9 @@ struct MobileChooseProjectScreen: View {
                     .foregroundStyle(MStyle.fg)
                     .accessibilityLabel("Search projects")
             }
-            .font(.scaled(17))
+            .textFont(17)
             .padding(.horizontal, 16)
-            .frame(height: 48)
+            .frame(minHeight: 48)
             .mobileGlassCapsule()
             .padding(.horizontal, 28)
             .padding(.bottom, 4)
@@ -145,11 +145,11 @@ struct MobileChooseProjectScreen: View {
             HStack(spacing: 12) {
                 icon.frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.scaled(16, weight: .bold)).foregroundStyle(MStyle.fg).lineLimit(1)
-                    Text(subtitle).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(1).truncationMode(.middle)
+                    Text(title).textFont(16, weight: .bold).foregroundStyle(MStyle.fg).textLines(1, large: 3)
+                    Text(subtitle).textFont(13).foregroundStyle(MStyle.muted).textLines(1, large: 3).truncationMode(.middle)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.scaled(14, weight: .semibold)).foregroundStyle(MStyle.chevron)
+                Image(systemName: "chevron.right").glyphFont(14, weight: .semibold).foregroundStyle(MStyle.chevron)
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
             .contentShape(Rectangle())
@@ -263,7 +263,7 @@ struct MobilePullRequestsTab: View {
                             .accessibilityLabel("Pull requests or issues")
                             .accessibilityIdentifier("fd.activity.kind")
                     } else {
-                        Text(showIssues ? "Issues" : "Pull requests").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg).fixedSize()
+                        Text(showIssues ? "Issues" : "Pull requests").textFont(18, weight: .bold).foregroundStyle(MStyle.fg).fixedSize()
                             .accessibilityAddTraits(.isHeader)
                     }
                 }
@@ -302,18 +302,18 @@ struct MobilePullRequestsTab: View {
             .padding(.horizontal, 16)
         }
         .scrollIndicators(.never)
-        .frame(height: 44)
+        .frame(minHeight: 44)
     }
 
     private func chip<M: View>(_ title: String, icon: String? = nil, menu: Bool = false, @ViewBuilder items: () -> M) -> some View {
         Menu { items() } label: {
             HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).font(.scaled(12)) }
-                Text(title).font(.scaled(14))
-                if menu { Image(systemName: "chevron.down").font(.scaled(10, weight: .semibold)) }
+                if let icon { Image(systemName: icon).glyphFont(12) }
+                Text(title).textFont(14)
+                if menu { Image(systemName: "chevron.down").glyphFont(10, weight: .semibold) }
             }
             .foregroundStyle(MStyle.muted)
-            .padding(.horizontal, 11).frame(height: 30)
+            .padding(.horizontal, 11).frame(minHeight: 30)
             .background(MStyle.groupedCard, in: Capsule())
         }
     }
@@ -358,9 +358,9 @@ struct MobilePullRequestsTab: View {
 
     private func row(glyph: String, tint: Color, title: String, meta: String, diff: (UInt32, UInt32)?) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: glyph).font(.scaled(14, weight: .semibold)).foregroundStyle(tint).frame(width: 20, height: 22)
+            Image(systemName: glyph).glyphFont(14, weight: .semibold).foregroundStyle(tint).frame(width: 20, height: 22)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).lineLimit(2)
+                Text(title).textFont(16, weight: .medium).foregroundStyle(MStyle.fg).lineLimit(2)
                 HStack(spacing: 6) {
                     Text(meta).lineLimit(1)
                     if let d = diff {
@@ -368,7 +368,7 @@ struct MobilePullRequestsTab: View {
                         Text("-\(d.1)").foregroundStyle(MStyle.danger)
                     }
                 }
-                .font(.scaled(13)).foregroundStyle(MStyle.tertiary)
+                .textFont(13).foregroundStyle(MStyle.tertiary)
             }
         }
         .padding(.vertical, 6)
@@ -379,8 +379,8 @@ struct MobilePullRequestsTab: View {
 
     private func emptyState(_ title: String, _ detail: String) -> some View {
         VStack(spacing: 8) {
-            Text(title).font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
-            Text(detail).font(.scaled(14)).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
+            Text(title).textFont(18, weight: .bold).foregroundStyle(MStyle.fg)
+            Text(detail).textFont(14).foregroundStyle(MStyle.muted).multilineTextAlignment(.center)
         }
         .padding(.horizontal, 40).padding(.top, 70)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -411,7 +411,7 @@ struct MobileUsageTab: View {
             .toolbarBackground(MStyle.screen, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Text("Usage").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg).fixedSize()
+                    Text("Usage").textFont(18, weight: .bold).foregroundStyle(MStyle.fg).fixedSize()
                         .accessibilityAddTraits(.isHeader)
                 }
                 .withoutGlass()
@@ -432,7 +432,7 @@ struct MobileUsageTab: View {
         } else if let u = usage {
             if mode == "Cost" {
                 stat("Last 30 days", String(format: "$%.2f", u.totals.costUsd))
-                stat("Threads", "\(u.totals.threads)")
+                stat("Chats", "\(u.totals.threads)")
                 stat("Messages", "\(u.totals.messages)")
             } else {
                 stat("Input tokens", "\(u.totals.inputTokens)")
@@ -447,7 +447,7 @@ struct MobileUsageTab: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.scaled(15)).foregroundStyle(MStyle.muted)
+        Text(text).textFont(15).foregroundStyle(MStyle.muted)
             .frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.top, 40)
     }
 
@@ -457,7 +457,7 @@ struct MobileUsageTab: View {
             Spacer()
             Text(value).monospacedDigit().foregroundStyle(MStyle.fg)
         }
-        .font(.scaled(15))
+        .textFont(15)
         .padding(.horizontal, 16).padding(.vertical, 13)
         .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
     }
@@ -488,7 +488,7 @@ struct MobileSettingsTab: View {
             ("Computers", [Item(title: "Environments", icon: "desktopcomputer", enabled: true)]),
             (nil, [Item(title: "General", icon: "gearshape", enabled: true),
                    Item(title: "Appearance", icon: "paintbrush.pointed", enabled: true),
-                   Item(title: "Thread rows", icon: "text.alignleft", enabled: true),
+                   Item(title: "Chat rows", icon: "text.alignleft", enabled: true),
                    Item(title: "Chat", icon: "bubble.left.and.text.bubble.right", enabled: true),
                    Item(title: "Navigation tabs", icon: "line.3.horizontal", enabled: true),
                    Item(title: "Keyboard", icon: "keyboard", enabled: true),
@@ -537,7 +537,7 @@ struct MobileSettingsTab: View {
             .mobileTransparentHeader()
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text("Settings").font(FStyle.heading(17, .semibold)).foregroundStyle(MStyle.fg)
+                    Text("Settings").textFont(FStyle.heading(17, .semibold)).foregroundStyle(MStyle.fg)
                         .accessibilityAddTraits(.isHeader)
                 }
                 // One sheet, one close button, top left (home redesign, 2026-12-19).
@@ -584,6 +584,7 @@ struct MobileSettingsPage: View {
         case "Environments": "Computers"
         case "Archive": "Archived chats"
         case "Agents", "Customize": "AI accounts"
+        case "Providers": "Accounts"
         case "Projects": "Chats & projects"
         default: route
         }
@@ -627,9 +628,9 @@ struct MobileGlassSegments: View {
                     withAnimation(MobileMotion.spring) { selection = o }
                 } label: {
                     Text(o)
-                        .font(.scaled(15, weight: on ? .semibold : .medium))
+                        .textFont(15, weight: on ? .semibold : .medium)
                         .foregroundStyle(on ? MStyle.fg : MStyle.muted)
-                        .frame(maxWidth: .infinity).frame(height: 40)
+                        .frame(maxWidth: .infinity).frame(minHeight: 40)
                         .contentShape(Capsule())
                         .background {
                             if on { selectedPill(glass: glass).matchedGeometryEffect(id: "seg", in: ns) }
@@ -683,10 +684,10 @@ struct MobileSettingsSearch: ViewModifier {
 
     private var field: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").font(.scaled(17, weight: .medium)).foregroundStyle(MStyle.fg.opacity(0.7))
+            Image(systemName: "magnifyingglass").glyphFont(17, weight: .medium).foregroundStyle(MStyle.fg.opacity(0.7))
                 .accessibilityHidden(true)
             TextField("Search settings", text: $query)
-                .font(.scaled(17))
+                .textFont(17)
                 .foregroundStyle(MStyle.fg)
                 .focused($focused)
                 .submitLabel(.search)
@@ -695,7 +696,7 @@ struct MobileSettingsSearch: ViewModifier {
                 .accessibilityIdentifier("fd.settings.search")
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.scaled(17)).foregroundStyle(MStyle.fg.opacity(0.6))
+                    Image(systemName: "xmark.circle.fill").glyphFont(17).foregroundStyle(MStyle.fg.opacity(0.6))
                         .frame(width: 32, height: 32)
                 }
                 .buttonStyle(.plain)

@@ -48,7 +48,7 @@ struct ProviderAccountRow: View {
                 Circle().fill(signedIn ? FStyle.hex(0x00C950) : SettingsColors.muted(scheme).opacity(0.6)).frame(width: 6, height: 6)
                     .accessibilityHidden(true)
                 Text(verbatim: statusText)
-                    .font(SFont.ui(13))
+                    .settingsFont(13)
                     .foregroundStyle(email != nil ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -56,7 +56,7 @@ struct ProviderAccountRow: View {
                     .accessibilityLabel(email == nil ? statusText : (revealed ? "Signed in as \(email!)" : "Signed in, email hidden"))
                 if email != nil {
                     Button { revealed.toggle() } label: {
-                        Image(systemName: revealed ? "eye.slash" : "eye").font(.system(size: 12))
+                        Image(systemName: revealed ? "eye.slash" : "eye").glyphFont(12)
                             .frame(width: 20, height: 20).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

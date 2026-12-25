@@ -8,6 +8,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::commands::SavedCommand;
+
 pub const FAMILIES: [&str; 3] = ["small", "medium", "large"];
 pub const NODE_TYPES: [&str; 18] = [
     "vstack", "hstack", "zstack", "spacer", "divider", "text", "symbol", "date", "gauge",
@@ -122,6 +124,10 @@ pub struct Widget {
     /// Family name to its root node.
     #[serde(default)]
     pub layouts: Map<String, Value>,
+    /// The commands it may run and who saved each (`commands.rs`), never taken from the caller.
+    /// `None`: saved before this record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<Vec<SavedCommand>>,
     #[serde(default)]
     pub created_at_ms: i64,
     #[serde(default)]
@@ -154,7 +160,10 @@ impl Widget {
 
     /// Parses an agent's or app's JSON. Unknown fields are ignored.
     pub fn from_value(v: Value) -> Result<Self, String> {
-        serde_json::from_value(v).map_err(|e| format!("widget is not valid JSON for spec v1: {e}"))
+        let mut w: Self = serde_json::from_value(v)
+            .map_err(|e| format!("widget is not valid JSON for spec v1: {e}"))?;
+        w.commands = None;
+        Ok(w)
     }
 }
 

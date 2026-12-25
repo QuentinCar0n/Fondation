@@ -91,9 +91,9 @@ struct MobileMissingWorkspaceCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Workspace folder missing").font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.warning)
+            Text("Workspace folder missing").textFont(15, weight: .medium).foregroundStyle(MStyle.warning)
                 .accessibilityAddTraits(.isHeader)
-            Text(info.path).font(.scaled(12, design: .monospaced)).foregroundStyle(MStyle.warning)
+            Text(info.path).textFont(12, design: .monospaced).foregroundStyle(MStyle.warning)
                 .textSelection(.enabled)
             if canMove {
                 VStack(alignment: .leading, spacing: 8) {
@@ -102,7 +102,7 @@ struct MobileMissingWorkspaceCard: View {
                 }
             }
             Button(action: onCheckAgain) {
-                Text(checking ? "Checking…" : "Check again").font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.primary)
+                Text(checking ? "Checking…" : "Check again").textFont(16, weight: .medium).foregroundStyle(MStyle.primary)
                     .padding(.horizontal, 24).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -118,7 +118,7 @@ struct MobileMissingWorkspaceCard: View {
 
     private func pill(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(MStyle.fg).fixedSize()
+            Text(title).textFont(16, weight: .medium).foregroundStyle(MStyle.fg).fixedSize()
                 .padding(.horizontal, 24).frame(minHeight: 44)
                 .background(MStyle.groupedCard, in: Capsule()).contentShape(Capsule())
         }
@@ -149,13 +149,13 @@ struct MobileThreadWorkspaceSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(mode == .scratch
-                         ? "This thread will continue in an empty folder. Its conversation stays here."
-                         : "The conversation stays with the thread. Files stay in their current folder.")
-                        .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                         ? "This chat will continue in an empty folder. Its conversation stays here."
+                         : "The conversation stays with the chat. Files stay in their current folder.")
+                        .textFont(14).foregroundStyle(MStyle.muted)
                     if mode == .project, let currentFolder {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Current folder").font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
-                            Text(currentFolder).font(.scaled(12, design: .monospaced)).foregroundStyle(MStyle.muted)
+                            Text("Current folder").textFont(15, weight: .medium).foregroundStyle(MStyle.fg)
+                            Text(currentFolder).textFont(12, design: .monospaced).foregroundStyle(MStyle.muted)
                         }
                     }
                     if mode == .project {
@@ -165,13 +165,13 @@ struct MobileThreadWorkspaceSheet: View {
                         }
                     }
                     if let error {
-                        Text(error).font(.scaled(14)).foregroundStyle(MStyle.danger)
+                        Text(error).textFont(14).foregroundStyle(MStyle.danger)
                             .accessibilityAddTraits(.isStaticText)
                     }
                     Button { Task { await submit() } } label: {
                         Group {
                             if pending { ProgressView() } else {
-                                Text(mode == .scratch ? "Continue" : "Move thread").font(.scaled(16, weight: .medium))
+                                Text(mode == .scratch ? "Continue" : "Move chat").textFont(16, weight: .medium)
                             }
                         }
                         .foregroundStyle(.white)
@@ -182,14 +182,13 @@ struct MobileThreadWorkspaceSheet: View {
                     .buttonStyle(.plain)
                     .disabled(pending || (mode == .project && selection == nil))
                     .opacity(mode == .project && selection == nil ? 0.5 : 1)
-                    .accessibilityLabel(mode == .scratch ? "Continue" : "Move thread")
+                    .accessibilityLabel(mode == .scratch ? "Continue" : "Move chat")
                 }
                 .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 16)
             }
-            .navigationTitle(mode == .scratch ? "Continue without project" : "Move thread to project")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle(mode == .scratch ? "Continue without project" : "Move chat to project")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }
@@ -200,8 +199,8 @@ struct MobileThreadWorkspaceSheet: View {
         let checked = selection == id
         return Button { selection = id } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.fg)
-                if let detail { Text(detail).font(.scaled(12, design: .monospaced)).foregroundStyle(MStyle.muted).lineLimit(1) }
+                Text(title).textFont(15, weight: .medium).foregroundStyle(MStyle.fg)
+                if let detail { Text(detail).textFont(12, design: .monospaced).foregroundStyle(MStyle.muted).lineLimit(1) }
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -1,0 +1,53 @@
+id: DV4
+title: iPhone dictation (the app is killed while it records, then Stop just after the service is back)
+persona: P3
+lane: [nightly]
+devices: [ios]
+# Issue #18. A take that a kill cuts is on the disk: the app opened again finds its words and gives them to its chat, with no
+# tap. The audio stays on the disk until the message has left, then it goes. The words of a made sound: CONTRACT.md "A
+# dictation without a microphone".
+steps:
+  - sh: "mkdir -p '${root}/speech' && touch '${root}/speech/ggml-tiny.bin' && pwd"
+  - daemon: { restart: "SIGTERM", env: { FONDATION_SPEECH_HELPER: "${sh}/scripts/e2e-user/fixtures/speech-helper.mjs", FONDATION_SPEECH_DIR: "${root}/speech" } }
+  - daemon: { create_thread: { title: "DV4 said ${uid}" } }
+  - daemon: { send: "/echo Ready." }
+  - daemon: { settle: true }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-dictation.engine", "mac", "-FONDATION_DICTATION_SOUND", "1 0.5 6 0.5 6 0.5 1"] }
+  - ios: { visible: "Start voice input", timeout_ms: 20000 }
+  - sleep: 1500
+  - ios: { tap: "Start voice input" }
+  - ios: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 10000
+  - ios: { screenshot: "DV4-before-the-kill" }
+  # Closed without Stop, then opened again in the same chat.
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-dictation.engine", "mac", "-FONDATION_DICTATION_SOUND", "1 0.5 6 0.5 6 0.5 1"] }
+  - ios: { visible: "fd.composer.field", timeout_ms: 20000 }
+  - sleep: 15000
+  - ios: { screenshot: "DV4-words-after-the-kill" }
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-dictations.sh", "${thread}", "1"]
+  - ios: { tap: "fd.composer.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='alpha bravo') == 1", timeout_ms: 20000 }
+  - daemon: { settle: true }
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-dictations.sh", "${thread}", "0"]
+  # The service is away for the second word. It comes back, and the take is stopped at once.
+  - ios: { visible: "Start voice input", timeout_ms: 10000 }
+  - ios: { tap: "Start voice input" }
+  - ios: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 4000
+  - daemon: { service: "stop" }
+  - sleep: 11500
+  - ios: { screenshot: "DV4-service-away" }
+  - daemon: { service: "start" }
+  - ios: { tap: "Stop voice input" }
+  - sleep: 1000
+  - ios: { screenshot: "DV4-stop-just-after-the-return" }
+  - sleep: 25000
+  - ios: { screenshot: "DV4-all-the-words" }
+  - ios: { tap: "fd.composer.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='alpha bravo charlie') == 1", timeout_ms: 30000 }
+  - daemon: { settle: true }
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-dictations.sh", "${thread}", "0"]
+  - check: { daemon: "count(items where kind=='user_message') == 3", blocking: true }
+teardown:
+  - daemon: { service: "start" }
+  - daemon: { restart: "SIGTERM", env: {} }

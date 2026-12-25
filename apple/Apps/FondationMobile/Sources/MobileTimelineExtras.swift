@@ -45,9 +45,9 @@ struct MobileTimelineHeader: View {
                     // Ligne repliée, l'appui ouvre le détail.
                     Button { summaryOpen.toggle() } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "xmark").font(.scaled(12, weight: .semibold))
+                            Image(systemName: "xmark").glyphFont(12, weight: .semibold)
                                 .foregroundStyle(FondationPalette.diffRed).frame(width: 24)
-                            Text(summary).font(.scaled(13)).foregroundStyle(.secondary)
+                            Text(summary).textFont(13).foregroundStyle(.secondary)
                             Spacer()
                         }
                         .frame(minHeight: 32).contentShape(Rectangle())
@@ -125,7 +125,7 @@ struct MobileTimelineGapRow: View {
         switch block {
         case .item(let i): i
         case .work(_, let its, _, _): its.first
-        case .agents(_, let its): its.first
+        case .agents(_, let its), .artifacts(let its): its.first
         }
     }
 

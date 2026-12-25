@@ -211,7 +211,7 @@ struct MobileUsageRingGlyph: View {
                 .rotationEffect(.degrees(-90))
             if let ring {
                 Text("\(Int(ring.usedPercent.rounded()))")
-                    .font(.scaled(8.5, weight: .bold, design: .rounded)).monospacedDigit()
+                    .textFont(8.5, weight: .bold, design: .rounded).monospacedDigit()
                     .minimumScaleFactor(0.6).lineLimit(1)
                     .foregroundStyle(MStyle.fg)
                     .contentTransition(.numericText(value: ring.usedPercent))
@@ -356,7 +356,7 @@ struct MobileUsagePage: View {
         } header: {
             HStack(spacing: 8) {
                 MobileProviderLogo(provider: pool.driver, size: 18).frame(width: 18, height: 18).accessibilityHidden(true)
-                Text(pool.label).font(pool.appearance.nameFont(size: 17, base: .semibold)).foregroundStyle(MStyle.fg)
+                Text(pool.label).textFont(pool.appearance.nameFont(size: 17, base: .semibold)).foregroundStyle(MStyle.fg)
                 Circle().fill(accent).frame(width: 7, height: 7).accessibilityHidden(true)
             }
             .textCase(nil)

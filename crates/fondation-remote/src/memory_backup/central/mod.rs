@@ -2,22 +2,54 @@
 //! its embedding model (downloaded on first use, with progress), the guarded write path shared
 //! by agents and extraction, and recall for a turn.
 //!
-//! Every write that is not the user's goes through the same guards: known secrets masked
-//! (`redact`), anything that still looks like a credential or is about health refused
-//! (`fondation_memory::guard`), near duplicates (cosine above [`DUPLICATE_SIMILARITY`] in the
-//! same scope) dropped. Logs carry counts, scopes and durations, never memory text.
+//! No write holds a secret, the user's included: the store refuses what looks like a credential
+//! (`fondation_memory::guard`), this file refuses the values the daemon knows. What agents,
+//! extraction and import write is masked first (`redact`), and refused when it is about health. A close memory never makes a write disappear: "run the tests
+//! with B" is as close to "with A" as a duplicate is. The subject, or the id the writer names,
+//! says what a write replaces; close memories left alive are shown to the writing agent
+//! ([`Central::similar`]). Logs carry counts, scopes and durations, never memory text.
 
 pub mod api;
+#[cfg(test)]
+mod approval_tests;
+pub mod audience;
+#[cfg(test)]
+mod audience_tests;
 pub mod backup;
+#[cfg(test)]
+mod backup_tests;
+#[cfg(test)]
+mod correction_tests;
+#[cfg(test)]
+mod deleted_tests;
 pub mod extract;
 #[cfg(test)]
 mod extract_tests;
+#[cfg(test)]
+mod guard_tests;
+#[cfg(test)]
+mod health_tests;
 pub mod import;
+#[cfg(test)]
+mod import_files_tests;
 #[cfg(test)]
 mod import_tests;
 pub mod inject;
 #[cfg(test)]
 mod inject_tests;
+#[cfg(test)]
+mod learn_tests;
+pub mod maintain;
+#[cfg(test)]
+mod measure_tests;
+#[cfg(test)]
+mod page_tests;
+#[cfg(test)]
+mod reach_tests;
+#[cfg(test)]
+mod session_tests;
+#[cfg(test)]
+mod switch_tests;
 #[cfg(test)]
 mod tests;
 pub mod tools;
@@ -26,12 +58,19 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use fondation_memory::embed::{self, EmbedPhase, Embedder};
+use fondation_memory::maintain::DUPLICATE_SIMILARITY;
 use fondation_memory::recall::{self, RecallQuery};
 use fondation_memory::store::AddOutcome;
-use fondation_memory::{Memory, MemoryStore, NewMemory, RecallHit, guard};
+use fondation_memory::text::{share_most_words, subject_key};
+use fondation_memory::{
+    ListFilter, Memory, MemoryStore, NewMemory, RecallHit, Scope, Status, guard,
+};
+use fondation_protocol::DomainEvent;
+use fondation_protocol::memories::MemoryCounts;
+use fondation_runtime::thread::no_project::NO_PROJECT_ID;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -39,8 +78,10 @@ use serde_json::json;
 use crate::FondationRuntime;
 
 pub const KV_CONFIG: &str = "central_memory.config";
-/// Same scope, cosine above this: the same fact said differently.
-pub const DUPLICATE_SIMILARITY: f32 = 0.92;
+/// Close memories shown to an agent after its write, at most.
+const MAX_SIMILAR: usize = 3;
+/// Writes that follow each other closer than this are told to the apps once.
+const TELL_AFTER: Duration = Duration::from_millis(200);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -69,6 +110,11 @@ pub struct Central {
     rt: Weak<FondationRuntime>,
     downloading: AtomicBool,
     backfilling: AtomicBool,
+    /// A `memories.updated` is about to go out.
+    telling: AtomicBool,
+    pub learning: Mutex<extract::Learning>,
+    /// Why the encrypted copy is not whole, shown with the state of the backup.
+    pub backup_problem: Mutex<Option<String>>,
 }
 
 fn now_ms() -> i64 {
@@ -114,16 +160,37 @@ pub fn shared(rt: &Arc<FondationRuntime>) -> Option<Arc<Central>> {
             return None;
         }
     };
+    // Written before the store refused them: agents stop reading them, nothing is deleted.
+    match store.set_secrets_aside(now_ms()) {
+        Ok(0) => {}
+        Ok(n) => tracing::warn!(memories = n, "memory_secrets_set_aside"),
+        Err(e) => tracing::warn!(error = %e, "memory_secrets_check_failed"),
+    }
+    // Saved for the hidden project of the chats without one, where no other chat reads them.
+    let hidden = Scope::Project(NO_PROJECT_ID.into()).key();
+    if let Err(e) = store.move_scope(&hidden, &Scope::User.key()) {
+        tracing::warn!(error = %e, "memory_scope_move_failed");
+    }
     let c = Arc::new(Central {
         store,
         embedder: Embedder::new(&dir.join("models")),
         rt: Arc::downgrade(rt),
         downloading: AtomicBool::new(false),
         backfilling: AtomicBool::new(false),
+        telling: AtomicBool::new(false),
+        learning: Mutex::default(),
+        backup_problem: Mutex::default(),
+    });
+    let weak = Arc::downgrade(&c);
+    c.store.on_change(move || {
+        if let Some(c) = weak.upgrade() {
+            c.tell();
+        }
     });
     map.insert(dir, Arc::clone(&c));
     drop(map);
     extract::spawn_loop(rt);
+    maintain::spawn_loop(rt);
     // Files already there: vectors for memories written before (or edited since).
     if c.embedder.available() {
         c.spawn_backfill();
@@ -134,6 +201,29 @@ pub fn shared(rt: &Arc<FondationRuntime>) -> Option<Arc<Central>> {
 impl Central {
     fn rt(&self) -> Option<Arc<FondationRuntime>> {
         self.rt.upgrade()
+    }
+
+    /// Tells the open apps that the memories changed: one live event for a burst of writes, as an
+    /// import makes.
+    pub fn tell(self: &Arc<Self>) {
+        if self.telling.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let Ok(tokio) = tokio::runtime::Handle::try_current() else {
+            self.telling.store(false, Ordering::SeqCst);
+            return;
+        };
+        let me = Arc::clone(self);
+        tokio.spawn(async move {
+            tokio::time::sleep(TELL_AFTER).await;
+            me.telling.store(false, Ordering::SeqCst);
+            let c = Arc::clone(&me);
+            let counts = tokio::task::spawn_blocking(move || c.store.counts()).await;
+            if let (Some(rt), Ok(Ok((active, pending)))) = (me.rt(), counts) {
+                let event = DomainEvent::MemoriesUpdated(MemoryCounts { active, pending });
+                let _ = rt.events_tx.send((0, event));
+            }
+        });
     }
 
     pub fn config(&self) -> CentralConfig {
@@ -157,32 +247,35 @@ impl Central {
         v
     }
 
-    /// Writes a memory. The user's own writes skip the guards (they chose the text); agents'
-    /// and extraction's are masked, refused when secret or health, and deduplicated.
+    /// Refuses a text that holds a secret or a value the daemon knows to be one.
+    pub fn no_secret(&self, subject: &str, text: &str) -> Result<(), String> {
+        let known = self.known_secrets().iter().any(|k| {
+            k.trim().len() >= 6 && (text.contains(k.trim()) || subject.contains(k.trim()))
+        });
+        if known || guard::secret_in(subject, text) {
+            tracing::info!(reason = "secret", "memory_write_refused");
+            return Err(guard::SECRET_REFUSED.into());
+        }
+        Ok(())
+    }
+
+    /// Writes a memory. Nobody stores a secret. The user may write about their health; agents'
+    /// and extraction's texts are masked first, and refused when they are about health.
     pub fn write(&self, mut m: NewMemory) -> Result<AddOutcome, String> {
         let started = Instant::now();
         let by_user = m.source == "user";
         if !by_user {
             m.text = super::redact::redact(&m.text, &self.known_secrets());
-            if let Some(why) = guard::refusal(&m.text) {
-                tracing::info!(reason = why, "memory_write_refused");
-                return Err(why.into());
-            }
+        }
+        self.no_secret(&m.subject, &m.text)?;
+        if !by_user && let Some(why) = guard::refusal(&m.subject, &m.text) {
+            tracing::info!(reason = why, "memory_write_refused");
+            return Err(why.into());
         }
         let vector = self
             .embedder
             .passages(&[m.text.as_str()])
             .and_then(|mut v| v.pop());
-        if !by_user
-            && let Some(v) = &vector
-            && let Some(dup) = self.near_duplicate(v, &m.scope)
-        {
-            return Ok(AddOutcome {
-                memory: dup,
-                superseded: None,
-                duplicate: true,
-            });
-        }
         let out = self.store.add(m, now_ms()).map_err(|e| e.to_string())?;
         if !out.duplicate {
             if let Some(v) = vector {
@@ -202,20 +295,39 @@ impl Central {
         Ok(out)
     }
 
-    /// A live memory of the same scope that says the same thing (pending or active).
-    fn near_duplicate(&self, v: &[f32], scope: &str) -> Option<Memory> {
-        let near = self.store.nearest(v, 8).ok()?;
-        for (id, distance) in near {
-            if 1.0 - distance < DUPLICATE_SIMILARITY {
-                break;
-            }
-            let Ok(m) = self.store.get(&id) else { continue };
-            // A declined one counts too: the same fact is not proposed again.
-            if m.scope == scope && m.is_live() {
-                return Some(m);
-            }
+    /// Active memories of these scopes that `m` may contradict or repeat, still alive after it
+    /// was written: on its subject in another scope, or close in meaning or words. Whether one
+    /// is outdated or an independent fact is for the writer to say.
+    pub fn similar(&self, m: &Memory, scopes: &[String]) -> Vec<Memory> {
+        let vector = self.store.embedding(&m.id).ok().flatten();
+        let near: Vec<String> = vector
+            .and_then(|v| self.store.nearest(&v, 24).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, distance)| 1.0 - distance > DUPLICATE_SIMILARITY)
+            .map(|(id, _)| id)
+            .collect();
+        let key = subject_key(&m.subject);
+        let mut out = Vec::new();
+        for scope in scopes {
+            let live = self
+                .store
+                .list(&ListFilter {
+                    scope: Some(scope.clone()),
+                    status: Some(Status::Active),
+                    limit: Some(5000),
+                    ..Default::default()
+                })
+                .unwrap_or_default();
+            out.extend(live.into_iter().filter(|o| {
+                o.id != m.id
+                    && ((!key.is_empty() && subject_key(&o.subject) == key)
+                        || near.contains(&o.id)
+                        || share_most_words(&o.text, &m.text))
+            }));
         }
-        None
+        out.truncate(MAX_SIMILAR);
+        out
     }
 
     /// Hybrid recall over these scopes; keyword only while the model is not ready.
@@ -325,6 +437,12 @@ impl Central {
             if done > 0 {
                 tracing::info!(memories = done, "memory_backfill_done");
             }
+            // Every memory has its vector: a first query loads the model, which recall never
+            // waits for.
+            let any = me.store.counts().is_ok_and(|(active, _)| active > 0);
+            if any && me.embedder.phase() == EmbedPhase::Downloaded {
+                let _ = me.embedder.query("memory");
+            }
             me.backfilling.store(false, Ordering::SeqCst);
         });
     }
@@ -332,6 +450,15 @@ impl Central {
     /// Model state for the Memory page: phase, bytes, total.
     pub fn model_status(&self) -> serde_json::Value {
         json!({ "phase": self.embedder.phase(), "totalBytes": embed::total_bytes() })
+    }
+}
+
+/// A search as the access log keeps it.
+pub fn loggable(query: &str) -> &str {
+    if guard::looks_secret(query) {
+        "a search that holds a secret"
+    } else {
+        query
     }
 }
 

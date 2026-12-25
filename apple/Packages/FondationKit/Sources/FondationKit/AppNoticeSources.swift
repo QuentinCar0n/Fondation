@@ -78,36 +78,45 @@ public enum AppNoticeSources {
                 if account.isSignedIn, account.isApproved {
                     await account.refreshDevices()
                     let pending = account.devices.filter { $0.status == "pending" && !$0.isCurrent }
-                    let live = Set(pending.map(\.id))
-                    for id in posted.subtracting(live) {
-                        NoticeCenter.shared.withdraw(notice: AppNoticeID.accountDevice(id))
-                    }
-                    posted = live
-                    for d in pending { postAccountDevice(d) }
+                    posted = syncAccountDevices(pending, posted: posted, center: .shared, account: account)
                 }
             }
             try? await Task.sleep(for: .seconds(15))
         }
     }
 
-    public static func accountDeviceNotice(_ d: AccountDeviceRecord) -> AppNotice {
-        AppNotice(id: AppNoticeID.accountDevice(d.id), kind: .deviceApproval,
-                  title: "\(d.name) wants to join your Fondation account",
-                  body: "Approve only if it shows code \(d.approvalCode).",
-                  source: d.name, createdAt: d.createdAt)
+    /// One notice per pending device and code. A device whose keys changed gets a new notice with
+    /// its new code, and the one with the old code goes away. Returns the notices now posted.
+    static func syncAccountDevices(_ pending: [AccountDeviceRecord], posted: Set<String>,
+                                   center: NoticeCenter, account: AccountStore) -> Set<String> {
+        let live = Set(pending.map(\.approvalNoticeID))
+        for id in posted.subtracting(live) { center.withdraw(notice: id) }
+        for d in pending { postAccountDevice(d, center: center, account: account) }
+        return live
     }
 
-    static func postAccountDevice(_ d: AccountDeviceRecord) {
-        let deviceId = d.id
-        NoticeCenter.shared.post(accountDeviceNotice(d)) { action in
-            let account = AccountStore.shared
-            guard let current = account.devices.first(where: { $0.id == deviceId }) else { return false }
+    /// Without a code to compare there is no Allow button.
+    public static func accountDeviceNotice(_ d: AccountDeviceRecord) -> AppNotice {
+        AppNotice(id: d.approvalNoticeID, kind: .deviceApproval,
+                  title: "\(d.name) wants to join your Fondation account",
+                  body: d.approvalCode.map(AppNotice.compareBody) ?? d.approvalProblem ?? "",
+                  source: d.name, actions: d.approvalCode == nil ? [.deny] : nil, createdAt: d.createdAt,
+                  code: d.approvalCode)
+    }
+
+    /// Answers for `d` as the notice shows it: `approve` signs those keys or asks again.
+    static func postAccountDevice(_ d: AccountDeviceRecord, center: NoticeCenter, account: AccountStore) {
+        let id = d.approvalNoticeID
+        center.post(accountDeviceNotice(d)) { [weak center] action in
+            guard account.devices.contains(where: { $0.id == d.id }) else { return false }
             switch action {
-            case AppNoticeAction.approve.id: await account.approve(current)
-            case AppNoticeAction.deny.id: await account.deny(current)
+            case AppNoticeAction.approve.id: await account.approve(d)
+            case AppNoticeAction.deny.id: await account.deny(d)
             default: return false
             }
-            return account.devices.first(where: { $0.id == deviceId })?.status != "pending"
+            if account.devices.first(where: { $0.id == d.id })?.status != "pending" { return true }
+            center?.answerErrors[id] = account.errorMessage
+            return false
         }
     }
 
@@ -117,11 +126,22 @@ public enum AppNoticeSources {
         let id: String
         let device: String
         let verificationCode: String
+        /// The 13-character code of a Fondation Connect device, from an up to date machine.
+        let approvalCode: String?
         let remainingMs: Int64
         enum CodingKeys: String, CodingKey {
             case id, device
             case verificationCode = "verification_code"
+            case approvalCode = "verification_code_v2"
             case remainingMs = "remaining_ms"
+        }
+
+        /// The code to compare: 13 characters for a Fondation Connect device, 6 digits for a
+        /// browser or app pairing on the local network. nil: this machine sent neither.
+        var codeToCompare: String? {
+            if approvalCode != nil { return ApprovalCode.printed(approvalCode) }
+            let digits = verificationCode.filter(\.isNumber)
+            return digits.count == 6 && verificationCode.count <= 7 ? verificationCode : nil
         }
     }
 
@@ -153,9 +173,10 @@ public enum AppNoticeSources {
     static func pairNotice(_ r: PairRequest, machine: String, now: Date = Date()) -> AppNotice {
         AppNotice(id: AppNoticeID.pairRequest(r.id), kind: .pairingRequest,
                   title: "\(r.device) wants to connect to \(machine)",
-                  body: "Approve only if it shows code \(r.verificationCode).",
-                  source: r.device, createdAt: now,
-                  expiresAt: now.addingTimeInterval(max(1, Double(r.remainingMs) / 1000)))
+                  body: r.codeToCompare.map(AppNotice.compareBody)
+                      ?? "Update Fondation on \(machine), then try approving again.",
+                  source: r.device, actions: r.codeToCompare == nil ? [.deny] : nil, createdAt: now,
+                  expiresAt: now.addingTimeInterval(max(1, Double(r.remainingMs) / 1000)), code: r.codeToCompare)
     }
 
     /// The daemon requires its API token on these routes: the local daemon's token goes with the
@@ -173,11 +194,11 @@ public enum AppNoticeSources {
     public static func postSamples() {
         let c = NoticeCenter.shared
         c.post(AppNotice(id: AppNoticeID.pairRequest("sample"), kind: .pairingRequest,
-                         title: "Pixel 9 wants to connect to Studio", body: "Approve only if it shows code 120-554."))
+                         title: "Pixel 9 wants to connect to Studio", body: AppNotice.compareBody("120-554"), code: "120-554"))
         c.resolve(notice: AppNoticeID.pairRequest("sample"), outcome: AppNoticeAction.deny.id)
-        c.post(AppNotice(id: AppNoticeID.accountDevice("sample"), kind: .deviceApproval,
+        c.post(AppNotice(id: AppNoticeID.accountDevice("sample", code: ""), kind: .deviceApproval,
                          title: "iPad wants to join your Fondation account",
-                         body: "Approve only if it shows code 482-913.", source: "iPad")) { _ in true }
+                         body: AppNotice.compareBody("783A-MRRV-TGP8-1"), source: "iPad", code: "783A-MRRV-TGP8-1")) { _ in true }
         c.post(AppNotice(id: AppNoticeID.remoteDesktop("sample"), kind: .remoteDesktopConsent,
                          title: "Alex's iPhone wants to control this Mac",
                          body: "Through Fondation Connect. Screen, pointer and keyboard.")) { _ in true }

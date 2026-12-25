@@ -26,7 +26,7 @@ struct BotsSidebarSection: View {
         if !store.bots.isEmpty {
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
-                    Text("Bots").font(.system(size: 12, weight: .medium))
+                    Text("Bots").textFont(12, weight: .medium)
                     Spacer()
                     sectionMenu
                         .opacity(headerHover ? 1 : 0)
@@ -91,7 +91,7 @@ struct BotsSidebarSection: View {
             Button("New Bot…") { BotsRouter.shared.request(.newBot, openWindow: openWindow) }
             Button("Team Room…") { showRoom = true }
         } label: {
-            Image(systemName: "ellipsis").font(.system(size: 11, weight: .medium))
+            Image(systemName: "ellipsis").glyphFont(11, weight: .medium)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -146,15 +146,15 @@ struct BotSidebarRow: View {
             HStack(spacing: 8) {
                 BotAvatar(bot: bot, size: 22)
                 Text(bot.name)
-                    .font(.system(size: 13.5, weight: active ? .medium : .regular))
+                    .textFont(13.5, weight: active ? .medium : .regular)
                     .foregroundStyle(active ? FStyle.fg(scheme) : FStyle.text(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if word == .sleeping && doneToday > 0 {
                     HStack(spacing: 3) {
-                        Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
+                        Image(systemName: "checkmark").glyphFont(9, weight: .bold)
                             .foregroundStyle(DataHue.green.ink(scheme))
-                        Text("\(doneToday) today").font(.system(size: 11.5).monospacedDigit())
+                        Text("\(doneToday) today").textFont(11.5).monospacedDigit()
                             .foregroundStyle(FStyle.textMuted(scheme))
                     }
                     .accessibilityHidden(true)
@@ -191,13 +191,13 @@ struct BotSidebarNewRow: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: "plus")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .glyphFont(10.5, weight: .semibold)
                     .foregroundStyle(FStyle.textMuted(scheme))
                     .frame(width: 22, height: 22)
                     .background(Circle().fill(FStyle.fg(scheme).opacity(scheme == .dark ? 0.08 : 0.06)))
                     .accessibilityHidden(true)
                 Text("New bot")
-                    .font(.system(size: 13.5))
+                    .textFont(13.5)
                     .foregroundStyle(FStyle.textMuted(scheme))
                     .lineLimit(1)
                 Spacer(minLength: 4)

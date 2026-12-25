@@ -1,0 +1,55 @@
+id: WK5
+title: The steps open and close while an approval waits, and stay so when the turn goes on (Mac and iPhone)
+persona: P3
+lane: [nightly]
+devices: [mac, ios]
+# Issue #7. The agent (fixtures/command-agent.mjs) runs a command, then asks to run a second one. While it waits the
+# steps stand behind "Ran 1 command". Once allowed, the turn works again and its live line keeps what the reader chose.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - sh: "install -m 755 scripts/e2e-user/fixtures/command-agent.mjs '${root}/command-agent.mjs'"
+  - daemon: { post: "/api/providers", body: { instance_id: "bench-commands", label: "Bench commands", driver_kind: "acp", binary_path: "${root}/command-agent.mjs", args: [], default_model: null, enabled: true } }
+  - daemon: { create_thread: { title: "WK5 approval", provider: "bench-commands", mode: "supervised" } }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - daemon: { send: "Build the site /build 30 ask" }
+  - wait: { daemon: "thread.pending_approval != null && run.state == 'awaiting_input'", timeout_ms: 30000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 5000 }
+  - both: { count: "fd.reasoning.row", equals: 0 }
+  - mac: { value: "Ran 1 command", equals: "Collapsed" }
+  - mac: { screenshot: "WK5-waits-closed" }
+  - ios: { screenshot: "WK5-waits-closed" }
+  - mac: { press: "Ran 1 command", then: { value: "Expanded" } }
+  - mac: { visible: "fd.reasoning.row", timeout_ms: 3000 }
+  - mac: { press: "Ran 1 command", then: { value: "Collapsed" } }
+  - mac: { gone: "fd.reasoning.row", timeout_ms: 3000 }
+  - mac: { press: "Ran 1 command", then: { value: "Expanded" } }
+  - ios: { value: "Ran 1 command", equals: "Collapsed" }
+  - ios: { tap: "Ran 1 command" }
+  - ios: { visible: "fd.reasoning.row", timeout_ms: 3000 }
+  - ios: { tap: "Ran 1 command" }
+  - ios: { gone: "fd.reasoning.row", timeout_ms: 3000 }
+  - ios: { tap: "Ran 1 command" }
+  - ios: { visible: "fd.reasoning.row", timeout_ms: 3000 }
+  # Nothing of this answered the request.
+  - check: { daemon: "thread.pending_approval != null", blocking: true }
+  - mac: { screenshot: "WK5-waits-open" }
+  - ios: { screenshot: "WK5-waits-open" }
+  - daemon: { respond_approval: "approve_once" }
+  - wait: { daemon: "count(items where kind=='command_execution') == 2 && run.state == 'running'", timeout_ms: 10000 }
+  - mac: { value: "thinking-row", equals: "Expanded", timeout_ms: 5000 }
+  - ios: { value: "#b2-thinking-row", equals: "Expanded", timeout_ms: 5000 }
+  - both: { visible: "npm run deploy -- --target staging --report verbose", timeout_ms: 5000 }
+  - mac: { screenshot: "WK5-goes-on" }
+  - ios: { screenshot: "WK5-goes-on" }
+  - mac: { press: "thinking-row", then: { value: "Collapsed" } }
+  - ios: { tap: "#b2-thinking-row" }
+  - both: { gone: "fd.reasoning.row", timeout_ms: 3000 }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${thread}", reason: "bench" } }
+  - daemon: { delete: "/api/providers/bench-commands", optional: true }
+  - daemon: { settings: { theme: "dark" } }
+  - simulator: { appearance: "dark", content_size: "large" }

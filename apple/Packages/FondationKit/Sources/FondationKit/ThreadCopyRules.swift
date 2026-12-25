@@ -28,7 +28,7 @@ public enum DraftPreview {
             .split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
         if !first.isEmpty { return first }
         if attachmentCount > 0 { return attachmentCount == 1 ? "1 attachment" : "\(attachmentCount) attachments" }
-        return "New thread"
+        return "New chat"
     }
 
     public static func accessibilityLabel(preview: String) -> String { "\(preview), Unsent draft" }

@@ -190,7 +190,7 @@ final class SnapShotService {
             config.showsCursor = false
             let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: config)
             let app = window.owningApplication?.applicationName ?? "Window"
-            let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Fondation/SnapShots", isDirectory: true)
+            let dir = AppFile.snapshots.url()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false)).replacingOccurrences(of: ":", with: ".")
             let url = dir.appendingPathComponent("\(app) \(stamp).png")
@@ -354,7 +354,8 @@ struct SnapshotsSettingsPage: View {
         return KeybindingCatalog.commands.first { $0.command == hit.command }?.title ?? hit.command
     }
 
-    var shortcutStatus: String {
+    /// What the shortcut is doing right now; empty when there is nothing to report.
+    private var shortcutState: String {
         if recording { return "Press your shortcut. Esc cancels." }
         if removedNote { return "Shortcut removed." }
         if let saveError { return "Couldn't save capture settings. \(saveError)" }
@@ -365,13 +366,17 @@ struct SnapshotsSettingsPage: View {
         if saved.isModifierPair && !service.accessibility { return "Allow Accessibility so macOS lets Fondation see both Shift keys." }
         if let e = service.registrationError { return e }
         if !enabled { return "Enable capture to continue" }
-        if service.lastCaptureAt != nil { return "Ready to capture" }
-        return "Use \(saved.label) from another app to capture a window."
+        return service.lastCaptureAt != nil ? "Ready to capture" : ""
+    }
+
+    /// Setup sheet only: the state, or how to use the shortcut.
+    var shortcutStatus: String {
+        shortcutState.isEmpty ? "Use \(saved.label) from another app to capture a window." : shortcutState
     }
 
     private var status: String {
         if busy { return "Updating capture settings…" }
-        if !enabled { return "Turn this on to set up snapshots." }
+        if !enabled { return "" }
         if let e = service.lastError { return e }
         if !service.screenRecording { return "Check capture access in setup" }
         if !accessVerified { return "Set up active-window snapshots" }
@@ -380,7 +385,7 @@ struct SnapshotsSettingsPage: View {
 
     var body: some View {
         SSection("SnapShots") {
-            SRow("SnapShots", "Capture a window and attach it to your current draft.") {
+            SRow("SnapShots", info: "Capture a window and attach it to your current draft.") {
                 HStack(spacing: 8) {
                     if enabled && !setupComplete {
                         SSmallButton(service.screenRecording ? "Manage capture" : "Continue setup") { openSetup(.access) }
@@ -392,17 +397,17 @@ struct SnapshotsSettingsPage: View {
                     }), label: "Enable snapshots")
                 }
             }
-            SMuted(status).padding(.horizontal, 16).padding(.bottom, 10)
+            if !status.isEmpty { SMuted(status).padding(.horizontal, 16).padding(.bottom, 10) }
             if enabled {
                 SRow("App text", service.accessibility || !includeText
-                     ? "Include text and controls when the app makes them available."
-                     : "Allow Accessibility to include text and controls from the captured app.") {
+                     ? "" : "Allow Accessibility to include text and controls from the captured app.",
+                     info: "Include text and controls when the app makes them available.") {
                     HStack(spacing: 8) {
                         if includeText && !service.accessibility { SSmallButton("Allow") { requestAccessibility() } }
                         SSwitch(isOn: $includeText, label: "Include app text in snapshots")
                     }
                 }
-                SRow("Shortcut", "Capture the window you're using without switching apps.") {
+                SRow("Shortcut", info: "Capture the window you're using without switching apps.") {
                     HStack(spacing: 6) {
                         shortcutButton
                         if changed {
@@ -416,8 +421,8 @@ struct SnapshotsSettingsPage: View {
                         }
                     }
                 }
-                SMuted(shortcutStatus).padding(.horizontal, 16).padding(.bottom, 10)
-                SRow("Sound", "Choose the sound played when capture starts.") {
+                if !shortcutState.isEmpty, shortcutState != status { SMuted(shortcutState).padding(.horizontal, 16).padding(.bottom, 10) }
+                SRow("Sound") {
                     Menu {
                         Picker("Snapshot sound", selection: $sound) {
                             Text("Off").tag("off")
@@ -434,8 +439,8 @@ struct SnapshotsSettingsPage: View {
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel("Snapshot sound: \(sound == "off" ? "Off" : sound == "camera-shutter" ? "Click" : "Whoosh")")
                 }
-                SRow("Flash", "Show a gentle cue on the captured window.") { SSwitch(isOn: $flash, label: "Flash captured window") }
-                SRow("Animation", "Animate captured windows into your draft.") { SSwitch(isOn: $animations, label: "Animate snapshots") }
+                SRow("Flash", info: "Show a gentle cue on the captured window.") { SSwitch(isOn: $flash, label: "Flash captured window") }
+                SRow("Animation", info: "Animate captured windows into your draft.") { SSwitch(isOn: $animations, label: "Animate snapshots") }
             }
         }
         .sheet(item: $wizard) { step in
@@ -467,12 +472,12 @@ struct SnapshotsSettingsPage: View {
         Button { recording ? stopRecording() : startRecording() } label: {
             HStack(spacing: 4) {
                 if recording {
-                    Text("Press shortcut…").font(SFont.ui(13))
+                    Text("Press shortcut…").settingsFont(13)
                 } else if shown.isNone {
-                    Text("Change shortcut").font(SFont.ui(13))
+                    Text("Change shortcut").settingsFont(13)
                 } else {
                     ForEach(shown.isModifierPair ? ["⇧", "⇧"] : KeybindingsSettingsPage.keys(shown.spec), id: \.self) { k in
-                        Text(k).font(.system(size: 11, weight: .medium)).padding(.horizontal, 5).frame(minWidth: 20, minHeight: 20)
+                        Text(k).textFont(11, weight: .medium).padding(.horizontal, 5).frame(minWidth: 20, minHeight: 20)
                             .background(SettingsColors.strong(scheme).opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
                     }
                 }
@@ -489,6 +494,7 @@ struct SnapshotsSettingsPage: View {
         removedNote = false
         saveError = nil
         recording = true
+        EscapeMonitor.recordingShortcut = true
         service.suppressed = true
         var heldShift: Set<UInt16> = []
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { e in
@@ -519,6 +525,7 @@ struct SnapshotsSettingsPage: View {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         recording = false
+        EscapeMonitor.recordingShortcut = false
         service.suppressed = false
     }
 
@@ -577,7 +584,7 @@ struct SnapShotSetupSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Set up snapshots").font(.system(size: 16, weight: .semibold))
+            Text("Set up snapshots").textFont(16, weight: .semibold)
             HStack(spacing: 6) {
                 stepChip("Access", active: step == .access)
                 LucideIcon(name: "chevron-right", size: 12).foregroundStyle(SettingsColors.muted(scheme))
@@ -602,14 +609,14 @@ struct SnapShotSetupSheet: View {
     }
 
     private func stepChip(_ t: String, active: Bool) -> some View {
-        Text(t).font(SFont.ui(12, .medium)).padding(.horizontal, 8).padding(.vertical, 3)
+        Text(t).settingsFont(12, .medium).padding(.horizontal, 8).padding(.vertical, 3)
             .background(active ? SettingsColors.strong(scheme).opacity(0.1) : .clear, in: Capsule())
             .foregroundStyle(active ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme))
     }
 
     @ViewBuilder private var access: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(service.screenRecording ? "Capture is ready" : "Allow snapshots").font(SFont.ui(14, .medium))
+            Text(service.screenRecording ? "Capture is ready" : "Allow snapshots").settingsFont(14, .medium)
             SMuted(service.screenRecording ? "Next, choose your shortcut." : "Allow each permission, then continue.")
         }
         permissionRow("Screen Recording", "Capture the window you're using.", granted: service.screenRecording) {
@@ -622,9 +629,9 @@ struct SnapShotSetupSheet: View {
         }
         if failed {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Let's try that again").font(SFont.ui(13, .medium))
+                Text("Let's try that again").settingsFont(13, .medium)
                 Text(service.lastError.map { "Couldn't check capture setup. \($0)" } ?? "Couldn't check snapshots. Try again to continue.")
-                    .font(SFont.ui(13)).foregroundStyle(.red)
+                    .settingsFont(13).foregroundStyle(.red)
             }
         }
     }
@@ -632,7 +639,7 @@ struct SnapShotSetupSheet: View {
     private func permissionRow(_ title: String, _ detail: String, granted: Bool, allow: @escaping () -> Void) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(SFont.ui(13, .medium))
+                Text(title).settingsFont(13, .medium)
                 SMuted(detail)
             }
             Spacer()
@@ -647,7 +654,7 @@ struct SnapShotSetupSheet: View {
 
     @ViewBuilder private var shortcut: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Choose your shortcut").font(SFont.ui(14, .medium))
+            Text("Choose your shortcut").settingsFont(14, .medium)
             SMuted("Use both Shift keys, or record a different shortcut.")
         }
         HStack { shortcutButton; Spacer() }

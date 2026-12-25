@@ -32,13 +32,19 @@ public enum TimelineToolCallFilter {
         return failedStatuses.contains(item.kind.status ?? "")
     }
 
-    /// The tool call is still running: a command of the working run with no exit code yet, or a
+    /// The tool call is still running: a command of the working run that has not ended, or a
     /// running status.
     public static func running(_ item: TurnItem, workingRunId: String?) -> Bool {
         if item.kind.type == "command_execution" {
-            return item.kind.exitCode == nil && item.runId == workingRunId
+            return item.stepState == .running && item.runId == workingRunId
         }
         return runningStatuses.contains(item.kind.status ?? "")
+    }
+
+    /// The items the open chat shows, with the setting of now.
+    public static func shownNow(_ page: TimelinePage) -> [TurnItem] {
+        visible(page.items, mode: ToolCallsInChat(stored: UserDefaults.standard.string(forKey: ToolCallsInChat.key)),
+                workingRunId: page.thread.runState.runId)
     }
 
     /// Items the timeline shows for `mode`.

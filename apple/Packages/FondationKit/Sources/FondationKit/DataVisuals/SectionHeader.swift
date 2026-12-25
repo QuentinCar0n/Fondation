@@ -20,18 +20,18 @@ public struct SectionHeader: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(DataType.section)
+                    .textFont(DataType.section)
                     .foregroundStyle(DataSurface.primary(scheme))
                     .accessibilityAddTraits(.isHeader)
                 if let subtitle {
-                    Text(subtitle).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                    Text(subtitle).textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                 }
             }
             Spacer(minLength: 8)
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
                     .buttonStyle(.plain)
-                    .font(.system(.subheadline, weight: .semibold))
+                    .textFont(.style(.subheadline, weight: .semibold))
                     .foregroundStyle(DataHue.accent.ink(scheme))
                     .frame(minHeight: DataMetrics.minTarget)
                     .contentShape(Rectangle())

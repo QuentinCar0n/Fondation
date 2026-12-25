@@ -26,4 +26,15 @@ struct TurnQueueTests {
         #expect(m?.beforeRunId == nil && m?.enabled == true)
         #expect(TurnQueueMoves.moves([q[0]], index: 0).isEmpty)
     }
+
+    /// An edit made on another device keeps the count: the event alone says that the queue changed (#16).
+    @MainActor @Test func everyEventOfAChatWithAQueueAsksForANewRead() {
+        let c = TurnQueueChanges()
+        c.note(["id": "t1", "queued_turns": 2])
+        c.note(["id": "t1", "queued_turns": 2])
+        c.note(["id": "t2", "queued_turns": 0])
+        #expect(c.revision("t1") == 2)
+        #expect(c.revision("t2") == 0)
+        #expect(c.revision(nil) == 0)
+    }
 }

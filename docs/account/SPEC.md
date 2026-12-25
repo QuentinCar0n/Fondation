@@ -13,7 +13,7 @@ Nom produit retenu : « Fondation Connect » pour le service, « Fondation Accou
 
 ### 1.1 Écrans
 
-- iOS : ligne « Fondation Account » dans Réglages (`Checking`, `Sign in`, l'e-mail principal ou `Signed in`) et connexion ; page de profil avec « Machines waiting to join » (nom, plateforme, lieu, date, code `XXXX-XXXX`, `Reject` / `Add machine`) et « Registered servers » (menu `Deregister`) ; feuille « Set up Connect » ; écran Welcome (`Sign in once to connect to all your computers.`, `Connect locally instead`) ; section Connect des environnements (`Available · Relay online`, `Relay is offline.`) ; retrait local d'un environnement (`Remove from this device?`) ; alerte `Approve this device?` avec le code à comparer, boutons `Deny` / `Approve`.
+- iOS : ligne « Fondation Account » dans Réglages (`Checking`, `Sign in`, l'e-mail principal ou `Signed in`) et connexion ; page de profil avec « Machines waiting to join » (nom, plateforme, lieu, date, code `XXXX-XXXX-XXXX-X`, `Reject` / `Add machine`) et « Registered servers » (menu `Deregister`) ; feuille « Set up Connect » ; écran Welcome (`Sign in once to connect to all your computers.`, `Connect locally instead`) ; section Connect des environnements (`Available · Relay online`, `Relay is offline.`) ; retrait local d'un environnement (`Remove from this device?`) ; alerte `Approve this device?` avec le code à comparer, boutons `Deny` / `Approve`.
 - Mac : Réglages > Connections : activer Connect, état du relais, `Require approval for new Connect devices`, liste des appareils Connect (Approve / Deny / Revoke), machines en attente, serveurs enregistrés.
 
 ### 1.2 Flux
@@ -116,7 +116,7 @@ Mac (`apple/Apps/FondationMac/Sources/Account*.swift`) : page de réglages « Fo
 
 **Webhooks tenus hors ligne.** Chaque machine reçoit une base publique `POST /v1/hooks/<host_id>/<jeton>` (`<jeton>` = jeton webhook de la tâche planifiée, `whk_…`). Le relais scelle aussitôt la requête (méthode, chemin, query, en-têtes utiles, corps en base64) pour la clé Noise X25519 de la machine : boîte scellée `Noise_N_25519_AESGCM_SHA256`, prologue `fondation-webhook/1\n<host_id>`, message de poignée de main de 48 octets puis tranches de transport d'au plus 60 000 octets préfixées de leur longueur (u32 BE). Le relais ne garde jamais le clair : il stocke le scellé dans `webhook_queue`. Si la machine est en ligne, il pousse `{"type":"webhook","id":N,"sealed":"<b64url>","created_ms":…}` sur le WebSocket hôte et attend `{"type":"webhook_ack","id":N,"status":…}` jusqu'à 8 s : réponse `200 {status:"delivered", result}`. Sinon `202 {status:"queued", id, expires_at, online}`. À la reconnexion (`ready`), une pompe par machine rejoue la file dans l'ordre des id, un message à la fois, et supprime chaque entrée sur accusé. Le démon ouvre la boîte (`cloud_webhooks.rs`), la livre à sa route locale `/api/hooks/<jeton>` (en-tête `x-fondation-connect-webhook: <id>`) puis accuse réception ; un registre `cloud_webhooks.json` garde les id vus 25 h et rend chaque id au plus une fois (pas de doublon si l'accusé se perd). La signature HMAC configurée sur la tâche (`x-hub-signature-256` par défaut) est vérifiée par le démon sur le corps d'origine, inchangé. Limites : 24 h (`WEBHOOK_TTL_SECONDS`), 256 Kio par requête (`WEBHOOK_MAX_BODY`, `413 too_large`), 500 en attente par machine (`WEBHOOK_MAX_QUEUED`, `429 queue_full`), 120 requêtes par minute et par machine (`429 rate_limited`), `404 unknown_environment` pour une machine absente ou révoquée.
 
-**Liaison par code (CLI).** `fondationd connect link` demande `POST /v1/hosts/link` (preuve de possession `host-link`) et affiche le code d'approbation des clés de la machine (`XXXX-XXXX`, 10 min). Un appareil approuvé le tape dans Settings > Fondation Connect > Link a machine (Mac) ou Fondation Account > Link a machine (iOS) : `GET /v1/host-links/{code}` rend les clés, l'app vérifie que leur hachage redonne le code, signe le certificat d'hôte et appelle `POST /v1/host-links/{code}/approve`. `fondationd connect status` lit `/api/cloud/status` du démon et dit l'état et l'étape suivante ; `fondationd connect unlink` appelle `DELETE /v1/hosts/me` (jeton d'hôte) puis oublie la liaison locale (`--local` : oubli local seul, la place reste prise).
+**Liaison par code (CLI).** `fondationd connect link` demande `POST /v1/hosts/link` (preuve de possession `host-link`) et affiche le code d'approbation des clés de la machine (`XXXX-XXXX-XXXX-X`, 10 min). Un appareil approuvé le tape dans Settings > Fondation Connect > Link a machine (Mac) ou Fondation Account > Link a machine (iOS) : `GET /v1/host-links/{code}` rend les clés, l'app vérifie que leur hachage redonne le code, signe le certificat d'hôte et appelle `POST /v1/host-links/{code}/approve`. `fondationd connect status` lit `/api/cloud/status` du démon et dit l'état et l'étape suivante ; `fondationd connect unlink` appelle `DELETE /v1/hosts/me` (jeton d'hôte) puis oublie la liaison locale (`--local` : oubli local seul, la place reste prise).
 
 **Places de machines.** `MAX_HOSTS_PER_ACCOUNT` (10 par défaut). Enrôlement, approbation de demande ou de code au-delà : `409 host_limit`. `GET /v1/hosts` rend `host_limit` et `hosts_used`. Désenregistrer (`DELETE /v1/hosts/{id}` ou `DELETE /v1/hosts/me`) révoque le jeton d'hôte, vide sa file de webhooks, envoie `{"type":"host_removed"}` puis ferme le WebSocket hôte et toutes les sessions d'appareils ; le démon passe à `revoked` aussitôt.
 
@@ -160,8 +160,8 @@ Les clés privées d'appareil et d'hôte ne quittent jamais leur machine. Le clo
 ### 3.4 Approbation d'un nouvel appareil
 
 1. Le nouvel appareil se connecte (n'importe quelle méthode) et envoie ses deux clés publiques et une preuve de possession. Le compte existe déjà : l'appareil reste `pending`, avec une session limitée à la lecture de son propre statut.
-2. Il affiche le code `XXXX-XXXX` dérivé de ses clés (premiers 40 bits de SHA-256, base32 Crockford, même format que).
-3. Un appareil approuvé voit la demande (Mac : « Fondation Connect devices », iOS : profil), recalcule le code à partir des clés reçues et ne propose `Approve` que si le calcul local correspond à ce que montre la liste ; la personne compare avec l'écran du nouvel appareil.
+2. Il affiche le code `XXXX-XXXX-XXXX-X` calculé à partir de ses propres clés (premiers 65 bits de SHA-256, base32 Crockford).
+3. Un appareil approuvé voit la demande (Mac : « Fondation Connect devices », iOS : profil), calcule le code à partir des clés reçues, l'affiche et signe exactement ces clés ; la personne compare avec l'écran du nouvel appareil. Si les clés changent entre la lecture et l'accord, il montre le nouveau code et redemande.
 4. `Approve` signe le certificat du nouvel appareil ; le serveur vérifie la signature avant de passer l'appareil à `approved`. Un cloud qui substitue une clé change le code : la personne voit la différence.
 5. Option côté machine (« Require approval for new devices ») : même approuvé sur le compte, un appareil attend encore l'accord d'un appareil déjà connecté à cette machine (toast Mac existant, alerte iOS `Approve this device?`).
 
@@ -219,7 +219,7 @@ Migrations : `services/account/internal/db/migrations/`.
 - `sessions` : compte, appareil, famille, hachage du jeton de rafraîchissement, expiration, rotation, révocation.
 - `hosts` : id dérivé, compte, nom, OS, architecture, clés publiques, statut (`pending`, `approved`, `rejected`, `revoked`), hachage du jeton d'hôte, émetteur et signature du certificat, IP de la demande, dates.
 - `audit_log` : compte, acteur, action, cible, IP, métadonnées, date.
-- `host_links` (0002) : code, machine, clés, hachage du jeton d'hôte, IP, expiration (10 min).
+- `host_links` (0002) : code de 8 caractères, machine, clés, hachage du jeton d'hôte, IP, expiration (10 min) ; `code_key` (0008) : clé du code de 13 caractères, calculée par Postgres à partir des clés.
 - `webhook_queue` (0002) : id croissant, machine (suppression en cascade), scellé, taille, création, expiration.
 - `devices.push_token`, `devices.push_sandbox` (0002) : jeton APNs facultatif de l'appareil ; `devices.push_updated_at` (0005).
 - `live_activity_tokens` (0005) : appareil (suppression en cascade), fil, jeton, passerelle, expiration (12 h).
@@ -252,12 +252,12 @@ Préfixe `/v1`, JSON. Authentification `Authorization: Bearer <jeton d'accès>` 
 | `GET /host-requests` | Machines en attente |
 | `POST /host-requests/{id}/approve` | `{cert_sig}` (signature du certificat d'hôte) |
 | `POST /host-requests/{id}/reject` | Refus |
-| `POST /hosts/requests` | (machine, sans compte) demande d'hôte `{address, name, os, arch, version, noise_pub, sign_pub, pop}` → `{request_id, host_token, code}` |
+| `POST /hosts/requests` | (machine, sans compte) demande d'hôte `{address, name, os, arch, version, noise_pub, sign_pub, pop}` → `{request_id, host_token, code, code_v2}` |
 | `POST /hosts/enroll` | (machine, jeton d'accès d'un appareil approuvé transmis localement par le Mac) enrôlement direct |
 | `GET /hosts/me` | (jeton d'hôte) statut, certificat, appareils du compte |
 | `GET /relay/host`, `GET /relay/connect` | WebSockets du relais |
-| `POST /hosts/link` | (machine, sans compte) code de liaison pour `fondationd connect link` → `{host_id, host_token, code, expires_at}` |
-| `GET /host-links/{code}` | Machine qui attend avec ce code (clés, `host_limit`, `hosts_used`) |
+| `POST /hosts/link` | (machine, sans compte) code de liaison pour `fondationd connect link` → `{host_id, host_token, code, code_v2, expires_at}` |
+| `GET /host-links/{code}` | Machine qui attend avec ce code, de 13 ou de 8 caractères (clés, `host_limit`, `hosts_used`) |
 | `POST /host-links/{code}/approve` | `{cert_sig}` : ajoute la machine dans une place libre |
 | `DELETE /hosts/me` | (jeton d'hôte) `fondationd connect unlink` : révoque et libère la place |
 | `GET /hosts/me/connect` | (jeton d'hôte) base webhook, file, limites, places, `push_configured` |
@@ -270,6 +270,8 @@ Préfixe `/v1`, JSON. Authentification `Authorization: Bearer <jeton d'accès>` 
 | `GET /auth/providers` | (sans authentification) méthodes offertes `{email, apple, github, passkey}` ; les apps masquent GitHub tant que `github` est faux (client id vide ou secret `not-configured`) |
 | `GET /test/mailbox?email=` | Mode test explicite seulement (`MAIL_TEST_DOMAIN` et `MAIL_TEST_KEY`, sinon 404) : dernier message gardé pour une adresse du domaine de test, avec `Authorization: Bearer <mail-test-key>`. Ces adresses ne passent jamais par ACS |
 | `GET /updates/{channel}/{file}` | (sans authentification) redirection 302 vers le conteneur Blob `updates` : emplacement réservé au manifeste signé de version de fondationd et à ses artefacts ; 404 `not_configured` tant que `UPDATES_BASE_URL` est vide ; noms limités à `[A-Za-z0-9._-]` |
+
+Codes d'approbation : `approval_code_v2` (appareils, session, compte) et `code_v2` (machines) portent le code de 13 caractères. `approval_code` et `code` gardent le code de 8 caractères que lisent les apps installées. Les apps calculent le code à partir des clés et ne lisent aucun de ces champs.
 
 Côté démon (local, non exposé par le relais) : `GET /api/cloud/status` (avec `webhooks` et `account`), `POST /api/cloud/enabled`, `POST /api/cloud/request`, `POST /api/cloud/enroll`, `POST /api/cloud/forget`, `POST /api/cloud/link-code`, `POST /api/cloud/unlink`.
 

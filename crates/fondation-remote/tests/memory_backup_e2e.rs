@@ -21,6 +21,10 @@ use fondation_store::FondationStore;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, os, sys, urllib.request
 here = os.path.dirname(os.path.abspath(__file__))
@@ -33,6 +37,8 @@ if "--input-format" in sys.argv:
         pass
 log.write("ARGV " + json.dumps(sys.argv[1:]) + "\n"); log.flush()
 cfg = next((a[len("--mcp-config="):] for a in sys.argv if a.startswith("--mcp-config=")), None)
+cfg = cfg and open(cfg).read()
+log.write("CONFIG " + (cfg or "null") + "\n"); log.flush()
 prompt = sys.argv[-1] if sys.argv else ""
 if cfg and "SEARCH" in prompt:
     srv = json.loads(cfg)["mcpServers"].get("fondation-memory")
@@ -122,11 +128,7 @@ async fn spawn_fake_github(root: &Path) -> (String, Arc<Mutex<Vec<String>>>) {
 
 async fn spawn_daemon(dir: &Path) -> (Arc<FondationRuntime>, String) {
     let bin = dir.join("fake-claude");
-    std::fs::write(&bin, FAKE_CLAUDE).unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(&bin, FAKE_CLAUDE);
     let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
     let store = Arc::new(FondationStore::open(dir).unwrap());
     let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
@@ -353,12 +355,7 @@ async fn backup_repository_memory_server_and_injection() {
     send(&rt, "r2", "SEARCH what did we pick?").await;
     let lines = wait_log(&dir, "CALL ").await;
     let argv: Vec<String> = serde_json::from_value(line(&lines, "ARGV ")).unwrap();
-    let cfg: Value = serde_json::from_str(
-        argv.iter()
-            .find_map(|a| a.strip_prefix("--mcp-config="))
-            .unwrap(),
-    )
-    .unwrap();
+    let cfg = line(&lines, "CONFIG ");
     let srv = &cfg["mcpServers"]["fondation-memory"];
     assert_eq!(srv["type"], "http");
     assert!(srv["url"].as_str().unwrap().ends_with("/mcp/memory/t_mem"));

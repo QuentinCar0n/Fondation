@@ -1,0 +1,31 @@
+id: CO4
+title: Stop and Open as Chat in the menu of a sub-agent's card on the iPhone
+persona: P4
+lane: [nightly]
+devices: [ios]
+# Issue #12. CO3 from the iPhone: a long press on the card.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { create_thread: { title: "CO4 menu" } }
+  - daemon: { dispatch: { type: set_thread_mode, thread_id: "${thread}", mode: coordinator } }
+  - daemon: { send: "Split this up\n/coordinate\nIndex the docs /hang\nBuild the site /hang" }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='running') == 2", timeout_ms: 20000 }
+  - let: { kids: "items.filter((i) => i.kind.type === 'subagent').map((i) => i.kind.child_thread_id)" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  # The state is part of the card's words: the answer above the cards names both tasks too.
+  - ios: { visible: "Index the docs, Working", timeout_ms: 15000 }
+  - ios: { screenshot: "CO4-working" }
+  - ios: { menu: "Index the docs, Working", choose: "Stop" }
+  - wait: { daemon: "items.some((i) => i.kind.type === 'subagent' && i.kind.child_thread_id === vars.kids[0] && i.kind.status === 'cancelled')", timeout_ms: 8000 }
+  - ios: { visible: "Stopped", timeout_ms: 5000 }
+  - check: { daemon: "items.some((i) => i.kind.type === 'subagent' && i.kind.child_thread_id === vars.kids[1] && i.kind.status === 'running')", blocking: true }
+  - ios: { screenshot: "CO4-stopped" }
+  - ios: { menu: "Build the site, Working", choose: "Open as Chat" }
+  - wait: { daemon: "items.some((i) => i.kind.type === 'subagent' && i.kind.child_thread_id === vars.kids[1] && i.kind.status === 'promoted')", timeout_ms: 8000 }
+  - ios: { visible: "Opened as a chat", timeout_ms: 5000 }
+  - check: { daemon: "shell.active_threads.some((t) => t.id === vars.kids[1] && !t.parent_thread_id && t.run_state.kind === 'running')", blocking: true }
+  - ios: { screenshot: "CO4-promoted" }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.0}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.1}", reason: "bench" } }
+  - simulator: { appearance: "dark", content_size: "large" }

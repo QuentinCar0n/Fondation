@@ -25,9 +25,11 @@ use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use fondation_protocol::main_chat::MAIN_CHAT_ID;
 use fondation_protocol::{
     CommandEnvelope, DomainEvent, OrchestrationCommand, RunState, TurnItem, TurnItemKind,
 };
+use fondation_store::{ARRIVAL_KEY, HANDOFF_KEY};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -83,13 +85,16 @@ fn now_ms() -> i64 {
 }
 
 fn key(thread_id: &str) -> String {
-    format!("thread_handoff:{thread_id}")
+    format!("{HANDOFF_KEY}{thread_id}")
 }
 fn arrival_key(thread_id: &str) -> String {
-    format!("thread_arrival:{thread_id}")
+    format!("{ARRIVAL_KEY}{thread_id}")
 }
 
 pub fn load(rt: &FondationRuntime, thread_id: &str) -> Option<Handoff> {
+    if thread_id == MAIN_CHAT_ID {
+        return None; // It never moves, whatever an older version noted.
+    }
     rt.store
         .get_kv(&key(thread_id))
         .ok()
@@ -156,6 +161,17 @@ fn turn_running(rt: &FondationRuntime, thread_id: &str) -> Option<bool> {
             | RunState::Compacting { .. }
             | RunState::AwaitingCheckpoint { .. }
     ))
+}
+
+/// The main chat stays too, on or off: it follows the chats of this machine (#28).
+fn main_chat_stays(thread_id: &str) -> Result<(), ApiErr> {
+    if thread_id == MAIN_CHAT_ID {
+        return Err((
+            StatusCode::CONFLICT,
+            "The main chat follows the chats of this machine. It can't move to another one.".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// A bot's home thread stays on this machine: the bot runs it here, in its own folder.
@@ -249,6 +265,7 @@ async fn api_options(
     State(rt): State<Arc<FondationRuntime>>,
     AxumPath(thread_id): AxumPath<String>,
 ) -> Result<Json<Value>, ApiErr> {
+    main_chat_stays(&thread_id)?;
     let st = rt
         .store
         .load_orchestrator_state()
@@ -327,6 +344,7 @@ pub(crate) async fn api_start(
         StatusCode::NOT_FOUND,
         format!("Thread not found: {thread_id}"),
     ))?;
+    main_chat_stays(&thread_id)?;
     if is_bot_home(&rt, &thread_id) {
         return Err((
             StatusCode::CONFLICT,
@@ -768,9 +786,14 @@ async fn api_receive(
 /// A message sent while the move waits keeps the thread here ("Sending a message keeps it here
 /// instead."); a moved thread refuses new messages.
 pub fn send_refusal(rt: &FondationRuntime, cmd: &OrchestrationCommand) -> Option<ApiErr> {
-    let OrchestrationCommand::SendTurn { thread_id, .. } = cmd else {
-        return None;
-    };
+    match cmd {
+        OrchestrationCommand::SendTurn { thread_id, .. } => message_refusal(rt, thread_id),
+        _ => None,
+    }
+}
+
+/// The same for a message sent during a turn.
+pub(crate) fn message_refusal(rt: &FondationRuntime, thread_id: &str) -> Option<ApiErr> {
     let h = load(rt, thread_id)?;
     match h.state.as_str() {
         "pending" => {
@@ -786,8 +809,36 @@ pub fn send_refusal(rt: &FondationRuntime, cmd: &OrchestrationCommand) -> Option
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Makes `thread_id` wait to move; the answer tells whether it still does.
+    pub(crate) fn pending_move_survives<'a>(
+        rt: &'a FondationRuntime,
+        thread_id: &'a str,
+    ) -> impl Fn() -> bool + 'a {
+        let waiting = Handoff {
+            handoff_id: "ho_1".into(),
+            state: "pending".into(),
+            environment_id: "env_b".into(),
+            label: "Build box".into(),
+            thread_id: None,
+            project_id: None,
+            add_project: false,
+            last_error: None,
+            after_ordinal: 0,
+        };
+        save(rt, thread_id, Some(&waiting));
+        move || load(rt, thread_id).is_some()
+    }
+
+    /// Makes `thread_id` the read-only copy of a chat that moved.
+    pub(crate) fn moved_away(rt: &FondationRuntime, thread_id: &str) {
+        let _ = pending_move_survives(rt, thread_id);
+        let mut h = load(rt, thread_id).unwrap();
+        h.state = "departed".into();
+        save(rt, thread_id, Some(&h));
+    }
 
     #[test]
     fn option_asks_for_a_project_only_without_one_of_the_same_name() {

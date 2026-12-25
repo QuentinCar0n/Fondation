@@ -58,24 +58,41 @@ pub fn proof_of_possession(purpose: &str, id: &str, nonce: &[u8]) -> Vec<u8> {
     format!("fondation-pop/1\n{purpose}\n{id}\n{}", b64(nonce)).into_bytes()
 }
 
-/// Code format: first 40 bits of a SHA-256, Crockford base32, "XXXX-XXXX".
-pub fn approval_code(sign: &[u8], noise: &[u8]) -> String {
+/// The first `chars` groups of 5 bits of SHA-256(label, sign, noise) in Crockford base32, with a
+/// dash every 4 characters.
+fn code(label: &str, sign: &[u8], noise: &[u8], chars: usize) -> String {
+    const A: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     let mut h = Sha256::new();
-    h.update(b"fondation-code/1");
+    h.update(label.as_bytes());
     h.update(sign);
     h.update(noise);
     let sum = h.finalize();
-    let v =
-        (u64::from(sum[0]) << 32) | u64::from(u32::from_be_bytes([sum[1], sum[2], sum[3], sum[4]]));
-    const A: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    let mut out = String::with_capacity(9);
-    for i in (0..8).rev() {
-        out.push(A[((v >> (i * 5)) & 31) as usize] as char);
-        if i == 4 {
+    let mut out = String::with_capacity(chars + chars / 4);
+    for i in 0..chars {
+        if i > 0 && i % 4 == 0 {
             out.push('-');
         }
+        let (byte, bit) = (i * 5 / 8, i * 5 % 8);
+        let w = u16::from_be_bytes([sum[byte], sum[byte + 1]]);
+        out.push(A[usize::from((w >> (11 - bit)) & 31)] as char);
     }
     out
+}
+
+/// The 8-character code "XXXX-XXXX" (40 bits) that apps before the 13-character code read.
+pub fn approval_code(sign: &[u8], noise: &[u8]) -> String {
+    code("fondation-code/1", sign, noise, 8)
+}
+
+/// The code a person compares before an approval: 13 characters "XXXX-XXXX-XXXX-X", the first
+/// 65 bits of a SHA-256 over both public keys.
+pub fn approval_code_v2(sign: &[u8], noise: &[u8]) -> String {
+    code("fondation-code/2", sign, noise, 13)
+}
+
+/// `approval_code`, then `approval_code_v2`.
+pub fn both_codes(sign: &[u8], noise: &[u8]) -> (String, String) {
+    (approval_code(sign, noise), approval_code_v2(sign, noise))
 }
 
 pub fn verify(sign_pub: &[u8], msg: &[u8], sig: &[u8]) -> bool {
@@ -135,12 +152,31 @@ mod tests {
     use ed25519_dalek::{Signer, SigningKey};
 
     #[test]
-    fn cross_language_vectors() {
-        let sign: Vec<u8> = (0u8..32).collect();
-        let noise: Vec<u8> = (0u8..32).map(|i| 255 - i).collect();
-        // Same values as services/account/internal/certs/vectors_test.go.
-        assert_eq!(approval_code(&sign, &noise), "QYBE-BVNM");
-        assert_eq!(device_id(&sign), "dev_630dcd2966c4336691125448");
+    fn approval_codes_match_the_shared_vectors() {
+        // The same file is read by the Go and Swift tests.
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../services/account/internal/certs/testdata/approval_code_vectors.json"
+        );
+        let file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let mut read = 0;
+        for version in file["versions"].as_array().unwrap() {
+            let code = match version["version"].as_u64() {
+                Some(1) => approval_code,
+                _ => approval_code_v2,
+            };
+            for v in version["vectors"].as_array().unwrap() {
+                let key = |f: &str| unb64(v[f].as_str().unwrap()).unwrap();
+                let (sign, noise) = (key("sign_pub_b64url"), key("noise_pub_b64url"));
+                assert_eq!(hex(&sign), v["sign_pub_hex"], "{}", v["name"]);
+                assert_eq!(hex(&noise), v["noise_pub_hex"], "{}", v["name"]);
+                assert_eq!(code(&sign, &noise), v["code"], "{}", v["name"]);
+                assert_eq!(device_id(&sign), v["device_id"], "{}", v["name"]);
+                read += 1;
+            }
+        }
+        assert_eq!(read, 14);
     }
 
     #[test]

@@ -2,8 +2,9 @@ import AppKit
 import FondationKit
 import SwiftUI
 
-// Onboarding /welcome : agents (statut, Set up), "Add more agents", "Find my projects",
-// case "usage stats", bouton Start. Toute installation demande une confirmation explicite.
+// First launch: one list, WelcomeSetupChecklist. This file gives it the agent rows (Set up, Sign
+// in) and the projects found on this Mac. Advanced mode adds more agents, usage stats and the
+// terminal command under the list. Installing always asks first.
 
 enum OnboardingKeys {
     static let completed = "onboarding.completed"
@@ -14,10 +15,9 @@ struct WelcomeView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
     @Bindable var store: FondationStoreViewModel
-    /// Appelé après Start (onboarding marqué terminé dans UserDefaults).
+    /// Called when the guide is finished or skipped.
     var onFinish: () -> Void = {}
 
-    @AppStorage(OnboardingKeys.completed) private var completed = false
     @AppStorage(OnboardingKeys.usageStats) private var usageStats = true
 
     @State private var catalog: [AgentEntry] = []
@@ -36,12 +36,11 @@ struct WelcomeView: View {
     @State private var discovered: [DiscoveredProject]?
     @State private var discovering = false
     @State private var importSelected: Set<String> = []
-    @State private var importAll = true
     @State private var reviewAll = false
-    @State private var starting = false
-    @State private var startError: String?
-    /// Titre au-dessus de `startError` : "Could not finish setup" ou "Some history was not imported".
-    @State private var startErrorTitle: String?
+    @State private var importing = false
+    @State private var importError: String?
+    /// Title above `importError`.
+    @State private var importErrorTitle: String?
     @State private var discoverError: String?
     @State private var otherFoldersOpen = false
     @State private var signingIn: Set<String> = []
@@ -52,11 +51,7 @@ struct WelcomeView: View {
     @State private var cliState: CliCommandRow.CliState?
     @State private var cliAdded = false
     @State private var cliError: String?
-    @State private var phoneOpen = false
-    /// Simple interface: three numbered steps, the same on Mac and iOS (docs/ui-simplification/PLAN.md 2.5).
-    /// Advanced keeps the full /welcome page below.
     @UIModeSetting private var uiMode
-    @State private var addingFolder = false
 
     private var core: [AgentEntry] { catalog.filter { $0.tier == "core" } }
     private var more: [AgentEntry] { catalog.filter { $0.tier != "core" } }
@@ -71,11 +66,6 @@ struct WelcomeView: View {
 
     private var readyCount: Int { core.filter(isReady).count }
     private var installable: [AgentEntry] { core.filter { !$0.installed && $0.installCommand != nil && !installing.contains($0.id) } }
-    private var importPaths: [String] {
-        guard importAll, let d = discovered else { return [] }
-        return d.filter { importSelected.contains($0.path) }.map(\.path)
-    }
-
     /// Premier agent non prêt qui a une action : son bouton "Set up" est plein (bleu), les autres en contour.
     private var primaryAgentId: String? {
         core.first(where: { !isReady($0) && !$0.installed && ($0.installCommand != nil || $0.docsUrl != nil) })?.id
@@ -85,36 +75,13 @@ struct WelcomeView: View {
         ZStack(alignment: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if uiMode == .advanced {
-                        header
-                        setupChecklist // WelcomeSetupChecklist.swift
-                        OnbSeparator()
-                        agentsSection
-                        OnbSeparator()
-                        projectsSection
-                        OnbSeparator()
-                        phoneSection
-                        OnbSeparator()
-                        WelcomeConnectSection() // WelcomeConnectSection.swift
-                        OnbSeparator()
-                        terminalSection
-                        OnbSeparator()
-                    } else {
-                        simpleHeader
-                        setupChecklist // WelcomeSetupChecklist.swift
-                        OnbSeparator()
-                        WelcomeConnectSection(label: "1  Sign in") // WelcomeConnectSection.swift
-                        OnbSeparator()
-                        agentsSection
-                        OnbSeparator()
-                        projectsSection
-                        OnbSeparator()
-                    }
-                    startRow.padding(.top, 26)
+                    setupChecklist // WelcomeSetupChecklist.swift
+                    if uiMode == .advanced { advancedSections.padding(.top, 32) }
                 }
-                .frame(width: 720, alignment: .leading)
+                .frame(maxWidth: 640, alignment: .leading)
+                .padding(.horizontal, 32)
                 .padding(.top, 80)
-                .padding(.bottom, 96)
+                .padding(.bottom, 80)
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.never)
@@ -139,7 +106,6 @@ struct WelcomeView: View {
             let env = ProcessInfo.processInfo.environment
             if env["FONDATION_WELCOME_MORE"] == "1" { showMore = true }
             if let id = env["FONDATION_INSTALL_ERROR_TEST"] { setupOpen.insert(id); installErrors[id] = "installer exited with status 1 (test)" }
-            if env["FONDATION_WELCOME_PHONE"] == "1" { phoneOpen = true; await store.refreshAdminData() }
             if env["FONDATION_WELCOME_FIND"] != nil { await discover(); reviewAll = env["FONDATION_WELCOME_FIND"] == "review" }
         }
         .alert(confirmTitle, isPresented: $confirmInstall) {
@@ -154,123 +120,52 @@ struct WelcomeView: View {
         }
     }
 
-    /// First-run checklist (service, agent, project, phone, first chat) above the detailed sections.
     private var setupChecklist: some View {
-        WelcomeSetupChecklist(store: store, agents: core, isReady: isReady, onRecheck: {
+        WelcomeSetupChecklist(store: store, agents: core, isReady: isReady, findingProjects: discovering, onRecheck: {
             await loadCatalog()
             await store.refreshProviders()
-        }, onFinish: onFinish)
+        }, onFindProjects: { Task { await discover() } }, onFinish: onFinish) {
+            agentRows
+        } foundProjects: {
+            foundProjects
+        }
+    }
+
+    /// What only advanced users need, under the list.
+    private var advancedSections: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            moreAgentsRow
+            if showMore { moreAgentsGrid.padding(.bottom, 16) }
+            OnbSeparator()
+            HStack(spacing: 14) {
+                OnbCheckbox(isOn: $usageStats)
+                    .accessibilityLabel("Show usage stats from agent logs on this Mac")
+                Text("Show usage stats from agent logs on this Mac").textFont(.style(.body)).foregroundStyle(OnbColor.strong(scheme))
+                    .onTapGesture { usageStats.toggle() }
+            }
+            .padding(.leading, 2).frame(minHeight: 48)
+            OnbSeparator()
+            terminalSection
+        }
     }
 
     private var confirmTitle: String {
         pendingInstall.count == 1 ? "Install \(pendingInstall[0].label)?" : "Install \(pendingInstall.count) agents?"
     }
 
-    // ── En-tête ──
-
-    private var header: some View {
-        HStack(alignment: .center, spacing: 0) {
-            Group {
-                if readyCount > 0 {
-                    Text("You're set.").foregroundStyle(OnbColor.strong(scheme))
-                        + Text(" \(readyCount) agent\(readyCount == 1 ? "" : "s") ready.").foregroundStyle(OnbColor.muted(scheme))
-                } else {
-                    Text("Set up an agent").foregroundStyle(OnbColor.strong(scheme))
-                        + Text(" to get started.").foregroundStyle(OnbColor.muted(scheme))
-                }
-            }
-            .font(.system(size: 24, weight: OnbColor.semibold))
-            .tracking(-0.6)
-            Spacer(minLength: 12)
-            if !installable.isEmpty {
-                OnbButton("Set up all", kind: .outline, size: .md) { pendingInstall = installable; confirmInstall = true }
-            }
-        }
-        .frame(height: 32)
-        .padding(.bottom, 40)
-    }
-
-    /// Simple interface: one title, three steps below.
-    private var simpleHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Welcome to Fondation").foregroundStyle(OnbColor.strong(scheme))
-                .font(.system(size: 24, weight: OnbColor.semibold)).tracking(-0.6)
-            Text("A few steps and you're ready to chat with your agents.")
-                .font(.system(size: 14)).foregroundStyle(OnbColor.muted(scheme))
-        }
-        .padding(.bottom, 32)
-    }
-
-    /// The checklist's project step is the current one, so its row carries "Choose folder…".
-    private var checklistOffersFolder: Bool {
-        let facts = SetupFacts(serviceRunning: store.isConnected, agentsReady: core.filter(isReady).count,
-                               projectCount: store.shell?.projects.count ?? 0, pairedDevices: 0, threadCount: 0)
-        return SetupProgress(facts: facts, skipped: SetupGuideFlags.skipped()).current == .project
-    }
-
-    /// Step 3 of the simple welcome: pick a folder (Clone and import stay in Add project).
-    private var chooseFolderRow: some View {
-        HStack(alignment: .center, spacing: 0) {
-            Image(systemName: "folder.badge.plus").font(.system(size: 12.5))
-                .foregroundStyle(OnbColor.muted(scheme))
-                .frame(width: 16, height: 16).padding(.leading, 2)
-                .frame(width: 32, alignment: .leading)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Add a project").font(.system(size: 14, weight: OnbColor.medium)).foregroundStyle(OnbColor.strong(scheme))
-                    .frame(height: 20).offset(y: -1)
-                Text("Choose a folder on this Mac. Your agents work inside it.")
-                    .font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
-            }
-            Spacer(minLength: 11)
-            OnbButton("Choose folder…", kind: .outline, size: .md, busy: addingFolder) { chooseFolder() }
-                .disabled(addingFolder)
-        }
-        .padding(.bottom, 14)
-    }
-
-    private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Add project"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        addingFolder = true
-        Task {
-            await store.createProject(name: url.lastPathComponent, rootPath: url.path)
-            addingFolder = false
-        }
-    }
-
-    private func sectionLabel(_ s: String) -> some View {
-        Text(s).font(.system(size: 14)).foregroundStyle(OnbColor.muted(scheme))
-            .frame(height: 40, alignment: .center).offset(y: -1)
-            .padding(.top, 16)
-            .frame(width: 136, alignment: .topLeading)
-    }
-
     // ── Agents ──
 
-    private var agentsSection: some View {
-        HStack(alignment: .top, spacing: 0) {
-            sectionLabel(uiMode == .advanced ? "Agents" : "2  AI provider")
-            VStack(alignment: .leading, spacing: 0) {
-                if let catalogError {
-                    Text(catalogError).font(.system(size: 12)).foregroundStyle(FStyle.stop).padding(.bottom, 8)
-                }
-                if catalog.isEmpty && catalogError == nil {
-                    ProgressView().controlSize(.small).frame(height: 136)
-                }
-                ForEach(Array(core.enumerated()), id: \.element.id) { idx, a in
-                    agentRow(a).padding(.top, idx == 0 ? 0 : (idx == 1 ? 10 : 8))
-                }
-                if uiMode == .advanced {
-                    moreAgentsRow.padding(.top, core.isEmpty ? 0 : 3)
-                    if showMore { moreAgentsGrid }
-                }
+    private var agentRows: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let catalogError {
+                Text(catalogError).textFont(.style(.callout)).foregroundStyle(FStyle.stop)
             }
-            .padding(.top, 20)
-            .padding(.bottom, showMore ? 23 : 16)
+            if catalog.isEmpty && catalogError == nil { ProgressView().controlSize(.small) }
+            ForEach(core) { a in agentRow(a) }
+            if installable.count > 1 {
+                OnbButton("Set up all", kind: .outline, size: .sm) { pendingInstall = installable; confirmInstall = true }
+                    .padding(.leading, 32)
+            }
         }
     }
 
@@ -282,7 +177,7 @@ struct WelcomeView: View {
                     .padding(.leading, 1)
                     .padding(.trailing, -1)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(a.label).font(.system(size: 14, weight: OnbColor.medium)).foregroundStyle(OnbColor.strong(scheme))
+                    Text(a.label).textFont(14, weight: OnbColor.medium).foregroundStyle(OnbColor.strong(scheme))
                         .frame(height: 20).offset(y: -1)
                     statusLine(a).frame(height: 20).offset(y: -1)
                 }
@@ -307,20 +202,20 @@ struct WelcomeView: View {
         if isReady(a) {
             HStack(spacing: 0) {
                 HStack(spacing: 5) {
-                    Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
+                    Image(systemName: "checkmark").glyphFont(10, weight: .semibold)
                         .frame(width: 14, height: 14)
-                    Text("Ready").font(.system(size: 12, weight: OnbColor.medium))
+                    Text("Ready").textFont(12, weight: OnbColor.medium)
                 }
                 .foregroundStyle(OnbColor.ready)
                 if let v = store.providers.first(where: { $0.driverKind == a.id })?.version {
-                    Text(" · \(v)").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                    Text(" · \(v)").textFont(12).foregroundStyle(OnbColor.muted(scheme))
                         .padding(.leading, 1)
                 }
             }
         } else if a.installed {
-            Text("Installed · not signed in").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+            Text("Installed · not signed in").textFont(12).foregroundStyle(OnbColor.muted(scheme))
         } else {
-            Text("Not set up").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+            Text("Not set up").textFont(12).foregroundStyle(OnbColor.muted(scheme))
         }
     }
 
@@ -348,7 +243,7 @@ struct WelcomeView: View {
         let done = installResults[a.id]?.installed == true
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Step \(done ? 2 : 1) of 2").font(.system(size: 11, weight: OnbColor.medium)).foregroundStyle(OnbColor.muted(scheme))
+                Text("Step \(done ? 2 : 1) of 2").textFont(11, weight: OnbColor.medium).foregroundStyle(OnbColor.muted(scheme))
                 Spacer()
                 if !installing.contains(a.id) {
                     OnbButton("Cancel", kind: .ghost, size: .sm) {
@@ -360,8 +255,8 @@ struct WelcomeView: View {
             }
             HStack(spacing: 8) {
                 stepIcon(done: done, running: installing.contains(a.id), failed: installErrors[a.id] != nil || installResults[a.id]?.ok == false)
-                Text("Install \(a.label)").font(.system(size: 14)).foregroundStyle(OnbColor.strong(scheme))
-                if installing.contains(a.id) { Text("Installing…").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme)) }
+                Text("Install \(a.label)").textFont(14).foregroundStyle(OnbColor.strong(scheme))
+                if installing.contains(a.id) { Text("Installing…").textFont(12).foregroundStyle(OnbColor.muted(scheme)) }
                 Spacer()
                 if !done && !installing.contains(a.id) && installErrors[a.id] == nil && a.installCommand != nil {
                     OnbButton("Install", kind: .primary, size: .sm) { pendingInstall = [a]; confirmInstall = true }
@@ -374,15 +269,15 @@ struct WelcomeView: View {
             }
             if !done && !installing.contains(a.id) {
                 Text(installTerminal != nil ? "Review the command, then press Enter to run it." : "Installs with the official installer.")
-                    .font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                    .textFont(12).foregroundStyle(OnbColor.muted(scheme))
             }
             if let tid = installTerminal {
                 HStack {
-                    Text("This server cannot install it for you. Install it in a terminal here.").font(.system(size: 11)).foregroundStyle(OnbColor.muted(scheme))
+                    Text("This server cannot install it for you. Install it in a terminal here.").textFont(11).foregroundStyle(OnbColor.muted(scheme))
                     Spacer()
                     OnbButton("Close", kind: .ghost, size: .sm) { installTerminal = nil; installRan = false; Task { await store.closeTerminal(terminalId: tid) } }
                 }
-                Text(installLines.joined(separator: "\n")).font(.system(size: 11, design: .monospaced))
+                Text(installLines.joined(separator: "\n")).textFont(11, design: .monospaced)
                     .foregroundStyle(OnbColor.strong(scheme)).frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
                     .padding(8).background(RoundedRectangle(cornerRadius: 8).fill(scheme == .dark ? Color.black.opacity(0.4) : FStyle.codeBg(scheme)))
                     .accessibilityLabel("Install terminal")
@@ -394,23 +289,23 @@ struct WelcomeView: View {
                     }
             }
             if showCommand.contains(a.id), let cmd = a.installCommandLine {
-                Text(cmd).font(.system(size: 11, design: .monospaced)).foregroundStyle(OnbColor.strong(scheme)).textSelection(.enabled)
+                Text(cmd).textFont(11, design: .monospaced).foregroundStyle(OnbColor.strong(scheme)).textSelection(.enabled)
                     .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                     .background(OnbColor.buttonBg(scheme))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(OnbColor.buttonBorder(scheme), lineWidth: 1))
             }
             if let err = installErrors[a.id] ?? (installResults[a.id]?.ok == false ? installResults[a.id]?.stderr : nil) {
-                Text(err).font(.system(size: 11, design: .monospaced)).foregroundStyle(FStyle.stop).lineLimit(6).textSelection(.enabled)
+                Text(err).textFont(11, design: .monospaced).foregroundStyle(FStyle.stop).lineLimit(6).textSelection(.enabled)
                 HStack(spacing: 8) {
-                    Text("Could not install.").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                    Text("Could not install.").textFont(12).foregroundStyle(OnbColor.muted(scheme))
                     OnbButton("Retry", kind: .outline, size: .sm) { pendingInstall = [a]; confirmInstall = true }
                 }
             }
             HStack(spacing: 8) {
                 stepIcon(done: false, running: false, failed: false).opacity(done ? 1 : 0.4)
-                Text("Sign in to \(a.label)").font(.system(size: 14)).foregroundStyle(done ? OnbColor.strong(scheme) : OnbColor.muted(scheme))
+                Text("Sign in to \(a.label)").textFont(14).foregroundStyle(done ? OnbColor.strong(scheme) : OnbColor.muted(scheme))
                 if done {
-                    Text("run `\(a.binary)` in a terminal").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                    Text("run `\(a.binary)` in a terminal").textFont(12).foregroundStyle(OnbColor.muted(scheme))
                     Spacer()
                     OnbButton("Sign in", kind: .outline, size: .sm) { signingIn.insert(a.id) }
                     OnbButton("Copy", kind: .ghost, size: .sm) {
@@ -449,7 +344,7 @@ struct WelcomeView: View {
             else if done { Image(systemName: "checkmark.circle.fill").foregroundStyle(OnbColor.ready) }
             else { Image(systemName: "circle").foregroundStyle(OnbColor.muted(scheme)) }
         }
-        .font(.system(size: 12)).frame(width: 14, height: 14)
+        .textFont(12).frame(width: 14, height: 14)
     }
 
     // ── Add more agents ──
@@ -457,11 +352,11 @@ struct WelcomeView: View {
     private var moreAgentsRow: some View {
         Button { withAnimation(.easeOut(duration: 0.15)) { showMore.toggle() } } label: {
             HStack(spacing: 0) {
-                Image(systemName: "plus").font(.system(size: 12, weight: .regular))
+                Image(systemName: "plus").glyphFont(12, weight: .regular)
                     .frame(width: 16, height: 16)
                     .padding(.leading, 2)
                     .frame(width: 32, alignment: .leading)
-                Text("Add more agents").font(.system(size: 14)).foregroundStyle(OnbColor.muted(scheme))
+                Text("Add more agents").textFont(14).foregroundStyle(OnbColor.muted(scheme))
                 if !showMore {
                     HStack(spacing: 8) {
                         ForEach(more) { a in MiniAgentGlyph(id: a.id, label: a.label, size: 14) }
@@ -472,7 +367,7 @@ struct WelcomeView: View {
                     .padding(.leading, 12)
                 }
                 Spacer(minLength: 8)
-                Image(systemName: showMore ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: OnbColor.medium))
+                Image(systemName: showMore ? "chevron.up" : "chevron.down").glyphFont(11, weight: OnbColor.medium)
                     .frame(width: 16, height: 16)
             }
             .foregroundStyle(OnbColor.muted(scheme))
@@ -495,7 +390,7 @@ struct WelcomeView: View {
                     .foregroundStyle(OnbColor.muted(scheme))
                     .padding(.leading, 2)
                     .frame(width: 32, alignment: .leading)
-                Text("More agents in the ACP Registry").font(.system(size: 14)).foregroundStyle(OnbColor.muted(scheme))
+                Text("More agents in the ACP Registry").textFont(14).foregroundStyle(OnbColor.muted(scheme))
                 Spacer()
                 OnbButton("Browse", kind: .outline, size: .sm) {
                     showRegistry = true
@@ -514,12 +409,12 @@ struct WelcomeView: View {
             MiniAgentGlyph(id: a.id, label: a.label, size: 16)
                 .padding(.leading, 2)
                 .frame(width: 32, alignment: .leading)
-            Text(a.label).font(.system(size: 14)).foregroundStyle(OnbColor.strong(scheme)).lineLimit(1)
+            Text(a.label).textFont(14).foregroundStyle(OnbColor.strong(scheme)).lineLimit(1)
             Spacer(minLength: 8)
             if enabling.contains(a.id) || installing.contains(a.id) {
                 ProgressView().controlSize(.mini)
             } else if on {
-                Text("On").font(.system(size: 12, weight: OnbColor.medium)).foregroundStyle(OnbColor.ready)
+                Text("On").textFont(12, weight: OnbColor.medium).foregroundStyle(OnbColor.ready)
             } else if a.acpInstanceId != nil && a.installed {
                 OnbButton("Turn on", kind: .outline, size: .sm) { Task { await enable(a) } }
             } else if !a.installed, a.installCommand != nil {
@@ -538,7 +433,7 @@ struct WelcomeView: View {
 
     private var registryPopover: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("ACP Registry").font(.system(size: 14, weight: OnbColor.medium)).padding(12)
+            Text("ACP Registry").textFont(14, weight: OnbColor.medium).padding(12)
             Divider()
             if registry.isEmpty {
                 ProgressView().padding(20).frame(maxWidth: .infinity)
@@ -546,16 +441,16 @@ struct WelcomeView: View {
             ForEach(registry) { r in
                 HStack {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(r.label).font(.system(size: 14))
-                        Text(r.binaryPath ?? r.instanceId).font(.system(size: 11, design: .monospaced)).foregroundStyle(OnbColor.muted(scheme))
+                        Text(r.label).textFont(14)
+                        Text(r.binaryPath ?? r.instanceId).textFont(11, design: .monospaced).foregroundStyle(OnbColor.muted(scheme))
                     }
                     Spacer()
                     if store.providers.contains(where: { $0.instanceId == r.instanceId }) {
-                        Text("On").font(.system(size: 12)).foregroundStyle(OnbColor.ready)
+                        Text("On").textFont(12).foregroundStyle(OnbColor.ready)
                     } else if let a = catalog.first(where: { $0.acpInstanceId == r.instanceId }), a.installed {
                         OnbButton("Turn on", kind: .outline, size: .sm) { Task { await enable(a) } }
                     } else {
-                        Text("Not installed").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                        Text("Not installed").textFont(12).foregroundStyle(OnbColor.muted(scheme))
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -566,64 +461,27 @@ struct WelcomeView: View {
 
     // ── Projets ──
 
-    private var projectsSection: some View {
-        HStack(alignment: .top, spacing: 0) {
-            sectionLabel(uiMode == .advanced ? "Projects" : "3  Add a project")
-            VStack(alignment: .leading, spacing: 0) {
-                // One "Choose folder…" on the page: the checklist shows it while the project step is current.
-                if uiMode != .advanced && !checklistOffersFolder { chooseFolderRow }
-                if let discoverError {
-                    HStack(spacing: 8) {
-                        Text("Could not check projects. \(discoverError)").font(.system(size: 12)).foregroundStyle(FStyle.stop)
-                            .lineLimit(2)
-                        Spacer()
-                        OnbButton("Retry", kind: .outline, size: .sm) { Task { await discover() } }
-                            .accessibilityLabel("Retry")
-                    }
-                    .padding(.bottom, 8)
-                }
-                if let d = discovered {
-                    discoveredBlock(d)
-                } else {
-                    bringInRow
-                    if uiMode == .advanced {
-                    HStack(alignment: .center, spacing: 14) {
-                        OnbCheckbox(isOn: $usageStats)
-                        Text("Also show my usage stats from these agents, read locally from their logs on this Mac")
-                            .font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
-                            .lineLimit(1)
-                            .onTapGesture { usageStats.toggle() }
-                    }
-                    .frame(height: 16)
-                    .padding(.leading, 34)
-                    .padding(.top, 10)
-                    }
-                }
+    /// Under the project step, once "Find my projects" was pressed.
+    @ViewBuilder private var foundProjects: some View {
+        if let discoverError {
+            HStack(spacing: 8) {
+                Text("Could not check projects. \(discoverError)").textFont(.style(.callout)).foregroundStyle(FStyle.stop).lineLimit(2)
+                Spacer()
+                OnbButton("Retry", kind: .outline, size: .sm) { Task { await discover() } }
             }
-            .padding(.top, 20)
-            .padding(.bottom, 21)
+            .padding(.bottom, 12)
         }
-    }
-
-    private var bringInRow: some View {
-        HStack(alignment: .center, spacing: 0) {
-            Image(systemName: "folder.badge.questionmark").font(.system(size: 12.5))
-                .foregroundStyle(OnbColor.muted(scheme))
-                .frame(width: 16, height: 16)
-                .padding(.leading, 2)
-                .frame(width: 32, alignment: .leading)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Bring in your projects").font(.system(size: 14, weight: OnbColor.medium)).foregroundStyle(OnbColor.strong(scheme))
-                    .frame(height: 20).offset(y: -1)
-                Text("Fondation can read your Claude Code and Codex session history to find the folders you worked in, and their git status.")
-                    .font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
-                    .lineSpacing(1)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        if let d = discovered {
+            VStack(alignment: .leading, spacing: 12) {
+                discoveredBlock(d)
+                if let importError {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let importErrorTitle { Text(importErrorTitle).textFont(.style(.callout, weight: .medium)).foregroundStyle(FStyle.stop) }
+                        Text(importError).textFont(.style(.callout)).foregroundStyle(OnbColor.muted(scheme)).lineLimit(3).textSelection(.enabled)
+                    }
+                }
             }
-            Spacer(minLength: 11)
-            OnbButton("Find my projects", kind: .outline, size: .md, busy: discovering) { Task { await discover() } }
-                .disabled(discovering)
+            .padding(.bottom, 16)
         }
     }
 
@@ -631,37 +489,30 @@ struct WelcomeView: View {
         let fresh = d.filter { !$0.alreadyAdded }
         if fresh.isEmpty {
             HStack(spacing: 0) {
-                Image(systemName: "folder.badge.questionmark").font(.system(size: 12.5))
+                Image(systemName: "folder.badge.questionmark").glyphFont(12.5)
                     .foregroundStyle(OnbColor.muted(scheme))
                     .frame(width: 16, height: 16).padding(.leading, 2).frame(width: 32, alignment: .leading)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(d.isEmpty ? "No projects found" : "You're all caught up").font(.system(size: 14, weight: OnbColor.medium))
-                        .foregroundStyle(OnbColor.strong(scheme)).frame(height: 20).offset(y: -1)
-                    Text(d.isEmpty ? "Nothing in your Claude Code and Codex history yet" : "Your recent projects are already added")
-                        .font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme)).frame(height: 16)
+                    Text(d.isEmpty ? "No projects found" : "Your recent projects are already added").textFont(.style(.body))
+                        .foregroundStyle(OnbColor.strong(scheme))
                 }
                 Spacer()
             }
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 0) {
-                    OnbCheckbox(isOn: $importAll)
-                        .padding(.leading, 2)
-                        .frame(width: 32, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Import \(importSelected.count) project\(importSelected.count == 1 ? "" : "s") and their threads")
-                            .font(.system(size: 14, weight: OnbColor.medium)).foregroundStyle(OnbColor.strong(scheme)).frame(height: 20).offset(y: -1)
-                        Text("From your Claude Code and Codex history")
-                            .font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme)).frame(height: 16)
-                    }
+                    OnbButton("Import \(importSelected.count) project\(importSelected.count == 1 ? "" : "s") with chats",
+                              kind: .primary, size: .sm, busy: importing) { Task { await importFound() } }
+                        .disabled(importing || importSelected.isEmpty)
+                        .accessibilityIdentifier("fd.onboarding.import")
                     Spacer(minLength: 8)
                     Button { reviewAll.toggle() } label: {
                         HStack(spacing: 6) {
                             Text(reviewAll ? "Hide" : "Review all \(fresh.count)")
-                            Image(systemName: reviewAll ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: OnbColor.medium))
+                            Image(systemName: reviewAll ? "chevron.up" : "chevron.down").glyphFont(10, weight: OnbColor.medium)
                                 .frame(width: 14, height: 14)
                         }
-                        .font(.system(size: 12, weight: OnbColor.medium)).foregroundStyle(OnbColor.muted(scheme))
+                        .textFont(12, weight: OnbColor.medium).foregroundStyle(OnbColor.muted(scheme))
                         .padding(.horizontal, 8).frame(height: 24)
                         .contentShape(Rectangle())
                     }
@@ -669,7 +520,7 @@ struct WelcomeView: View {
                 }
                 if reviewAll {
                     HStack(spacing: 4) {
-                        Text("\(importSelected.count) of \(fresh.count) selected").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                        Text("\(importSelected.count) of \(fresh.count) selected").textFont(12).foregroundStyle(OnbColor.muted(scheme))
                         Spacer()
                         OnbButton("Select all", kind: .ghostStrong, size: .sm) { importSelected = Set(fresh.map(\.path)) }
                         OnbButton("Select none", kind: .ghostStrong, size: .sm) { importSelected = [] }
@@ -698,11 +549,11 @@ struct WelcomeView: View {
         let lower = p.sources.map { $0.lowercased() }
         return HStack(spacing: 0) {
             OnbCheckbox(isOn: on).padding(.leading, 2).frame(width: 28, alignment: .leading)
-            Text(p.name).font(.system(size: 14, weight: .medium)).foregroundStyle(OnbColor.strong(scheme))
+            Text(p.name).textFont(14, weight: .medium).foregroundStyle(OnbColor.strong(scheme))
                 .lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: 180, alignment: .leading)
                 .layoutPriority(1)
-            Text(p.path).font(.system(size: 11, design: .monospaced)).foregroundStyle(OnbColor.muted(scheme))
+            Text(p.path).textFont(11, design: .monospaced).foregroundStyle(OnbColor.muted(scheme))
                 .lineLimit(1).truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 8)
@@ -711,39 +562,15 @@ struct WelcomeView: View {
                 AgentLogo(id: "codex", label: "Codex", size: 12).opacity(lower.contains(where: { $0.contains("codex") }) ? 1 : 0)
             }
             .padding(.leading, 12)
-            Text("\(p.sessionCount)").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+            Text("\(p.sessionCount)").textFont(12).foregroundStyle(OnbColor.muted(scheme))
                 .frame(width: 40, alignment: .trailing).padding(.leading, 26)
-            Text(FStyle.relative(p.lastUsedMs)).font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+            Text(FStyle.relative(p.lastUsedMs)).textFont(12).foregroundStyle(OnbColor.muted(scheme))
                 .frame(width: 36, alignment: .trailing).padding(.leading, 4)
             Spacer().frame(width: 14)
         }
         .frame(height: 34)
         .contentShape(Rectangle())
         .onTapGesture { on.wrappedValue.toggle() }
-    }
-
-    private var startRow: some View {
-        HStack {
-            if let startError {
-                VStack(alignment: .leading, spacing: 2) {
-                    if let startErrorTitle { Text(startErrorTitle).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.stop) }
-                    Text(startError).font(.system(size: 12)).foregroundStyle(startErrorTitle == nil ? FStyle.stop : OnbColor.muted(scheme))
-                        .lineLimit(3).textSelection(.enabled)
-                }
-            } else if starting {
-                Text("One moment.").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
-            }
-            Spacer()
-            OnbButton(startLabel,
-                      kind: .primary, size: .lg, busy: starting) { Task { await start() } }
-                .keyboardShortcut(.defaultAction)
-                .disabled(starting)
-        }
-    }
-
-    private var startLabel: String {
-        if importPaths.isEmpty { return readyCount == 0 ? "Start without an agent" : "Start" }
-        return importPaths.count == 1 ? "Import 1 project and start" : "Import \(importPaths.count) projects and start"
     }
 
     // ── Bas de page ──
@@ -760,16 +587,16 @@ struct WelcomeView: View {
                     else { others.forEach { importSelected.insert($0.path) } }
                 } label: {
                     Image(systemName: picked == others.count ? "checkmark.square.fill" : picked > 0 ? "minus.square.fill" : "square")
-                        .font(.system(size: 14)).foregroundStyle(picked > 0 ? OnbColor.accent(scheme) : OnbColor.muted(scheme))
+                        .glyphFont(14).foregroundStyle(picked > 0 ? OnbColor.accent(scheme) : OnbColor.muted(scheme))
                 }
                 .buttonStyle(.plain).padding(.leading, 2).frame(width: 28, alignment: .leading)
                 .accessibilityLabel("Select other folders")
                 Button { otherFoldersOpen.toggle() } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "chevron.right").font(.system(size: 10)).rotationEffect(.degrees(otherFoldersOpen ? 90 : 0))
-                        Text("Other folders").font(.system(size: 14))
+                        Image(systemName: "chevron.right").glyphFont(10).rotationEffect(.degrees(otherFoldersOpen ? 90 : 0))
+                        Text("Other folders").textFont(14)
                         Spacer()
-                        Text("\(others.count) folder\(others.count == 1 ? "" : "s")").font(.system(size: 12))
+                        Text("\(others.count) folder\(others.count == 1 ? "" : "s")").textFont(12)
                     }
                     .foregroundStyle(OnbColor.muted(scheme)).contentShape(Rectangle())
                 }
@@ -784,117 +611,45 @@ struct WelcomeView: View {
         }
     }
 
-    // ── Téléphone ──
+    // ── Terminal ──
 
     /// "Use fondationd from any terminal. Adds one line to ~/.zshrc." + Add to PATH.
     /// Agit sur la machine (lien ~/.local/bin et ~/.zshrc) : jamais pressé par les robots.
     private var terminalSection: some View {
-        HStack(alignment: .top, spacing: 0) {
-            sectionLabel("Terminal")
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 0) {
-                Image(systemName: "terminal").font(.system(size: 13)).foregroundStyle(OnbColor.muted(scheme))
+                Image(systemName: "terminal").textFont(.style(.body)).foregroundStyle(OnbColor.muted(scheme))
                     .frame(width: 32, alignment: .leading)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(cliAdded ? "Added to ~/.zshrc. Open a new terminal to use fondationd." : "Use fondationd from any terminal. Adds one line to ~/.zshrc.")
-                        .font(.system(size: 14)).foregroundStyle(OnbColor.strong(scheme))
-                    if let cliError { Text(cliError).font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme)) }
-                }
+                Text(cliAdded ? "Added to ~/.zshrc. Open a new terminal to use fondationd." : "Use fondationd from any terminal. Adds one line to ~/.zshrc.")
+                    .textFont(.style(.body)).foregroundStyle(OnbColor.strong(scheme))
                 Spacer()
                 if let s = cliState, !(s.installed && s.onPath), !cliAdded {
                     OnbButton(s.installed ? "Add to PATH" : "Install", kind: .outline, size: .sm) {
                         do {
                             if s.installed { try CliCommandRow.addToPath() } else { try CliCommandRow.install() }
                             cliAdded = true; cliError = nil
-                        } catch { cliError = "Something went wrong." }
+                        } catch { cliError = "Could not write to ~/.zshrc or ~/.local/bin." }
                         Task { cliState = await CliCommandRow.probe() }
                     }
                     .disabled(s.source == nil && !s.installed)
                     .accessibilityLabel(s.installed ? "Add to PATH" : "Install fondationd command")
                 }
             }
-            .frame(minHeight: 40)
-            .padding(.vertical, 16)
+            .frame(minHeight: 48)
+            if let cliError { Text(cliError).textFont(.style(.callout)).foregroundStyle(FStyle.stop).padding(.leading, 32) }
         }
         .task { cliState = await CliCommandRow.probe() }
     }
 
-    private var phoneSection: some View {
-        HStack(alignment: .top, spacing: 0) {
-            sectionLabel("Phone")
-            VStack(alignment: .leading, spacing: 12) {
-                Button {
-                    phoneOpen.toggle()
-                    if phoneOpen && store.pairingInfo == nil { Task { await store.refreshAdminData() } }
-                } label: {
-                    HStack(spacing: 0) {
-                        Image(systemName: "iphone").font(.system(size: 13)).foregroundStyle(OnbColor.muted(scheme))
-                            .frame(width: 32, alignment: .leading)
-                        Text("Use Fondation on your phone").font(.system(size: 14, weight: OnbColor.medium)).foregroundStyle(OnbColor.strong(scheme))
-                        Spacer()
-                        Image(systemName: "chevron.down").font(.system(size: 10)).rotationEffect(.degrees(phoneOpen ? 180 : 0))
-                            .foregroundStyle(OnbColor.muted(scheme))
-                    }
-                    .frame(height: 40).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Use Fondation on your phone")
-                if phoneOpen {
-                    HStack(alignment: .top, spacing: 20) {
-                        VStack(alignment: .leading, spacing: 16) {
-                            HStack(alignment: .top, spacing: 8) {
-                                Text("1").font(.system(size: 12, weight: .medium)).foregroundStyle(OnbColor.muted(scheme)).frame(width: 16)
-                                Text("Scan with your phone to get the app.").font(.system(size: 14)).foregroundStyle(OnbColor.strong(scheme))
-                            }
-                            HStack(alignment: .top, spacing: 8) {
-                                Text("2").font(.system(size: 12, weight: .medium)).foregroundStyle(OnbColor.muted(scheme)).frame(width: 16)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("Open the app and scan the code again to reach this Mac.").font(.system(size: 14)).foregroundStyle(OnbColor.strong(scheme))
-                                    if let p = store.pairingInfo {
-                                        Text("Fingerprint \(p.fingerprint)").font(.system(size: 11, design: .monospaced)).foregroundStyle(OnbColor.muted(scheme))
-                                        OnbButton("Copy link", kind: .ghost, size: .sm) {
-                                            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(p.uri, forType: .string)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Spacer()
-                        VStack(spacing: 6) {
-                            if let p = store.pairingInfo {
-                                QRCodeView(payload: p.uri).frame(width: 128, height: 128)
-                                    .padding(6).background(RoundedRectangle(cornerRadius: 8).fill(Color.white))
-                                    .accessibilityLabel("qr-code")
-                            } else {
-                                ProgressView().controlSize(.small).frame(width: 140, height: 140)
-                            }
-                            Text("Fondation app for iPhone and iPad").font(.system(size: 11)).foregroundStyle(OnbColor.muted(scheme))
-                        }
-                    }
-                    .padding(.leading, 32).padding(.bottom, 8)
-                }
-            }
-            .padding(.top, 20).padding(.bottom, 16)
-        }
-    }
-
     private var footer: some View {
-        (Text("Fondation sends no product usage data anywhere. Everything stays on this Mac, see the ")
-            + Text("privacy policy").underline()
-            + Text("."))
-            .font(.system(size: 11))
-            .foregroundStyle(OnbColor.footer(scheme))
-            .frame(width: 720, alignment: .leading)
-            .padding(.bottom, 34)
-            .frame(maxWidth: .infinity)
-            .onTapGesture { showPrivacy = true }
-            // Lien "privacy policy" ; exposé comme un lien pour l'accessibilité.
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("privacy policy")
+        Button("Privacy policy") { showPrivacy = true }
+            .buttonStyle(.plain).textFont(.style(.callout)).underline().foregroundStyle(OnbColor.muted(scheme))
             .accessibilityAddTraits(.isLink)
-            .accessibilityAction { showPrivacy = true }
+            .padding(.vertical, 12).frame(maxWidth: .infinity)
+            .background(OnbColor.canvas(scheme))
             .popover(isPresented: $showPrivacy, arrowEdge: .top) {
                 Text("Fondation runs entirely on this Mac. It reads agent history and logs locally to find projects and usage, and never uploads analytics.")
-                    .font(.system(size: 12)).frame(width: 300).padding(12)
+                    .textFont(.style(.callout)).frame(width: 300).padding(12)
             }
     }
 
@@ -948,34 +703,23 @@ struct WelcomeView: View {
         }
     }
 
-    private func start() async {
-        starting = true
-        defer { starting = false }
-        startError = nil; startErrorTitle = nil
-        if !importPaths.isEmpty {
-            do {
-                let r = try await store.importProjects(paths: importPaths)
-                if !r.skipped.isEmpty {
-                    // Les projets importés restent : l'onboarding s'arrête pour montrer ce qui manque.
-                    startErrorTitle = "Some history was not imported"
-                    startError = r.skipped.map { "\(($0.path as NSString).lastPathComponent): \($0.reason)" }.joined(separator: ", ")
-                    importAll = false
-                    return
-                }
-            } catch {
-                startErrorTitle = "Could not finish setup"
-                startError = error.localizedDescription
-                return
+    /// Adds the ticked folders and their chats; the project step is then done on its own.
+    private func importFound() async {
+        importing = true
+        defer { importing = false }
+        importError = nil; importErrorTitle = nil
+        do {
+            let r = try await store.importProjects(paths: (discovered ?? []).map(\.path).filter(importSelected.contains))
+            if r.skipped.isEmpty {
+                discovered = nil
+            } else {
+                // What was imported stays; the list keeps showing what is missing.
+                importErrorTitle = "Some history was not imported"
+                importError = r.skipped.map { "\(($0.path as NSString).lastPathComponent): \($0.reason)" }.joined(separator: ", ")
             }
-        }
-        completed = true
-        SetupGuideFlags.markFinished() // the guide is not resumed at the next launch
-        onFinish()
-        // First working chat: open one in the project just added (WelcomeSetupChecklist does the same).
-        if !(store.shell?.projects.isEmpty ?? true) && readyCount > 0 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                NotificationCenter.default.post(name: .fondationCommand, object: "chat.new")
-            }
+        } catch {
+            importErrorTitle = "Could not import projects"
+            importError = error.localizedDescription
         }
     }
 }
@@ -983,15 +727,10 @@ struct WelcomeView: View {
 // ── Primitives visuelles de l'onboarding (valeurs mesurées /welcome, thème sombre) ──
 
 enum OnbColor {
-    /// Bleu des boutons pleins et des cases cochées (oklch(0.571 0.21 264)).
-    /// Accent des boutons primaires : bleu d'origine, sinon l'accent du thème (Claude corail, Codex monochrome ou vert).
-    static func accent(_ s: ColorScheme) -> Color {
-        FStyle.theme == .fondation ? FStyle.hex(0x356AF4) : FStyle.accent(s)
-    }
-    /// Texte et coche posés sur l'accent (sombre sur l'accent blanc de Codex en sombre).
-    static func onAccent(_ s: ColorScheme) -> Color {
-        FStyle.theme == .fondation ? .white : FStyle.onAccent(s)
-    }
+    /// Primary buttons and checked boxes: the theme accent.
+    static func accent(_ s: ColorScheme) -> Color { FStyle.accent(s) }
+    /// Text and check mark on the accent.
+    static func onAccent(_ s: ColorScheme) -> Color { FStyle.onAccent(s) }
     /// Vert "Ready" (emerald-400).
     static let ready = FStyle.hex(0x00D492)
     /// Poids natifs équivalents au rendu web (CoreText épaissit le texte clair sur fond sombre).
@@ -1235,7 +974,7 @@ struct AgentSignInFlow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Sign in to \(agent.label)").font(.system(size: 14)).foregroundStyle(OnbColor.strong(scheme))
+                Text("Sign in to \(agent.label)").textFont(14).foregroundStyle(OnbColor.strong(scheme))
                 Spacer()
                 OnbButton("Cancel", kind: .ghost, size: .sm) { Task { await stop(); onCancel() } }
                     .accessibilityLabel("Cancel setup: \(agent.label)")
@@ -1244,18 +983,18 @@ struct AgentSignInFlow: View {
             case .preparing:
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
-                    Text("Getting the sign-in page ready…").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                    Text("Getting the sign-in page ready…").textFont(12).foregroundStyle(OnbColor.muted(scheme))
                 }
             case .page:
                 if let url {
                     HStack(spacing: 6) {
                         if opened {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(OnbColor.ready).font(.system(size: 12))
-                            Text("\(host) opened").font(.system(size: 12)).foregroundStyle(OnbColor.strong(scheme))
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(OnbColor.ready).glyphFont(12)
+                            Text("\(host) opened").textFont(12).foregroundStyle(OnbColor.strong(scheme))
                             Text("·").foregroundStyle(OnbColor.muted(scheme))
                             OnbButton("Open again", kind: .ghost, size: .sm) { openURL(url) }
                         } else {
-                            Text("Sign in at \(host)").font(.system(size: 12)).foregroundStyle(OnbColor.strong(scheme))
+                            Text("Sign in at \(host)").textFont(12).foregroundStyle(OnbColor.strong(scheme))
                             OnbButton("Open \(host)", kind: .primary, size: .sm) { openURL(url); opened = true }
                                 .help(deviceCode != nil ? "This opens \(host) in a new tab. Paste your code there." : "")
                         }
@@ -1267,8 +1006,8 @@ struct AgentSignInFlow: View {
                 }
                 if let deviceCode {
                     HStack(spacing: 8) {
-                        Text("Your code").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
-                        Text(deviceCode).font(.system(size: 14, weight: .semibold, design: .monospaced)).foregroundStyle(OnbColor.strong(scheme))
+                        Text("Your code").textFont(12).foregroundStyle(OnbColor.muted(scheme))
+                        Text(deviceCode).textFont(14, weight: .semibold, design: .monospaced).foregroundStyle(OnbColor.strong(scheme))
                             .textSelection(.enabled)
                         OnbButton(codeCopied ? "Copied" : "Copy your code", kind: .ghost, size: .sm) {
                             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(deviceCode, forType: .string)
@@ -1276,15 +1015,15 @@ struct AgentSignInFlow: View {
                         }
                         .accessibilityLabel("Copy your code")
                     }
-                    Text("Enter it at \(host).").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                    Text("Enter it at \(host).").textFont(12).foregroundStyle(OnbColor.muted(scheme))
                     // Le flux suit la sortie de la commande de connexion et passe à "Signed in." seul.
                     Text("Finish signing in at \(host). This page updates when you are done.")
-                        .font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                        .textFont(12).foregroundStyle(OnbColor.muted(scheme))
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(host) shows a code when you finish. Paste it here.")
-                            .font(.system(size: 12)).foregroundStyle(OnbColor.strong(scheme))
-                        Text("Paste the code").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                            .textFont(12).foregroundStyle(OnbColor.strong(scheme))
+                        Text("Paste the code").textFont(12).foregroundStyle(OnbColor.muted(scheme))
                         HStack(spacing: 8) {
                             // Champ mot de passe pour Claude, champ texte (adresse) pour les autres agents.
                             Group {
@@ -1299,17 +1038,17 @@ struct AgentSignInFlow: View {
                     }
                 }
                 if finishing {
-                    Text("Checking your sign-in…").font(.system(size: 12)).foregroundStyle(OnbColor.muted(scheme))
+                    Text("Checking your sign-in…").textFont(12).foregroundStyle(OnbColor.muted(scheme))
                 }
             case .failed:
                 HStack(spacing: 8) {
-                    Text("Could not sign in. Try again.").font(.system(size: 12)).foregroundStyle(FStyle.stop)
+                    Text("Could not sign in. Try again.").textFont(12).foregroundStyle(FStyle.stop)
                     OnbButton("Retry sign-in", kind: .outline, size: .sm) { Task { await begin() } }
                 }
             case .done:
                 HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(OnbColor.ready).font(.system(size: 12))
-                    Text("Signed in.").font(.system(size: 12)).foregroundStyle(OnbColor.strong(scheme))
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(OnbColor.ready).glyphFont(12)
+                    Text("Signed in.").textFont(12).foregroundStyle(OnbColor.strong(scheme))
                 }
             }
             if phase == .page || phase == .preparing {
@@ -1325,8 +1064,8 @@ struct AgentSignInFlow: View {
     @ViewBuilder private var otherWays: some View {
         Button { showOther.toggle() } label: {
             HStack(spacing: 4) {
-                Image(systemName: "chevron.right").font(.system(size: 9)).rotationEffect(.degrees(showOther ? 90 : 0))
-                Text("Other ways to sign in").font(.system(size: 12))
+                Image(systemName: "chevron.right").glyphFont(9).rotationEffect(.degrees(showOther ? 90 : 0))
+                Text("Other ways to sign in").textFont(12)
             }
             .foregroundStyle(OnbColor.muted(scheme)).contentShape(Rectangle())
         }
@@ -1337,14 +1076,14 @@ struct AgentSignInFlow: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(reviewRan ? "Sign in from a terminal here. This page updates when you are done." : "Review the command, then press Enter to run it.")
-                            .font(.system(size: 11, weight: .medium)).foregroundStyle(OnbColor.muted(scheme))
+                            .textFont(11, weight: .medium).foregroundStyle(OnbColor.muted(scheme))
                         Spacer()
                         OnbButton("Close", kind: .ghost, size: .sm) {
                             Task { await store.closeTerminal(terminalId: rid); reviewTerminal = nil; reviewRan = false }
                         }
                     }
                     ScrollView {
-                        Text(reviewLines.joined(separator: "\n")).font(.system(size: 11, design: .monospaced))
+                        Text(reviewLines.joined(separator: "\n")).textFont(11, design: .monospaced)
                             .foregroundStyle(OnbColor.strong(scheme)).frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                     }

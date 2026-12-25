@@ -18,22 +18,22 @@ struct MobileThreadWorktreeSetupCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(snapshot.headline)
-                    .font(.scaled(15))
+                    .textFont(15)
                     .foregroundStyle(failed ? MStyle.danger : MStyle.muted)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     if let e = MobileWorktreeSetupClock.elapsed(snapshot, now: ctx.date) {
-                        Text(e).font(.scaled(11).monospacedDigit()).foregroundStyle(MStyle.muted)
+                        Text(e).textFont(11).monospacedDigit().foregroundStyle(MStyle.muted)
                     }
                 }
                 Button { detailsOpen = true } label: {
                     HStack(spacing: 4) {
                         if failed {
-                            Image(systemName: "exclamationmark.circle").font(.scaled(12)).foregroundStyle(MStyle.danger)
+                            Image(systemName: "exclamationmark.circle").glyphFont(12).foregroundStyle(MStyle.danger)
                         }
-                        Text("Details").font(.scaled(11)).foregroundStyle(MStyle.muted).lineLimit(1)
-                        Image(systemName: "chevron.right").font(.scaled(10)).foregroundStyle(MStyle.chevron)
+                        Text("Details").textFont(11).foregroundStyle(MStyle.muted).lineLimit(1)
+                        Image(systemName: "chevron.right").glyphFont(10).foregroundStyle(MStyle.chevron)
                     }
                     .padding(.horizontal, 8)
                     .frame(minHeight: 44)
@@ -81,7 +81,7 @@ struct MobileWorktreeSetupSheet: View {
                         }
                     }
                     if snapshot.phase == "failed", let e = snapshot.error {
-                        Text(e).font(.scaled(12)).foregroundStyle(MStyle.danger)
+                        Text(e).textFont(12).foregroundStyle(MStyle.danger)
                             .textSelection(.enabled)
                             .padding(.leading, 32).padding(.top, 8)
                     }
@@ -106,7 +106,7 @@ struct MobileWorktreeSetupSheet: View {
             .navigationTitle("Worktree setup")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }
@@ -116,7 +116,7 @@ struct MobileWorktreeSetupSheet: View {
     /// `Button` : pilule pleine, hauteur 44, libellé jamais tronqué en largeur naturelle.
     private func pill(_ title: String, fg: Color, bg: Color, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.scaled(16, weight: .medium)).foregroundStyle(fg)
+            Text(title).textFont(16, weight: .medium).foregroundStyle(fg)
                 .fixedSize()
                 .padding(.horizontal, 24).frame(minHeight: 44)
                 .background(bg, in: Capsule())
@@ -131,7 +131,7 @@ struct MobileWorktreeSetupSheet: View {
         let slots = Array(repeating: "\u{00a0}", count: 4 - last.count) + last
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(slots.enumerated()), id: \.offset) { _, line in
-                Text(line).font(.custom("Menlo", size: 11)).lineLimit(1).frame(height: 20)
+                Text(line).font(.custom("Menlo", size: 11)).lineLimit(1).frame(minHeight: 20)
             }
         }
         .foregroundStyle(failed ? MStyle.danger : MStyle.muted)
@@ -160,15 +160,15 @@ struct MobileWorktreeStageRow: View {
                 if stage.status == "running" {
                     ProgressView().controlSize(.small).scaleEffect(0.75)
                 } else {
-                    Image(systemName: Self.icon(stage.status)).font(.scaled(13))
+                    Image(systemName: Self.icon(stage.status)).glyphFont(13)
                         .foregroundStyle(stage.status == "failed" ? MStyle.danger : stage.status == "warning" ? MStyle.warning : MStyle.muted)
                 }
             }
             .frame(width: 24)
-            Text(label).font(.scaled(15)).lineLimit(1)
+            Text(label).textFont(15).lineLimit(1)
                 .foregroundStyle(stage.status == "failed" ? MStyle.danger : MStyle.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let detail { Text(detail).font(.scaled(11)).foregroundStyle(MStyle.muted).lineLimit(1) }
+            if let detail { Text(detail).textFont(11).foregroundStyle(MStyle.muted).lineLimit(1) }
         }
         .frame(minHeight: compact ? 32 : 44)
         .opacity(stage.status == "pending" ? 0.4 : 1)

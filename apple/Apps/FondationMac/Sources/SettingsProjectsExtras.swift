@@ -74,15 +74,15 @@ struct ProjectIconRow: View {
 
     private var picker: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Image in this project").font(SFont.ui(13, .semibold))
+            Text("Image in this project").settingsFont(13, .semibold)
             TextField("Search image files…", text: $imageQuery)
-                .textFieldStyle(.plain).font(SFont.ui(12)).padding(.horizontal, 8).frame(height: 26).sField()
+                .textFieldStyle(.plain).settingsFont(12).padding(.horizontal, 8).frame(height: 26).sField()
                 .accessibilityLabel("Search image files…")
             VStack(alignment: .leading, spacing: 2) {
                 let found = (images ?? []).filter { imageQuery.isEmpty || $0.localizedCaseInsensitiveContains(imageQuery) }
                 ForEach(found.prefix(8), id: \.self) { rel in
                     Button { set("file:\(project.rootPath)/\(rel)"); picking = false } label: {
-                        Text(rel).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                        Text(rel).textFont(11.5, design: .monospaced).lineLimit(1).truncationMode(.middle)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -132,7 +132,8 @@ struct ProjectArchiveRow: View {
     @State private var archived = false
 
     var body: some View {
-        SRow("Archive", archived ? "Hidden from project pickers. Threads and files are kept." : "Hides the project from project pickers. Threads and files are kept.") {
+        SRow("Archive", archived ? "Hidden from project pickers. Chats and files are kept." : "",
+             info: "Hides the project from project pickers. Chats and files are kept.") {
             SButton(archived ? "Unarchive" : "Archive") {
                 archived.toggle()
                 UserDefaults.standard.set(archived, forKey: ProjectLocalPrefs.archivedKey(project.id))
@@ -151,7 +152,7 @@ struct ProjectCheckoutsSection: View {
     @State private var tick = 0
 
     var body: some View {
-        SSection("Checkouts", subtitle: "Grouping rule decides how each checkout joins project groups in the sidebar. Changing it can move a checkout to a different project.") {
+        SSection("Checkouts", info: "Grouping rule decides how each checkout joins project groups in the sidebar. Changing it can move a checkout to a different project.") {
             SRow(environmentName, project.rootPath) {
                 SPicker(value: Binding(get: { tick >= 0 ? (UserDefaults.standard.string(forKey: ProjectLocalPrefs.groupingKey(project.id)) ?? "inherit") : "inherit" },
                                        set: { v in
@@ -180,7 +181,7 @@ struct ProjectRepositoriesSection: View {
     var canBrowse = true
 
     var body: some View {
-        SSection("Repositories", subtitle: "Repositories inside this folder are part of the project as soon as they are there. Add a folder to bring in one from somewhere else.", accessory: {
+        SSection("Repositories", info: "Repositories inside this folder are part of the project as soon as they are there. Add a folder to bring in one from somewhere else.", accessory: {
             SSmallButton("Add folder", icon: "plus") { path = ""; adding = true }
         }) {
             SRow(environmentName, project.rootPath) {
@@ -197,7 +198,7 @@ struct ProjectRepositoriesSection: View {
                     SIconButton(icon: "plus", label: "Add \(name) to the project") { folders.append(f); save() }
                 }
                 .titleExtra {
-                    Text("In workspace file").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text("In workspace file").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
                         .padding(.horizontal, 6).frame(height: 18)
                         .overlay(Capsule().stroke(SettingsColors.divider(scheme)))
                 }
@@ -212,8 +213,8 @@ struct ProjectRepositoriesSection: View {
 
     private var addSheet: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add folder").font(.system(size: 16, weight: .semibold))
-            Text("Track a repository or folder anywhere on this project's machine.").font(.system(size: 12.5)).foregroundStyle(.secondary)
+            Text("Add folder").textFont(16, weight: .semibold)
+            Text("Track a repository or folder anywhere on this project's machine.").textFont(12.5).foregroundStyle(.secondary)
             HStack(spacing: 8) {
                 STextField(placeholder: "/path/to/repository", text: $path, width: 360, mono: true).accessibilityLabel("Folder path")
                 SButton("Browse…") {
@@ -254,7 +255,7 @@ struct ProjectRepositoriesSection: View {
                     Button { path = (dir as NSString).appendingPathComponent(name) + "/" } label: {
                         HStack(spacing: 6) {
                             LucideIcon(name: "folder", size: 13).foregroundStyle(SettingsColors.muted(scheme))
-                            Text(name).font(SFont.ui(12.5)).lineLimit(1)
+                            Text(name).settingsFont(12.5).lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }

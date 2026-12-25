@@ -9,6 +9,10 @@ use std::time::{Duration, Instant};
 use fondation_protocol::{InteractionMode, RuntimeMode};
 use fondation_providers::{ClaudeCliAdapter, ProviderAdapter, ProviderEvent, TurnRequest};
 
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 const LINGERING_CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, sys, time
 if sys.argv[1:] == ["--version"]:
@@ -57,9 +61,7 @@ impl Drop for TempDir {
 
 fn fake(dir: &Path, script: &str) -> PathBuf {
     let p = dir.join("claude");
-    std::fs::write(&p, script).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&p, script);
     p
 }
 

@@ -48,6 +48,7 @@ private struct NodeView: View {
     let node: UINode
     let onAction: (String, [String: String]) -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         switch node {
@@ -73,12 +74,16 @@ private struct NodeView: View {
             button(title, action, role)
         case let .timeChart(series, unit):
             DeclarativeChart(series: series, unit: unit)
-        case let .gauge(value, min, max, label):
-            Gauge(value: Swift.min(Swift.max(value, min), max), in: min...Swift.max(max, min + .ulpOfOne)) {
-                Text(label)
-            }
-            .tint(FStyle.accent(scheme))
-            .accessibilityIdentifier("fd.declarative.gauge")
+        case let .gauge(g):
+            if g.style == "ring" { DeclarativeRing(gauge: g) } else { linear(g) }
+        case let .tabs(tabs):
+            DeclarativeTabs(tabs: tabs) { NodeView(node: $0, onAction: onAction) }
+        case let .section(title, trailing, child):
+            DeclarativeSection(title: title, trailing: trailing) { NodeView(node: child, onAction: onAction) }
+        case let .stackedBars(bars):
+            DeclarativeBars(bars: bars)
+        case let .meterList(rows):
+            DeclarativeMeters(rows: rows)
         case let .table(columns, rows):
             DeclarativeTable(columns: columns, rows: rows)
         case let .image(url, alt):
@@ -99,12 +104,13 @@ private struct NodeView: View {
             }
             .accessibilityIdentifier("fd.declarative.approval")
         case let .stack(axis, children):
-            if axis == .horizontal {
-                HStack(alignment: .center, spacing: 8) {
+            // Side by side becomes one column at the accessibility text sizes.
+            if axis == .horizontal && !typeSize.isAccessibilitySize {
+                HStack(alignment: .center, spacing: children.contains(where: \.isRing) ? 20 : 8) {
                     ForEach(Array(children.enumerated()), id: \.offset) { _, c in NodeView(node: c, onAction: onAction) }
                 }
             } else {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: children.contains(where: \.isSection) ? DataMetrics.gridSpacing : 8) {
                     ForEach(Array(children.enumerated()), id: \.offset) { _, c in NodeView(node: c, onAction: onAction) }
                 }
             }
@@ -113,16 +119,24 @@ private struct NodeView: View {
         }
     }
 
+    private func linear(_ g: UINodeGauge) -> some View {
+        Gauge(value: Swift.min(Swift.max(g.value, g.min), g.max), in: g.min...Swift.max(g.max, g.min + .ulpOfOne)) {
+            Text(g.label)
+        }
+        .tint(g.tone == .primary ? FStyle.accent(scheme) : g.tone.hue.mark(scheme))
+        .accessibilityIdentifier("fd.declarative.gauge")
+    }
+
     @ViewBuilder
     private func button(_ title: String, _ action: UINodeAction, _ role: String?) -> some View {
         let id = "fd.declarative.button.\(action.id)"
         if role == "destructive" {
             Button(title, role: .destructive) { onAction(action.id, [:]) }
-                .buttonStyle(.bordered)
+                .fBorderedButton()
                 .accessibilityIdentifier(id)
         } else if role == "secondary" {
             Button(title) { onAction(action.id, [:]) }
-                .buttonStyle(.bordered)
+                .fBorderedButton()
                 .accessibilityIdentifier(id)
         } else {
             Button(title) { onAction(action.id, [:]) }
@@ -140,6 +154,11 @@ private struct NodeView: View {
         default: .body
         }
     }
+}
+
+private extension UINode {
+    var isSection: Bool { if case .section = self { true } else { false } }
+    var isRing: Bool { if case let .gauge(g) = self { g.style == "ring" } else { false } }
 }
 
 /// Placeholder for a node this app version cannot draw.

@@ -61,10 +61,10 @@ struct PromptFontPreview: View {
 
     private var skillDetails: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Skill").font(SFont.ui(11)).foregroundStyle(SettingsColors.muted(scheme))
-            Text("frontend-design").font(SFont.ui(13, .semibold))
-            Text("frontend-design").font(.system(size: 11, design: .monospaced)).foregroundStyle(SettingsColors.muted(scheme))
-            Text("No description is available for this skill.").font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text("Skill").settingsFont(11).foregroundStyle(SettingsColors.muted(scheme))
+            Text("frontend-design").settingsFont(13, .semibold)
+            Text("frontend-design").textFont(11, design: .monospaced).foregroundStyle(SettingsColors.muted(scheme))
+            Text("No description is available for this skill.").settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
         }
         .padding(12)
         .frame(width: 260, alignment: .leading)
@@ -92,7 +92,7 @@ struct SProvenanceButton: View {
         .help(summary)
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(environment).font(SFont.ui(12, .semibold))
+                Text(environment).settingsFont(12, .semibold)
                 layer("Environment", isSet ? value : "Inherits", winning: isSet)
                 layer("Default", builtIn, winning: !isSet)
             }
@@ -103,9 +103,9 @@ struct SProvenanceButton: View {
 
     private func layer(_ name: String, _ v: String, winning: Bool) -> some View {
         HStack {
-            Text(name).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+            Text(name).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             Spacer()
-            Text(v).font(SFont.ui(12, winning ? .semibold : .regular)).foregroundStyle(winning ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme))
+            Text(v).settingsFont(12, winning ? .semibold : .regular).foregroundStyle(winning ? SettingsColors.strong(scheme) : SettingsColors.muted(scheme))
         }
     }
 }
@@ -132,10 +132,10 @@ struct DeviceToolInfoButton: View {
         .accessibilityLabel(label)
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(tool).font(SFont.ui(13, .semibold))
-                Text(installed ? "Running" : "Not running").font(SFont.ui(12)).foregroundStyle(installed ? FStyle.added : SettingsColors.muted(scheme))
+                Text(tool).settingsFont(13, .semibold)
+                Text(installed ? "Running" : "Not running").settingsFont(12).foregroundStyle(installed ? FStyle.added : SettingsColors.muted(scheme))
                 HStack { Text("Installed").foregroundStyle(SettingsColors.muted(scheme)); Spacer(); Text(installed ? (version.isEmpty ? "Version unknown" : version) : "None") }
-                    .font(SFont.ui(12))
+                    .settingsFont(12)
             }
             .padding(12)
             .frame(width: 240, alignment: .leading)

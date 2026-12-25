@@ -11,14 +11,16 @@
 //! - Each bot's `MEMORY.md` (`agent:<bot>`; the bot keeps its file).
 //!
 //! Every candidate goes through the write guards (no secrets, no health data) and is keyed by
-//! a hash of its source and text, so importing twice adds nothing. A preview lists what would
-//! be added before anything is written.
+//! a hash of its source and text, so importing twice adds nothing. A line that changed in its file
+//! takes the place of the old one, unless the person edited that memory. A preview lists what
+//! would be added before anything is written.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fondation_memory::{Kind, NewMemory, Scope};
+use fondation_memory::text::normalize_text;
+use fondation_memory::{Kind, MAX_TEXT_CHARS, NewMemory, Scope};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -26,7 +28,7 @@ use super::shared;
 use crate::FondationRuntime;
 
 /// Bullets taken from one Markdown file at most.
-const MAX_BULLETS: usize = 80;
+const MAX_BULLETS: usize = 200;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +59,7 @@ impl Candidate {
             .pinned(self.pinned)
             .confidence(0.8);
         m.import_key = Some(self.key());
+        m.import_path = Some(self.path.clone());
         m
     }
 }
@@ -90,31 +93,145 @@ pub fn frontmatter(text: &str) -> (HashMap<String, String>, String) {
     (fields, body.to_string())
 }
 
-/// Bullet lines of a Markdown file (`- ` or `* `), without the marker, skipping links-only
-/// index lines and headings.
+/// The bullets of a Markdown file (`- ` or `* `), without the marker, each with the lines that
+/// go on under it. A bullet that ends with a colon goes in front of its sub-bullets. Code blocks
+/// are left out.
 pub fn bullets(text: &str) -> Vec<String> {
-    text.lines()
-        .filter_map(|l| {
-            let t = l.trim_start();
-            t.strip_prefix("- ")
-                .or_else(|| t.strip_prefix("* "))
-                .map(str::trim)
-        })
+    let mut out: Vec<(usize, String)> = Vec::new();
+    // The bullet with a colon the next, deeper ones belong to.
+    let mut parent: Option<(usize, String)> = None;
+    let mut open = false;
+    let mut code = false;
+    for l in text.lines() {
+        let t = l.trim();
+        if t.starts_with("```") {
+            code = !code;
+            open = false;
+            continue;
+        }
+        if code {
+            continue;
+        }
+        let depth = l.len() - l.trim_start().len();
+        if let Some(b) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+            if let Some((d, last)) = out.last()
+                && last.ends_with(':')
+                && depth > *d
+            {
+                parent = out.pop();
+            }
+            if parent.as_ref().is_some_and(|(d, _)| depth <= *d) {
+                parent = None;
+            }
+            let b = b.trim().replace("**", "");
+            let b = match &parent {
+                Some((_, p)) => format!("{p} {b}"),
+                None => b,
+            };
+            out.push((depth, b));
+            open = true;
+        } else if t.is_empty() || depth == 0 {
+            open = false;
+        } else if open && let Some((_, last)) = out.last_mut() {
+            last.push(' ');
+            last.push_str(&t.replace("**", ""));
+        }
+    }
+    out.into_iter()
+        .map(|(_, b)| b)
         .filter(|b| b.chars().count() >= 12)
-        .map(|b| b.replace("**", ""))
-        .take(MAX_BULLETS)
         .collect()
+}
+
+/// A text in pieces a memory can hold, cut between paragraphs, else between sentences, else
+/// between words. Headings are left out.
+fn pieces(text: &str) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    for block in text.split("\n\n") {
+        let block: Vec<&str> = block
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .collect();
+        let block = block.join(" ");
+        if block.chars().count() <= MAX_TEXT_CHARS {
+            parts.push(block);
+            continue;
+        }
+        for sentence in block.split_inclusive(". ") {
+            if sentence.chars().count() <= MAX_TEXT_CHARS {
+                parts.push(sentence.trim().into());
+            } else {
+                parts.extend(sentence.split_whitespace().map(str::to_string));
+            }
+        }
+    }
+    let mut out: Vec<String> = Vec::new();
+    for p in parts.into_iter().filter(|p| !p.is_empty()) {
+        match out.last_mut() {
+            Some(last) if last.chars().count() + 1 + p.chars().count() <= MAX_TEXT_CHARS => {
+                last.push(' ');
+                last.push_str(&p);
+            }
+            _ => out.push(p.chars().take(MAX_TEXT_CHARS).collect()),
+        }
+    }
+    out
+}
+
+/// Two pieces are two subjects: one must not replace the other.
+fn numbered(subject: &str, n: usize) -> String {
+    match n {
+        0 => subject.to_string(),
+        _ => format!("{subject} part {}", n + 1),
+    }
+}
+
+/// What was found, the files that were read (a line can have left one of them), and how many
+/// lines or files were left out.
+#[derive(Debug, Default)]
+pub struct Found {
+    pub candidates: Vec<Candidate>,
+    files: Vec<(String, PathBuf)>,
+    skipped: u32,
+}
+
+impl Found {
+    fn read(&mut self, origin: &str, path: &Path) -> Option<String> {
+        let text = std::fs::read_to_string(path).ok()?;
+        self.files.push((origin.into(), path.to_path_buf()));
+        Some(text)
+    }
+
+    fn bullets(&mut self, origin: &str, path: &Path, scope: &Scope, pinned: bool) {
+        let Some(text) = self.read(origin, path) else {
+            return;
+        };
+        let mut lines: Vec<String> = bullets(&text).iter().flat_map(|b| pieces(b)).collect();
+        self.skipped += lines.len().saturating_sub(MAX_BULLETS) as u32;
+        lines.truncate(MAX_BULLETS);
+        self.candidates
+            .extend(lines.into_iter().map(|text| Candidate {
+                origin: origin.into(),
+                path: path.display().to_string(),
+                scope: scope.key(),
+                kind: Kind::Semantic,
+                subject: String::new(),
+                text,
+                pinned,
+            }));
+    }
 }
 
 fn subject_of(name: &str) -> String {
     name.replace(['-', '_'], " ")
 }
 
-/// Claude Code memory files of one config dir, matched to projects by folder name.
-pub fn claude_memories(config_dir: &Path, projects: &HashMap<String, String>) -> Vec<Candidate> {
-    let mut out = Vec::new();
+/// Claude Code memory files of one config dir, matched to projects by folder name. What is
+/// about a project Fondation does not know is left out: it would go to every chat.
+fn claude_memories(out: &mut Found, config_dir: &Path, projects: &HashMap<String, String>) {
     let Ok(dirs) = std::fs::read_dir(config_dir.join("projects")) else {
-        return out;
+        return;
     };
     for d in dirs.flatten() {
         let folder = d.file_name().to_string_lossy().to_string();
@@ -128,7 +245,7 @@ pub fn claude_memories(config_dir: &Path, projects: &HashMap<String, String>) ->
             if !name.ends_with(".md") || name == "MEMORY.md" {
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(&p) else {
+            let Some(text) = out.read("claude-memory", &p) else {
                 continue;
             };
             let (fm, body) = frontmatter(&text);
@@ -148,51 +265,33 @@ pub fn claude_memories(config_dir: &Path, projects: &HashMap<String, String>) ->
                 ("user", _) => (Scope::User, Kind::Semantic),
                 ("feedback", _) => (Scope::User, Kind::Procedural),
                 (_, Some(pid)) => (Scope::Project(pid.clone()), Kind::Semantic),
-                (_, None) => (Scope::User, Kind::Semantic),
+                (_, None) => {
+                    out.skipped += 1;
+                    continue;
+                }
             };
-            let first = body
-                .split("\n\n")
-                .next()
-                .unwrap_or(&body)
-                .replace('\n', " ");
-            out.push(Candidate {
-                origin: "claude-memory".into(),
-                path: p.display().to_string(),
-                scope: scope.key(),
-                kind,
-                subject: subject_of(
-                    fm.get("name")
-                        .map(String::as_str)
-                        .unwrap_or(name.trim_end_matches(".md")),
-                ),
-                text: first,
-                pinned: false,
-            });
+            let subject = subject_of(
+                fm.get("name")
+                    .map(String::as_str)
+                    .unwrap_or(name.trim_end_matches(".md")),
+            );
+            for (n, text) in pieces(&body).into_iter().enumerate() {
+                out.candidates.push(Candidate {
+                    origin: "claude-memory".into(),
+                    path: p.display().to_string(),
+                    scope: scope.key(),
+                    kind,
+                    subject: numbered(&subject, n),
+                    text,
+                    pinned: false,
+                });
+            }
         }
     }
-    out
-}
-
-fn bullet_candidates(origin: &str, path: &Path, scope: &Scope, pinned: bool) -> Vec<Candidate> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    bullets(&text)
-        .into_iter()
-        .map(|b| Candidate {
-            origin: origin.into(),
-            path: path.display().to_string(),
-            scope: scope.key(),
-            kind: Kind::Semantic,
-            subject: String::new(),
-            text: b,
-            pinned,
-        })
-        .collect()
 }
 
 /// Every candidate Fondation can read now, with `home` as the user's home folder.
-pub fn collect(rt: &Arc<FondationRuntime>, home: &Path) -> Vec<Candidate> {
+fn collect(rt: &Arc<FondationRuntime>, home: &Path) -> Found {
     let state = rt.store.load_orchestrator_state().ok();
     let projects: Vec<(String, String, String)> = state
         .as_ref()
@@ -207,7 +306,7 @@ pub fn collect(rt: &Arc<FondationRuntime>, home: &Path) -> Vec<Candidate> {
         .iter()
         .map(|(id, _, root)| (claude_folder(root), id.clone()))
         .collect();
-    let mut out = Vec::new();
+    let mut out = Found::default();
     // Claude config dirs: the default one and those of Claude instances.
     let mut config_dirs = vec![home.join(".claude")];
     for c in rt.store.list_provider_configs().unwrap_or_default() {
@@ -218,74 +317,59 @@ pub fn collect(rt: &Arc<FondationRuntime>, home: &Path) -> Vec<Candidate> {
         }
     }
     for d in &config_dirs {
-        out.extend(claude_memories(d, &by_folder));
-        out.extend(bullet_candidates(
-            "claude-md",
-            &d.join("CLAUDE.md"),
-            &Scope::User,
-            false,
-        ));
+        claude_memories(&mut out, d, &by_folder);
+        out.bullets("claude-md", &d.join("CLAUDE.md"), &Scope::User, false);
     }
-    out.extend(bullet_candidates(
+    out.bullets(
         "agents-md",
         &home.join(".codex/AGENTS.md"),
         &Scope::User,
         false,
-    ));
+    );
     for (id, name, root) in &projects {
         let scope = Scope::Project(id.clone());
         let root = PathBuf::from(root);
-        out.extend(bullet_candidates(
-            "claude-md",
-            &root.join("CLAUDE.md"),
-            &scope,
-            false,
-        ));
-        out.extend(bullet_candidates(
-            "agents-md",
-            &root.join("AGENTS.md"),
-            &scope,
-            false,
-        ));
+        out.bullets("claude-md", &root.join("CLAUDE.md"), &scope, false);
+        out.bullets("agents-md", &root.join("AGENTS.md"), &scope, false);
         let backup = super::super::global(rt);
-        out.extend(bullet_candidates(
+        out.bullets(
             "fondation-memory-md",
             &backup.project_memory_path(name),
             &scope,
             true,
-        ));
+        );
     }
     let notes = super::super::global(rt).repo_dir().join("notes");
     if let Ok(files) = std::fs::read_dir(&notes) {
         for f in files.flatten() {
-            let Ok(text) = std::fs::read_to_string(f.path()) else {
+            let Some(text) = out.read("fondation-notes", &f.path()) else {
                 continue;
             };
-            let mut lines = text.lines().filter(|l| !l.trim().is_empty());
-            let title = lines.next().unwrap_or("").trim_start_matches('#').trim();
-            let body: Vec<&str> = lines.collect();
-            if body.is_empty() {
-                continue;
+            let (title, body) = text.trim().split_once('\n').unwrap_or(("", ""));
+            let title = title.trim_start_matches('#').trim();
+            for text in pieces(body) {
+                let text = pieces(&format!("{title}: {text}"));
+                out.candidates
+                    .extend(text.into_iter().map(|text| Candidate {
+                        origin: "fondation-notes".into(),
+                        path: f.path().display().to_string(),
+                        scope: Scope::User.key(),
+                        kind: Kind::Episodic,
+                        subject: String::new(),
+                        text,
+                        pinned: false,
+                    }));
             }
-            out.push(Candidate {
-                origin: "fondation-notes".into(),
-                path: f.path().display().to_string(),
-                scope: Scope::User.key(),
-                kind: Kind::Episodic,
-                subject: String::new(),
-                text: format!("{title}: {}", body.join(" ")),
-                pinned: false,
-            });
         }
     }
     if let Some(bots) = rt.bots() {
         for b in bots.store.list_bots().unwrap_or_default() {
-            out.extend(bullet_candidates(
+            out.bullets(
                 "bot-memory",
                 &bots.paths.memory(&b.id),
                 &Scope::Agent(b.id.clone()),
                 false,
-            ));
+            );
         }
     }
     out
@@ -299,7 +383,12 @@ pub struct ImportReport {
     pub by_origin: HashMap<String, u32>,
     pub added: u32,
     pub already: u32,
+    /// Lines that look like a secret or are about health.
     pub refused: u32,
+    /// Files of projects Fondation does not know, and lines past the limit of one file.
+    pub skipped: u32,
+    /// Imported before, and no longer in their file.
+    pub closed: u32,
 }
 
 /// Preview (`apply` false: what is new, nothing written) or import (`apply` true). Only the
@@ -319,20 +408,43 @@ pub fn run_in(
     home: &Path,
 ) -> Result<ImportReport, String> {
     let c = shared(rt).ok_or("The memory store could not open.")?;
-    let mut report = ImportReport::default();
-    for cand in collect(rt, home) {
-        if !origins.is_empty() && !origins.contains(&cand.origin) {
-            continue;
+    let wanted = |origin: &String| origins.is_empty() || origins.contains(origin);
+    let mut found = collect(rt, home);
+    found.candidates.retain(|cand| wanted(&cand.origin));
+    let mut report = ImportReport {
+        skipped: found.skipped,
+        ..Default::default()
+    };
+    // First what left its file, so that a changed line takes the place of the old one.
+    for (_, path) in found.files.iter().filter(|(origin, _)| wanted(origin)) {
+        let path = path.display().to_string();
+        let keys: Vec<String> = (found.candidates.iter())
+            .filter(|cand| cand.path == path)
+            .map(Candidate::key)
+            .collect();
+        let gone = c
+            .store
+            .import_gone(&path, &keys)
+            .map_err(|e| e.to_string())?;
+        report.closed += gone.len() as u32;
+        for id in gone.iter().filter(|_| apply) {
+            c.store
+                .close_import(id, crate::now_ms())
+                .map_err(|e| e.to_string())?;
         }
-        if fondation_memory::guard::refusal(&cand.text).is_some() {
+    }
+    let mut seen = HashSet::new();
+    for cand in found.candidates {
+        if fondation_memory::guard::refusal(&cand.subject, &cand.text).is_some() {
             report.refused += 1;
             continue;
         }
         let known = c
             .store
-            .has_import_key(&cand.key())
+            .is_imported(&cand.key(), &cand.scope, &cand.text)
             .map_err(|e| e.to_string())?;
-        if known {
+        // The same line in two files is one memory.
+        if known || !seen.insert((cand.scope.clone(), normalize_text(&cand.text))) {
             report.already += 1;
             continue;
         }
@@ -359,6 +471,8 @@ pub fn run_in(
         added = report.added,
         already = report.already,
         refused = report.refused,
+        skipped = report.skipped,
+        closed = report.closed,
         "memory_import"
     );
     Ok(report)

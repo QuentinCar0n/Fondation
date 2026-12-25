@@ -44,24 +44,24 @@ struct McpSignInCard: View {
     var body: some View {
         if signedIn || muted || turnedOff {
             HStack(spacing: 6) {
-                Image(systemName: "server.rack").font(.system(size: 11)).foregroundStyle(.secondary)
+                Image(systemName: "server.rack").glyphFont(11).foregroundStyle(.secondary)
                 Text(signedIn ? "Signed in to \(server)" : turnedOff ? "\(server) is turned off" : "\(server) needs a sign-in in Fondation")
-                    .font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
-                if signedIn { Image(systemName: "checkmark").font(.system(size: 11)).foregroundStyle(.green) }
+                    .textFont(13).foregroundStyle(.secondary).lineLimit(1)
+                if signedIn { Image(systemName: "checkmark").glyphFont(11).foregroundStyle(.green) }
             }
             .padding(.vertical, 3)
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
                     Image(systemName: "server.rack")
-                        .font(.system(size: 16))
+                        .glyphFont(16)
                         .frame(width: 36, height: 36)
                         .background(RoundedRectangle(cornerRadius: 8).fill(FondationPalette.surfaceCard(scheme)))
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(FondationPalette.hairline(scheme)))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Sign in to \(server)").font(.system(size: 13, weight: .medium)).lineLimit(1)
+                        Text("Sign in to \(server)").textFont(13, weight: .medium).lineLimit(1)
                         if let summary, !summary.isEmpty {
-                            Text(summary).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                            Text(summary).textFont(11).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
                     Spacer(minLength: 8)
@@ -70,14 +70,14 @@ struct McpSignInCard: View {
                         .accessibilityLabel("Sign in to \(server)")
                 }
                 Text("The agent needs this sign-in to use the server. You'll finish it in your browser.")
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .textFont(13).foregroundStyle(.secondary)
                 HStack(spacing: 8) {
                     Button("Don't ask again") { mutedRaw = (mutedRaw.isEmpty ? "" : mutedRaw + "\n") + server }
-                        .buttonStyle(.borderless).font(.system(size: 12))
+                        .buttonStyle(.borderless).textFont(12)
                     Button("Turn off \(server)") {
                         Task { await store?.turnOffMcpServer(server); turnedOff = true }
                     }
-                    .buttonStyle(.borderless).font(.system(size: 12))
+                    .buttonStyle(.borderless).textFont(12)
                 }
             }
             .padding(16)
@@ -120,11 +120,11 @@ public struct McpSignInSheet: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Sign in to \(server)").font(.system(size: 15, weight: .semibold))
+            Text("Sign in to \(server)").textFont(15, weight: .semibold)
             Text("Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.")
-                .font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .textFont(13).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if case .starting = phase {
-                Text("Starting the sign-in…").font(.system(size: 13)).foregroundStyle(.secondary)
+                Text("Starting the sign-in…").textFont(13).foregroundStyle(.secondary)
             }
             if let p = pending {
                 HStack(spacing: 8) {
@@ -133,10 +133,10 @@ public struct McpSignInSheet: View {
                     Button { copy(p.authorizationURL.absoluteString) } label: {
                         Label("Copy link", systemImage: copied ? "checkmark" : "doc.on.doc")
                     }
-                    .buttonStyle(.borderless).controlSize(.small)
+                    .buttonStyle(.borderless).controlText().controlSize(.small)
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Address of the page your browser opened").font(.system(size: 13))
+                    Text("Address of the page your browser opened").textFont(13)
                     TextField("", text: $address)
                         .textFieldStyle(.roundedBorder)
                         .autocorrectionDisabled()
@@ -146,7 +146,7 @@ public struct McpSignInSheet: View {
                 }
             }
             if case .failed(_, let message) = phase {
-                Text(message).font(.system(size: 13)).foregroundStyle(.red)
+                Text(message).textFont(13).foregroundStyle(.red)
             }
             HStack {
                 Spacer()
@@ -456,15 +456,15 @@ struct McpAppFrame: View {
                 stateText("Unable to load the \(server) app")
             } else if closed {
                 HStack {
-                    Text("The \(server) app was closed").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("The \(server) app was closed").textFont(11).foregroundStyle(.secondary)
                     Spacer()
                     Button("Show app") { closed = false; webID = UUID() }
-                        .buttonStyle(.borderless).font(.system(size: 11))
+                        .buttonStyle(.borderless).textFont(11)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(FondationPalette.hairline(scheme)))
             } else if fullScreen {
-                Text("\(server) app is open in full screen").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("\(server) app is open in full screen").textFont(11).foregroundStyle(.secondary)
                     .padding(.vertical, 4)
             } else {
                 McpAppWebView(html: html, bridge: bridge)
@@ -496,7 +496,7 @@ struct McpAppFrame: View {
     }
 
     private func stateText(_ text: String) -> some View {
-        Text(text).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        Text(text).textFont(13).foregroundStyle(.secondary).multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: 120)
             .padding(.horizontal, 16)
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(FondationPalette.hairline(scheme)))
@@ -505,10 +505,10 @@ struct McpAppFrame: View {
     private var fullScreenView: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(server).font(.system(size: 13)).lineLimit(1)
+                Text(server).textFont(13).lineLimit(1)
                 Spacer()
                 Button { fullScreen = false } label: {
-                    Image(systemName: "xmark").font(.system(size: 12, weight: .medium))
+                    Image(systemName: "xmark").glyphFont(12, weight: .medium)
                         .frame(width: 26, height: 26).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -516,7 +516,7 @@ struct McpAppFrame: View {
                 .accessibilityLabel("Exit full screen")
                 .keyboardShortcut(.cancelAction)
             }
-            .padding(.horizontal, 12).frame(height: 40)
+            .padding(.horizontal, 12).frame(minHeight: 40)
             Divider()
             McpAppWebView(html: html, bridge: bridge)
         }

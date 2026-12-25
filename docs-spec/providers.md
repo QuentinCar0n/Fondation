@@ -99,7 +99,9 @@ Indépendants des permissions :
 
 ## 5. Orchestration MCP & Toolkits exposés aux Agents
 
-`fondationd` injecte dans chaque thread un serveur MCP authentifié permettant à **n'importe quel agent** (Claude, Codex, ACP, ou agent externe connecté via OAuth PKCE sur `/mcp`) de piloter les fonctionnalités de l'application sans jamais perdre la résilience du tour si le serveur MCP est indisponible.
+`fondationd` offre un serveur MCP authentifié (`/mcp`) permettant à un agent externe connecté via OAuth PKCE de piloter les fonctionnalités de l'application sans jamais perdre la résilience du tour si le serveur MCP est indisponible.
+
+Les agents lancés par Fondation reçoivent des serveurs de session, chacun avec ses seuls outils : `fondation-browser`, `fondation-devices`, `fondation-secrets` (`request_secret`), `fondation-visuals` (`html_render`, `html_preview`, `html_read`, `media_send`), `fondation-memory`, `fondation-widgets`, et ceux que les réglages ou le type de fil ajoutent. Avec Codex, l'approbation d'un outil MCP s'affiche dans la carte d'approbation habituelle, avec le serveur et l'outil donnés par le protocole ; `fondation-visuals` et `fondation-secrets` n'en demandent pas, car l'un affiche seulement et l'autre pose déjà sa propre question. Un outil qui ouvre sa propre carte Fondation dans le mode du fil (`mail_send`, `secret_get`, `onepassword_get`, `widget_preview` et `widget_save`, les actions d'un bot en mode supervisé) n'en montre pas une deuxième. Les commandes d'un widget suivent le mode du fil : hors accès complet, une seule carte montre toutes les commandes nouvelles ou changées avec leur dossier, et le widget n'exécute que celles qui ont un oui ou que la personne a enregistrées dans l'app. En accès complet, Codex a tous les serveurs de la session sans demander, comme Claude ; les cartes de Fondation restent. Les outils de lecture se déclarent `readOnlyHint`. Les 16 toolkits ci-dessous sont ceux de `/mcp`, pour les agents externes connectés.
 
 ### Les 16 toolkits MCP à spécifier
 | Toolkit | Rôle & outils exposés |
@@ -113,10 +115,10 @@ Indépendants des permissions :
 | `environment` | `fondation_environment_links`, `fondation_environment_link`, `fondation_mcp_server_update`, gestion des machines liées |
 | `preview` & `previewControls` | Navigateur partagé (`preview_status`, `preview_open`, `preview_snapshot`, `preview_evaluate`, capture/actions) |
 | `device` | Simulateur iOS / Émulateur Android (`device_list`, `device_open`, `device_screenshot`) |
-| `html` | Visuels & graphiques inline (`html_preview`, `html_render`) |
+| `html` | Visuels & graphiques inline (`html_preview`, `html_render`, `html_read`) |
 | `workflow` | Lancement, suivi et contrôle de workflows déclaratifs |
 | `message` | Communication et notifications structurées / `request_secret` / `schedule_task` |
-| `attachment` | Accès sécurisé aux pièces jointes hors workspace |
+| `attachment` | Accès sécurisé aux pièces jointes hors workspace, envoi d'images, de vidéos et de sons (`media_send`) |
 | `feedback` | Collecte de feedback structuré agent ↔ utilisateur |
 | `theme` | Consultation/prévisualisation de thèmes (usage contrôlé) |
 | `toolSearch` | Découverte paresseuse (`tool_search` / `tool_call`) pour ne pas saturer le contexte des modèles avec des centaines de schémas |

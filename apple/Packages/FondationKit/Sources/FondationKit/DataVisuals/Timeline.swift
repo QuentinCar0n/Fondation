@@ -57,16 +57,16 @@ public struct TimelineRow<Trailing: View>: View {
     public var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Text(time)
-                .font(DataType.caption)
+                .textFont(DataType.caption)
                 .foregroundStyle(DataSurface.secondary(scheme))
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(width: timeWidth, alignment: .trailing)
                 .padding(.top, 2)
             rail
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(.subheadline, weight: .semibold)).foregroundStyle(DataSurface.primary(scheme))
+                Text(title).textFont(.style(.subheadline, weight: .semibold)).foregroundStyle(DataSurface.primary(scheme))
                 if let detail {
-                    Text(detail).font(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
+                    Text(detail).textFont(DataType.caption).foregroundStyle(DataSurface.secondary(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -86,7 +86,7 @@ public struct TimelineRow<Trailing: View>: View {
             ZStack {
                 Circle().fill(hue.wash(scheme)).frame(width: symbol == nil ? 14 : 22, height: symbol == nil ? 14 : 22)
                 if let symbol {
-                    Image(systemName: symbol).font(.system(size: 10, weight: .bold)).foregroundStyle(hue.ink(scheme))
+                    Image(systemName: symbol).glyphFont(10, weight: .bold).foregroundStyle(hue.ink(scheme))
                 } else {
                     Circle().fill(hue.mark(scheme)).frame(width: 8, height: 8)
                 }
@@ -185,7 +185,7 @@ public struct DayTimeline: View {
             if lanes.count > 1 {
                 VStack(alignment: .trailing, spacing: 4) {
                     ForEach(lanes, id: \.self) { l in
-                        Text(l).font(.system(.caption2, weight: .medium)).foregroundStyle(DataSurface.secondary(scheme))
+                        Text(l).textFont(.style(.caption2, weight: .medium)).foregroundStyle(DataSurface.secondary(scheme))
                             .frame(height: laneHeight)
                     }
                 }
@@ -214,7 +214,7 @@ public struct DayTimeline: View {
                     ForEach(DayTimelineMath.ticks(from: from, to: to, step: tickStep), id: \.self) { t in
                         let x = geo.size.width * t.timeIntervalSince(from) / to.timeIntervalSince(from)
                         Text(t.formatted(.dateTime.hour()))
-                            .font(.system(.caption2).monospacedDigit())
+                            .textFont(.style(.caption2).monospacedDigit())
                             .foregroundStyle(DataSurface.secondary(scheme))
                             .fixedSize()
                             .position(x: min(max(x, 12), geo.size.width - 12), y: 6)

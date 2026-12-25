@@ -26,7 +26,7 @@ struct MobileTriggerMenu: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let text = controller.placeholderText {
                     Text(text)
-                        .font(.scaled(12))
+                        .textFont(12)
                         .foregroundStyle(secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20)
@@ -38,10 +38,10 @@ struct MobileTriggerMenu: View {
                             ForEach(Array(controller.items.enumerated()), id: \.element.id) { idx, item in
                                 if let header = SkillSourceKind.groupHeader(controller.items, at: idx, query: trigger.query) {
                                     Text(header)
-                                        .font(.scaled(12, weight: .medium))
+                                        .textFont(12, weight: .medium)
                                         .foregroundStyle(secondary)
                                         .padding(.horizontal, 8)
-                                        .frame(height: 28, alignment: .bottomLeading)
+                                        .frame(minHeight: 28, alignment: .bottomLeading)
                                         .accessibilityAddTraits(.isHeader)
                                 }
                                 row(item, kind: trigger.kind, highlighted: idx == controller.highlighted)
@@ -50,7 +50,7 @@ struct MobileTriggerMenu: View {
                         .padding(8)
                     }
                     .scrollIndicators(.never)
-                    .frame(height: min(288, CGFloat(controller.items.count) * 36 + 16))
+                    .modifier(MobileTriggerMenuHeight.Frame(rows: controller.items.count))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -74,25 +74,25 @@ struct MobileTriggerMenu: View {
             HStack(spacing: 8) {
                 glyph(item.glyph)
                 (Text(item.titlePrefix ?? "").foregroundColor(secondary) + Text(item.title).foregroundColor(FStyle.fg(scheme)))
-                    .font(.scaled(12, weight: .medium))
-                    .lineLimit(1)
+                    .textFont(12, weight: .medium)
+                    .textLines(1, large: 2)
                     .layoutPriority(1)
                 if let sub = item.subtitle {
-                    Text(sub).font(.scaled(12)).foregroundStyle(secondary).lineLimit(1).truncationMode(.tail)
+                    Text(sub).textFont(12).foregroundStyle(secondary).lineLimit(1).truncationMode(.tail)
                 }
                 Spacer(minLength: 0)
                 if let badge = item.badge {
                     Text(kind == .skill ? badge.skillLabel : badge.label)
-                        .font(.scaled(11, weight: .medium))
+                        .textFont(11, weight: .medium)
                         .foregroundStyle(secondary)
                         .padding(.horizontal, 6)
-                        .frame(height: 18)
+                        .frame(minHeight: 18)
                         .background(FStyle.pill(scheme))
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 }
             }
             .padding(.horizontal, 8)
-            .frame(height: 36)
+            .frame(minHeight: 36)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(highlighted ? Color.white.opacity(scheme == .dark ? 0.04 : 0) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -113,7 +113,7 @@ struct MobileTriggerMenu: View {
         case .folder: FIcon(name: .folder, size: 16, color: secondary)
         case .file(let token):
             let tint = FileIconToken.colors[token] ?? FileIconToken.colors["default"]!
-            Image(systemName: "doc.fill").font(.scaled(13))
+            Image(systemName: "doc.fill").glyphFont(13)
                 .foregroundStyle(FStyle.hex(scheme == .dark ? tint.1 : tint.0))
                 .frame(width: 16, height: 16)
         case .pullRequest(let state):
@@ -140,7 +140,7 @@ struct MobileInstructionsSheet: View {
         NavigationStack {
             ScrollView {
                 Text((try? String(contentsOfFile: path, encoding: .utf8)) ?? path)
-                    .font(.scaled(13, design: .monospaced))
+                    .textFont(13, design: .monospaced)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
                     .textSelection(.enabled)
@@ -396,12 +396,12 @@ struct MobileModelPicker: View {
                 FIcon(name: .search, size: 14, color: FStyle.fgMuted(scheme).opacity(0.7))
                 TextField("", text: $query, prompt: Text("Search models...").foregroundColor(FStyle.fgMuted(scheme)))
                     .textFieldStyle(.plain)
-                    .font(.scaled(14))
+                    .textFont(14)
                     .foregroundStyle(FStyle.fg(scheme))
                     .focused($searchFocused)
                     .accessibilityLabel("Search models")
             }
-            .frame(height: 26)
+            .frame(minHeight: 26)
             .padding(.bottom, 4)
             .overlay(alignment: .bottom) { Rectangle().fill(FStyle.fg(scheme).opacity(0.25)).frame(height: 1) }
             .padding(.horizontal, 12)
@@ -414,19 +414,19 @@ struct MobileModelPicker: View {
                     let favs = favorites
                     let currentId = current?.id
                     if query.isEmpty && !favoritesOnly && !minimal, let t = limitedTitle {
-                        Text(t).font(.scaled(12, weight: .medium)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text(t).textFont(12, weight: .medium).foregroundStyle(FStyle.fgMuted(scheme))
                             .padding(.horizontal, 8).frame(minHeight: 24, alignment: .leading).accessibilityAddTraits(.isHeader)
                     }
                     if all.isEmpty {
                         Text(favoritesOnly ? "No favorite models" : "No models found.")
-                            .font(.scaled(13)).foregroundStyle(FStyle.fgMuted(scheme))
+                            .textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                             .padding(8)
                     }
                     ForEach(visible) { m in modelRow(m, currentId: currentId, favorites: favs) }
                     if query.isEmpty && all.count > head {
                         Button { showMore.toggle() } label: {
                             Text(showMore ? "Show less" : minimal ? "More models" : "Show more")
-                                .font(.scaled(14))
+                                .textFont(14)
                                 .foregroundStyle(FStyle.fgMuted(scheme))
                                 .padding(.horizontal, 8)
                                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
@@ -458,10 +458,10 @@ struct MobileModelPicker: View {
             } label: {
                 HStack(spacing: 8) {
                     MobileOptionLogo(option: m, size: 16)
-                    Text(m.label).font(.scaled(14)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                    Text(m.label).textFont(14).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    if let u = m.upstream { Text(u).font(.scaled(12)).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1) }
-                    if m.unavailable { Text("Unavailable").font(.scaled(11)).foregroundStyle(FStyle.fgMuted(scheme)) } // [w4]
+                    if let u = m.upstream { Text(u).textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).lineLimit(1) }
+                    if m.unavailable { Text("Unavailable").textFont(11).foregroundStyle(FStyle.fgMuted(scheme)) } // [w4]
                     if selected { FIcon(name: .check, size: 14, color: FStyle.fgMuted(scheme)) }
                     Spacer(minLength: 0)
                 }
@@ -481,7 +481,7 @@ struct MobileModelPicker: View {
             .accessibilityLabel(fav ? "Remove from favorites" : "Add to favorites")
         }
         .padding(.leading, 8)
-        .frame(height: 36)
+        .frame(minHeight: 36)
         .background(selected ? FStyle.fg(scheme).opacity(0.09) : .clear)
         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
@@ -489,11 +489,11 @@ struct MobileModelPicker: View {
     private var reasoning: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Reasoning").font(.scaled(14)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text("Reasoning").textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                 Spacer()
-                Text(current?.shortLabel ?? "").font(.scaled(12)).foregroundStyle(FStyle.fgMuted(scheme))
+                Text(current?.shortLabel ?? "").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
             }
-            .frame(height: 33)
+            .frame(minHeight: 33)
             .overlay(alignment: .bottom) { Rectangle().fill(line).frame(height: 1) }
             .padding(.horizontal, 12)
             .padding(.top, 9)
@@ -501,12 +501,12 @@ struct MobileModelPicker: View {
                 ForEach(current?.effortChoices ?? MobileEffort.allCases) { e in
                     Button { effort = e.rawValue } label: {
                         HStack {
-                            Text(e.title).font(.scaled(14)).foregroundStyle(FStyle.fg(scheme))
+                            Text(e.title).textFont(14).foregroundStyle(FStyle.fg(scheme))
                             Spacer()
                             if e == effortValue { FIcon(name: .check, size: 14, color: FStyle.fg(scheme)) }
                         }
                         .padding(.horizontal, 8)
-                        .frame(height: 32)
+                        .frame(minHeight: 32)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -533,17 +533,17 @@ struct MobileModelPicker: View {
             } label: {
                 HStack(spacing: 6) {
                     FIcon(name: .shieldOff, size: 13, color: FStyle.fgMuted(scheme))
-                    Text(permissionLabel).font(.scaled(12))
+                    Text(permissionLabel).textFont(12)
                     FIcon(name: .chevronUp, size: 11, color: FStyle.fgMuted(scheme))
                 }
                 .foregroundStyle(FStyle.fgMuted(scheme))
                 .padding(.horizontal, 8)
-                .frame(height: 28)
+                .frame(minHeight: 28)
             }
             .accessibilityLabel("Permissions: \(permissionLabel)")
         }
         .padding(.horizontal, 12)
-        .frame(height: 44)
+        .frame(minHeight: 44)
         .overlay(alignment: .top) { Rectangle().fill(line).frame(height: 1) }
     }
 }
@@ -594,7 +594,7 @@ struct MobileOptionLogo: View {
 /// Puce modèle du composer (style apps Claude / Codex) : logo du fournisseur avec le badge du compte et
 /// nom court (« Opus 5.5 ») sur une seule ligne. L'effort reste dans le menu « Thread settings » et dans le
 /// libellé d'accessibilité ; `showsDetail` l'ajoute en petit libellé secondaire quand la place le permet.
-/// Texte seul, sans capsule ni logo (sauf mode « icon »), 36 pt visibles, zone de toucher 44 pt.
+/// Texte sans logo (sauf mode « icon »), sur une capsule discrète de 36 pt, zone de toucher 44 pt.
 struct MobileComposerModelChip: View {
     let option: MobileModelOption?
     var fallback: String = "claude"
@@ -627,24 +627,22 @@ struct MobileComposerModelChip: View {
                     }
             } else {
                 Text(name)
-                    .font(.scaled(14, weight: .medium))
+                    .textFont(14, weight: .medium)
                     .foregroundStyle(MStyle.fg)
             }
             if detailShown {
                 Text(detail)
-                    .font(.scaled(12))
+                    .textFont(12)
                     .foregroundStyle(MStyle.muted)
             }
             Image(systemName: "chevron.down")
-                .font(.scaled(9, weight: .bold))
+                .glyphFont(9, weight: .bold)
                 .foregroundStyle(MStyle.muted)
         }
         .lineLimit(1)
         .fixedSize()
-        .padding(.horizontal, 8)
-        .frame(height: 36)
-        .frame(height: 44)
-        .contentShape(Capsule())
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2) // one row with +, the microphone and Send
+        .mobileComposerCapsule()
     }
 }
 
@@ -662,9 +660,9 @@ struct MobileInstanceLogo: View {
     }
 }
 
-// MARK: - 3. Dictée et pilule d'erreur
+// MARK: - 3. Dictée
 
-/// Codes d'erreur de la dictée (useEnvironmentSpeechInput) et libellés courts de la pilule.
+/// Codes d'erreur de la dictée (useEnvironmentSpeechInput) et libellés courts de la ligne d'erreur (MobileDictationNotes.swift).
 enum MobileVoiceError: String {
     case microphoneBlocked = "microphone-blocked"
     case unavailable
@@ -717,15 +715,10 @@ final class MobileDictation {
     /// Texte de la dictée en cours (partiel), affiché dans le champ par MSGlobalVoiceOwner.
     var partial: String { session.text }
     var levels: [Float] { session.levels }
-    /// État visuel de la pastille du micro (DictationVoiceVisuals) : écoute, préparation ou transcription.
+    /// État visuel de la pastille du micro (DictationVoiceVisuals) : écoute, pause, préparation ou transcription.
     var voiceState: DictationVoiceState {
-        if recording { return .listening }
-        if debugPreparing { return .preparing }
-        switch session.phase {
-        case .preparing: return .preparing
-        case .finishing: return .transcribing
-        default: return .idle
-        }
+        let state = DictationVoiceState(session.phase, paused: session.isPaused)
+        return state == .idle && debugPreparing ? .preparing : state
     }
     private var debugPreparing = false
     private var injectedError: MobileVoiceError?
@@ -783,10 +776,11 @@ final class MobileDictation {
         }
     }
 
-    /// Stopped from the Live Activity while another app is in front: alive until the text is final (#19).
-    func stop() { if session.isRecording { MSDictationLive.shared.holdWhileFinishing() }; session.stop() }
+    /// Stopped from the Live Activity while another app is in front: alive until the text is final (#19). Also while the
+    /// microphone gets ready: this end was asked for, and what it caught becomes text.
+    func stop() { if session.phase != .idle { MSDictationLive.shared.holdWhileFinishing() }; session.stop() }
 
-    /// Pause / reprise (bouton Pause de la Live Activity, bannière de pause).
+    /// Pause / reprise (bouton Pause de la Live Activity, « Resume » du compositeur).
     func pause() { session.pause() }
     func resume() { session.resume() }
     /// Environnement connecté pour les moteurs du Mac (récupération des dictées enregistrées).
@@ -810,76 +804,6 @@ final class MobileDictation {
     func retry() {
         guard let onText else { error = nil; return }
         start(onText: onText, onPartial: onPartial)
-    }
-}
-
-/// Pilule d'erreur (data-slot voice-input-pill, variante error) : libellé court, action, Dismiss.
-struct MobileVoiceErrorPill: View {
-    @Environment(\.colorScheme) private var scheme
-    let error: MobileVoiceError
-    let onAction: () -> Void
-    let onDismiss: () -> Void
-    @UIModeSetting private var uiMode
-
-    var body: some View {
-        // Simple mode (PLAN 6): the shared FInlineError. Advanced keeps the pill.
-        if uiMode == .simple { simpleBody } else { standardBody }
-    }
-
-    /// One line: warning mark and label, Retry (or the error's own action), close.
-    private var simpleBody: some View {
-        HStack(spacing: 4) {
-            FInlineError(error.shortLabel, retry: error.action.text == "Retry" ? onAction : nil)
-                .fixedSize(horizontal: false, vertical: true)
-            if error.action.text != "Retry" {
-                Button(error.action.text, action: onAction)
-                    .buttonStyle(.borderless)
-                    .font(.callout)
-                    .accessibilityLabel(error.action.label)
-            }
-            Button(action: onDismiss) {
-                Image(systemName: "xmark").imageScale(.small).foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss voice input error")
-        }
-        .padding(.leading, 8)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Voice input failed")
-    }
-
-    @ViewBuilder private var standardBody: some View {
-        let red = MStyle.danger
-        HStack(spacing: 6) {
-            Text(error.shortLabel)
-                .font(.scaled(12, weight: .medium))
-                .foregroundStyle(red)
-                .lineLimit(1)
-                .padding(.leading, 8)
-            Button(action: onAction) {
-                Text(error.action.text)
-                    .font(.scaled(12, weight: .medium))
-                    .foregroundStyle(red)
-                    .padding(.horizontal, 8)
-                    .frame(height: 24)
-                    .background(red.opacity(0.12))
-                    .clipShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(error.action.label)
-            Button(action: onDismiss) {
-                FIcon(name: .x, size: 12, color: red).frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss voice input error")
-        }
-        .padding(2)
-        .background(red.opacity(0.06))
-        .clipShape(Capsule())
-        .overlay(Capsule().stroke(red.opacity(0.24), lineWidth: 1))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Voice input failed")
     }
 }
 
@@ -1079,11 +1003,11 @@ struct MobileThreadSettingsSheet: View {
                 .frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(opt?.shortLabel ?? selected.map(MobileModelOption.short) ?? "Choose model")
-                    .font(.scaled(17, weight: .semibold)).foregroundStyle(MStyle.fg)
+                    .textFont(17, weight: .semibold).foregroundStyle(MStyle.fg)
                     .lineLimit(1)
                 Text([opt?.groupName, effortTitle, (opt?.supportsFast == true && fastMode) ? "Fast" : nil]
                         .compactMap { $0 }.joined(separator: " · "))
-                    .font(.scaled(13)).foregroundStyle(MStyle.muted)
+                    .textFont(13).foregroundStyle(MStyle.muted)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -1100,17 +1024,17 @@ struct MobileThreadSettingsSheet: View {
     private var effortChips: some View {
         let choices = selectedOption?.effortChoices ?? MobileEffort.allCases
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Reasoning").font(.scaled(15)).foregroundStyle(MStyle.fg)
+            Text("Reasoning").textFont(15).foregroundStyle(MStyle.fg)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(choices) { e in
                         let on = e.rawValue == draftEffort
                         Button { withAnimation(MobileMotion.snappy) { draftEffort = e.rawValue } } label: {
                             Text(e == .xhigh ? "X-High" : e.title)
-                                .font(.scaled(14, weight: on ? .semibold : .regular))
+                                .textFont(14, weight: on ? .semibold : .regular)
                                 .foregroundStyle(on ? MStyle.onPrimary : MStyle.fg)
                                 .padding(.horizontal, 12)
-                                .frame(height: 32)
+                                .frame(minHeight: 32)
                                 // Même teinte d'accent que les interrupteurs et l'envoi du composer.
                                 .background(on ? MStyle.primary : MStyle.fg.opacity(0.08), in: Capsule())
                         }
@@ -1141,7 +1065,7 @@ struct MobileThreadSettingsSheet: View {
                             HStack {
                                 Text(showAllModels ? "Fewer models" : "More models").foregroundStyle(MStyle.fg)
                                 Spacer()
-                                Image(systemName: "chevron.down").font(.scaled(13, weight: .semibold))
+                                Image(systemName: "chevron.down").glyphFont(13, weight: .semibold)
                                     .foregroundStyle(MStyle.muted)
                                     .rotationEffect(.degrees(showAllModels ? 180 : 0))
                             }
@@ -1159,8 +1083,8 @@ struct MobileThreadSettingsSheet: View {
                         }
                     } header: {
                         sectionHeader(key: "__favorites", count: favoriteModels.count) {
-                            Image(systemName: "star.fill").font(.scaled(14)).foregroundStyle(MStyle.muted)
-                            Text("Favorites").font(.scaled(15)).foregroundStyle(MStyle.muted)
+                            Image(systemName: "star.fill").glyphFont(14).foregroundStyle(MStyle.muted)
+                            Text("Favorites").textFont(15).foregroundStyle(MStyle.muted)
                         }
                     }
                 }
@@ -1171,8 +1095,8 @@ struct MobileThreadSettingsSheet: View {
                         }
                     } header: {
                         sectionHeader(key: "__recent", count: recentModels.count, name: "Recent") {
-                            Image(systemName: "clock").font(.scaled(14)).foregroundStyle(MStyle.muted)
-                            Text("Recent").font(.scaled(15)).foregroundStyle(MStyle.muted)
+                            Image(systemName: "clock").glyphFont(14).foregroundStyle(MStyle.muted)
+                            Text("Recent").textFont(15).foregroundStyle(MStyle.muted)
                         }
                     }
                 }
@@ -1182,7 +1106,7 @@ struct MobileThreadSettingsSheet: View {
                         Text(favoritesOnly && providerFilter == nil && query.trimmingCharacters(in: .whitespaces).isEmpty
                              ? "No favorite models"
                              : !isUnfiltered ? "No matching models" : "No available models")
-                            .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                            .textFont(14).foregroundStyle(MStyle.muted)
                             .frame(maxWidth: .infinity).padding(.vertical, 40)
                     }
                     .listRowBackground(Color.clear)
@@ -1199,7 +1123,7 @@ struct MobileThreadSettingsSheet: View {
                                 let first = models.first { $0.groupName == p }
                                 MobileOptionLogo(option: first, fallback: p, size: 18)
                                 let limited = first.flatMap { ProviderAccountLookup.limitedTitle(p, instanceId: $0.instanceId, accounts: ProviderAccountBook.shared.accounts, now: Date()) }
-                                Text(limited ?? p).font(first?.appearance.nameFont(size: 15) ?? .system(size: 15)).foregroundStyle(MStyle.muted)
+                                Text(limited ?? p).textFont(first?.appearance.nameFont(size: 15) ?? .scaled(15)).foregroundStyle(MStyle.muted)
                             }
                         }
                     }
@@ -1274,7 +1198,7 @@ struct MobileThreadSettingsSheet: View {
             .scrollContentBackground(.hidden)
             .background(MStyle.screen)
             .tint(MStyle.primary)
-            .navigationTitle("Thread settings")
+            .navigationTitle("Model")
             .navigationBarTitleDisplayMode(.inline)
             .refreshable {
                 if let onRefresh, let err = await onRefresh() { b2Alert = ("Could not refresh models", err) }
@@ -1287,7 +1211,7 @@ struct MobileThreadSettingsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark").foregroundStyle(MStyle.fg) }
-                        .accessibilityLabel("Cancel thread settings")
+                        .accessibilityLabel("Close").accessibilityIdentifier("fd.model.close")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -1339,7 +1263,7 @@ struct MobileThreadSettingsSheet: View {
             HStack(spacing: 8) {
                 label()
                 Spacer()
-                Image(systemName: "chevron.up").font(.scaled(13, weight: .semibold))
+                Image(systemName: "chevron.up").glyphFont(13, weight: .semibold)
                     .foregroundStyle(MStyle.muted)
                     .rotationEffect(.degrees(collapsed.contains(key) ? 180 : 0))
             }
@@ -1366,16 +1290,16 @@ struct MobileThreadSettingsSheet: View {
                 }
             } label: {
                 Image(systemName: "line.3.horizontal.decrease")
-                    .font(.scaled(19, weight: .medium))
+                    .glyphFont(19, weight: .medium)
                     .foregroundStyle(favoritesOnly || providerFilter != nil || showLegacy ? MStyle.primary : MStyle.fg)
                     .frame(width: 48, height: 48)
                     .mobileComposerGlass(Circle(), fallback: MStyle.chipStrong, border: MStyle.control)
             }
             .accessibilityLabel("Model filters")
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.scaled(17, weight: .medium)).foregroundStyle(MStyle.fg)
+                Image(systemName: "magnifyingglass").glyphFont(17, weight: .medium).foregroundStyle(MStyle.fg)
                 TextField("", text: $query, prompt: Text("Find a model").foregroundStyle(MStyle.muted))
-                    .font(.scaled(17))
+                    .textFont(17)
                     .foregroundStyle(MStyle.fg)
                     .focused($searchFocused)
                     .submitLabel(.search)
@@ -1391,7 +1315,7 @@ struct MobileThreadSettingsSheet: View {
                 }
             }
             .padding(.horizontal, 14)
-            .frame(height: 48)
+            .frame(minHeight: 48)
             .mobileComposerGlass(Capsule(), fallback: MStyle.chipStrong, border: MStyle.control)
         }
         .padding(.horizontal, 28)
@@ -1418,17 +1342,17 @@ struct MobileThreadSettingsSheet: View {
             } label: {
                 HStack(spacing: 8) {
                     if showProvider { MobileOptionLogo(option: m, size: 16) }
-                    Text(m.label).font(.scaled(17)).foregroundStyle(MStyle.fg)
-                    if let u = m.upstream { Text(u).font(.scaled(13)).foregroundStyle(MStyle.muted).lineLimit(1) }
-                    if hidden.contains(m.id) { Text("Hidden").font(.scaled(12)).foregroundStyle(MStyle.muted) }
-                    if m.unavailable { Text("Unavailable").font(.scaled(12)).foregroundStyle(MStyle.fg) } // [w4]
+                    Text(m.label).textFont(17).foregroundStyle(MStyle.fg)
+                    if let u = m.upstream { Text(u).textFont(13).foregroundStyle(MStyle.muted).lineLimit(1) }
+                    if hidden.contains(m.id) { Text("Hidden").textFont(12).foregroundStyle(MStyle.muted) }
+                    if m.unavailable { Text("Unavailable").textFont(12).foregroundStyle(MStyle.fg) } // [w4]
                     if m.id == fallbackModel {
-                        Text("Default").font(.scaled(12, weight: .semibold)).foregroundStyle(MStyle.muted)
+                        Text("Default").textFont(12, weight: .semibold).foregroundStyle(MStyle.muted)
                             .padding(.horizontal, 6).padding(.vertical, 3)
                             .background(MStyle.screen, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
                     Spacer(minLength: 4)
-                    if isSelected { Image(systemName: "checkmark").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.primary) }
+                    if isSelected { Image(systemName: "checkmark").glyphFont(16, weight: .semibold).foregroundStyle(MStyle.primary) }
                 }
                 .contentShape(Rectangle())
             }
@@ -1440,7 +1364,7 @@ struct MobileThreadSettingsSheet: View {
             if manageHidden {
                 let isHidden = hidden.contains(m.id)
                 Button { toggle(&hiddenRaw, m.id) } label: {
-                    Image(systemName: isHidden ? "eye.slash" : "eye").font(.scaled(17))
+                    Image(systemName: isHidden ? "eye.slash" : "eye").glyphFont(17)
                         .foregroundStyle(isHidden ? MStyle.muted : MStyle.fg)
                         .frame(minWidth: 44, minHeight: 44)
                 }
@@ -1448,7 +1372,7 @@ struct MobileThreadSettingsSheet: View {
                 .accessibilityLabel(isHidden ? "Show model: \(m.provider), \(m.label)" : "Hide model: \(m.provider), \(m.label)")
             }
             Button { toggle(&favoritesRaw, m.id) } label: {
-                Image(systemName: isFavorite ? "star.fill" : "star").font(.scaled(17)).foregroundStyle(MStyle.muted)
+                Image(systemName: isFavorite ? "star.fill" : "star").glyphFont(17).foregroundStyle(MStyle.muted)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isFavorite ? "Remove from favorites: \(m.provider), \(m.label)" : "Add to favorites: \(m.provider), \(m.label)")

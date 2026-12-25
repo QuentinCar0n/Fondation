@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import FondationSpeech
 
@@ -119,8 +120,27 @@ struct DictationBackgroundTests {
         #expect(arbiter.refusal(for: .pictureInPicture) != nil)
         #expect(arbiter.refusal(for: .readAloud) != nil)
         #expect(arbiter.refusal(for: .audioRecorder) != nil)
+        #expect(arbiter.refusal(for: .mediaPlayback) != nil)
         arbiter.release(token)
         #expect(arbiter.refusal(for: .readAloud) == nil)
+    }
+
+    /// The sounds and videos of a chat (#29) hear that a take begins, and leave its audio session alone.
+    @Test func aDictationTellsWhatPlaysAndKeepsTheSession() {
+        let arbiter = AudioSessionArbiter()
+        let told = OSAllocatedUnfairLock(initialState: 0)
+        let watch = NotificationCenter.default.addObserver(forName: AudioSessionArbiter.dictationBegan, object: arbiter, queue: nil) { _ in
+            told.withLock { $0 += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(watch) }
+        var changes = 0
+        #expect(arbiter.unlessDictating { changes += 1 })
+        let token = arbiter.acquireDictation()
+        #expect(told.withLock { $0 } == 1)
+        #expect(!arbiter.unlessDictating { changes += 1 })
+        arbiter.release(token)
+        #expect(arbiter.unlessDictating { changes += 1 })
+        #expect(changes == 2)
     }
 
     /// A take paused longer than `maxPauseSeconds` ends by itself; its audio stays in the journal and the
@@ -128,31 +148,29 @@ struct DictationBackgroundTests {
     @Test func aLongPauseEndsTheTakeAndKeepsTheAudio() async throws {
         let root = tempRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let source = ScriptedAudioSource.sine(seconds: 1)
-        let s = DictationSession(hardware: DictationHardware(makeSource: { source }, microphoneAllowed: { true }, speechAuthorized: { true }))
+        // Stand-ins for Apple: the language models of this machine play no part.
+        var hardware = DictationHardware(makeSource: { source }, microphoneAllowed: { true }, speechAuthorized: { true })
+        hardware.liveEngine = { ScriptedLive([], stopsAt: 60, onUpdate: $0) }
+        hardware.deviceTranscriber = ScriptedEngine(.apple, online: false)
+        let s = DictationSession(hardware: hardware)
         s.journal = DictationJournal(root: root)
         s.maxPauseSeconds = 0.6
         let arbiter = AudioSessionArbiter()
         s.arbiter = arbiter
         s.start(settings: DictationSettings(engine: .apple, language: .en), backends: DictationBackends(environment: nil, isMac: false)) { _, _ in }
-        try await waitUntil { s.phase == .recording || s.phase == .idle }
-        // Without on-device speech (CI) the take ends at once as unavailable: only run the pause part when it records.
-        guard s.phase == .recording else { return }
+        try await waitUntil { s.phase == .recording }
         #expect(arbiter.dictationActive)
         let id = try #require(s.recordingId)
         s.pause()
         try await waitUntil { s.isPaused }
         #expect(s.pausedSince != nil)
-        try await waitUntil(timeout: 10) { s.phase == .idle }
+        try await waitUntil { s.phase == .idle }
         #expect(s.notice?.contains("dictation saved") == true)
         #expect(!arbiter.dictationActive)
         #expect(s.journal?.recording(id) != nil)
     }
 
-    private func waitUntil(timeout: Double = 10, _ cond: () -> Bool) async throws {
-        let end = Date().addingTimeInterval(timeout)
-        while !cond() {
-            if Date() > end { Issue.record("timeout"); return }
-            try await Task.sleep(for: .milliseconds(20))
-        }
+    private func waitUntil(_ cond: () -> Bool) async throws {
+        try await patiently("the state of the take", cond)
     }
 }

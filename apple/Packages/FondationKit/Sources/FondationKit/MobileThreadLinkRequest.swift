@@ -41,7 +41,7 @@ struct MobileLinkRequestCard: View {
         if let ok = item.kind.approved {
             HStack(spacing: 8) {
                 Image(systemName: ok ? "checkmark" : "minus")
-                    .font(.system(size: 13))
+                    .glyphFont(13)
                     .foregroundStyle(.secondary)
                 Text(ok ? (target.map { "Linked \($0)" } ?? "Linked a machine") : "Declined")
                     .font(.subheadline)
@@ -141,6 +141,7 @@ struct MobileLinkRequestSheet: View {
         if let machine { return machine.label }
         return url.map(mobileLinkDestination)
     }
+    @State private var infoNotes = PageInfoNotes()
     private var targetKey: String { "\(selected ?? "none")\n\(needsAddress ? address.trimmingCharacters(in: .whitespaces) : "")" }
     private var pairingCode: String { codeFor == targetKey ? code : "" }
     /// Machine connue mais non jointe : `LinkPairingWait` tant qu'on n'a pas choisi de coller un code.
@@ -157,7 +158,7 @@ struct MobileLinkRequestSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Agents here can then launch, message and wait on threads there. It appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
+                        PageNote("Agents here can then launch, message and wait on chats there. It appears under Authorized clients in that machine's Sharing & access, where it can be revoked.")
                             .font(.subheadline).foregroundStyle(.secondary)
                         if let url, machine != nil {
                             Text(url).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -187,7 +188,7 @@ struct MobileLinkRequestSheet: View {
                             .accessibilityLabel("Address")
                     }
                     if useExisting, let targetName {
-                        Text("This environment is already linked to \(targetName). The agent can use that link as it is; change its access in Settings → Environments.")
+                        PageNote("Existing link", "This environment is already linked to \(targetName). The agent can use that link as it is; change its access in Settings → Environments.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     } else if selected != nil {
                         if waiting, let machine {
@@ -206,7 +207,7 @@ struct MobileLinkRequestSheet: View {
                             }
                         }
                         accessSection
-                        Text("An agent here never gets more there than its own mode here either. Threads it starts there cannot change that environment's own threads, projects or settings.")
+                        PageNote("Access", "An agent here never gets more there than its own mode here either. Chats it starts there cannot change that environment's own chats, projects or settings.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if let error {
@@ -232,8 +233,13 @@ struct MobileLinkRequestSheet: View {
                 }
                 .padding(20)
             }
-            .navigationTitle(pickMachine || targetName == nil ? "Link a machine" : "Link \(targetName!)")
-            .navigationBarTitleDisplayMode(.inline)
+            .pageInfoHost(infoNotes)
+            .toolbar {
+                if !infoNotes.notes.isEmpty {
+                    PageInfoToolbarItem(pageTitle: "About this page", notes: infoNotes)
+                }
+            }
+            .sheetTitle(pickMachine || targetName == nil ? "Link a machine" : "Link \(targetName!)")
         }
         .presentationDetents([.large])
         .task {
@@ -275,7 +281,7 @@ struct MobileLinkRequestSheet: View {
                 }
                 Spacer(minLength: 0)
                 if selected == id {
-                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(FStyle.accentAuto)
                 }
             }
             .padding(16)
@@ -318,7 +324,7 @@ struct MobileLinkRequestSheet: View {
                 Text("Use a pairing code instead").font(.body).frame(maxWidth: .infinity, minHeight: 36)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(FStyle.accentAuto)
         }
     }
 
@@ -336,7 +342,7 @@ struct MobileLinkRequestSheet: View {
                             }
                             Spacer(minLength: 0)
                             if access == lvl {
-                                Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Color.accentColor)
+                                Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(FStyle.accentAuto)
                             }
                         }
                         .padding(16)

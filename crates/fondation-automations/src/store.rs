@@ -620,9 +620,10 @@ impl AutomationStore {
         Ok(())
     }
 
+    /// An error when the item has no row: nothing was saved.
     pub fn update_item(&self, i: &RunItem) -> AutomationsResult<()> {
         let summary = i.summary.as_ref().map(serde_json::to_string).transpose()?;
-        self.store.with_automation_tables(|tx| {
+        let saved = self.store.with_automation_tables(|tx| {
             tx.execute(
                 "UPDATE automation_run_items SET status=?2, tries=?3, started_at=?4, ended_at=?5, \
                  duration_ms=?6, cost_usd=?7, cost_source=?8, branch=?9, pr_url=?10, report_path=?11, \
@@ -646,6 +647,9 @@ impl AutomationStore {
                 ],
             )
         })?;
+        if saved == 0 {
+            return Err(AutomationsError::NotFound("the item is gone".into()));
+        }
         Ok(())
     }
 
@@ -655,6 +659,18 @@ impl AutomationStore {
                 &format!("SELECT {ITEM_COLUMNS} FROM automation_run_items WHERE id = ?1"),
                 params![id],
                 read_item,
+            )
+            .optional()
+        })?)
+    }
+
+    /// The automation whose run works in this chat.
+    pub fn automation_of_thread(&self, thread_id: &str) -> AutomationsResult<Option<String>> {
+        Ok(self.store.with_automation_tables(|tx| {
+            tx.query_row(
+                "SELECT automation_id FROM automation_run_items WHERE thread_id = ?1 LIMIT 1",
+                params![thread_id],
+                |r| r.get(0),
             )
             .optional()
         })?)

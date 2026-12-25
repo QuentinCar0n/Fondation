@@ -45,7 +45,9 @@ enum MobileThreadBSideChat {
         let tid = "thr_\(UUID().uuidString.prefix(8).lowercased())"
         let parentMode = parent.runtimeMode
         let (cs, ctext) = await dispatch(base, [
-            "type": "create_thread", "thread_id": tid, "project_id": parent.projectId, "title": "Side chat",
+            "type": "create_thread", "thread_id": tid, "project_id": parent.projectId,
+            // The start of the question: the daemon recognises it and asks the model for a title (#22).
+            "title": W4ThreadTitle.title(text: question, attachments: attachments.count),
             "provider_instance_id": provider ?? parent.providerInstanceId, "model_id": (model ?? parent.modelId) as Any,
             "runtime_mode": parentMode, "interaction_mode": "default", "use_worktree": false,
             "base_branch": NSNull(), "parent_thread_id": parent.id, "link_origin": NSNull(), "is_side_chat": true,

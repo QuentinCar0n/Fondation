@@ -63,7 +63,7 @@ struct MobileBotTeamSection: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(MSType.footnote).foregroundStyle(MStyle.muted)
+        Text(text).textFont(MSType.footnote).foregroundStyle(MStyle.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.vertical, 12)
     }
@@ -96,7 +96,7 @@ struct MobileBotsRoomSheet: View {
                 if !loaded && room == nil {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                 } else {
-                    MSSection(footer: "Member bots post the report of each finished turn in one shared thread. You read it, they write it.") {
+                    MSSection(footer: "Member bots post the report of each finished turn in one shared chat. You read it, they write it.") {
                         MSSwitch(label: "Team room", isOn: Binding(get: { room?.enabled == true }, set: { save(enabled: $0, members: members) }),
                                  disabled: busy)
                         if let tid = room?.threadId, room?.enabled == true {
@@ -108,7 +108,7 @@ struct MobileBotsRoomSheet: View {
                     }
                     MSSection("Members") {
                         if store.bots.isEmpty {
-                            Text("No bot yet.").font(MSType.footnote).foregroundStyle(MStyle.muted)
+                            Text("No bot yet.").textFont(MSType.footnote).foregroundStyle(MStyle.muted)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 16).padding(.vertical, 12)
                         }
@@ -120,7 +120,7 @@ struct MobileBotsRoomSheet: View {
                     }
                 }
                 if let error {
-                    Text(verbatim: error).font(MSType.footnote).foregroundStyle(FondationPalette.diffRed)
+                    Text(verbatim: error).textFont(MSType.footnote).foregroundStyle(FondationPalette.diffRed)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 16)
                 }
@@ -197,12 +197,12 @@ struct MobileBotsRoomBar: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "lock")
-                .font(.scaled(14, weight: .medium))
+                .glyphFont(14, weight: .medium)
                 .foregroundStyle(MStyle.muted)
                 .padding(.top, 1)
                 .accessibilityHidden(true)
             Text(BotRoom.readOnlyBarText)
-                .font(.scaled(14))
+                .textFont(14)
                 .foregroundStyle(MStyle.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

@@ -127,7 +127,7 @@ pub struct OpenBody {
     pub thread: Option<String>,
 }
 
-fn home_dir() -> PathBuf {
+pub(crate) fn home_dir() -> PathBuf {
     std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/"))
@@ -211,7 +211,7 @@ pub fn is_image_path(path: &Path) -> bool {
 }
 
 /// The system temporary folders (agents write generated images there).
-fn temp_roots() -> Vec<PathBuf> {
+pub(crate) fn temp_roots() -> Vec<PathBuf> {
     let mut v = vec![std::env::temp_dir(), PathBuf::from("/tmp")];
     if cfg!(target_os = "macos") {
         v.push(PathBuf::from("/private/tmp"));
@@ -253,7 +253,7 @@ fn allowed_roots(rt: &FondationRuntime, with_temp: bool) -> Vec<PathBuf> {
 
 /// Temporary folders count as roots in the daemon, not in unit tests (their own fixtures
 /// live in a temporary folder).
-const TEMP_ROOTS: bool = !cfg!(test);
+pub(crate) const TEMP_ROOTS: bool = !cfg!(test);
 
 /// Resolves and checks a cited path for `thread`.
 fn checked_path(

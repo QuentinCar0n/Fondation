@@ -68,6 +68,8 @@ steps:
   - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
   - sleep: 1500
   - ios: { screenshot: "ZM1-home-after-send" }
+  # The sent words must not be back in the field: a second tap on Send would send them twice (#16).
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 2000 }
   # The long chat back on top of the recent rows (the two chats just sent pushed it down).
   - daemon: { send: "/echo bump" }
   - daemon: { settle: true }
@@ -78,6 +80,8 @@ steps:
   - ios: { tap: "#BackButton", timeout_ms: 8000 }
   - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
   - sleep: 1500
+  - ios: { screenshot: "ZM1-home-after-quick-send" }
+  - ios: { value: "fd.composer.field", equals: "", timeout_ms: 2000 }
   # A second tap on the row while the zoom runs: one chat, no double push.
   - ios: { tap: "fd.home.recent.${thread}" }
   - ios: { tap: "fd.home.recent.${thread}", optional: true, timeout_ms: 300 }
@@ -121,10 +125,12 @@ steps:
   - ios: { tap: "#BackButton" }
   - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
   - sleep: 1200
-  # Fluidity probe: the app walks home, chat, home, list, chat, chat, list, home and the tabs by
-  # itself, 3 rounds, and writes Documents/frame-probe.json (hitches per transition).
+  # Fluidity probe: the app walks home, chat, home, list, chat, chat, list, home, sends a first message
+  # from the home composer (issue #26: "home>first message" starts at the tap, "after_tap" says when the
+  # chat and its message showed), then the tabs, by itself, 3 rounds, and writes
+  # Documents/frame-probe.json (hitches per transition).
   - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-FONDATION_NAV_LOOP", "3", "-fondation.mobile.colorScheme", "system"] }
   - ios: { visible: "fd.chats.avatar", timeout_ms: 15000 }
-  - sleep: 60000
+  - sleep: 85000
 teardown:
   - simulator: { appearance: "light" }

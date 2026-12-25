@@ -41,7 +41,8 @@ public enum PullRequestLinks {
 }
 
 /// "Open pull requests and changes panels proactively" (Mac Settings > Diffs, key
-/// `pref.pr.openPanelsProactively`, on by default): which panel a finished turn opens on its own.
+/// `pref.pr.openPanelsProactively`, on by default): Changes at the first file a turn edits, then the panel
+/// a finished turn opens on its own.
 public enum ProactivePanels {
     public enum Panel: Equatable, Sendable { case pullRequest, changes }
 
@@ -54,6 +55,15 @@ public enum ProactivePanels {
     public static func panel(hasLinkedPullRequest: Bool, files: Int, lines: Int) -> Panel? {
         if hasLinkedPullRequest { return .pullRequest }
         return files >= minFiles || lines >= minLines ? .changes : nil
+    }
+
+    /// The run `runId` has edited a file. Read from the end: the running turn is the last one.
+    public static func edits(_ items: [TurnItem], runId: String) -> Bool {
+        for it in items.reversed() where !it.hasToolRunId {
+            if it.runId != runId { return false }
+            if it.kind.type == "file_change" { return true }
+        }
+        return false
     }
 
     /// Files and lines the run `runId` changed, from its file change rows.

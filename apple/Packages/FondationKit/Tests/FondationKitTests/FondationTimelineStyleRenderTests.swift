@@ -21,8 +21,7 @@ struct FondationTimelineStyleRenderTests {
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                 }
                 .foregroundStyle(FStyle.textMuted(scheme))
-                FActivityRow(label: "Running a command", detail: "xcodebuild -scheme FondationMac build",
-                             startedAtMs: Int64(Date().timeIntervalSince1970 * 1000) - 29_000)
+                FActivityRow(label: "Running a command", startedAtMs: Int64(Date().timeIntervalSince1970 * 1000) - 29_000) {}
             }
             .padding(20)
             .frame(width: 520, alignment: .leading)

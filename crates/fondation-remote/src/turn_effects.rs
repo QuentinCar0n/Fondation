@@ -209,6 +209,8 @@ impl FondationRuntime {
                     new_session = out.new_session_id.is_some(),
                     "compaction_completed"
                 );
+                // The memories it received went with the old context (#15).
+                crate::memory_backup::central::inject::session_lost(&self.store, &thread_id);
                 // Bound first: a turn that starts right after the compaction resumes the new
                 // session.
                 if let Some(session_id) = out.new_session_id {
@@ -346,6 +348,9 @@ impl KeepAwake {
             None
         })
     }
+
+    /// Ends the hold: the machine may sleep again.
+    pub fn release(self) {}
 }
 
 #[cfg(target_os = "macos")]
@@ -446,7 +451,7 @@ mod tests {
             .output()
             .unwrap();
         assert!(out.status.success());
-        drop(guard);
+        guard.release();
         assert!(KeepAwake::start(false).0.is_none());
     }
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -557,6 +562,7 @@ mod tests {
         run: Run,
         runs: Arc<AtomicUsize>,
         steer_ok: bool,
+        steered: Arc<parking_lot::Mutex<Vec<String>>>,
         compact: Result<CompactionOutcome, String>,
     }
 
@@ -617,8 +623,9 @@ mod tests {
             &self,
             _thread_id: &str,
             _steer_id: &str,
-            _text: &str,
+            text: &str,
         ) -> Result<(), ProviderError> {
+            self.steered.lock().push(text.into());
             if self.steer_ok {
                 Ok(())
             } else {
@@ -638,6 +645,7 @@ mod tests {
             run,
             runs: Arc::new(AtomicUsize::new(0)),
             steer_ok: true,
+            steered: Default::default(),
             compact: Ok(CompactionOutcome::default()),
         }
     }
@@ -885,6 +893,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut adapter = scripted(Run::Silent);
         adapter.steer_ok = false;
+        let steered = Arc::clone(&adapter.steered);
         let rt = runtime_with(dir.path(), adapter);
         create(&rt, dir.path(), false);
         // A running turn, committed without its effect.
@@ -907,9 +916,15 @@ mod tests {
                 thread_id: "t1".into(),
                 run_id: "r1".into(),
                 steer_id: "str_1".into(),
-                text: "also this".into(),
+                text: "[Assistant quote](fondation-citation://v1/e/t/m?text=the%20plan) also this"
+                    .into(),
             })
             .await;
+        // The agent reads the words of the quote; the message keeps its link for the apps.
+        let read = steered.lock().pop().unwrap();
+        assert!(read.contains("the plan") && !read.contains("fondation-citation://"));
+        let queued = rt.store.list_queued_turns("t1").unwrap();
+        assert!(queued[0].text.contains("fondation-citation://"));
         assert!(rt.store.get_receipt("sdel_str_1").unwrap().is_none());
         assert!(rt.store.get_receipt("sund_str_1").unwrap().is_some());
     }
@@ -990,8 +1005,7 @@ mod tests {
             attachments: vec![],
             queued_at_ms: 1,
             sender: None,
-            provider_instance_id: None,
-            model_id: None,
+            choices: Default::default(),
         };
         let d = fondation_orchestrator::Decision {
             events: vec![fondation_protocol::DomainEvent::TurnQueued {

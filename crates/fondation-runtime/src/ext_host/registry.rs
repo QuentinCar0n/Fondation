@@ -13,7 +13,7 @@ use axum::extract::{OriginalUri, Request};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use fondation_ext_api::{Extension, Hooks, HostHandle, HostServices};
-use fondation_protocol::ExtensionDescriptor;
+use fondation_protocol::{ApprovalDecision, ExtensionDescriptor};
 use fondation_store::FondationStore;
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use serde::Serialize;
@@ -148,10 +148,16 @@ impl ExtensionRegistry {
         Arc::clone(&self.approvals.read())
     }
 
-    /// Answers an approval of extension `id` and hands the answer to the extension.
-    pub fn resolve_approval(&self, id: &str, request_id: &str, approved: bool) -> bool {
-        if self.approvals().resolve(id, request_id, approved).is_none() {
+    /// Answers an approval of extension `id` and hands the answer to the extension, or to the
+    /// secret request that waits for it.
+    pub fn resolve_approval(&self, id: &str, request_id: &str, decision: ApprovalDecision) -> bool {
+        let approvals = self.approvals();
+        let (approved, _) = decision.resolution();
+        if approvals.resolve(id, request_id, approved).is_none() {
             return false;
+        }
+        if approvals.answer_waiting(request_id, decision) {
+            return true;
         }
         let ext = self
             .slots

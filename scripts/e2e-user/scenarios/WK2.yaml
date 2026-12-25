@@ -1,0 +1,52 @@
+id: WK2
+title: The Working row opens the turn's activity while it runs, and closes it (Mac and iPhone)
+persona: P2
+lane: [nightly]
+devices: [mac, ios]
+# Issues #7 and #9. Simple mode: closed by default, one tap shows the reasoning so far, one more
+# hides it. /hang sends the reasoning, then keeps the turn running.
+steps:
+  - simulator: { appearance: "light", content_size: "large" }
+  - daemon: { settings: { theme: "light" } }
+  - daemon: { create_thread: { title: "WK2 activity" } }
+  - daemon: { send: "please run /hang" }
+  - wait: { daemon: "run.state == 'running'", timeout_ms: 8000 }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
+  - mac: { visible: "thinking-row", timeout_ms: 20000 }
+  - mac: { value: "thinking-row", equals: "Collapsed" }
+  - mac: { count: "fd.reasoning.row", equals: 0 }
+  - sleep: 2500
+  - mac: { screenshot: "WK2-closed-light" }
+  - mac: { press: "thinking-row" }
+  - mac: { value: "thinking-row", equals: "Expanded" }
+  - mac: { visible: "fd.reasoning.row", timeout_ms: 3000 }
+  - sleep: 600
+  - mac: { screenshot: "WK2-open-light" }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "#b2-thinking-row", timeout_ms: 15000 }
+  - ios: { min_size: "#b2-thinking-row", size: 44 }
+  - ios: { value: "#b2-thinking-row", equals: "Collapsed" }
+  - ios: { count: "fd.reasoning.row", equals: 0 }
+  - sleep: 2500
+  - ios: { screenshot: "WK2-closed-light" }
+  - ios: { tap: "#b2-thinking-row" }
+  - ios: { value: "#b2-thinking-row", equals: "Expanded" }
+  - ios: { visible: "fd.reasoning.row", timeout_ms: 3000 }
+  - sleep: 600
+  - ios: { screenshot: "WK2-open-light" }
+  - simulator: { appearance: "dark" }
+  - sleep: 1500
+  - ios: { screenshot: "WK2-open-dark" }
+  - simulator: { content_size: "accessibility-extra-large" }
+  - sleep: 1500
+  - ios: { screenshot: "WK2-open-dark-large" }
+  - simulator: { content_size: "large" }
+  - daemon: { settings: { theme: "dark" } }
+  - mac: { press: "thinking-row" }
+  - mac: { gone: "fd.reasoning.row", timeout_ms: 3000 }
+  - ios: { tap: "#b2-thinking-row" }
+  - ios: { gone: "fd.reasoning.row", timeout_ms: 3000 }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${thread}", reason: "bench" } }
+  - daemon: { settings: { theme: "dark" } }
+  - simulator: { appearance: "dark", content_size: "large" }

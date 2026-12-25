@@ -93,7 +93,7 @@ struct MobileListStatus: Equatable {
     var timerStartMs: Int64? = nil
 
     static func of(_ t: ThreadSummary, unread: Bool, connection: MobileConnectionPhase = .connected,
-                   goalActive: Bool = false) -> MobileListStatus? {
+                   goalActive: Bool = false, childWaits: Bool = false) -> MobileListStatus? {
         let k = t.runState.kind
         // [ios-parity2] Un fil au travail suit la connexion de son environnement.
         if t.runState.isWorking || k == "starting" {
@@ -104,8 +104,8 @@ struct MobileListStatus: Equatable {
             case .connected: break
             }
         }
-        // One "Needs you" (FStatus, CORE-2) for an approval or a question.
-        if t.waitsOnApproval || t.runState.isAwaitingInput || t.pendingRequestKind == "user_input" {
+        // One "Needs you" (FStatus, CORE-2) for an approval or a question, its own or of a chat under it.
+        if t.waitsOnAnswer || t.pendingRequestKind == "user_input" || childWaits {
             return .init(label: FStatus.needsYou.label, symbol: FStatus.needsYou.symbol, color: FStatus.needsYouColor)
         }
         if k == "starting" { return .init(label: "Setting up", symbol: "circle.dashed", color: MStyle.sky, timerStartMs: t.runState.startedAtMs) }
@@ -115,6 +115,8 @@ struct MobileListStatus: Equatable {
         }
         if t.runState.isPausedLimit { return .init(label: "Limited", symbol: "exclamationmark.circle", color: MStyle.warning) }
         if k == "failed" || k == "error" { return .init(label: "Failed", symbol: "exclamationmark.circle", color: MStyle.danger) }
+        // The turn ended before an answer to its request: said until the chat is opened.
+        if unread && t.requestExpired == true { return .init(label: ApprovalWords.expired, symbol: "clock", color: MStyle.muted) }
         if unread && k == "completed" { return .init(label: "Done", symbol: "checkmark.circle", color: MStyle.emerald) }
         // "woke" : snooze échu, pas encore effacé (Dismiss Woke notification).
         if let until = t.snoozedUntilMs, until <= Int64(Date().timeIntervalSince1970 * 1000) {
@@ -162,8 +164,10 @@ struct MobileListRowData: Identifiable, Equatable {
 @MainActor
 enum MobileRowMetrics {
     private static var widthCache: [String: CGFloat] = [:]
-    private static let titleFont = UIFont.systemFont(ofSize: 17)
-    private static let trailingFont = UIFont.systemFont(ofSize: 15, weight: .bold)
+    /// Same growth as the `.scaled` fonts of the row, so a row is as tall as its text.
+    private static var titleFont: UIFont { .systemFont(ofSize: ScaledSize.of(ReadingMetrics.mobileListTitle)) }
+    private static var trailingFont: UIFont { .systemFont(ofSize: ScaledSize.of(15), weight: .bold) }
+    private static var timeFont: UIFont { .systemFont(ofSize: ScaledSize.of(15)) }
 
     private static func width(_ text: String, _ font: UIFont) -> CGFloat {
         let key = "\(font.pointSize)|\(font.fontName)|\(text)"
@@ -175,28 +179,29 @@ enum MobileRowMetrics {
     }
 
     static func apply(_ data: inout MobileListRowData) {
+        if MobileChatRowMetrics.large { data.titleLines = MobileChatRowMetrics.titleLimit(large: true, wraps: false); return } // self-sized (#21)
         guard UIDevice.current.userInterfaceIdiom == .phone else { return }
         let t = data.thread
         // List width minus 20 pt padding each side, 20 pt badge and 8 pt spacing.
         var available = MobileChatsListWidth.shared.width - 40 - 28
         if data.shelf == .snoozed {
-            available -= 8 + 17 + width(data.timeLabel, UIFont.systemFont(ofSize: 15))
+            available -= 8 + 17 + width(data.timeLabel, timeFont)
         } else if let s = data.status {
             // Working timers grow ("Working 59m"): reserve the widest form.
             let label = s.timerStartMs != nil ? "\(s.label) 59m" : s.label
             available -= 8 + 17 + width(label, trailingFont)
         } else {
-            available -= 8 + width(data.timeLabel, UIFont.systemFont(ofSize: 15))
+            available -= 8 + width(data.timeLabel, timeFont)
         }
         if t.pinned == true { available -= 8 + 12 }
         if t.runState.isWorking { available -= 8 + 16 }
         // Réglages > Thread rows > Title : "One line" garde le titre sur une ligne.
-        let oneLine = (UserDefaults.standard.string(forKey: MobilePref.titleForm.key) ?? "truncate") == "truncate"
+        let oneLine = !MobileChatRowMetrics.wraps
         let lines = oneLine || width(t.title, titleFont) <= available ? 1 : 2
         data.titleLines = lines
         let compact = data.shelf == .settled || data.shelf == .snoozed
-        let title: CGFloat = lines == 1 ? 24 : ceil(titleFont.lineHeight * 2)
-        data.rowHeight = 18 + title + (compact ? 0 : 4 + 17)
+        let title: CGFloat = lines == 1 ? ScaledSize.of(24) : ceil(titleFont.lineHeight * 2)
+        data.rowHeight = 18 + title + (compact ? 0 : 4 + ScaledSize.of(17))
     }
 }
 
@@ -223,14 +228,14 @@ struct MobileChatsListModel {
         for pr in pullRequests where prByBranch[pr.headRef] == nil { prByBranch[pr.headRef] = pr }
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let visits = MobileThreadVisits.shared
+        let visits = MobileThreadVisits.shared, asked = WaitingChats.above(shell.activeThreads)
         // [bots] Bots' home threads and their projects' threads live on the bot pages, not in the lists.
         func hidden(_ t: ThreadSummary) -> Bool {
-            MobileBotsData.hidesThread(projectId: t.projectId, threadId: t.id, homeThreadIds: botHomeThreadIds)
+            MobileBotsData.hidesThread(projectId: t.projectId, threadId: t.id, homeThreadIds: botHomeThreadIds) || MainChatCenter.shared.owns(t) // #28: its own row
         }
         func keep(_ t: ThreadSummary) -> Bool {
             // Project filter: the scoped project and the projects grouped with it (Project grouping).
-            t.isSideChat != true && !hidden(t) && (scope == "all" || (scopeProjects?.contains(t.projectId) ?? (t.projectId == scope)))
+            t.isSideChat != true && !t.isListedInItsChat(among: shell.activeThreads) && !hidden(t) && (scope == "all" || (scopeProjects?.contains(t.projectId) ?? (t.projectId == scope)))
                 && (q.isEmpty || t.title.lowercased().contains(q) || (t.branch?.lowercased().contains(q) ?? false)
                     || messageHits.contains(t.id)) // [ios-screens] Fils dont un message correspond
         }
@@ -248,10 +253,10 @@ struct MobileChatsListModel {
             var data = MobileListRowData(
                 thread: t, projectName: names[t.projectId],
                 status: shelf == .settled || shelf == .snoozed ? nil
-                    : MobileListStatus.of(t, unread: visits.isUnread(t), connection: connection, goalActive: goals.contains(t.id)),
+                    : MobileListStatus.of(t, unread: visits.isUnread(t), connection: connection, goalActive: goals.contains(t.id), childWaits: asked.contains(t.id)),
                 shelf: shelf,
                 // Un corps JSON de fournisseur se résume à son message (même règle que la bannière du fil).
-                error: failed ? (t.runState.message?.isEmpty == false ? t.runState.message.flatMap(HumanErrors.cause(from:)) : nil) : nil,
+                error: MessageOutbox.shared.holdsUnsent(t.id) ? "Not sent" : failed ? (t.runState.message?.isEmpty == false ? t.runState.message.flatMap(HumanErrors.cause(from:)) : nil) : nil,
                 pullRequest: pr?.number ?? linked, pullRequestState: pr?.state, timeLabel: time)
             MobileRowMetrics.apply(&data)
             data.issues = MobileThreadIssueLinks.shared.byThread[t.id] ?? []
@@ -264,7 +269,7 @@ struct MobileChatsListModel {
             + MobileThreadArrange.activeOrdered(visible.filter({ $0.pinned != true })) {
             if (t.snoozedUntilMs ?? 0) > now {
                 snoozed.append(row(t, .snoozed))
-            } else if workingSection && t.runState.isWorking && t.pendingApprovals == 0 {
+            } else if workingSection && t.runState.isWorking && t.pendingApprovals == 0 && !asked.contains(t.id) {
                 working.append(row(t, .working))
             } else {
                 active.append(row(t, .active))
@@ -393,19 +398,17 @@ struct MobileChatsListScreen: View {
             MobileScreensSidebarListEmpty(state: store.hasAttemptedConnection && !store.isConnected ? .noEnvironment : .loading,
                                           onAddEnvironment: { addEnvironment = true })
         } else if store.shell == nil && store.hasAttemptedConnection && !store.isConnected {
-            // Health and Search work without the Mac: the destinations stay on top (iPhone).
+            // Health works without the Mac: the destinations stay on top (iPhone).
             if !sidebar {
-                MobileChatsDestinations(store: store, onArchived: { showArchived = true },
-                                        onSearch: { searchTaps += 1; searching = true })
+                MobileChatsDestinations(store: store, onArchived: { showArchived = true })
             }
             unavailableState
         } else if store.shell == nil {
             loadingState
         } else {
-            // iPhone: the destinations of the old More menu head the page.
-            if !sidebar && query.isEmpty && !selecting {
-                MobileChatsDestinations(store: store, onArchived: { showArchived = true },
-                                        onSearch: { searchTaps += 1; searching = true })
+            if !selecting { MobileMainChatRow(store: store, query: query, messageHits: query.isEmpty ? [] : messageSearch.threadIds, selectedThreadId: selectedThreadId, onOpen: onOpen) } // #28
+            if !sidebar && query.isEmpty && !selecting { // iPhone: the destinations of the old More menu
+                MobileChatsDestinations(store: store, onArchived: { showArchived = true })
             }
             filterChips
             if environmentShown { threadEntries(model) } else { environmentEmptyState }
@@ -414,6 +417,8 @@ struct MobileChatsListScreen: View {
 
     /// Everything under the filter chips: pending tasks, bots, the shelves and their empty state.
     @ViewBuilder private func threadEntries(_ model: MobileChatsListModel) -> some View {
+        // iPhone: the extensions' screens are among the destinations (MobileChatsDestinations).
+        if sidebar && query.isEmpty && projectScope == "all" && !selecting { MobileExtensionSurfaceRows() }
         pendingRows
         // [bots] Bots above the projects: one row on iPhone, a section on the iPad sidebar.
         if query.isEmpty && projectScope == "all" && uiMode == .advanced { MobileAutomationsEntry(store: store, sidebar: sidebar) } // [ui-mode]
@@ -471,14 +476,14 @@ struct MobileChatsListScreen: View {
     private func archivedHitRow(_ t: ThreadSummary) -> some View {
         Button { onOpen(t.id) } label: {
             HStack(spacing: 10) {
-                Image(systemName: "archivebox").font(.scaled(14)).foregroundStyle(MStyle.muted)
-                Text(t.title).font(.scaled(16)).foregroundStyle(MStyle.fg).lineLimit(1)
+                Image(systemName: "archivebox").glyphFont(14).foregroundStyle(MStyle.muted)
+                Text(t.title).textFont(ReadingMetrics.mobileListTitle).foregroundStyle(MStyle.fg).multilineTextAlignment(.leading).textLines(1, large: 6)
                 Spacer(minLength: 6)
-                Text("Archived").font(.scaled(12, weight: .medium)).foregroundStyle(MStyle.muted)
-                    .padding(.horizontal, 7).frame(height: 20)
+                Text("Archived").textFont(12, weight: .medium).foregroundStyle(MStyle.muted)
+                    .padding(.horizontal, 7).frame(minHeight: 20)
                     .background(MStyle.chip, in: Capsule())
             }
-            .padding(.horizontal, 20).frame(minHeight: 44).contentShape(Rectangle())
+            .padding(.horizontal, 20).textRow(height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .listRowInsets(EdgeInsets()).listRowBackground(MStyle.screen).listRowSeparator(.hidden)
@@ -500,8 +505,8 @@ struct MobileChatsListScreen: View {
 
     private var loadingState: some View {
         VStack(spacing: 8) {
-            Text("Loading environments").font(.scaled(18, weight: .bold)).foregroundStyle(MStyle.fg)
-            Text("Checking saved environments on this device.").font(.scaled(14)).foregroundStyle(MStyle.muted)
+            Text("Loading environments").textFont(18, weight: .bold).foregroundStyle(MStyle.fg)
+            Text("Checking saved environments on this device.").textFont(14).foregroundStyle(MStyle.muted)
                 .multilineTextAlignment(.center)
             ProgressView().padding(.top, 20)
         }
@@ -555,7 +560,7 @@ struct MobileChatsListScreen: View {
     private func chromeAlerts<V: View>(_ content: V) -> some View {
         let draft: Bool = discarding?.kind == .draft
         return content
-            .alert(draft ? "Discard draft?" : "Delete pending task?", isPresented: discardingShown) {
+            .alert(draft ? "Discard draft?" : "Delete pending chat?", isPresented: discardingShown) {
                 Button("Cancel", role: .cancel) { discarding = nil }
                 Button(draft ? "Discard" : "Delete", role: .destructive) {
                     if let t = discarding { pending.remove(t.key) }
@@ -569,7 +574,7 @@ struct MobileChatsListScreen: View {
             }
             .fullScreenCover(isPresented: $arranging) { MobileThreadArrangementSheet(store: store) { arranging = false } }
             .sheet(item: $issueTarget) { target in issueSheet(target) }
-            .alert("Could not turn thread into project", isPresented: turnFailureShown) {
+            .alert("Could not turn chat into project", isPresented: turnFailureShown) {
                 Button("OK", role: .cancel) {}
             } message: { Text(turnFailure ?? "") }
     }
@@ -588,8 +593,8 @@ struct MobileChatsListScreen: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .mobileTransparentHeader()
-            // Scrolling the list puts the search keyboard away, as on the other screens (issue #24).
-            .scrollDismissesKeyboard(.interactively)
+            // Scrolling the list or tapping it puts the search keyboard away (issue #24).
+            .scrollDismissesKeyboard(.interactively).mobileKeyboardDismissOnPage()
             .toolbar { listToolbar }
             // The pencil returns to the draft; keep the native edge swipe for Back.
             .navigationBarBackButtonHidden(!sidebar)
@@ -642,8 +647,8 @@ struct MobileChatsListScreen: View {
                 .listRowInsets(EdgeInsets()).listRowBackground(MStyle.screen)
                 .listRowSeparator(.visible, edges: .bottom).listRowSeparatorTint(MStyle.border)
                 .accessibilityLabel(task.title)
-                .accessibilityHint(task.kind == .draft ? "Opens the draft in the new task composer. Swipe left to discard."
-                                   : "Sends when the environment reconnects. Opens the task for editing. Swipe left to delete.")
+                .accessibilityHint(task.kind == .draft ? "Opens the draft. Swipe left to discard."
+                                   : "Sends when the environment reconnects. Opens the chat for editing. Swipe left to delete.")
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) { discarding = task } label: { Label(verb, systemImage: "trash") }
                         .accessibilityLabel("\(verb) \(task.title)")
@@ -776,13 +781,13 @@ struct MobileChatsListScreen: View {
     /// Sans balayage possible, « Opens the thread » ; sinon l'indice de l'action.
     private func rowHint(_ row: MobileListRowData) -> String {
         // selectionHint en mode sélection.
-        if selecting { return selection.contains(row.id) ? "Deselects this thread." : "Selects this thread." }
-        guard store.isConnected else { return "Opens the thread" }
+        if selecting { return selection.contains(row.id) ? "Deselects this chat." : "Selects this chat." }
+        guard store.isConnected else { return "Opens the chat" }
         let snooze = MobileBulkPlan.canSnooze(row.thread)
         switch row.shelf {
-        case .settled: return snooze ? "Opens the thread. Swipe right to un-settle, left to archive or snooze." : "Opens the thread. Swipe right to un-settle, left to archive or delete."
-        case .snoozed: return snooze ? "Opens the thread. Swipe right to wake, left to snooze." : "Opens the thread. Swipe right to wake, left to delete."
-        default: return "Opens the thread. Swipe right for \(W4ThreadSwipe.full.label.lowercased()), left for more actions."
+        case .settled: return snooze ? "Opens the chat. Swipe right to un-settle, left to archive or snooze." : "Opens the chat. Swipe right to un-settle, left to archive or delete."
+        case .snoozed: return snooze ? "Opens the chat. Swipe right to wake, left to snooze." : "Opens the chat. Swipe right to wake, left to delete."
+        default: return "Opens the chat. Swipe right for \(W4ThreadSwipe.full.label.lowercased()), left for more actions."
         }
     }
 
@@ -798,8 +803,8 @@ struct MobileChatsListScreen: View {
     /// iPad sidebar header: brand, recent searches, Health, search, bell, Mac screen, usage, New chat.
     @ToolbarContentBuilder private var sidebarToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            MobileWorkspaceConnectionTitle(store: store, onPress: { showEnvironments = true }) { MobileBrandTitle() }
-                .modifier(MobileScreensSidebarHeaderLabel(on: true))
+            MobileWorkspaceConnectionTitle(store: store, onPress: { showEnvironments = true }) {
+                MobileBrandTitle().modifier(MobileScreensSidebarHeaderLabel(on: true)) } // the pill speaks for itself (#8)
         }.withoutGlass()
         if uiMode == .advanced {
             // [ui-mode] Recent searches: advanced only (the search field keeps its own history).
@@ -819,7 +824,7 @@ struct MobileChatsListScreen: View {
                 Button { searchTaps += 1; searching = true } label: {
                     Image(systemName: "magnifyingglass").foregroundStyle(MStyle.fg).symbolEffect(.bounce, value: searchTaps) // [motion]
                 }
-                    .accessibilityLabel("Search threads")
+                    .accessibilityLabel("Search chats")
                     .accessibilityIdentifier("fd.sidebar.search") // E2E contract: the .searchable field has no settable id
                 // [notices] The bell: what waits for an answer, in the same item (no overflow).
                 NoticeInboxButton(size: 16)
@@ -920,11 +925,11 @@ struct MobileChatsListScreen: View {
                 TextField("Group name", text: $newGroupText)
                 Button("Cancel", role: .cancel) { newGroupFor = nil }
                 Button("Create") { createGroup() }
-            } message: { Text("Threads in a group list together, also across projects and machines.") }
+            } message: { Text("Chats in a group list together, also across projects and machines.") }
             .alert(ungroupTitle, isPresented: ungroupingShown) {
                 Button("Cancel", role: .cancel) { ungrouping = nil }
-                Button("Ungroup threads", role: .destructive) { ungroupThreads() }
-            } message: { Text("Threads stay in their current lists.") }
+                Button("Ungroup chats", role: .destructive) { ungroupThreads() }
+            } message: { Text("Chats stay in their current lists.") }
     }
 
     private func renameGroup() {
@@ -957,8 +962,8 @@ struct MobileChatsListScreen: View {
     private func threadDialogs<V: View>(_ content: V) -> some View {
         let deleteTitle: String = deleting.map { "Delete \($0.title)?" } ?? ""
         return content
-            .alert("Rename thread", isPresented: renamingShown) {
-                TextField("Thread title", text: $renameText)
+            .alert("Rename chat", isPresented: renamingShown) {
+                TextField("Chat title", text: $renameText)
                 Button("Cancel", role: .cancel) { renaming = nil }
                 Button("Rename") { renameThread() }
             }
@@ -969,7 +974,7 @@ struct MobileChatsListScreen: View {
                 }
                 Button("Cancel", role: .cancel) { deleting = nil }
             } message: {
-                Text("This deletes the thread and its history.")
+                Text("This deletes the chat and its history.")
             }
             .confirmationDialog(bulkDeleting.map { $0.count == 1 ? "Delete this chat?" : "Delete \($0.count) chats?" } ?? "",
                                 isPresented: bulkDeletingShown, titleVisibility: .visible) {
@@ -985,7 +990,7 @@ struct MobileChatsListScreen: View {
             .sheet(item: $moveWorkspace) { t in moveWorkspaceSheet(t) }
             .confirmationDialog("Snooze until", isPresented: snoozeChooserShown,
                                 titleVisibility: .visible, presenting: snoozeChooser) { t in snoozeChoices(t) }
-            .alert("Could not snooze thread", isPresented: $snoozeExpired) {
+            .alert("Could not snooze chat", isPresented: $snoozeExpired) {
                 Button("OK", role: .cancel) { }
             } message: {
                 Text("That snooze time has passed. Choose another time.")
@@ -1046,9 +1051,9 @@ struct MobileChatsListScreen: View {
     /// No thread of the chosen environment in this list.
     private var environmentEmptyState: some View {
         VStack(spacing: 6) {
-            Text("No threads in \(currentEnvironmentScope.label(environmentOptions))").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
-            Text("Choose another environment.").font(.scaled(14)).foregroundStyle(MStyle.muted)
-            Button("Reset thread filters") { resetThreadFilters() }.font(.scaled(14)).padding(.top, 4)
+            Text("No chats in \(currentEnvironmentScope.label(environmentOptions))").textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
+            Text("Choose another environment.").textFont(14).foregroundStyle(MStyle.muted)
+            Button("Reset chat filters") { resetThreadFilters() }.textFont(14).padding(.top, 4)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity).padding(.top, 80).padding(.horizontal, 40)
@@ -1068,7 +1073,7 @@ struct MobileChatsListScreen: View {
                     }
                     .pickerStyle(.inline)
                 } label: { chip(currentEnvironmentScope.label(environmentOptions), chevron: true) }
-                .accessibilityLabel("Filter threads by environment")
+                .accessibilityLabel("Filter chats by environment")
                 Menu {
                     Picker("Project", selection: $projectScope) {
                         Text("All projects").tag("all")
@@ -1076,21 +1081,21 @@ struct MobileChatsListScreen: View {
                     }
                     .pickerStyle(.inline)
                 } label: { chip(projectName ?? "All projects", chevron: true) }
-                .accessibilityLabel("Filter threads by project")
+                .accessibilityLabel("Filter chats by project")
                 }
                 if projectScope != "all" || !currentEnvironmentScope.isAll {
                     // Simple mode hides the menus: a filter kept from advanced mode shows by name, never a bare x.
                     let active = [projectScope != "all" ? (projectName ?? "Project") : nil, currentEnvironmentScope.isAll ? nil : currentEnvironmentScope.label(environmentOptions)].compactMap { $0 }.joined(separator: ", ")
                     Button { resetThreadFilters() } label: {
                         if uiMode == .advanced {
-                            Image(systemName: "xmark.circle.fill").font(.scaled(18)).foregroundStyle(MStyle.muted)
+                            Image(systemName: "xmark.circle.fill").glyphFont(18).foregroundStyle(MStyle.muted)
                                 .frame(width: 32, height: 32)
                         } else {
                             chip(active, icon: "xmark.circle.fill", selected: true)
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Clear filter").accessibilityValue(active).accessibilityHint("Shows every thread again")
+                    .accessibilityLabel("Clear filter").accessibilityValue(active).accessibilityHint("Shows every chat again")
                     .accessibilityIdentifier("fd.chats.clearFilter")
                 }
                 if uiMode == .advanced || selecting {
@@ -1098,7 +1103,7 @@ struct MobileChatsListScreen: View {
                     withAnimation(MobileMotion.snappy) { selecting.toggle(); selection = [] }
                 } label: { chip("Select", icon: "checkmark.circle", selected: selecting) }
                 .buttonStyle(.plain)
-                .accessibilityLabel(selecting ? "Cancel selection" : "Select threads")
+                .accessibilityLabel(selecting ? "Cancel selection" : "Select chats")
                 }
                 // ArchivedThreadsScreen. iPhone: in the More menu of the header, not a chip here
                 // (UI reference audit 2026-12-19, item 7). The iPad sidebar has no More menu: it keeps the chip.
@@ -1123,13 +1128,13 @@ struct MobileChatsListScreen: View {
 
     private func chip(_ title: String, icon: String? = nil, chevron: Bool = false, selected: Bool = false) -> some View {
         HStack(spacing: 6) {
-            if let icon { Image(systemName: icon).font(.scaled(14)) }
-            Text(title).font(.scaled(15)).lineLimit(1)
-            if chevron { Image(systemName: "chevron.down").font(.scaled(11, weight: .semibold)) }
+            if let icon { Image(systemName: icon).glyphFont(14) }
+            Text(title).textFont(15).lineLimit(1)
+            if chevron { Image(systemName: "chevron.down").glyphFont(11, weight: .semibold) }
         }
         .foregroundStyle(selected ? MStyle.fg : MStyle.muted)
         .padding(.horizontal, 11)
-        .frame(height: 29)
+        .frame(minHeight: 29)
         .background(selected ? MStyle.primary.opacity(0.35) : MStyle.chip, in: Capsule())
         .overlay(Capsule().stroke(MStyle.chipStrong, lineWidth: 1))
     }
@@ -1172,9 +1177,9 @@ struct MobileChatsListScreen: View {
             } else {
                 // HomeScreen v2ScopedProjectGroup : titre au nom du projet, puis la consigne.
                 let name = store.shell?.projects.first { $0.id == projectScope }?.name
-                Text(name.map { "No threads in \($0)" } ?? "No threads in this project").font(.scaled(16, weight: .semibold)).foregroundStyle(MStyle.fg)
-                Text("Choose another project or create a new task.").font(.scaled(14)).foregroundStyle(MStyle.muted)
-                Button("Reset thread filters") { resetThreadFilters() }.font(.scaled(14)).padding(.top, 4)
+                Text(name.map { "No chats in \($0)" } ?? "No chats in this project").textFont(16, weight: .semibold).foregroundStyle(MStyle.fg)
+                Text("Choose another project or create a new chat.").textFont(14).foregroundStyle(MStyle.muted)
+                Button("Reset chat filters") { resetThreadFilters() }.textFont(14).padding(.top, 4)
             }
         }
         .multilineTextAlignment(.center)
@@ -1370,10 +1375,10 @@ struct MobileChatsListScreen: View {
             }
         case .copyThread:
             Button {
-                MobileCopy.copy(t.title, failureTitle: "Failed to copy thread", retry: "Try copying this thread again.")
+                MobileCopy.copy(t.title, failureTitle: "Failed to copy chat", retry: "Try copying this chat again.")
             } label: { Label("Copy", systemImage: "doc.on.doc") }
                 .tint(MobileSwipeTint.neutral)
-                .accessibilityLabel("Copy thread \(t.title)")
+                .accessibilityLabel("Copy chat \(t.title)")
         case .markUnread:
             Button { MobileThreadVisits.shared.markUnread(t.id) } label: { Label("Unread", systemImage: "envelope.badge") }
                 .tint(MobileSwipeTint.unread)
@@ -1398,7 +1403,7 @@ struct MobileChatsListScreen: View {
         selecting = false; selection = []
         Task {
             let r = await store.archiveThreads(ids)
-            Self.reportFailures(r, single: "Could not archive thread", plural: { n in "Could not archive \(n) threads" },
+            Self.reportFailures(r, single: "Could not archive chat", plural: { n in "Could not archive \(n) chats" },
                                 retry: { ids in archive(ids) })
             // What was archived comes back from the undo bar.
             guard !r.done.isEmpty else { return }
@@ -1424,8 +1429,8 @@ struct MobileChatsListScreen: View {
             if deleted > 0 {
                 MobileToastCenter.shared.success(deleted == 1 ? "Chat deleted" : "Deleted \(deleted) chats")
             }
-            Self.reportFailures(ThreadBulkResult(failures: failures), single: "Could not delete thread",
-                                plural: { n in "Could not delete \(n) threads" }, retry: { ids in delete(ids) })
+            Self.reportFailures(ThreadBulkResult(failures: failures), single: "Could not delete chat",
+                                plural: { n in "Could not delete \(n) chats" }, retry: { ids in delete(ids) })
         }
     }
 
@@ -1505,15 +1510,15 @@ struct MobileChatsListScreen: View {
                 Button {
                     MobileThreadB1BranchCheckout.shared.pending = (t.projectId, b)
                     NotificationCenter.default.post(name: .mobilePRStartThread, object: nil, userInfo: ["projectId": t.projectId, "text": ""])
-                } label: { Label("New thread on branch", systemImage: "arrow.triangle.branch") }
+                } label: { Label("New chat on branch", systemImage: "arrow.triangle.branch") }
             }
-            // "continue-elsewhere" : feuille ThreadHandoff (MobileThreadHandoff.swift).
-            Button { handoff = t } label: { Label("Continue on another machine", systemImage: "arrow.up.forward.app") }
+            // "continue-elsewhere" : feuille ThreadHandoff (MobileThreadHandoff.swift). The main chat stays on its machine (#28).
+            if !MainChat.isMain(t) { Button { handoff = t } label: { Label("Continue on another machine", systemImage: "arrow.up.forward.app") } }
             Button {
                 // [ios-parity2] Le presse-papiers est relu, échec signalé.
-                MobileCopy.copy(t.title, failureTitle: "Failed to copy thread", retry: "Try copying this thread again.")
-            } label: { Label("Copy thread", systemImage: "text.bubble") }
-            Button { MobileCopy.copy(t.id) } label: { Label("Copy thread ID", systemImage: "doc.on.doc") }
+                MobileCopy.copy(t.title, failureTitle: "Failed to copy chat", retry: "Try copying this chat again.")
+            } label: { Label("Copy chat", systemImage: "text.bubble") }
+            Button { MobileCopy.copy(t.id) } label: { Label("Copy chat ID", systemImage: "doc.on.doc") }
             MobileThreadAAutoSettleMenu(thread: t) { never in Task { await store.setThreadAutoSettle(t.id, disabled: never) } }
             // Fondation : sauvegarde des conversations (Réglages > Customize > Memory).
             let excluded = ConversationMemoryModel.shared.isThreadExcluded(t.id)
@@ -1531,8 +1536,8 @@ struct MobileChatsListScreen: View {
         Button { withAnimation(MobileMotion.snappy) { expanded.wrappedValue.toggle() } } label: {
             HStack(spacing: 8) {
                 Text(label).modifier(MobileSectionTitleStyle()).frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(count)").font(.scaled(13).monospacedDigit())
-                Image(systemName: "chevron.down").font(.scaled(12))
+                Text("\(count)").textFont(13).monospacedDigit()
+                Image(systemName: "chevron.down").glyphFont(12)
                     .rotationEffect(.degrees(expanded.wrappedValue ? 0 : -90))
             }
             .foregroundStyle(MStyle.muted)
@@ -1545,8 +1550,8 @@ struct MobileChatsListScreen: View {
         .listRowInsets(EdgeInsets())
         .listRowBackground(MStyle.screen)
         .listRowSeparator(.hidden)
-        .accessibilityLabel("\(count) \(label.lowercased()) thread\(count == 1 ? "" : "s")")
-        .accessibilityHint(expanded.wrappedValue ? "Collapses the \(label.lowercased()) threads." : "Expands the \(label.lowercased()) threads.")
+        .accessibilityLabel("\(count) \(label.lowercased()) chat\(count == 1 ? "" : "s")")
+        .accessibilityHint(expanded.wrappedValue ? "Collapses the \(label.lowercased()) chats." : "Expands the \(label.lowercased()) chats.")
     }
 
     // MARK: Actions + undo (ThreadUndoNotice.tsx)
@@ -1574,8 +1579,8 @@ struct MobileChatsListScreen: View {
             if case .settle = action {
                 await store.refreshShell()
                 await store.refreshSettledThreads()
-                Self.reportFailures(ThreadBulkResult(failures: settleFailures), single: "Could not settle thread",
-                                    plural: { n in "Could not settle \(n) threads" }, retry: { ids in act(.settle, ids: ids) })
+                Self.reportFailures(ThreadBulkResult(failures: settleFailures), single: "Could not settle chat",
+                                    plural: { n in "Could not settle \(n) chats" }, retry: { ids in act(.settle, ids: ids) })
             }
         }
         selecting = false
@@ -1638,7 +1643,7 @@ struct MobileChatsListScreen: View {
         }
         if notice.kind == .archived {
             let r = await store.archiveThreads(notice.threads.map(\.0), archived: false)
-            Self.reportFailures(r, single: "Could not restore thread") { n in "Could not restore \(n) threads" }
+            Self.reportFailures(r, single: "Could not restore chat") { n in "Could not restore \(n) chats" }
         }
         await store.refreshSettledThreads()
     }
@@ -1654,6 +1659,7 @@ struct MobileListRow: View, Equatable {
     var onOpenIssues: () -> Void = {}
     /// Settings > Thread rows: items hidden there are not drawn.
     @AppStorage(MobilePref.threadRowLayout.key) private var rowLayoutRaw = ""
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     nonisolated static func == (a: MobileListRow, b: MobileListRow) -> Bool {
         a.data == b.data && a.selecting == b.selecting && a.selected == b.selected
@@ -1666,7 +1672,7 @@ struct MobileListRow: View, Equatable {
         HStack(alignment: .top, spacing: 12) {
             if selecting {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.scaled(20))
+                    .glyphFont(20)
                     .foregroundStyle(selected ? MStyle.primary : MStyle.tertiary)
                     .frame(height: 24)
                     .accessibilityHidden(true)
@@ -1680,29 +1686,30 @@ struct MobileListRow: View, Equatable {
                         .alignmentGuide(.firstTextBaseline) { d in d[VerticalAlignment.center] + 5 }
                     }
                     Text(t.title)
-                        .font(.scaled(17))
+                        .textFont(ReadingMetrics.mobileListTitle)
                         .foregroundStyle(MStyle.fg)
-                        .lineLimit(selecting ? 2 : data.titleLines)
+                        .lineLimit(selecting ? max(2, data.titleLines) : data.titleLines)
                         .threadTitleFade(t.title)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if t.pinned == true {
-                        Image(systemName: "pin").font(.scaled(11)).foregroundStyle(MStyle.tertiary)
+                        Image(systemName: "pin").glyphFont(11).foregroundStyle(MStyle.tertiary)
                     }
                     if t.runState.isWorking { MobileThreadHostPressureIcon(threadId: t.id) }
-                    trailing(showsTime: shows.shows("time"))
+                    if !typeSize.isAccessibilitySize { trailing(showsTime: shows.shows("time")) }
                 }
                 .frame(minHeight: 24)
+                if typeSize.isAccessibilitySize { trailing(showsTime: shows.shows("time")) } // the title keeps the width
                 if !compact {
                     HStack(spacing: 8) {
                         if let error = data.error {
-                            Text(error).font(.scaled(13)).foregroundStyle(MStyle.danger).lineLimit(1)
+                            Text(error).textFont(13).foregroundStyle(MStyle.danger).lineLimit(1)
                         }
                         Spacer(minLength: 0)
                         if !data.issues.isEmpty { MobileThreadAIssueChip(links: data.issues, onOpen: onOpenIssues) }
                         if let pr = data.pullRequest, shows.shows("pullRequest") {
                             HStack(spacing: 4) {
                                 MobileTabGlyph.pullRequest.resizable().scaledToFit().frame(width: 13, height: 13)
-                                Text("\(pr)").font(.scaled(14).monospacedDigit())
+                                Text("\(pr)").textFont(14).monospacedDigit()
                             }
                             .foregroundStyle(data.pullRequestState == "merged" ? MStyle.indigo : data.pullRequestState == "closed" ? MStyle.danger : MStyle.emerald)
                             .padding(.vertical, 6).padding(.horizontal, 4)
@@ -1736,25 +1743,25 @@ struct MobileListRow: View, Equatable {
     private func trailing(showsTime: Bool) -> some View {
         if data.shelf == .snoozed {
             HStack(spacing: 4) {
-                Image(systemName: "alarm").font(.scaled(13))
-                Text(data.timeLabel).font(.scaled(15))
+                Image(systemName: "alarm").glyphFont(13)
+                Text(data.timeLabel).textFont(15)
             }
             .foregroundStyle(MStyle.sky)
         } else if let s = data.status {
             HStack(spacing: 4) {
-                Image(systemName: s.symbol).font(.scaled(13, weight: .semibold))
+                Image(systemName: s.symbol).glyphFont(13, weight: .semibold)
                 if let start = s.timerStartMs {
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
                         Text("\(s.label) \(Self.workingDuration(Int64(ctx.date.timeIntervalSince1970 * 1000) - start))")
-                            .font(.scaled(15, weight: .bold).monospacedDigit())
+                            .textFont(15, weight: .bold).monospacedDigit()
                     }
                 } else {
-                    Text(s.label).font(.scaled(15, weight: .bold))
+                    Text(s.label).textFont(15, weight: .bold)
                 }
             }
             .foregroundStyle(s.color)
         } else if showsTime {
-            Text(data.timeLabel).font(.scaled(15)).foregroundStyle(MStyle.tertiary)
+            Text(data.timeLabel).textFont(15).foregroundStyle(MStyle.tertiary)
         }
     }
 
@@ -1816,7 +1823,7 @@ struct MobileCustomSnoozeSheet: View {
                         .pickerStyle(.wheel).labelsHidden().frame(height: 180).clipped()
                     }
                 }
-                if let error { Text(error).font(.scaled(13)).foregroundStyle(MStyle.danger) }
+                if let error { Text(error).textFont(13).foregroundStyle(MStyle.danger) }
                 Spacer(minLength: 0)
             }
             .padding(16)
@@ -1856,7 +1863,7 @@ struct MobileAddProjectSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FGroupedList {
                 Section {
                     TextField("/Users/me/code/project", text: $path)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()

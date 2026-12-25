@@ -3,7 +3,7 @@ import FondationKit
 import SwiftUI
 import UIKit
 
-/// Native iOS AVFoundation QR scanner for scanning `fondation://pair?...` directly from the Mac Settings window.
+/// Native iOS AVFoundation QR scanner for scanning `fondation://pair?...` shown by Fondation on the computer.
 struct QRScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
     let onScanned: (String) -> Void
@@ -15,77 +15,41 @@ struct QRScannerSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
-                #if targetEnvironment(simulator)
-                ContentUnavailableView(
-                    "iOS Simulator",
-                    systemImage: "qrcode.viewfinder",
-                    description: Text("The simulator has no camera. Paste the `fondation://pair?...` link from `fondationd pair` below.")
-                )
-                .frame(height: 220)
-                #else
-                if cameraDenied {
-                    ContentUnavailableView {
-                        Label("Camera access needed", systemImage: "camera.fill")
-                    } description: {
-                        Text("Allow camera access in Settings to scan the pairing code, or paste the link below.")
-                    } actions: {
-                        Button("Open Settings") {
-                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            ScrollView {
+                VStack(spacing: 24) {
+                    #if targetEnvironment(simulator)
+                    FEmptyState("No camera in the simulator", systemImage: "qrcode.viewfinder")
+                        .frame(maxWidth: .infinity, minHeight: 220)
+                    #else
+                    if cameraDenied {
+                        FEmptyState(String(localized: "Camera access needed"), systemImage: "camera",
+                                    message: "Allow the camera in Settings, or paste the link below.",
+                                    action: (String(localized: "Open Settings"), {
+                                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                                    }))
+                            .frame(maxWidth: .infinity, minHeight: 300)
+                    } else {
+                        CameraQRPreview { code in
+                            onScanned(code)
+                            dismiss()
+                        }
+                        .frame(height: 300)
+                        .clipShape(RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+                        .task {
+                            if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+                                cameraDenied = !(await AVCaptureDevice.requestAccess(for: .video))
+                            }
                         }
                     }
-                    .frame(height: 300)
-                } else {
-                    CameraQRPreview { code in
-                        onScanned(code)
-                        dismiss()
-                    }
-                    .frame(height: 300)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .task {
-                        if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
-                            cameraDenied = !(await AVCaptureDevice.requestAccess(for: .video))
-                        }
-                    }
+                    #endif
+                    manualEntry
                 }
-                #endif
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Or paste the pairing link")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    TextField("fondation://pair?env=...#secret=...", text: $manualURI)
-                        .textFieldStyle(.roundedBorder)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("fd.pair.manualField") // E2E contract
-                    if let manualError {
-                        Text(manualError)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("fd.pair.error") // E2E contract
-                    }
-                    Button("Pair now") {
-                        guard PairingLink.parse(manualURI) != nil else {
-                            manualError = "This pairing link is incomplete. Copy the whole link from the Mac, or scan its QR code."
-                            return
-                        }
-                        manualError = nil
-                        onScanned(manualURI)
-                        dismiss()
-                    }
-                    .fAccentProminentButton(glass: false)
-                    .frame(maxWidth: .infinity)
-                    .disabled(!manualURI.hasPrefix("fondation://pair?"))
-                    .accessibilityIdentifier("fd.pair.manualSubmit") // E2E contract
-                }
-                .padding(.horizontal)
-
-                Spacer()
+                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 24)
             }
-            .padding()
-            .navigationTitle("Scan Mac QR code")
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.basedOnSize)
+            .background(MStyle.screen.ignoresSafeArea())
+            .navigationTitle("Scan pairing code")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -93,6 +57,56 @@ struct QRScannerSheet: View {
                 }
             }
         }
+    }
+
+    private var manualEntry: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Or paste the pairing link")
+                .textFont(13, weight: .semibold).foregroundStyle(MStyle.muted)
+                .padding(.leading, 16)
+            TextField("fondation://pair?...", text: $manualURI)
+                .textFont(15, design: .monospaced)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .submitLabel(.go)
+                .onSubmit(pairManually)
+                .padding(.horizontal, 16).frame(minHeight: 50)
+                // Same edge as the fields of the sign-in page: a field, not one more grey button.
+                .background(MStyle.screen, in: Capsule())
+                .overlay(Capsule().strokeBorder(MStyle.border, lineWidth: 1))
+                .accessibilityLabel("Pairing link")
+                .accessibilityIdentifier("fd.pair.manualField") // E2E contract
+            if let manualError {
+                Text(manualError)
+                    .textFont(14).foregroundStyle(MStyle.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .accessibilityIdentifier("fd.pair.error") // E2E contract
+            }
+            Button(action: pairManually) {
+                Text("Pair now").textFont(17, weight: .semibold)
+                    .frame(maxWidth: .infinity, minHeight: 36) // 50 pt with the padding of the style
+            }
+            .fAccentProminentButton(glass: false)
+            .buttonBorderShape(.capsule)
+            .disabled(manualLink.isEmpty)
+            .accessibilityIdentifier("fd.pair.manualSubmit") // E2E contract
+            .padding(.top, 8)
+        }
+    }
+
+    private var manualLink: String { manualURI.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func pairManually() {
+        guard !manualLink.isEmpty else { return }
+        guard PairingLink.parse(manualLink) != nil else {
+            manualError = "This link is incomplete. Copy the whole link from your computer, or scan its code."
+            return
+        }
+        manualError = nil
+        onScanned(manualLink)
+        dismiss()
     }
 }
 

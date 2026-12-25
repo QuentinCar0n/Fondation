@@ -61,21 +61,21 @@ public struct BotsHeroMark: View {
         let w = size * 0.4
         return ZStack {
             RoundedRectangle(cornerRadius: w * 0.32, style: .continuous)
-                .fill(LinearGradient(colors: [Color.accentColor.opacity(0.92), Color.accentColor], startPoint: .top, endPoint: .bottom))
-                .shadow(color: Color.accentColor.opacity(scheme == .dark ? 0.35 : 0.25), radius: w * 0.18, y: w * 0.08)
+                .fill(LinearGradient(colors: [FStyle.accentAuto.opacity(0.92), FStyle.accentAuto], startPoint: .top, endPoint: .bottom))
+                .shadow(color: FStyle.accentAuto.opacity(scheme == .dark ? 0.35 : 0.25), radius: w * 0.18, y: w * 0.08)
             HStack(spacing: w * 0.2) {
-                Capsule().fill(.white).frame(width: w * 0.12, height: w * 0.22)
-                Capsule().fill(.white).frame(width: w * 0.12, height: w * 0.22)
+                Capsule().fill(FStyle.onAccentAuto).frame(width: w * 0.12, height: w * 0.22)
+                Capsule().fill(FStyle.onAccentAuto).frame(width: w * 0.12, height: w * 0.22)
             }
             .offset(y: -w * 0.04)
-            Capsule().fill(.white.opacity(0.85)).frame(width: w * 0.26, height: w * 0.06)
+            Capsule().fill(FStyle.onAccentAuto.opacity(0.85)).frame(width: w * 0.26, height: w * 0.06)
                 .offset(y: w * 0.2)
         }
         .frame(width: w, height: w * 0.88)
         .overlay(alignment: .top) {
             VStack(spacing: 0) {
-                Circle().fill(Color.accentColor).frame(width: w * 0.12, height: w * 0.12)
-                Rectangle().fill(Color.accentColor).frame(width: max(1.5, w * 0.03), height: w * 0.12)
+                Circle().fill(FStyle.accentAuto).frame(width: w * 0.12, height: w * 0.12)
+                Rectangle().fill(FStyle.accentAuto).frame(width: max(1.5, w * 0.03), height: w * 0.12)
             }
             .offset(y: -w * 0.22)
         }
@@ -127,13 +127,13 @@ public struct BotsEmptyHero: View {
             BotsHeroMark(size: 148)
                 .padding(.top, 8)
             VStack(spacing: 8) {
-                headline.font(.system(.title2, weight: .bold)).multilineTextAlignment(.center)
-                pitch.font(.system(.body)).multilineTextAlignment(.center)
+                headline.textFont(.style(.title2, weight: .bold)).multilineTextAlignment(.center)
+                pitch.textFont(.style(.body)).multilineTextAlignment(.center)
             }
             VStack(alignment: .leading, spacing: 14) {
-                benefit("tray.full.fill", Self.benefits[0])
-                benefit("macwindow", Self.benefits[1])
-                benefit("hand.raised.fill", Self.benefits[2])
+                BotsBenefitRow(symbol: "tray.full.fill", text: Self.benefits[0])
+                BotsBenefitRow(symbol: "macwindow", text: Self.benefits[1])
+                BotsBenefitRow(symbol: "hand.raised.fill", text: Self.benefits[2])
             }
             .padding(DataMetrics.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -147,12 +147,12 @@ public struct BotsEmptyHero: View {
     /// blocks and the button fit together.
     private var compact: some View {
         VStack(alignment: .leading, spacing: 12) {
-            headline.font(.system(.title3, weight: .bold))
-            pitch.font(.system(.subheadline))
+            headline.textFont(.style(.title3, weight: .bold))
+            pitch.textFont(.style(.subheadline))
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(Self.benefits, id: \.self) { line in
                     Text(line)
-                        .font(.system(.footnote))
+                        .textFont(.style(.footnote))
                         .foregroundStyle(DataSurface.primary(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -181,16 +181,23 @@ public struct BotsEmptyHero: View {
             .foregroundStyle(DataSurface.secondary(scheme))
             .fixedSize(horizontal: false, vertical: true)
     }
+}
 
-    private func benefit(_ symbol: String, _ text: String) -> some View {
+/// One benefit of a bot on the empty page: a symbol and its line.
+struct BotsBenefitRow: View {
+    let symbol: String
+    let text: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: symbol)
-                .font(.system(.subheadline, weight: .semibold))
+                .textFont(.style(.subheadline, weight: .semibold))
                 .foregroundStyle(.tint)
-                .frame(width: 24)
+                .glyphColumn(24)
                 .accessibilityHidden(true)
             Text(text)
-                .font(.system(.subheadline))
+                .textFont(.style(.subheadline))
                 .foregroundStyle(DataSurface.primary(scheme))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -211,8 +218,9 @@ public struct BotsCreateButton: View {
             // The theme accent with its readable label (white or ink, at least 4.5:1): white on
             // the light dark-mode indigo failed the contrast audit.
             Label("Create a bot", systemImage: "plus")
-                .font(.system(.body, weight: .semibold))
+                .textFont(.style(.body, weight: .semibold))
                 .foregroundStyle(FStyle.onAccent(scheme))
+                .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(Capsule().fill(FStyle.accent(scheme)))
                 .contentShape(Capsule())
@@ -286,7 +294,7 @@ public struct BotOverviewCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5)
+            Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight()
             if !hasNextRun {
                 // Nothing scheduled: no "Next run" cell repeating "Nothing scheduled" on every
                 // card; the last activity takes the whole width.
@@ -321,12 +329,12 @@ public struct BotOverviewCard: View {
             BotAvatar(bot: bot, size: 48, needsYou: word.isNeedsYou, ringGap: DataSurface.card(scheme))
             VStack(alignment: .leading, spacing: 4) {
                 Text(bot.name)
-                    .font(.system(.headline))
+                    .textFont(.style(.headline))
                     .foregroundStyle(DataSurface.primary(scheme))
                     .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 status
                 if let detail {
-                    Text(detail).font(.system(.footnote)).foregroundStyle(DataSurface.secondary(scheme))
+                    Text(detail).textFont(.style(.footnote)).foregroundStyle(DataSurface.secondary(scheme))
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 if typeSize.isAccessibilitySize, !channels.isEmpty { channelIcons }
@@ -334,7 +342,7 @@ public struct BotOverviewCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if !typeSize.isAccessibilitySize, !channels.isEmpty { channelIcons }
             Image(systemName: "chevron.right")
-                .font(.system(.footnote, weight: .semibold))
+                .textFont(.style(.footnote, weight: .semibold))
                 .foregroundStyle(DataSurface.tertiary(scheme))
         }
     }
@@ -351,13 +359,13 @@ public struct BotOverviewCard: View {
         HStack(spacing: 6) {
             Circle().fill(dot).frame(width: 7, height: 7)
             Text(Self.statusText(word))
-                .font(.system(.subheadline, weight: word.isNeedsYou ? .semibold : .medium))
+                .textFont(.style(.subheadline, weight: word.isNeedsYou ? .semibold : .medium))
                 .foregroundStyle(word.isNeedsYou ? BotStyle.amber : DataSurface.secondary(scheme))
                 .fixedSize()
                 .botShimmer(word == .working)
             if done, digest.doneCount > 0 {
                 Text("· \(digest.doneCount) done today")
-                    .font(.system(.subheadline))
+                    .textFont(.style(.subheadline))
                     .foregroundStyle(DataSurface.secondary(scheme))
                     .fixedSize()
                     .monospacedDigit()
@@ -371,7 +379,7 @@ public struct BotOverviewCard: View {
                 // A fixed size: the glyph sits in a fixed 26 pt disc and the card says the channels
                 // in words to VoiceOver; at accessibility sizes a scaled glyph spilled out of the disc.
                 Image(systemName: c.symbol)
-                    .font(.system(size: 12, weight: .semibold))
+                    .glyphFont(12, weight: .semibold)
                     .foregroundStyle(DataSurface.secondary(scheme))
                     .frame(width: 26, height: 26)
                     .background(Circle().fill(DataSurface.inset(scheme)))
@@ -382,11 +390,11 @@ public struct BotOverviewCard: View {
     private func meta(_ title: String, _ value: String, symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Label(title, systemImage: symbol)
-                .font(.system(.caption, weight: .medium))
+                .textFont(.style(.caption, weight: .medium))
                 .foregroundStyle(DataSurface.secondary(scheme))
                 .labelStyle(.titleAndIcon)
             Text(value)
-                .font(.system(.subheadline))
+                .textFont(.style(.subheadline))
                 .foregroundStyle(DataSurface.primary(scheme))
                 .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -453,13 +461,13 @@ public struct BotsActivityList: View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Activity")
-                    .font(.system(.title3, weight: .bold))
+                    .textFont(.style(.title3, weight: .bold))
                     .foregroundStyle(DataSurface.primary(scheme))
                     .accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                         if i > 0 {
-                            Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5).padding(.leading, 52)
+                            Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight().padding(.leading, 52)
                         }
                         row(item)
                     }
@@ -475,18 +483,18 @@ public struct BotsActivityList: View {
             BotAvatar(botId: item.botId, avatar: item.avatar, size: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                    .font(.system(.subheadline))
+                    .textFont(.style(.subheadline))
                     .foregroundStyle(DataSurface.primary(scheme))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("\(item.botName) · \(BotJournalText.time(item.at, now: now))")
-                    .font(.system(.caption))
+                    .textFont(.style(.caption))
                     .foregroundStyle(DataSurface.secondary(scheme))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: style.symbol)
-                .font(.system(.caption, weight: .semibold))
+                .textFont(.style(.caption, weight: .semibold))
                 .foregroundStyle(style.hue.ink(scheme))
                 .accessibilityHidden(true)
         }

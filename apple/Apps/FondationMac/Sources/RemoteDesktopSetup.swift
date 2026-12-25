@@ -150,7 +150,8 @@ struct RemoteDesktopSetupRows: View {
 
     var body: some View {
         let summary = setup.summary(now: now)
-        SRow(summary.title, Self.detail(summary, setup: setup, now: now, bundled: helperBundled)) {
+        SRow(summary.title, Self.detail(summary, setup: setup, now: now, bundled: helperBundled),
+             info: "Fondation Computer Helper can show this Mac's screen and use the pointer and keyboard for your iPhone and iPad.") {
             switch summary {
             case .ready:
                 RemoteDesktopSetupIcon(state: .granted)
@@ -166,7 +167,7 @@ struct RemoteDesktopSetupRows: View {
         if summary != .ready {
             ForEach(HelperSetupPermission.allCases) { p in
                 let state = setup.state(p, now: now)
-                SRow(p.title, p.detail) {
+                SRow(p.title, info: p.detail) {
                     HStack(spacing: 6) {
                         RemoteDesktopSetupIcon(state: state)
                         SMuted(RemoteDesktopSetupIcon.label(state))
@@ -180,7 +181,7 @@ struct RemoteDesktopSetupRows: View {
     static func detail(_ summary: HelperSetupSummary, setup: HelperPermissionSetup, now: Date, bundled: Bool) -> String {
         switch summary {
         case .ready:
-            return "Fondation Computer Helper can show this Mac's screen and use the pointer and keyboard for your iPhone and iPad."
+            return ""
         case .checking:
             return "Starting Fondation Computer Helper to read its permissions."
         case .helperOff:
@@ -213,7 +214,7 @@ struct RemoteDesktopSetupIcon: View {
                 ProgressView().controlSize(.mini)
             }
         }
-        .font(.system(size: 15))
+        .textFont(15)
         .frame(width: 18, height: 18)
         .accessibilityLabel(Self.label(state))
     }
@@ -274,15 +275,14 @@ struct RemoteDesktopSetupSheetContent: View {
         }
         .padding(22)
         .frame(width: 540)
+        .pageInfoHost("Remote desktop")
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Set up remote desktop").font(.system(size: 16, weight: .semibold))
+            Text("Set up remote desktop").textFont(16, weight: .semibold)
                 .foregroundStyle(SettingsColors.strong(scheme))
-            Text(subtitle)
-                .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
-                .fixedSize(horizontal: false, vertical: true)
+            if summary == .helperOff { SMuted(subtitle) } else { SNote(subtitle) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -316,13 +316,13 @@ struct RemoteDesktopSetupSheetContent: View {
             HStack(alignment: .center, spacing: 12) {
                 stepBadge(state, number: number, current: current)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(p.title).font(SFont.ui(13.5, .medium)).foregroundStyle(SettingsColors.strong(scheme))
-                    Text(p.detail).font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    Text(p.title).settingsFont(13.5, .medium).foregroundStyle(SettingsColors.strong(scheme))
+                    Text(p.detail).settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 Text(RemoteDesktopSetupIcon.label(state))
-                    .font(SFont.ui(12)).foregroundStyle(state == .granted ? FStyle.done : SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(state == .granted ? FStyle.done : SettingsColors.muted(scheme))
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Step \(number), \(p.title), \(RemoteDesktopSetupIcon.label(state))")
@@ -332,7 +332,7 @@ struct RemoteDesktopSetupSheetContent: View {
                         staleNotice(p)
                     } else {
                         Text(Self.instruction(p, relaunched: relaunched))
-                            .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.strong(scheme))
+                            .settingsFont(12.5).foregroundStyle(SettingsColors.strong(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     HStack(spacing: 8) {
@@ -349,7 +349,7 @@ struct RemoteDesktopSetupSheetContent: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(current && state != .granted ? Color.accentColor.opacity(0.06) : Color.clear)
+        .background(current && state != .granted ? FStyle.accentAuto.opacity(0.06) : Color.clear)
     }
 
     static func instruction(_ p: HelperSetupPermission, relaunched: Bool) -> String {
@@ -368,7 +368,7 @@ struct RemoteDesktopSetupSheetContent: View {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(FondationPalette.amber)
                 .accessibilityHidden(true)
             Text("Fondation Computer Helper still reports \(p.title) off. The entry in the list is likely from an older copy of Fondation. Turn Fondation Computer Helper off and on again, or remove it with − and add it back.")
-                .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.strong(scheme))
+                .settingsFont(12.5).foregroundStyle(SettingsColors.strong(scheme))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10)
@@ -387,7 +387,7 @@ struct RemoteDesktopSetupSheetContent: View {
                     .help("Drag into the list in System Settings")
                     .accessibilityLabel("Fondation Computer Helper icon, drag it into the list in System Settings")
                 Text("Not in the list? Drag this icon into it, or click + and choose it.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 SSmallButton("Show in Finder", icon: "folder") { onReveal() }
@@ -395,10 +395,10 @@ struct RemoteDesktopSetupSheetContent: View {
             }
         } else {
             HStack(spacing: 10) {
-                Image(systemName: "app.dashed").font(.system(size: 24)).foregroundStyle(SettingsColors.muted(scheme))
+                Image(systemName: "app.dashed").glyphFont(24).foregroundStyle(SettingsColors.muted(scheme))
                     .frame(width: 30, height: 30).accessibilityHidden(true)
                 Text("Not in the list? Drag Fondation Computer Helper into it from Finder, or click + and choose it.")
-                    .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                    .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -408,15 +408,15 @@ struct RemoteDesktopSetupSheetContent: View {
         ZStack {
             switch state {
             case .granted:
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 20)).foregroundStyle(FStyle.done)
+                Image(systemName: "checkmark.circle.fill").glyphFont(20).foregroundStyle(FStyle.done)
             case .stale:
-                Image(systemName: "exclamationmark.circle.fill").font(.system(size: 20)).foregroundStyle(FondationPalette.amber)
+                Image(systemName: "exclamationmark.circle.fill").glyphFont(20).foregroundStyle(FondationPalette.amber)
             case .unknown:
                 ProgressView().controlSize(.small)
             case .missing:
-                Circle().strokeBorder(current ? Color.accentColor : SettingsColors.muted(scheme).opacity(0.6), lineWidth: 1.5)
-                Text("\(number)").font(SFont.ui(11.5, .semibold))
-                    .foregroundStyle(current ? Color.accentColor : SettingsColors.muted(scheme))
+                Circle().strokeBorder(current ? FStyle.accentAuto : SettingsColors.muted(scheme).opacity(0.6), lineWidth: 1.5)
+                Text("\(number)").settingsFont(11.5, .semibold)
+                    .foregroundStyle(current ? FStyle.accentAuto : SettingsColors.muted(scheme))
             }
         }
         .frame(width: 22, height: 22)
@@ -426,7 +426,7 @@ struct RemoteDesktopSetupSheetContent: View {
     private var footer: some View {
         HStack {
             Text("You can finish later from Settings > Remote desktop.")
-                .font(SFont.ui(12)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12).foregroundStyle(SettingsColors.muted(scheme))
             Spacer()
             if summary == .helperOff, helperBundled {
                 SButton("Try again") { onRetry() }
@@ -439,12 +439,12 @@ struct RemoteDesktopSetupSheetContent: View {
     private var done: some View {
         VStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 44)).foregroundStyle(FStyle.done)
+                .glyphFont(44).foregroundStyle(FStyle.done)
                 .accessibilityHidden(true)
-            Text("Remote desktop is ready").font(.system(size: 16, weight: .semibold))
+            Text("Remote desktop is ready").textFont(16, weight: .semibold)
                 .foregroundStyle(SettingsColors.strong(scheme))
             Text("Your iPhone and iPad can show this Mac's screen and use its pointer and keyboard.")
-                .font(SFont.ui(12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                .settingsFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             SButton("Done", prominent: true) { onClose() }

@@ -105,13 +105,13 @@ public struct DataCardHeader: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             if let symbol {
                 Image(systemName: symbol)
-                    .font(DataType.cardTitle)
+                    .textFont(DataType.cardTitle)
                     .foregroundStyle(hue.ink(scheme))
                     .accessibilityHidden(true)
             }
             if let title {
                 Text(title)
-                    .font(DataType.cardTitle)
+                    .textFont(DataType.cardTitle)
                     .foregroundStyle(hue.ink(scheme))
                     .lineLimit(wraps ? 3 : 1)
                     .fixedSize(horizontal: fixed, vertical: wraps)
@@ -121,7 +121,7 @@ public struct DataCardHeader: View {
             if let timestamp { stamp(timestamp) }
             if chevron {
                 Image(systemName: "chevron.right")
-                    .font(.system(.footnote, weight: .semibold))
+                    .textFont(.style(.footnote, weight: .semibold))
                     .foregroundStyle(DataSurface.tertiary(scheme))
                     .accessibilityHidden(true)
             }
@@ -138,7 +138,7 @@ public struct DataCardHeader: View {
 
     private func stamp(_ text: String) -> some View {
         Text(text)
-            .font(DataType.caption)
+            .textFont(DataType.caption)
             .foregroundStyle(DataSurface.secondary(scheme))
             .lineLimit(1)
     }

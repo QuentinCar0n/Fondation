@@ -26,6 +26,10 @@ use fondation_providers::ProviderRegistry;
 use fondation_remote::FondationRuntime;
 use fondation_store::FondationStore;
 
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 /// First-event limit of every turn of this binary (seconds).
 const FIRST_EVENT_LIMIT: &str = "3";
 
@@ -332,9 +336,7 @@ impl Agent {
 }
 
 fn write_exec(path: &Path, body: &str) {
-    std::fs::write(path, body).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(path, body);
 }
 
 fn bin_dir(root: &Path) -> PathBuf {
@@ -443,6 +445,7 @@ fn send_turn(run: &str, tid: &str, text: &str) -> OrchestrationCommand {
 
 fn queue_turn(run: &str, tid: &str, text: &str) -> OrchestrationCommand {
     OrchestrationCommand::QueueTurn {
+        choices: Default::default(),
         thread_id: tid.into(),
         run_id: run.into(),
         text: text.into(),
@@ -1063,6 +1066,7 @@ async fn steer_delivered(agent: Agent) {
         &c.rt,
         "steer1",
         OrchestrationCommand::SteerRun {
+            choices: Default::default(),
             thread_id: c.tid.clone(),
             steer_id: "s1".into(),
             text: "use tabs".into(),
@@ -1112,6 +1116,7 @@ async fn acp_steer_becomes_the_next_turn() {
         &c.rt,
         "steer1",
         OrchestrationCommand::SteerRun {
+            choices: Default::default(),
             thread_id: c.tid.clone(),
             steer_id: "s1".into(),
             text: "steered MODE=ok".into(),

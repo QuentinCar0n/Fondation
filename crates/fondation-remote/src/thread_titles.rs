@@ -5,16 +5,19 @@
 //! "New thread", or the start of that message the apps title a new chat with, `is_seed_title`), the
 //! daemon asks a small model for a 3 to 6 word title, through the CLI the user is already signed
 //! in to (no API key): `claude -p` for Claude instances, `codex exec` for Codex instances. The
-//! call runs in the background and never blocks the turn. On any failure the title the
-//! orchestrator derived from the first message stays, and one warning is logged.
+//! call runs in the background and never blocks the turn. On any failure the title derived from
+//! the first message stays (a chat still called "New chat" gets that message's first line), and
+//! one warning is logged. A first message with only files takes the name of the file, then the
+//! model names the chat from the first reply.
 //!
 //! - Which model: the kv value `text_generation_model` (Settings > "Title generation model"),
 //!   `{ "off": true }` or `{ "instance_id": "...", "model": "..." }`. Absent or empty: the
-//!   thread's own provider instance with its small model (Claude `haiku`, Codex default).
+//!   thread's own provider instance with its small model (Claude `haiku`, Codex `gpt-6-luna`).
+//!   A chat of an agent that cannot write titles tries every enabled Claude or Codex account.
 //! - A title the user renamed by hand is never replaced: every `UpdateThread` with a title that
 //!   does not come from this module marks `thread_title_user:<id>` (see `FondationRuntime::dispatch`).
 //!   The automatic title is also applied only while the thread still has the title it had when
-//!   the call started.
+//!   the call started; `dispatch` checks it again under its lock (`auto_title_refusal`).
 //! - The CLI runs with no tools, no MCP servers, no session saved to disk, in an empty temporary
 //!   folder, so nothing is written to the user's project history and no thread is created.
 
@@ -25,11 +28,12 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fondation_protocol::{CommandEnvelope, OrchestrationCommand, ProviderInstanceConfig};
+use fondation_protocol::{AssetRef, CommandEnvelope, OrchestrationCommand, ProviderInstanceConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
+use crate::thread_bulk::derive_title;
 use crate::{FondationRuntime, now_ms};
 
 /// kv key of the "Title generation model" setting.
@@ -41,18 +45,26 @@ pub const USER_TITLE_PREFIX: &str = "thread_title_user:";
 pub const AUTO_KEY_PREFIX: &str = "autotitle_";
 pub const REGEN_KEY_PREFIX: &str = "retitle_";
 
-const TIMEOUT: Duration = Duration::from_secs(60);
+/// kv prefix of a chat titled by the name of its first file, until the model names it after the
+/// first reply. The value is that title.
+const FILES_TITLE_PREFIX: &str = "thread_title_files:";
+/// Answer of `dispatch` to an automatic title that arrives too late.
+const LATE_TITLE_REFUSAL: &str = "The chat has another title by now.";
+
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(60);
 const TITLE_MAX_CHARS: usize = 60;
 const TITLE_MAX_WORDS: usize = 8;
 const MESSAGE_MAX_CHARS: usize = 2000;
 const REPLY_MAX_CHARS: usize = 1000;
 const CLAUDE_SMALL_MODEL: &str = "haiku";
+const CODEX_SMALL_MODEL: &str = "gpt-6-luna";
 
-/// Titles the orchestrator gives a thread before its first message.
+/// Titles a thread has before its first message: the orchestrator's, and those the apps give an
+/// empty chat.
 pub fn is_generic_title(title: &str) -> bool {
     matches!(
         title.trim(),
-        "New thread" | "Nouveau thread" | "New chat" | ""
+        "New thread" | "Nouveau thread" | "New chat" | "Nouveau chat" | ""
     )
 }
 
@@ -72,12 +84,41 @@ pub fn is_seed_title(title: &str, first_message: &str) -> bool {
     {
         return true;
     }
-    let message: String = first_message
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    !title.is_empty() && message.starts_with(&title)
+    let message = one_line(first_message);
+    message.starts_with(&one_line(title))
+        || derive_title(first_message).as_deref() == Some(title)
+        || model_suffix(title, first_message).is_some()
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// `(<model>)` at the end of a title the Mac gives each chat of one prompt sent to several
+/// models: the start of the message, then the model. The generated title keeps it.
+fn model_suffix(title: &str, first_message: &str) -> Option<String> {
+    let (title, message) = (one_line(title), one_line(first_message));
+    if !title.ends_with(')') || message.starts_with(&title) {
+        return None;
+    }
+    title
+        .rmatch_indices(" (")
+        .find(|(i, _)| *i > 0 && message.starts_with(&title[..*i]))
+        .map(|(i, _)| title[i + 1..].to_string())
+}
+
+/// Title of a chat whose first message has files and no text: the first file's name, and how many
+/// more there are.
+pub fn files_title(files: &[AssetRef]) -> Option<String> {
+    let first = files.iter().find_map(|f| {
+        let name = f.filename.rsplit(['/', '\\']).next()?.trim();
+        (!name.is_empty()).then_some(name)
+    })?;
+    let name = derive_title(first)?;
+    Some(match files.len() - 1 {
+        0 => name,
+        n => format!("{name} and {n} more"),
+    })
 }
 
 /// "Title generation model" setting.
@@ -234,9 +275,13 @@ pub type Runner = Arc<dyn Fn(GenCommand) -> RunFuture + Send + Sync>;
 pub struct Target {
     pub driver: Driver,
     pub binary: Option<String>,
+    /// Folder of the account: `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
     pub config_dir: Option<PathBuf>,
     pub model: Option<String>,
     pub instance_id: String,
+    /// Codex only: low effort and none of the person's configuration (their model, effort and
+    /// MCP servers).
+    pub quick: bool,
 }
 
 fn driver_of(kind: &str) -> Option<Driver> {
@@ -245,6 +290,37 @@ fn driver_of(kind: &str) -> Option<Driver> {
         "codex" => Some(Driver::Codex),
         _ => None,
     }
+}
+
+/// The call of instance `id`, `None` when it is neither Claude nor Codex.
+fn target_of(
+    id: &str,
+    model: Option<&str>,
+    configs: &[ProviderInstanceConfig],
+    kind_of: &impl Fn(&str) -> Option<String>,
+) -> Option<Target> {
+    let cfg = configs.iter().find(|c| c.instance_id == id);
+    let kind = cfg.map(|c| c.driver_kind.clone()).or_else(|| kind_of(id))?;
+    let driver = driver_of(&kind)?;
+    let model = model
+        .filter(|m| !m.trim().is_empty() && *m != "Default")
+        .map(str::to_string);
+    Some(Target {
+        driver,
+        binary: cfg
+            .and_then(|c| c.binary_path.clone())
+            .filter(|b| !b.is_empty()),
+        config_dir: cfg.and_then(|c| match driver {
+            Driver::Claude => fondation_providers::claude_config_dir_from_args(&c.args),
+            Driver::Codex => fondation_providers::codex_home_from_args(&c.args),
+        }),
+        model: match driver {
+            Driver::Claude => model.or_else(|| Some(CLAUDE_SMALL_MODEL.into())),
+            Driver::Codex => model,
+        },
+        instance_id: id.to_string(),
+        quick: false,
+    })
 }
 
 /// Picks the instance and model: the setting when it names one, otherwise the thread's own
@@ -259,39 +335,72 @@ pub fn resolve_target(
     if setting.off {
         return None;
     }
-    let build = |id: &str, model: Option<String>| -> Option<Target> {
-        let cfg = configs.iter().find(|c| c.instance_id == id);
-        let kind = cfg.map(|c| c.driver_kind.clone()).or_else(|| kind_of(id))?;
-        let driver = driver_of(&kind)?;
-        let model = model.filter(|m| !m.trim().is_empty() && m != "Default");
-        let model = match driver {
-            Driver::Claude => model.or_else(|| Some(CLAUDE_SMALL_MODEL.into())),
-            Driver::Codex => model,
-        };
-        Some(Target {
-            driver,
-            binary: cfg
-                .and_then(|c| c.binary_path.clone())
-                .filter(|b| !b.is_empty()),
-            config_dir: cfg.and_then(|c| fondation_providers::claude_config_dir_from_args(&c.args)),
-            model,
-            instance_id: id.to_string(),
-        })
-    };
-    if let Some(t) = setting
-        .instance_id
-        .as_deref()
-        .filter(|i| !i.is_empty())
-        .and_then(|id| build(id, setting.model.clone()))
-    {
-        return Some(t);
-    }
-    build(thread_instance, None).or_else(|| {
+    chosen_target(setting, thread_instance, configs, &kind_of).or_else(|| {
         configs
             .iter()
             .filter(|c| c.enabled)
-            .find_map(|c| build(&c.instance_id, None))
+            .find_map(|c| target_of(&c.instance_id, None, configs, &kind_of))
     })
+}
+
+/// The instance of the setting, else the thread's own one.
+fn chosen_target(
+    setting: &TitleModelSetting,
+    thread_instance: &str,
+    configs: &[ProviderInstanceConfig],
+    kind_of: &impl Fn(&str) -> Option<String>,
+) -> Option<Target> {
+    setting
+        .instance_id
+        .as_deref()
+        .filter(|i| !i.is_empty())
+        .and_then(|id| target_of(id, setting.model.as_deref(), configs, kind_of))
+        .or_else(|| target_of(thread_instance, None, configs, kind_of))
+}
+
+/// The calls that may write a title, in the order to try them. The account the person chose, or
+/// the one of the chat, is the only one its message is sent to. A chat of an agent that cannot
+/// write titles tries every enabled Claude and Codex instance, then the built-in ones (`known`).
+/// Codex is asked with its small model and without the person's configuration first; an account
+/// without that model, or whose provider lives in that configuration, answers the plain call.
+pub fn resolve_targets(
+    setting: &TitleModelSetting,
+    thread_instance: &str,
+    configs: &[ProviderInstanceConfig],
+    known: &[String],
+    kind_of: impl Fn(&str) -> Option<String>,
+) -> Vec<Target> {
+    if setting.off {
+        return Vec::new();
+    }
+    let targets = match chosen_target(setting, thread_instance, configs, &kind_of) {
+        Some(t) => vec![t],
+        None => {
+            let saved = configs
+                .iter()
+                .filter(|c| c.enabled)
+                .map(|c| c.instance_id.as_str());
+            let built_in = known
+                .iter()
+                .map(String::as_str)
+                .filter(|id| !configs.iter().any(|c| c.instance_id == *id));
+            saved
+                .chain(built_in)
+                .filter_map(|id| target_of(id, None, configs, &kind_of))
+                .collect()
+        }
+    };
+    targets
+        .into_iter()
+        .flat_map(|t| {
+            let quick = (t.driver == Driver::Codex).then(|| Target {
+                model: t.model.clone().or_else(|| Some(CODEX_SMALL_MODEL.into())),
+                quick: true,
+                ..t.clone()
+            });
+            quick.into_iter().chain([t])
+        })
+        .collect()
 }
 
 /// The CLI call for `target`. `scratch` is an empty folder the process runs in.
@@ -336,6 +445,9 @@ pub fn command_for(
             }
         }
         Driver::Codex => {
+            if let Some(dir) = &target.config_dir {
+                env.push(("CODEX_HOME".into(), dir.to_string_lossy().into()));
+            }
             let out = scratch.join("title.txt");
             let mut args: Vec<String> = [
                 "exec",
@@ -353,6 +465,10 @@ pub fn command_for(
             args.extend(["-o".into(), out.to_string_lossy().into()]);
             if let Some(m) = &target.model {
                 args.extend(["-m".into(), m.clone()]);
+            }
+            if target.quick {
+                args.push("--ignore-user-config".into());
+                args.extend(["-c".into(), "model_reasoning_effort=\"low\"".into()]);
             }
             args.push("-".into());
             GenCommand {
@@ -460,7 +576,8 @@ pub fn spawn_runner() -> Runner {
     })
 }
 
-/// Asks the model for a title. `Ok(None)`: generation is off or no instance can write titles.
+/// Asks the model for a title: the first of [`resolve_targets`] that answers. No new call starts
+/// once [`TIMEOUT`] is spent. `Ok(None)`: generation is off or no instance can write titles.
 pub async fn generate(
     rt: &FondationRuntime,
     runner: &Runner,
@@ -470,35 +587,82 @@ pub async fn generate(
 ) -> Result<Option<String>, String> {
     let setting = load_setting(rt);
     let configs = rt.store.list_provider_configs().unwrap_or_default();
-    let Some(target) = resolve_target(&setting, thread_instance, &configs, |id| {
+    let known = rt.providers.list_ids();
+    let targets = resolve_targets(&setting, thread_instance, &configs, &known, |id| {
         rt.providers.get(id).map(|a| a.driver_kind().to_string())
-    }) else {
+    });
+    let prompt = build_prompt(first_message, assistant_reply, &setting.instructions);
+    let started = std::time::Instant::now();
+    let mut failures = Vec::new();
+    for target in targets {
+        if started.elapsed() >= TIMEOUT {
+            break;
+        }
+        match ask(rt, runner, &target, prompt.clone()).await {
+            Ok(title) => return Ok(Some(title)),
+            Err(e) => failures.push(format!("{}: {e}", target.instance_id)),
+        }
+    }
+    if failures.is_empty() {
         return Ok(None);
-    };
+    }
+    Err(failures.join("; "))
+}
+
+async fn ask(
+    rt: &FondationRuntime,
+    runner: &Runner,
+    target: &Target,
+    prompt: String,
+) -> Result<String, String> {
     let (env, _) = crate::secret_providers::provider_env_of(rt, &target.instance_id).await;
     let scratch = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let cmd = command_for(
-        &target,
-        build_prompt(first_message, assistant_reply, &setting.instructions),
-        env,
-        scratch.path(),
-    );
-    let driver = cmd.driver;
-    let output = runner(cmd).await?;
-    let text = answer_text(driver, &output)?;
-    sanitize_title(&text)
-        .map(Some)
-        .ok_or_else(|| "The model answered with an empty title.".to_string())
+    let output = runner(command_for(target, prompt, env, scratch.path())).await?;
+    let text = answer_text(target.driver, &output)?;
+    sanitize_title(&text).ok_or_else(|| "The model answered with an empty title.".to_string())
+}
+
+/// Idempotency key of an automatic title. It carries the title it replaces: `dispatch` refuses it
+/// under its lock when the chat has another one by then ([`auto_title_refusal`]).
+pub(crate) fn auto_key(thread_id: &str, seed_title: &str) -> String {
+    format!(
+        "{AUTO_KEY_PREFIX}{}_{thread_id}_{}",
+        seed_hash(seed_title),
+        uuid::Uuid::now_v7().simple()
+    )
+}
+
+fn seed_hash(title: &str) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    title.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+/// Why `dispatch` refuses this command under its lock: an automatic title whose chat was renamed
+/// between the check of [`replace_title`] and now.
+pub(crate) fn auto_title_refusal(
+    rt: &FondationRuntime,
+    state: &fondation_orchestrator::OrchestratorState,
+    envelope: &CommandEnvelope,
+) -> Option<String> {
+    let rest = envelope.idempotency_key.strip_prefix(AUTO_KEY_PREFIX)?;
+    let OrchestrationCommand::UpdateThread { thread_id, .. } = &envelope.command else {
+        return None;
+    };
+    let current = state.threads.get(thread_id)?;
+    let same = rest.starts_with(&format!("{}_", seed_hash(&current.title)));
+    (!same || is_user_renamed(rt, thread_id)).then(|| LATE_TITLE_REFUSAL.to_string())
 }
 
 fn apply_title(
     rt: &Arc<FondationRuntime>,
     thread_id: &str,
     title: &str,
-    key_prefix: &str,
+    idempotency_key: String,
 ) -> Result<(), String> {
     rt.dispatch(CommandEnvelope {
-        idempotency_key: format!("{key_prefix}{thread_id}_{}", uuid::Uuid::now_v7().simple()),
+        idempotency_key,
         command: OrchestrationCommand::UpdateThread {
             thread_id: thread_id.to_string(),
             title: Some(title.to_string()),
@@ -543,30 +707,129 @@ pub async fn auto_title(
     )
     .await
     {
-        Ok(Some(t)) => t,
-        Ok(None) => return None,
+        Ok(t) => t,
         Err(e) => {
             tracing::warn!(thread_id = %thread_id, "title generation failed, keeping the first message title: {e}");
-            return None;
+            None
         }
     };
+    // No model: the orchestrator already put the first line on a "New thread", not on the names
+    // the apps give an empty chat.
+    let title = match title {
+        Some(t) => match model_suffix(&seed_title, &first_message) {
+            Some(model) => format!("{t} {model}"),
+            None => t,
+        },
+        None if is_generic_title(&seed_title) => derive_title(&first_message)?,
+        None => return None,
+    };
+    replace_title(&rt, &thread_id, &seed_title, title)
+}
+
+/// Puts an automatic title in place of `seed_title`, unless the thread has another title by now
+/// or the user named it.
+fn replace_title(
+    rt: &Arc<FondationRuntime>,
+    thread_id: &str,
+    seed_title: &str,
+    title: String,
+) -> Option<String> {
     let current = rt
+        .store
+        .load_orchestrator_state()
+        .ok()?
+        .threads
+        .get(thread_id)
+        .cloned()?;
+    if current.title != seed_title || is_user_renamed(rt, thread_id) || current.title == title {
+        return None;
+    }
+    match apply_title(rt, thread_id, &title, auto_key(thread_id, seed_title)) {
+        Ok(()) => Some(title),
+        Err(e) if e == LATE_TITLE_REFUSAL => None,
+        Err(e) => {
+            tracing::warn!(thread_id = %thread_id, "title update failed: {e}");
+            None
+        }
+    }
+}
+
+/// The title of a chat that starts with files only ([`files_title`]), until the first reply lets
+/// the model name it ([`title_after_reply`]). `seed_title` is the placeholder the chat had when
+/// the message was sent.
+pub fn title_from_files(
+    rt: &Arc<FondationRuntime>,
+    thread_id: &str,
+    seed_title: &str,
+    title: String,
+) {
+    if let Some(title) = replace_title(rt, thread_id, seed_title, title) {
+        let _ = rt.store.put_kv(
+            &format!("{FILES_TITLE_PREFIX}{thread_id}"),
+            &Value::String(title),
+            now_ms(),
+        );
+    }
+}
+
+/// At the end of a turn: a chat still titled by its first file gets a title from the names of its
+/// files and the first reply. Without a reply, or when the model fails, the next turn tries again.
+pub async fn title_after_reply(
+    rt: Arc<FondationRuntime>,
+    runner: Runner,
+    thread_id: String,
+) -> Option<String> {
+    let key = format!("{FILES_TITLE_PREFIX}{thread_id}");
+    let seed_title = rt.store.get_kv(&key).ok()??.as_str()?.to_string();
+    let thread = rt
         .store
         .load_orchestrator_state()
         .ok()?
         .threads
         .get(&thread_id)
         .cloned()?;
-    if current.title != seed_title || is_user_renamed(&rt, &thread_id) || current.title == title {
+    if thread.title != seed_title || is_user_renamed(&rt, &thread_id) {
+        let _ = rt.store.delete_kv(&key);
         return None;
     }
-    match apply_title(&rt, &thread_id, &title, AUTO_KEY_PREFIX) {
-        Ok(()) => Some(title),
+    let reply = crate::thread_bulk::first_assistant_reply(&rt, &thread_id)?;
+    let names = file_names(&crate::thread_bulk::first_files(&rt, &thread_id)?);
+    let instance = &thread.provider_instance_id;
+    match generate(&rt, &runner, instance, &names, Some(&reply)).await {
+        Ok(title) => {
+            let _ = rt.store.delete_kv(&key);
+            replace_title(&rt, &thread_id, &seed_title, title?)
+        }
         Err(e) => {
-            tracing::warn!(thread_id = %thread_id, "title update failed: {e}");
+            tracing::warn!(thread_id = %thread_id, "title generation failed, keeping the name of the file: {e}");
             None
         }
     }
+}
+
+/// What the model reads in place of a first message without text.
+pub fn file_names(files: &[AssetRef]) -> String {
+    files
+        .iter()
+        .map(|f| f.filename.trim())
+        .filter(|n| !n.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Starts [`title_after_reply`] without waiting, for a chat titled by its first file only.
+pub fn spawn_title_after_reply(rt: &Arc<FondationRuntime>, thread_id: &str) {
+    let key = format!("{FILES_TITLE_PREFIX}{thread_id}");
+    if !matches!(rt.store.get_kv(&key), Ok(Some(_))) {
+        return;
+    }
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let (rt, thread_id) = (Arc::clone(rt), thread_id.to_string());
+    handle.spawn(async move {
+        title_after_reply(rt, spawn_runner(), thread_id).await;
+    });
 }
 
 /// Starts `auto_title` without waiting.
@@ -580,8 +843,8 @@ pub fn spawn_auto_title(rt: &Arc<FondationRuntime>, thread_id: String, first_mes
     });
 }
 
-/// "Regenerate title": the model's title, or `None` when generation is off or failed (the caller
-/// then derives one from the first message). Failures are logged once.
+/// "Regenerate title": the model's title, `Ok(None)` when generation is off (the caller then
+/// derives one from the first message). Failures are logged once.
 pub async fn regenerate_one(
     rt: &FondationRuntime,
     runner: &Runner,
@@ -589,14 +852,16 @@ pub async fn regenerate_one(
     first_message: &str,
     assistant_reply: Option<&str>,
     thread_id: &str,
-) -> Option<String> {
-    match generate(rt, runner, thread_instance, first_message, assistant_reply).await {
-        Ok(t) => t,
-        Err(e) => {
-            tracing::warn!(thread_id = %thread_id, "title generation failed, using the first message: {e}");
-            None
-        }
+) -> Result<Option<String>, String> {
+    if load_setting(rt).off {
+        return Ok(None);
     }
+    let title = generate(rt, runner, thread_instance, first_message, assistant_reply)
+        .await
+        .and_then(|t| t.ok_or_else(|| "no Claude or Codex account".to_string()));
+    title.map(Some).inspect_err(|e| {
+        tracing::warn!(thread_id = %thread_id, "title generation failed, keeping the title: {e}");
+    })
 }
 
 pub fn apply_regenerated(
@@ -604,10 +869,17 @@ pub fn apply_regenerated(
     thread_id: &str,
     title: &str,
 ) -> Result<(), String> {
-    apply_title(rt, thread_id, title, REGEN_KEY_PREFIX)?;
+    let key = format!(
+        "{REGEN_KEY_PREFIX}{thread_id}_{}",
+        uuid::Uuid::now_v7().simple()
+    );
+    apply_title(rt, thread_id, title, key)?;
     clear_user_renamed(rt, thread_id);
     Ok(())
 }
+
+#[cfg(test)]
+mod flow_tests;
 
 #[cfg(test)]
 mod tests {
@@ -726,6 +998,7 @@ mod tests {
             config_dir: Some("/tmp/acct".into()),
             model: Some("haiku".into()),
             instance_id: "claude".into(),
+            quick: false,
         };
         let c = command_for(
             &t,
@@ -770,7 +1043,32 @@ mod tests {
     fn generic_titles() {
         assert!(is_generic_title("New thread"));
         assert!(is_generic_title("Nouveau thread"));
+        assert!(is_generic_title("New chat"));
+        assert!(is_generic_title("Nouveau chat"));
         assert!(!is_generic_title("Fix bug"));
+    }
+
+    #[test]
+    fn a_title_from_files_names_the_first_one() {
+        let files = |names: &[&str]| -> Vec<AssetRef> {
+            names
+                .iter()
+                .map(|n| AssetRef {
+                    hash_blake3: String::new(),
+                    filename: (*n).into(),
+                    mime: String::new(),
+                    size_bytes: 0,
+                })
+                .collect()
+        };
+        assert_eq!(files_title(&[]), None);
+        assert_eq!(files_title(&files(&["  "])), None);
+        assert_eq!(files_title(&files(&["a.pdf"])).unwrap(), "a.pdf");
+        assert_eq!(
+            files_title(&files(&["/tmp/x/plan v2.pdf", "b.txt"])).unwrap(),
+            "plan v2.pdf and 1 more"
+        );
+        assert!(files_title(&files(&[&"n".repeat(200)])).unwrap().len() < 70);
     }
 
     #[test]
@@ -784,5 +1082,8 @@ mod tests {
         assert!(!is_seed_title("#12 Non-blocking main chat", msg));
         assert!(!is_seed_title("Fix PR #4", msg));
         assert!(!is_seed_title("x attachments", ""));
+        // The start of a long message, as the daemon cuts it itself.
+        let long = format!("# {}", "Refactor the settings page ".repeat(5));
+        assert!(is_seed_title(&derive_title(&long).unwrap(), &long));
     }
 }

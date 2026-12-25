@@ -1,7 +1,9 @@
 //! The text of one Claude turn keeps its true order around tool calls: text written
 //! after a command gets its own row below that command, never appended to the row above it
 //! (E2E pilot 2026-12-15). Text blocks with no tool between them stay one row, as separate
-//! paragraphs (before, they were glued: "relance sûre.La commande"). An empty thinking block
+//! paragraphs (before, they were glued: "relance sûre.La commande"). A block arrives whole, so its
+//! row is never marked as being written: the apps then show that the turn goes on (issue #23), instead
+//! of nothing until the next tool. An empty thinking block
 //! gets no reasoning row. A fake `claude` prints the stream-json lines. No real provider runs.
 
 use std::path::{Path, PathBuf};
@@ -9,6 +11,10 @@ use std::time::Duration;
 
 use fondation_protocol::{InteractionMode, RuntimeMode, TurnItemKind};
 use fondation_providers::{ClaudeCliAdapter, ProviderAdapter, ProviderEvent, TurnRequest};
+
+#[path = "../../fondation-remote/src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
 
 const FAKE_CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, sys
@@ -29,6 +35,8 @@ emit({"type": "assistant", "session_id": "sid",
                               {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "echo slept"}}]}})
 emit({"type": "user", "session_id": "sid",
       "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "slept"}]}})
+emit({"type": "assistant", "session_id": "sid",
+      "message": {"content": [{"type": "thinking", "thinking": "It ran.", "signature": "x"}]}})
 emit({"type": "assistant", "session_id": "sid",
       "message": {"content": [{"type": "text", "text": "It printed slept."}]}})
 emit({"type": "result", "subtype": "success", "session_id": "sid", "result": "It printed slept."})
@@ -56,12 +64,7 @@ impl Drop for TempDir {
 
 fn fake(dir: &Path) -> PathBuf {
     let p = dir.join("claude");
-    std::fs::write(&p, FAKE_CLAUDE).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    write_script(&p, FAKE_CLAUDE);
     p
 }
 
@@ -96,6 +99,17 @@ async fn text_after_a_tool_gets_its_own_row_below_it() {
     let mut latest: std::collections::HashMap<String, TurnItemKind> = Default::default();
     while let Ok(e) = rx.try_recv() {
         if let ProviderEvent::ItemUpserted(it) = e {
+            assert!(
+                !matches!(
+                    it.kind,
+                    TurnItemKind::AssistantMessage {
+                        streaming: true,
+                        ..
+                    }
+                ),
+                "a whole text block is finished: {:?}",
+                it.kind
+            );
             if !order.contains(&it.id) {
                 order.push(it.id.clone());
             }
@@ -103,7 +117,7 @@ async fn text_after_a_tool_gets_its_own_row_below_it() {
         }
     }
     let rows: Vec<&TurnItemKind> = order.iter().map(|id| &latest[id]).collect();
-    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(rows.len(), 4, "{rows:?}");
     assert!(
         matches!(rows[0], TurnItemKind::AssistantMessage { text, streaming: false }
             if text == "Checking first.\n\nSafe to run again."),
@@ -115,14 +129,19 @@ async fn text_after_a_tool_gets_its_own_row_below_it() {
         "{rows:?}"
     );
     assert!(
-        matches!(rows[2], TurnItemKind::AssistantMessage { text, streaming: false }
+        matches!(rows[2], TurnItemKind::Reasoning { text, duration_ms: Some(_), .. }
+            if text == "It ran."),
+        "a thought arrives whole, so it is over (#7): {rows:?}"
+    );
+    assert!(
+        matches!(rows[3], TurnItemKind::AssistantMessage { text, streaming: false }
             if text == "It printed slept."),
         "{rows:?}"
     );
     assert!(
         !rows
             .iter()
-            .any(|k| matches!(k, TurnItemKind::Reasoning { .. })),
+            .any(|k| matches!(k, TurnItemKind::Reasoning { text, .. } if text.is_empty())),
         "no empty reasoning row: {rows:?}"
     );
 }

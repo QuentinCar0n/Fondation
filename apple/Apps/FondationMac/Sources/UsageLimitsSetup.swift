@@ -41,10 +41,10 @@ struct EnvUsageLimitsBlock: View {
             }
             if !hasAccess {
                 HStack {
-                    Text("Limits").font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Text("Limits").textFont(12).foregroundStyle(FStyle.fgMuted(scheme))
                     Spacer()
                     Button { asking = true } label: {
-                        Text("Set up").font(.system(size: 11, weight: .medium)).foregroundStyle(FStyle.controlFg(scheme))
+                        Text("Set up").textFont(11, weight: .medium).foregroundStyle(FStyle.controlFg(scheme))
                             .padding(.horizontal, 7).frame(height: 20)
                             .overlay(RoundedRectangle(cornerRadius: 5).stroke(FStyle.fg(scheme).opacity(0.18), lineWidth: 1))
                             .contentShape(Rectangle())
@@ -116,7 +116,7 @@ struct MacLimitAccount: Decodable, Identifiable, Equatable {
     var email: String? = nil
     var error: String? = nil
     /// Banked resets of the account.
-    var resetCredits: MacResetCredits? = nil
+    var resetCredits: UsageResetCredits? = nil
     var id: String { key }
     enum CodingKeys: String, CodingKey { case key, label, plan, windows, email, error, resetCredits = "reset_credits" }
 }
@@ -185,14 +185,16 @@ struct UsageLimitsList: View {
                 }
                 .animation(FMotion.pick(FMotion.reduced, .easeOut(duration: 0.18)), value: stale)
             } else if pools != nil || failed != nil {
-                VStack(spacing: 4) {
-                    // Démon injoignable : aucun environnement à lire.
-                    Text(failed != nil ? "No environments connected." : "No limits to show").font(.system(size: 20, weight: .semibold)).foregroundStyle(FStyle.fg(scheme)).frame(height: 28)
-                    Text(failed != nil ? "Connect an environment to see limits." : "Rate limits appear here when an allowed agent reports them.")
-                        .font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
-                        .multilineTextAlignment(.center).frame(maxWidth: 384)
+                Group {
+                    if failed != nil {
+                        FEmptyState("Couldn't load limits", systemImage: "exclamationmark.triangle",
+                                    action: ("Try again", { failed = nil; retries += 1 }))
+                    } else {
+                        FEmptyState("No limits reported", systemImage: "gauge.with.dots.needle.0percent",
+                                    message: "No provider on this computer reports usage limits.")
+                    }
                 }
-                .frame(maxWidth: .infinity).frame(height: 544)
+                .frame(height: 544)
             } else {
                 MacLimitsSkeleton().frame(maxWidth: .infinity, alignment: .top).frame(minHeight: 544, alignment: .top)
             }
@@ -259,7 +261,19 @@ struct UsageLimitsList: View {
         let windows: [LimitWindowGroup]
         /// Comptes sans fenêtre (non connectés, erreur) : leur message.
         let notes: [(String, String)]
-        let credits: [(MacLimitPool, MacLimitAccount, MacResetCredits)]
+        /// Resets the provider offers, one card each.
+        let resets: [Reset]
+    }
+
+    struct Reset: Identifiable {
+        let pool: MacLimitPool
+        let account: MacLimitAccount
+        let choice: UsageResetChoice
+        var id: String { "\(pool.id)/\(account.key)/\(choice.id)" }
+        /// What is left of the limits it refills.
+        var level: Double {
+            choice.level(remaining: Dictionary(account.windows.map { ($0.id, $0.remaining) }, uniquingKeysWith: min))
+        }
     }
 
     static func driverLabel(_ d: String) -> String {
@@ -289,12 +303,12 @@ struct UsageLimitsList: View {
             var entries: [String: [Entry]] = [:]
             var meta: [String: (String, Int)] = [:]
             var notes: [(String, String)] = []
-            var credits: [(MacLimitPool, MacLimitAccount, MacResetCredits)] = []
+            var resets: [Reset] = []
             for p in ps {
                 if p.accounts.isEmpty { notes.append((p.label, "No accounts reported.")) }
                 for a in p.accounts {
                     if a.windows.isEmpty, let e = a.error { notes.append((p.label, e)) }
-                    if let c = a.resetCredits { credits.append((p, a, c)) }
+                    resets += (a.resetCredits?.choices ?? []).map { Reset(pool: p, account: a, choice: $0) }
                     for w in a.windows {
                         if entries[w.id] == nil { winOrder.append(w.id); meta[w.id] = (w.label, w.windowMinutes ?? Int.max) }
                         let same = p.sameAccountAs.flatMap { k in ps.first { $0.key == k }?.label }
@@ -307,7 +321,7 @@ struct UsageLimitsList: View {
                 let ml = meta[l.element]!.1, mr = meta[r.element]!.1
                 return ml != mr ? ml < mr : l.offset < r.offset
             }.map { LimitWindowGroup(id: $0.element, label: meta[$0.element]!.0, minutes: meta[$0.element]!.1, entries: entries[$0.element] ?? []) }
-            return DriverGroup(driver: d, label: driverLabel(d), windows: wins, notes: notes, credits: credits)
+            return DriverGroup(driver: d, label: driverLabel(d), windows: wins, notes: notes, resets: resets)
         }
     }
 
@@ -316,19 +330,24 @@ struct UsageLimitsList: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 ProviderLogo(provider: g.driver, size: 16).frame(width: 16, height: 16).accessibilityHidden(true)
-                Text(g.label).font(.system(size: 14, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                Text(g.label).textFont(14, weight: .medium).foregroundStyle(FStyle.fg(scheme))
             }
             ForEach(g.windows) { LimitWindowCard(window: $0, slots: barSlots) }
             ForEach(Array(g.notes.enumerated()), id: \.offset) { _, n in
                 Text(g.windows.isEmpty && g.notes.count == 1 ? n.1 : "\(n.0): \(n.1)")
-                    .font(.system(size: 13)).foregroundStyle(FStyle.fgMuted(scheme))
+                    .textFont(13).foregroundStyle(FStyle.fgMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .modifier(LimitCardChrome())
             }
-            ForEach(g.credits, id: \.1.key) { _, acc, c in
-                MacResetCreditsSection(base: store.baseURL, accountKey: acc.key, credits: c, canManage: canManage)
+            ForEach(g.resets) { r in
+                UsageResetCard(choice: r.choice, account: Set(g.resets.map(\.account.key)).count > 1 ? r.pool.label : nil,
+                               accountKey: r.account.key, base: store.baseURL, level: r.level,
+                               accent: LimitBar.accent(r.pool), canManage: canManage) { await load(fresh: false) }
+                    .padding(.horizontal, 18).padding(.vertical, 14)
+                    .modifier(LimitCardChrome())
+                    .transition(.opacity)
             }
         }
     }
@@ -365,27 +384,27 @@ struct LimitWindowCard: View {
             let gain = next.map { Double(100 - $0.window.remaining) / Double(max(1, es.count)) } ?? 0
             HStack(alignment: .center, spacing: 24) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(window.label).font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
+                    Text(window.label).textFont(13, weight: .medium).foregroundStyle(FStyle.fg(scheme)).lineLimit(1)
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("\(Int(left.rounded()))%").font(.system(size: 30, weight: .medium).monospacedDigit())
+                        Text("\(Int(left.rounded()))%").textFont(30, weight: .medium).monospacedDigit()
                             .foregroundStyle(FStyle.fg(scheme))
                             .contentTransition(.numericText(value: left))
                             .animation(FMotion.pick(FMotion.reduced, .spring(duration: 0.25)), value: left)
-                        Text("left").font(.system(size: 14)).foregroundStyle(FStyle.fgMuted(scheme))
+                        Text("left").textFont(14).foregroundStyle(FStyle.fgMuted(scheme))
                         if let avgPace {
                             // Au-dessus du rythme régulier : la consommation monte.
                             Image(systemName: left < avgPace ? "arrow.up.right" : "arrow.down.right")
-                                .font(.system(size: 10, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
+                                .glyphFont(10, weight: .semibold).foregroundStyle(FStyle.fgMuted(scheme))
                                 .help(left < avgPace ? "Using faster than an even pace" : "Using slower than an even pace")
                         }
                     }
                     if let next, gain >= 0.5, let reset = LimitBar.countdown(next.window, now: now) {
                         HStack(spacing: 4) {
-                            Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold))
+                            Image(systemName: "arrow.clockwise").glyphFont(10, weight: .semibold)
                             Text("+\(Int(gain.rounded()))%").fontWeight(.medium).foregroundStyle(FStyle.fg(scheme))
                             Text("in \(reset)")
                         }
-                        .font(.system(size: 12).monospacedDigit()).foregroundStyle(FStyle.fgMuted(scheme))
+                        .textFont(12).monospacedDigit().foregroundStyle(FStyle.fgMuted(scheme))
                     }
                 }
                 .frame(width: 176, alignment: .leading)
@@ -423,9 +442,12 @@ struct LimitBar: View {
         return "\(max(1, mi))m"
     }
 
-    private var accent: Color {
-        if let c = entry.pool.accentColor.flatMap(Color.init(providerHex:)) { return c }
-        switch entry.pool.driver {
+    private var accent: Color { Self.accent(entry.pool) }
+
+    /// The color of the account, else of its provider.
+    static func accent(_ pool: MacLimitPool) -> Color {
+        if let c = pool.accentColor.flatMap(Color.init(providerHex:)) { return c }
+        switch pool.driver {
         case "claude": return FStyle.hex(0xD97757)
         case "codex": return FStyle.hex(0x8B8B8B)
         case "antigravity": return FStyle.hex(0x4C8BF5)
@@ -456,14 +478,14 @@ struct LimitBar: View {
                         .help("Even pace")
                 }
                 HStack(spacing: 6) {
-                    Text(entry.pool.label).font(.system(size: 12)).foregroundStyle(FStyle.fg(scheme).opacity(0.9)).lineLimit(1)
-                    Text("\(w.remaining)%").font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(FStyle.fg(scheme))
+                    Text(entry.pool.label).textFont(12).foregroundStyle(FStyle.fg(scheme).opacity(0.9)).lineLimit(1)
+                    Text("\(w.remaining)%").textFont(12, weight: .medium).monospacedDigit().foregroundStyle(FStyle.fg(scheme))
                         .contentTransition(.numericText(value: Double(w.remaining)))
                     Spacer(minLength: 6)
                     if let reset {
                         HStack(spacing: 3) {
-                            Image(systemName: "arrow.clockwise").font(.system(size: 9, weight: .semibold))
-                            Text(reset).font(.system(size: 11).monospacedDigit())
+                            Image(systemName: "arrow.clockwise").glyphFont(9, weight: .semibold)
+                            Text(reset).textFont(11).monospacedDigit()
                         }
                         .foregroundStyle(FStyle.fg(scheme).opacity(0.85))
                         .padding(.horizontal, 6).frame(height: 20)
@@ -505,7 +527,6 @@ struct LimitHatch: Shape {
 struct MacLimitsSkeleton: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var phase: CGFloat = -1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -524,19 +545,9 @@ struct MacLimitsSkeleton: View {
         }
         .foregroundStyle(FStyle.fg(scheme).opacity(0.07))
         .overlay {
-            GeometryReader { geo in
-                LinearGradient(colors: [.clear, FStyle.fg(scheme).opacity(0.06), .clear], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: geo.size.width * 0.5)
-                    .offset(x: phase * geo.size.width * 1.4)
-            }
-            .allowsHitTesting(false)
-            .opacity(reduceMotion ? 0 : 1)
+            if !reduceMotion { ShimmerHighlight(FStyle.fg(scheme).opacity(0.06), width: 0.5, from: -1.4, to: 1.54, seconds: 1.5) }
         }
         .clipped()
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) { phase = 1.1 }
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading limits")
     }

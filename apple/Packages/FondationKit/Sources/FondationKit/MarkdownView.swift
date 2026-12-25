@@ -16,7 +16,20 @@ public struct MarkdownView: View {
         self.source = source
         self.fontSize = fontSize
         self.onOpenFile = onOpenFile
+        followsTextSize = false
     }
+
+    /// `textSize` is the size at the default text size, and follows the person's. `fontSize` above is
+    /// the size on screen (the timeline computes its own, with the reply size of Settings).
+    public init(_ source: String, textSize: CGFloat, onOpenFile: (@MainActor (String) -> Void)? = nil) {
+        self.source = source
+        fontSize = textSize
+        self.onOpenFile = onOpenFile
+        followsTextSize = true
+    }
+
+    private let followsTextSize: Bool
+    private var points = TextPoints()
 
     struct ListItem: Hashable {
         var text: String
@@ -237,6 +250,7 @@ public struct MarkdownView: View {
     public var body: some View {
         // Toujours la closure la plus récente (mutation d'une référence, pas d'invalidation).
         links.onOpenFile = onOpenFile
+        let fontSize = followsTextSize ? points(fontSize) : fontSize
         // Le contenu est une vue `Equatable` (texte + taille) : quand le parent se redessine
         // (chrono d'un tour, token streamé ailleurs), SwiftUI ne réévalue plus les messages
         // inchangés.
@@ -322,9 +336,9 @@ struct MarkdownBlocksView: View, Equatable {
         .accessibilityRotor("Images") { ForEach(rotorEntries("i")) { e in AccessibilityRotorEntry(Text(e.label), id: e.id, in: rotorNS) } }
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .environment(\.markdownMediaGallery, MarkdownView.blocks(for: source).compactMap {
-            if case .image(_, let u) = $0 { return u } else { return nil }
-        })
+        .environment(\.markdownMediaGallery, MarkdownMediaGallery(message: rotorNS, entries: blocks.compactMap {
+            if case .image(let alt, let url) = $0 { .init(alt: alt, url: url) } else { nil }
+        }))
     }
 
     /// [threads-A] Chaque ligne du tableau est lue « Row {n}: {content} ».
@@ -624,7 +638,7 @@ struct MarkdownTableCopyMenu: View {
         Menu {
             MarkdownTableCopyItems(header: header, rows: rows, aligns: aligns, png: png, copied: flash)
         } label: {
-            Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 11))
+            Image(systemName: copied ? "checkmark" : "doc.on.doc").glyphFont(11)
                 .frame(width: 22, height: 22)
         }
         .menuStyle(.button)
@@ -677,7 +691,7 @@ struct MarkdownCodeBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Text(language.isEmpty ? "text" : language)
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .textFont(10.5, design: .monospaced)
                     #if os(iOS)
                     .foregroundStyle(.secondary) // tertiary failed the contrast audit at 10.5 pt (E2E G3)
                     #else
@@ -686,7 +700,7 @@ struct MarkdownCodeBlock: View {
                 Spacer()
                 if let runInTerminal, MarkdownShellLanguage.isShell(language) {
                     Button { runInTerminal(code) } label: {
-                        Image(systemName: "terminal").font(.system(size: 11))
+                        Image(systemName: "terminal").glyphFont(11)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
@@ -697,7 +711,7 @@ struct MarkdownCodeBlock: View {
                     wrap.toggle()
                 } label: {
                     Image(systemName: wrap ? "text.alignleft" : "arrow.turn.down.left")
-                        .font(.system(size: 11))
+                        .glyphFont(11)
                         .codeHeaderHitArea()
                 }
                 .buttonStyle(.plain)
@@ -714,7 +728,7 @@ struct MarkdownCodeBlock: View {
                     }
                 } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 11))
+                        .glyphFont(11)
                         .codeHeaderHitArea()
                 }
                 .buttonStyle(.plain)

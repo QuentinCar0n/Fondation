@@ -95,6 +95,15 @@ public enum UserInputAnswerDTO: Codable, Sendable, Equatable, Hashable {
         }
     }
 
+    /// The same, with the words of the options: a value can be a number the person never saw.
+    func display(_ options: [UserInputOptionDTO]) -> String {
+        func words(_ value: String) -> String { options.first { $0.value == value }?.label ?? value }
+        switch self {
+        case .text(let s): return words(s)
+        case .choices(let v): return v.isEmpty ? display : v.map(words).joined(separator: ", ")
+        }
+    }
+
     var jsonValue: Any {
         switch self {
         case .text(let s): return s
@@ -104,7 +113,7 @@ public enum UserInputAnswerDTO: Codable, Sendable, Equatable, Hashable {
 }
 
 /// Brouillon d'une question.
-public struct PendingUserInputDraft: Sendable, Equatable {
+public struct PendingUserInputDraft: Codable, Sendable, Equatable {
     public var selectedOptionValues: [String] = []
     public var customAnswer: String?
     public init(selectedOptionValues: [String] = [], customAnswer: String? = nil) {
@@ -174,6 +183,25 @@ public enum PendingUserInput {
         let keep = q.initialAnswer != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? [] : normalizedSelections(q, draft?.selectedOptionValues ?? [])
         return PendingUserInputDraft(selectedOptionValues: keep, customAnswer: text)
+    }
+
+    /// Id of the one question made from a request without `questions`.
+    static let plainId = "answer"
+
+    /// A plain question (prompt and options) as a questionnaire of one question.
+    public static func plainQuestion(prompt: String, options: [String], multiSelect: Bool) -> UserInputQuestionDTO {
+        UserInputQuestionDTO(id: plainId, question: prompt, options: options.map { UserInputOptionDTO(label: $0, value: $0) },
+                             multiSelect: multiSelect, required: true)
+    }
+
+    /// The text a plain question sends (`respond_user_input.answer`): the free text or the option, or
+    /// the options checked, joined by ", " in the order they are offered.
+    public static func plainAnswer(_ answers: [String: UserInputAnswerDTO], options: [String]) -> String? {
+        switch answers[plainId] {
+        case .text(let s): return s
+        case .choices(let v): return v.isEmpty ? nil : options.filter(v.contains).joined(separator: ", ")
+        case nil: return nil
+        }
     }
 
     /// Réponses par question, nil tant qu'une question attend encore.

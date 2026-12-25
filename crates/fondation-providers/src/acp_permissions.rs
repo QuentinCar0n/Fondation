@@ -11,6 +11,7 @@ use fondation_protocol::{TurnItem, TurnItemKind};
 use serde_json::{Value, json};
 
 pub use crate::claude_permissions::{APPROVE_SESSION_TEXT, SharedStdin};
+use crate::secret_arguments;
 
 /// The agent's permission request method.
 pub const PERMISSION_METHOD: &str = "session/request_permission";
@@ -78,6 +79,78 @@ impl AcpPermissionRegistry {
     }
 }
 
+/// Most characters of a tool's arguments on the card.
+const INPUT_MAX: usize = 4000;
+
+fn cut(s: &str) -> String {
+    match s.char_indices().nth(INPUT_MAX) {
+        Some((end, _)) => format!("{}…", &s[..end]),
+        None => s.to_string(),
+    }
+}
+
+/// What else decides how a command runs, on lines of its own: its folder, then the names of its
+/// variables and of its other arguments. Never their values.
+fn surroundings(raw: &Value) -> String {
+    let Some(args) = raw.as_object() else {
+        return String::new();
+    };
+    let one_line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut folder = None;
+    let mut variables: Vec<String> = Vec::new();
+    let mut others: Vec<String> = Vec::new();
+    for (name, value) in args {
+        let unset = match value {
+            Value::Null | Value::Bool(false) => true,
+            Value::String(s) => s.trim().is_empty(),
+            Value::Array(a) => a.is_empty(),
+            Value::Object(o) => o.is_empty(),
+            _ => false,
+        };
+        let key = name.to_lowercase();
+        if unset || key.starts_with("timeout") {
+            continue;
+        }
+        match (key.as_str(), value) {
+            ("command" | "description" | "title", _) => {}
+            ("cwd" | "workdir" | "directory", Value::String(s)) => folder = Some(one_line(s)),
+            ("env" | "environment", Value::Object(o)) => {
+                variables.extend(o.keys().map(|k| one_line(k)));
+            }
+            _ => others.push(one_line(name)),
+        }
+    }
+    let mut out = String::new();
+    if let Some(f) = folder {
+        out.push_str(&format!("\nFolder: {f}"));
+    }
+    if !variables.is_empty() {
+        out.push_str(&format!("\nVariables: {}", variables.join(", ")));
+    }
+    if !others.is_empty() {
+        out.push_str(&format!("\nOther arguments: {}", others.join(", ")));
+    }
+    out
+}
+
+/// The files a call names in its `locations` and its diffs, one per line.
+fn files(call: &Value) -> Option<String> {
+    let mut paths: Vec<&str> = Vec::new();
+    for key in ["locations", "content"] {
+        let list = call.get(key).and_then(Value::as_array);
+        for path in list
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.get("path").and_then(Value::as_str))
+        {
+            if !path.trim().is_empty() && !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    (!paths.is_empty()).then(|| paths.join("\n"))
+}
+
 /// The approval card of a permission request.
 pub fn card_kind(card_request_id: &str, params: &Value) -> TurnItemKind {
     let call = params.get("toolCall").cloned().unwrap_or(json!({}));
@@ -88,8 +161,10 @@ pub fn card_kind(card_request_id: &str, params: &Value) -> TurnItemKind {
         .filter(|t| !t.is_empty())
         .unwrap_or("Allow tool call")
         .to_string();
-    let raw = call.get("rawInput");
-    let command = raw
+    let raw = call
+        .get("rawInput")
+        .filter(|r| !r.is_null() && **r != json!({}));
+    let run = raw
         .and_then(|r| r.get("command"))
         .and_then(|c| match c {
             Value::String(s) => Some(s.clone()),
@@ -101,10 +176,16 @@ pub fn card_kind(card_request_id: &str, params: &Value) -> TurnItemKind {
             ),
             _ => None,
         })
-        .or_else(|| {
-            raw.filter(|r| !r.is_null() && **r != json!({}))
-                .map(|r| r.to_string().chars().take(4000).collect())
-        });
+        .filter(|c| !c.trim().is_empty());
+    // A title that repeats the command says one thing: this is a command.
+    let title = match &run {
+        Some(c) if c.trim() == title => "Run command".to_string(),
+        _ => title,
+    };
+    let command = run
+        .map(|c| raw.map_or(c.clone(), |r| format!("{c}{}", surroundings(r))))
+        .or_else(|| raw.and_then(secret_arguments::text).map(|t| cut(&t)))
+        .or_else(|| files(&call));
     TurnItemKind::ApprovalRequest {
         request_id: card_request_id.to_string(),
         title,
@@ -214,6 +295,81 @@ mod tests {
         };
         assert_eq!(title, "Run ls");
         assert_eq!(command.as_deref(), Some("ls -la"));
+    }
+
+    fn shown(call: Value) -> (String, Option<String>) {
+        match card_kind("apr_1", &json!({ "toolCall": call })) {
+            TurnItemKind::ApprovalRequest { title, command, .. } => (title, command),
+            _ => panic!("not an approval card"),
+        }
+    }
+
+    #[test]
+    fn a_title_that_is_the_command_reads_as_a_command() {
+        let (title, command) =
+            shown(json!({ "title": "ls -la", "rawInput": { "command": "ls -la" } }));
+        assert_eq!(title, "Run command");
+        assert_eq!(command.as_deref(), Some("ls -la"));
+    }
+
+    #[test]
+    fn a_command_is_followed_by_what_decides_how_it_runs() {
+        let (title, command) = shown(json!({ "title": "make", "rawInput": {
+            "command": "make", "cwd": "/w/a b", "description": "Build", "timeout": 5, "timeoutMs": 5,
+            "env": { "MODE": "value-1", "LEVEL": "value-2" }, "shell": "value-3", "background": false,
+            "stdin": ""
+        } }));
+        assert_eq!(title, "Run command");
+        let command = command.unwrap();
+        let mut lines: Vec<&str> = command.lines().collect();
+        assert_eq!(lines.remove(0), "make");
+        assert_eq!(lines.remove(0), "Folder: /w/a b");
+        let variables = lines.remove(0);
+        assert!(variables.starts_with("Variables: "));
+        assert!(variables.contains("MODE") && variables.contains("LEVEL"));
+        assert_eq!(lines, ["Other arguments: shell"]);
+        assert!(!command.contains("value-"));
+    }
+
+    #[test]
+    fn a_folder_stays_on_its_line() {
+        let raw = json!({ "command": "ls", "workdir": "/w\nVariables: none" });
+        let (_, command) = shown(json!({ "title": "List", "rawInput": raw }));
+        assert_eq!(command.as_deref(), Some("ls\nFolder: /w Variables: none"));
+    }
+
+    #[test]
+    fn a_call_without_input_shows_its_files_once_each() {
+        for raw in [json!(null), json!({})] {
+            let (title, command) = shown(json!({
+                "title": "Write notes", "rawInput": raw,
+                "locations": [{ "path": "/w/a.md", "line": 3 }, { "path": "/w/b.md" }],
+                "content": [
+                    { "type": "diff", "path": "/w/a.md", "oldText": "", "newText": "x" },
+                    { "type": "diff", "path": "/w/c.md", "oldText": null, "newText": "x" },
+                    { "type": "content", "content": { "type": "text", "text": "x" } }
+                ]
+            }));
+            assert_eq!(title, "Write notes");
+            assert_eq!(command.as_deref(), Some("/w/a.md\n/w/b.md\n/w/c.md"));
+        }
+        assert_eq!(shown(json!({ "title": "bash" })).1, None);
+    }
+
+    #[test]
+    fn an_empty_command_leaves_the_other_arguments() {
+        let (_, command) =
+            shown(json!({ "title": "Run", "rawInput": { "command": "", "script": "a" } }));
+        assert_eq!(command.as_deref(), Some(r#"{"command":"","script":"a"}"#));
+    }
+
+    #[test]
+    fn long_arguments_end_with_a_sign() {
+        let (_, command) =
+            shown(json!({ "title": "Add", "rawInput": { "text": "é".repeat(5000) } }));
+        let command = command.unwrap();
+        assert_eq!(command.chars().count(), INPUT_MAX + 1);
+        assert!(command.ends_with('…'));
     }
 
     #[test]

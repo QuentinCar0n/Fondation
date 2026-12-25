@@ -15,18 +15,31 @@ public struct ApprovalActions: View {
     public enum Size: Sendable { case regular, compact }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.requestCardPlace) private var place
     let subject: ApprovalSubject
+    /// The answers a saved password card offers (#2), nil on every other card.
+    let secretChoices: [ApprovalScope]?
+    /// Who and what "Always allow" covers, said next to it in the menu.
+    let alwaysScope: String?
+    let primary: ApprovalVerb
     let appName: String?
     let allowsNote: Bool
     let disabled: Bool
     let size: Size
     let onAnswer: (ApprovalAnswer) -> Void
+    @State private var confirming = false
+    @State private var notConfirmed = false
     @State private var noting = false
     @State private var note = ""
 
-    public init(subject: ApprovalSubject, appName: String? = nil, allowsNote: Bool = true, disabled: Bool,
+    /// - requestId: a saved password request (`secapr_`) offers `choices` only: once and a refusal
+    ///   where they are not known. "Always allow" is offered only with `alwaysScope`.
+    public init(subject: ApprovalSubject, requestId: String? = nil, choices: [ApprovalScope]? = nil, alwaysScope: String? = nil, appName: String? = nil, allowsNote: Bool = true, disabled: Bool,
                 size: Size = .regular, onAnswer: @escaping (ApprovalAnswer) -> Void) {
         self.subject = subject
+        self.secretChoices = SecretApprovalID.matches(requestId) ? choices ?? [.once, .decline] : nil
+        self.alwaysScope = alwaysScope
+        self.primary = ApprovalVerb.primary(requestId: requestId)
         self.appName = appName
         self.allowsNote = allowsNote
         self.disabled = disabled
@@ -48,15 +61,25 @@ public struct ApprovalActions: View {
         #endif
     }
 
-    private var moreVerbs: [ApprovalVerb] { ApprovalVerb.more(for: subject, appName: appName, allowsNote: allowsNote) }
+    var moreVerbs: [ApprovalVerb] {
+        if let secretChoices { return ApprovalVerb.moreForSecret(choices: secretChoices).filter { $0 != .alwaysAllow || alwaysScope != nil } }
+        return ApprovalVerb.more(for: subject, appName: appName, allowsNote: allowsNote)
+    }
 
     public var body: some View {
         Group {
             if Self.stacks(size: size, typeSize: typeSize) {
                 VStack(spacing: 8) {
                     allowButton
-                    declineButton
-                    moreMenu(stacked: true)
+                    if place == nil {
+                        declineButton
+                        moreMenu(stacked: true)
+                    } else { // two rows, not three: the request needs the height
+                        HStack(spacing: 8) {
+                            moreMenu(stacked: false)
+                            declineButton
+                        }
+                    }
                 }
             } else if Self.hugs(size: size) {
                 // Mac card: native buttons at their own width, primary last on the right.
@@ -75,14 +98,14 @@ public struct ApprovalActions: View {
                 }
             }
         }
-        .disabled(disabled)
+        .disabled(disabled || confirming)
         .opacity(disabled ? 0.5 : 1)
+        .alert(SecretApprovalWords.notConfirmed, isPresented: $notConfirmed) {}
         .alert(ApprovalWords.noteTitle, isPresented: $noting) {
             TextField(ApprovalWords.notePlaceholder, text: $note)
             Button(ApprovalWords.cancel, role: .cancel) { note = "" }
             Button(ApprovalWords.noteSend) {
-                answer(.declineWithNote, feedback: note)
-                note = ""
+                answer(.declineWithNote, feedback: note) // kept in the field: the card stays when it did not leave (#16)
             }
         } message: {
             Text(ApprovalWords.notePrompt)
@@ -93,7 +116,7 @@ public struct ApprovalActions: View {
     }
 
     private var allowButton: some View {
-        verbButton(.allow, primary: true)
+        verbButton(primary, primary: true)
             .accessibilityIdentifier("fd.approval.approve") // E2E contract
     }
 
@@ -114,13 +137,21 @@ public struct ApprovalActions: View {
         .accessibilityHint(verb.hint(for: subject))
     }
 
-    private func moreMenu(stacked: Bool) -> some View {
+    @ViewBuilder private func moreMenu(stacked: Bool) -> some View {
+        if !moreVerbs.isEmpty { menu(stacked: stacked) }
+    }
+
+    private func menu(stacked: Bool) -> some View {
         Menu {
             ForEach(moreVerbs, id: \.self) { verb in
-                Button(role: verb.declines ? .destructive : nil) {
-                    if verb == .declineWithNote { noting = true } else { answer(verb) }
-                } label: {
-                    Label(verb.title(app: appName), systemImage: verb.systemImage)
+                if let scope = menuScope(verb) {
+                    #if os(macOS)
+                    Section(scope) { menuItem(verb) }
+                    #else
+                    menuItem(verb, scope: scope)
+                    #endif
+                } else {
+                    menuItem(verb)
                 }
             }
         } label: {
@@ -133,14 +164,40 @@ public struct ApprovalActions: View {
         .modifier(ApprovalMenuLook(round: !stacked, size: size))
         .help(ApprovalWords.moreOptions)
         .accessibilityLabel(ApprovalWords.moreOptions)
-        .accessibilityHint("Allow for this session, allow once, or decline with a note")
+        .accessibilityHint(secretChoices == nil ? "Allow for this session, allow once, or decline with a note"
+            : moreVerbs.map { $0.title() }.joined(separator: ", "))
+    }
+
+    /// The line next to a verb whose reach its title does not say.
+    func menuScope(_ verb: ApprovalVerb) -> String? { verb == .alwaysAllow ? alwaysScope : nil }
+
+    private func menuItem(_ verb: ApprovalVerb, scope: String? = nil) -> some View {
+        Button(role: verb.declines ? .destructive : nil) {
+            if verb == .declineWithNote { noting = true } else { answer(verb) }
+        } label: {
+            if let scope { // the second text is the subtitle of the menu item
+                Text(verb.title(app: appName))
+                Text(scope)
+                Image(systemName: verb.systemImage)
+            } else {
+                Label(verb.title(app: appName), systemImage: verb.systemImage)
+            }
+        }
     }
 
     private func answer(_ verb: ApprovalVerb, feedback: String? = nil) {
         #if os(macOS)
         guard !HelperEventGuard.ignoresCurrentEvent() else { return }
         #endif
-        onAnswer(ApprovalAnswer(verb: verb, subject: subject, feedback: feedback))
+        let answer = ApprovalAnswer(verb: verb, subject: subject, feedback: feedback)
+        guard answer.scope == .always else { return onAnswer(answer) }
+        // A lasting grant: the owner confirms first, as for "Always allow" of the remote desktop.
+        confirming = true
+        Task {
+            let sent = await SecretApprovals.shared.sendConfirmed(answer, onAnswer)
+            confirming = false
+            notConfirmed = !sent
+        }
     }
 }
 
@@ -151,6 +208,14 @@ struct ApprovalButtonStyle: PrimitiveButtonStyle {
     enum Kind { case primary, secondary, round }
     let kind: Kind
     let size: ApprovalActions.Size
+
+    /// For a button that waits for an entry: the solid look does not fade by itself when it is off, the glass does.
+    static var offOpacity: Double {
+        #if os(iOS)
+        if #available(iOS 26.0, *) { return 1 }
+        #endif
+        return 0.5
+    }
 
     func makeBody(configuration: Configuration) -> some View {
         ApprovalStyledButton(configuration: configuration, kind: kind, size: size)
@@ -165,10 +230,10 @@ private struct ApprovalStyledButton: View {
 
     #if os(macOS)
     private var height: CGFloat { size == .regular ? 28 : 24 }
-    private var font: Font { .system(size: size == .regular ? 13 : 12, weight: kind == .primary ? .semibold : .medium) }
+    private var font: TextFont { .scaled(size == .regular ? 13 : 12, weight: kind == .primary ? .semibold : .medium) }
     #else
     private var height: CGFloat { size == .regular ? 44 : 32 }
-    private var font: Font { size == .regular ? .subheadline.weight(kind == .primary ? .semibold : .medium) : .footnote.weight(.medium) }
+    private var font: TextFont { .native(size == .regular ? .subheadline.weight(kind == .primary ? .semibold : .medium) : .footnote.weight(.medium)) }
     #endif
 
     var body: some View {
@@ -188,7 +253,7 @@ private struct ApprovalStyledButton: View {
     @ViewBuilder private var glass: some View {
         let button = Button(role: configuration.role) { configuration.trigger() } label: {
             configuration.label
-                .font(font)
+                .textFont(font)
                 .frame(minWidth: kind == .round ? 22 : nil, minHeight: 22)
         }
         .controlSize(.large)
@@ -208,7 +273,7 @@ private struct ApprovalStyledButton: View {
         let label: Color = kind == .primary ? FStyle.onAccent(scheme) : FStyle.fg(scheme)
         return Button(role: configuration.role) { configuration.trigger() } label: {
             configuration.label
-                .font(font)
+                .textFont(font)
                 .foregroundStyle(label)
                 .padding(.horizontal, kind == .round ? 0 : (size == .regular ? 14 : 10))
                 .frame(minWidth: kind == .round ? height : nil, minHeight: height)
@@ -229,17 +294,17 @@ private struct ApprovalMenuLook: ViewModifier {
 
     #if os(macOS)
     private var height: CGFloat { size == .regular ? 28 : 24 }
-    private var font: Font { .system(size: size == .regular ? 13 : 12, weight: .semibold) }
+    private var font: TextFont { .scaled(size == .regular ? 13 : 12, weight: .semibold) }
     #else
     private var height: CGFloat { size == .regular ? 44 : 32 }
-    private var font: Font { size == .regular ? .subheadline.weight(.semibold) : .footnote.weight(.semibold) }
+    private var font: TextFont { .native(size == .regular ? .subheadline.weight(.semibold) : .footnote.weight(.semibold)) }
     #endif
 
     func body(content: Content) -> some View {
         #if os(iOS)
         if #available(iOS 26.0, *), size == .regular {
             content
-                .font(font)
+                .textFont(font)
                 .foregroundStyle(FStyle.fg(scheme))
                 .buttonStyle(.glass)
                 .buttonBorderShape(round ? .circle : .capsule)
@@ -256,7 +321,7 @@ private struct ApprovalMenuLook: ViewModifier {
 
     private func solid(_ content: Content) -> some View {
         content
-            .font(font)
+            .textFont(font)
             .foregroundStyle(FStyle.fg(scheme))
             .frame(minWidth: round ? height : nil, maxWidth: round ? height : .infinity, minHeight: height, maxHeight: height)
             .background(Color.primary.opacity(scheme == .dark ? 0.10 : 0.06), in: Capsule())

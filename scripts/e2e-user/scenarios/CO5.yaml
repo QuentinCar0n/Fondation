@@ -1,0 +1,42 @@
+id: CO5
+title: The main chat answers as fast while its sub-agents work (Mac and iPhone)
+persona: P4
+lane: [nightly]
+devices: [mac, ios]
+# Issue #12. The time from Return on the Mac to the first word on each screen, first in a chat without sub-agents, then
+# in one with three at work. The replay agent writes its first line after 500 ms, both times: the rest is Fondation and the
+# reading of the screen (100 ms on the Mac, up to 400 ms on the iPhone). No model is measured here.
+# The limits (3 s to the first word; with sub-agents at most 500 ms more on the Mac, 800 ms on the iPhone) are the bench's own:
+# the issue gives none.
+steps:
+  - daemon: { create_thread: { title: "CO5 alone" }, as: alone }
+  - daemon: { create_thread: { title: "CO5 busy" }, as: busy }
+  - daemon: { dispatch: { type: set_thread_mode, thread_id: "${alone}", mode: coordinator } }
+  - daemon: { dispatch: { type: set_thread_mode, thread_id: "${busy}", mode: coordinator } }
+  - set: { thread: "${alone}" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${alone}" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${alone}"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - mac: { type: "fd.composer.field", text: "please run /longturn 6" }
+  - mac: { key: "return" }
+  - both: { visible: "Step 1 done.", sla_ms: 3000, ms_as: alone }
+  - wait: { daemon: "run.state == 'completed'", timeout_ms: 15000 }
+  - set: { thread: "${busy}" }
+  - daemon: { send: "Split this up\n/coordinate\nIndex the docs /hang\nRun the tests /hang\nBuild the site /hang" }
+  - wait: { daemon: "count(items where kind=='subagent' && status=='running') == 3 && run.state == 'completed'", timeout_ms: 20000 }
+  - let: { kids: "items.filter((i) => i.kind.type === 'subagent').map((i) => i.kind.child_thread_id)" }
+  - mac: { launch: true, env: { FONDATION_THREAD: "${busy}" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${busy}"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - mac: { type: "fd.composer.field", text: "please run /longturn 6" }
+  - mac: { key: "return" }
+  - both: { visible: "Step 1 done.", sla_ms: 3000, ms_as: busy }
+  - check: { daemon: "count(items where kind=='subagent' && status=='running') == 3", blocking: true }
+  - both: { screenshot: "CO5-first-word" }
+  - let: { first_word_ms: "({ mac: [vars.mac_alone, vars.mac_busy], ios: [vars.ios_alone, vars.ios_busy] })" }
+  - check: { daemon: "vars.mac_busy - vars.mac_alone < 500 && vars.ios_busy - vars.ios_alone < 800" }
+teardown:
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.0}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.1}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${kids.2}", reason: "bench" } }
+  - daemon: { dispatch: { type: cancel_run, thread_id: "${busy}", reason: "bench" } }

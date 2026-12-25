@@ -25,7 +25,7 @@ struct MobileConnectOnboardingSheet: View {
                             UserDefaults.standard.set(true, forKey: Self.optOutKey(id))
                             dismiss()
                         }
-                        .font(.scaled(15, weight: .medium)).foregroundStyle(MStyle.muted)
+                        .textFont(15, weight: .medium).foregroundStyle(MStyle.muted)
                         .frame(maxWidth: .infinity)
                     }
                 }
@@ -33,8 +33,7 @@ struct MobileConnectOnboardingSheet: View {
             }
             .refreshable { await refresh() }
             .background(MStyle.screen.ignoresSafeArea())
-            .navigationTitle("Set up Fondation Connect")
-            .navigationBarTitleDisplayMode(.inline)
+            .sheetTitle("Set up Fondation Connect")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
@@ -88,15 +87,15 @@ struct MobilePRAppAccessNotice: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) { // not a Group: an empty one never runs its .task
             if notCovered, let s = status, let install = s.installUrl.flatMap(URL.init(string:)) {
                 let owner = repository.split(separator: "/").first.map(String.init) ?? repository
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(s.appName) isn't installed on \(owner), so requests here use your own GitHub login and its lower rate limit.")
-                        .font(.scaled(14)).foregroundStyle(MStyle.muted)
+                    Text("Requests here use your own GitHub login, with a lower rate limit.")
+                        .textFont(14).foregroundStyle(MStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     Button { openURL(install) } label: {
-                        Text("Install on \(owner)").font(.scaled(14, weight: .bold)).foregroundStyle(MStyle.fg)
+                        Text("Install \(s.appName) on \(owner)").textFont(14, weight: .bold).foregroundStyle(MStyle.fg)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(.isLink)
@@ -104,6 +103,7 @@ struct MobilePRAppAccessNotice: View {
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(MStyle.groupedCard, in: RoundedRectangle(cornerRadius: MSRadius.card, style: .continuous))
+                .padding(.top, 20) // its own gap: hidden, it takes no room on the page
             }
         }
         .task(id: repository) { await load() }

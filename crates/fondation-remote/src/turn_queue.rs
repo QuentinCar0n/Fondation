@@ -11,7 +11,8 @@
 //! - `POST /api/threads/{thread_id}/queue/resume` resumes a paused queue:
 //!   the first message starts a turn. A usage limit keeps it paused (409, "Could not resume queue").
 //!
-//! The send keeps the thread provider (no provider or model is forced), like the automatic drain.
+//! The send uses the mode, model and options the message was sent with, like the automatic drain;
+//! what it does not say stays as the thread has it.
 
 use std::sync::Arc;
 
@@ -90,22 +91,17 @@ pub fn send_now_mode(state: &RunState) -> SendNowMode {
     }
 }
 
-/// The turn that sends queued message `q` (drain, "Send now" on an idle thread, resume): it
-/// keeps the thread provider unless the message switched it.
+/// The turn that sends queued message `q` (drain, "Send now" on an idle thread, resume). What
+/// the message does not say stays as the thread has it.
 pub fn queued_turn_command(thread_id: &str, q: &QueuedTurn) -> OrchestrationCommand {
-    OrchestrationCommand::SendTurn {
-        sender: q.sender.clone(),
-        model_options: None,
-        thread_id: thread_id.into(),
-        run_id: q.run_id.clone(),
-        text: q.text.clone(),
-        attachments: q.attachments.clone(),
-        // A provider switch sent while the last turn ran starts here.
-        model_id: q.model_id.clone(),
-        provider_instance_id: q.provider_instance_id.clone(),
-        runtime_mode: None,
-        interaction_mode: None,
-    }
+    // The mode, model and options shown when it was sent; a provider switch starts here too.
+    q.choices.clone().send_turn(
+        thread_id.into(),
+        q.run_id.clone(),
+        q.text.clone(),
+        q.attachments.clone(),
+        q.sender.clone(),
+    )
 }
 
 /// Command that sends one queued message now, or None when the thread cannot take it.
@@ -125,9 +121,10 @@ pub fn send_now_command(
             if can_steer
                 && q.attachments.is_empty()
                 && !q.text.trim().is_empty()
-                && q.provider_instance_id.is_none() =>
+                && q.choices.provider_instance_id.is_none() =>
         {
             Some(OrchestrationCommand::SteerRun {
+                choices: q.choices.clone(),
                 thread_id: thread_id.into(),
                 steer_id: format!("str_{}", q.run_id),
                 text: q.text.clone(),
@@ -138,9 +135,47 @@ pub fn send_now_command(
     }
 }
 
+/// Why "Send now" can't steer the running turn with this message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SendNowBlocked {
+    /// The agent takes no message during a turn.
+    AgentCannotSteer,
+    /// It goes to another provider.
+    OtherProvider,
+    /// It has files.
+    Files,
+    /// The turn starts, waits for an answer or compacts.
+    NotReady,
+}
+
+fn send_now_blocked(q: &QueuedTurn, state: &RunState, can_steer: bool) -> Option<SendNowBlocked> {
+    if send_now_command("", q, state, can_steer).is_some() {
+        return None;
+    }
+    Some(if !can_steer {
+        SendNowBlocked::AgentCannotSteer
+    } else if q.choices.provider_instance_id.is_some() {
+        SendNowBlocked::OtherProvider
+    } else if !q.attachments.is_empty() {
+        SendNowBlocked::Files
+    } else {
+        SendNowBlocked::NotReady
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct QueuedView {
+    #[serde(flatten)]
+    pub message: QueuedTurn,
+    /// Absent: "Send now" works for this message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub send_now_blocked: Option<SendNowBlocked>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct QueueView {
-    pub queued: Vec<QueuedTurn>,
+    pub queued: Vec<QueuedView>,
     pub send_now: SendNowMode,
     /// `canSendNow`: the thread is idle.
     pub can_send_now: bool,
@@ -190,12 +225,27 @@ async fn api_list(
 ) -> Result<Json<QueueView>, ApiError> {
     let state = run_state(&rt, &thread_id)?;
     let mut mode = send_now_mode(&state);
-    if mode == SendNowMode::Steer && !thread_can_steer(&rt, &thread_id) {
+    let can_steer = thread_can_steer(&rt, &thread_id);
+    if mode == SendNowMode::Steer && !can_steer {
         mode = SendNowMode::Blocked;
     }
     let queued = rt.store.list_queued_turns(&thread_id).map_err(internal)?;
+    let is_held = queue_held(&state, queued.len());
+    let mut queued: Vec<QueuedView> = queued
+        .into_iter()
+        .map(|q| QueuedView {
+            send_now_blocked: send_now_blocked(&q, &state, can_steer),
+            message: q,
+        })
+        .collect();
+    // A bot takes its messages itself, one after the other.
+    let for_bot = crate::bot_queue::waiting(&rt, &thread_id);
+    queued.extend(for_bot.into_iter().map(|q| QueuedView {
+        send_now_blocked: Some(SendNowBlocked::AgentCannotSteer),
+        message: q,
+    }));
     Ok(Json(QueueView {
-        is_held: queue_held(&state, queued.len()),
+        is_held,
         queued,
         send_now: mode,
         can_send_now: mode == SendNowMode::Turn,
@@ -216,6 +266,7 @@ async fn api_remove(
             rt.publish_queue_change(&thread_id);
             Ok(StatusCode::NO_CONTENT)
         }
+        None if crate::bot_queue::remove(&rt, &thread_id, &run_id) => Ok(StatusCode::NO_CONTENT),
         None => Err((StatusCode::NOT_FOUND, "queued message not found".into())),
     }
 }
@@ -238,7 +289,8 @@ async fn api_edit(
             .store
             .list_queued_turns(&thread_id)
             .map_err(internal)?
-            .iter()
+            .into_iter()
+            .chain(crate::bot_queue::waiting(&rt, &thread_id))
             .any(|q| q.run_id == run_id && !q.attachments.is_empty()),
     };
     if body.text.trim().is_empty() && !keeps_files {
@@ -248,7 +300,15 @@ async fn api_edit(
         .store
         .update_queued_turn(&thread_id, &run_id, &body.text, body.attachments.as_deref())
         .map_err(internal)?
+        || crate::bot_queue::edit(
+            &rt,
+            &thread_id,
+            &run_id,
+            &body.text,
+            body.attachments.as_deref(),
+        )
     {
+        rt.publish_queue_change(&thread_id); // the other devices show the new text (#16)
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err((StatusCode::NOT_FOUND, "queued message not found".into()))
@@ -270,6 +330,7 @@ async fn api_move(
         .move_queued_turn(&thread_id, &run_id, body.before_run_id.as_deref())
         .map_err(internal)?
     {
+        rt.publish_queue_change(&thread_id);
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err((
@@ -420,6 +481,7 @@ mod tests {
                 rt,
                 &format!("kq{i}"),
                 OrchestrationCommand::QueueTurn {
+                    choices: Default::default(),
                     thread_id: "t1".into(),
                     run_id: format!("q{}", i + 1),
                     text: (*text).into(),
@@ -582,6 +644,33 @@ mod tests {
         );
     }
 
+    /// #16: the other devices read the queue again after an edit and after a move.
+    #[tokio::test]
+    async fn an_edit_and_a_move_are_told_to_every_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = runtime(dir.path());
+        seed(&rt);
+        let mut events = rt.events_tx.subscribe();
+        for (method, uri, body) in [
+            (
+                "PATCH",
+                "/api/threads/t1/queue/q1",
+                r#"{"text":"one, edited"}"#,
+            ),
+            (
+                "POST",
+                "/api/threads/t1/queue/q3/move",
+                r#"{"before_run_id":"q2"}"#,
+            ),
+        ] {
+            assert_eq!(
+                call(&rt, method, uri, Some(body)).await.0,
+                StatusCode::NO_CONTENT
+            );
+            assert!(events.try_recv().is_ok(), "{method} {uri} told nobody");
+        }
+    }
+
     #[tokio::test]
     async fn send_now_steers_the_live_run_and_leaves_the_rest_queued() {
         let dir = tempfile::tempdir().unwrap();
@@ -662,8 +751,7 @@ mod tests {
             attachments: vec![],
             queued_at_ms: 0,
             sender: None,
-            provider_instance_id: None,
-            model_id: None,
+            choices: Default::default(),
         };
         match send_now_command("t1", &q, &RunState::Idle, false) {
             Some(OrchestrationCommand::SendTurn {
@@ -754,6 +842,7 @@ mod tests {
             &rt,
             "kqa",
             OrchestrationCommand::QueueTurn {
+                choices: Default::default(),
                 thread_id: "t1".into(),
                 run_id: "q4".into(),
                 text: String::new(),

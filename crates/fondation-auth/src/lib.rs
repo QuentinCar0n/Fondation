@@ -286,6 +286,41 @@ impl AssetStore {
         })
     }
 
+    /// Stores what `from` yields without holding it in memory (a video): hash and size. More than
+    /// `max` bytes is an error of kind `FileTooLarge`, and nothing is kept.
+    pub fn put_reader(
+        &self,
+        from: &mut dyn std::io::Read,
+        max: u64,
+    ) -> Result<(String, u64), AuthError> {
+        let mut tmp = tempfile::NamedTempFile::new_in(&self.root)?;
+        let mut hasher = blake3::Hasher::new();
+        let mut buf = vec![0u8; 1 << 20];
+        let mut size = 0u64;
+        loop {
+            let n = from.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            size += n as u64;
+            if size > max {
+                return Err(std::io::Error::from(std::io::ErrorKind::FileTooLarge).into());
+            }
+            hasher.update(&buf[..n]);
+            tmp.write_all(&buf[..n])?;
+        }
+        let hash = hasher.finalize().to_hex().to_string();
+        let path = self.blob_path(&hash);
+        if !path.exists() {
+            if let Some(dir) = path.parent() {
+                fs::create_dir_all(dir)?;
+            }
+            tmp.as_file().sync_all()?;
+            tmp.persist(&path).map_err(|e| AuthError::Io(e.error))?;
+        }
+        Ok((hash, size))
+    }
+
     /// Reads a stored asset. `hash_blake3` comes from clients (`/api/assets/{hash}`): anything
     /// but a BLAKE3 hex digest is refused, so `..%2F` segments never leave the asset folder.
     pub fn get_bytes(&self, hash_blake3: &str) -> Result<Vec<u8>, AuthError> {

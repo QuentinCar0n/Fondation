@@ -24,7 +24,7 @@ use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use fondation_bots::api::RuntimeInboxSink;
 use fondation_bots::computer::gateway::SupervisorToolGate;
 use fondation_bots::computer::{
@@ -109,7 +109,7 @@ pub fn bot_of_task(task_id: &str) -> Option<&str> {
 }
 
 /// The bot named by a `link_origin`: a thread its turn launched, or one a task it made runs in.
-fn bot_of_origin(origin: &str) -> Option<&str> {
+pub(crate) fn bot_of_origin(origin: &str) -> Option<&str> {
     origin
         .strip_prefix(BOT_SPAWN_ORIGIN)
         .or_else(|| origin.strip_prefix("schedule:").and_then(bot_of_task))
@@ -350,6 +350,7 @@ impl BotHost for RuntimeBotHost {
         } else {
             self.webhook_turns.lock().remove(&thread_id);
         }
+        let attachments = crate::bot_queue::take_files(&rt, &thread_id, &turn.run_id);
         // The bots runtime path: `intercept` never sends the engine's own turn to the inbox.
         let sent = rt.dispatch_bot_runtime(CommandEnvelope {
             idempotency_key: format!("{BOT_TURN_KEY_PREFIX}{}", turn.run_id),
@@ -357,7 +358,7 @@ impl BotHost for RuntimeBotHost {
                 thread_id: thread_id.clone(),
                 run_id: turn.run_id,
                 text: turn.text,
-                attachments: vec![],
+                attachments,
                 model_id: None,
                 provider_instance_id: None,
                 // On every turn: a webhook turn runs Supervised, and the thread keeps the last
@@ -538,6 +539,23 @@ impl BotHost for RuntimeBotHost {
         }) {
             tracing::warn!(error = %e, "bot_card_close_failed");
         }
+    }
+
+    fn show(
+        &self,
+        thread_id: &str,
+        tool: &str,
+        args: serde_json::Value,
+    ) -> fondation_bots::host::ShowFuture {
+        crate::artifacts::show_for_bot(self.rt(), thread_id, tool, args)
+    }
+
+    fn request_secret(
+        &self,
+        thread_id: &str,
+        args: serde_json::Value,
+    ) -> fondation_bots::host::ShowFuture {
+        crate::secret_mcp::request_for_bot(self.rt(), thread_id, &args)
     }
 
     fn publish(&self, ev: BotEvent) {
@@ -735,19 +753,8 @@ async fn bot_mcp(
             "No bot has this home thread.",
         );
     };
-    let state = fondation_mcp::McpState {
-        bridge: Arc::new(crate::mcp_bridge::RuntimeMcpBridge {
-            rt: Arc::clone(&rt),
-        }),
-    };
-    let call = as_calling_bot(bot.id, fondation_mcp::handle_mcp(State(state), body));
-    if app {
-        call.await.into_response()
-    } else {
-        crate::agent_tokens::as_calling_thread(thread_id, call)
-            .await
-            .into_response()
-    }
+    let agent = (!app).then_some(thread_id);
+    crate::agent_tokens::answer_mcp(rt, &headers, body, agent, Some(bot.id)).await
 }
 
 /// Helper that is turned off (`FONDATION_COMPUTER_HELPER=none`): every call is unavailable.
@@ -812,6 +819,10 @@ pub const CLIENT_BOTS_KV_KEYS: [&str; 3] = [
 pub const SETTING_TOKEN_REFUSED: &str = "Changing bots settings needs the Fondation API token (Authorization: Bearer), even on this Mac.";
 /// Refusal of a price change without the API token while it is required (401).
 pub const PRICE_TOKEN_REFUSED: &str = "Changing model prices needs the Fondation API token (Authorization: Bearer), even on this Mac.";
+
+/// Refusal of a usage-limit reset without the API token while it is required (401).
+pub const RESET_TOKEN_REFUSED: &str =
+    "Using a usage reset needs the Fondation API token (Authorization: Bearer), even on this Mac.";
 
 /// Refusal of a settings import or undo without the API token while it is required (401).
 pub const IMPORT_TOKEN_REFUSED: &str = "Importing or undoing imported settings needs the Fondation API token (Authorization: Bearer), even on this Mac.";
@@ -968,6 +979,16 @@ pub fn price_write_refused(rt: &FondationRuntime) -> Option<&'static str> {
     refused.then_some(PRICE_TOKEN_REFUSED)
 }
 
+/// Refusal of a usage-limit reset (`usage_limit_reset`) from a local request without the API
+/// token, under the rule of [`needs_local_token`]: it spends a credit and cannot be undone.
+pub fn reset_redeem_refused(rt: &FondationRuntime) -> Option<&'static str> {
+    let refused = guarded_write_token_refused(rt);
+    if refused {
+        tracing::warn!("usage_reset_without_token_refused");
+    }
+    refused.then_some(RESET_TOKEN_REFUSED)
+}
+
 /// Helper relaunches asked by the daemon's supervisor (tests only).
 #[cfg(test)]
 static RELAUNCH_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1114,6 +1135,7 @@ pub fn install_full(
     // Home threads settled before the orchestrator refused it come back to the list.
     crate::thread_bulk::unsettle_bot_home_threads(rt);
     cleanup_orphans(rt, &bots.store);
+    crate::bot_queue::count_all(rt);
     if tokio::runtime::Handle::try_current().is_ok() {
         bots.supervisor.start();
         crate::bots_journal_sweep::spawn(bots.clone(), rt.shutdown.clone());
@@ -1350,12 +1372,18 @@ async fn bots_gate(State(gate): State<Arc<GateState>>, req: Request, next: Next)
 use crate::bots_native::coded_error as refusal;
 
 /// A client command that widens what a bot may do (Ruling I11): the answer to a bot card, a
-/// message into a bot's inbox (`SendTurn`/`QueueTurn` on its home thread), and a runtime mode
+/// message to a bot (`SendTurn`/`QueueTurn`/`SteerRun` on its home thread), and a runtime mode
 /// set on a thread of a bot project (home thread, subagent, side chat) or a thread created in
 /// one.
-fn command_needs_local_token(state: &OrchestratorState, cmd: &OrchestrationCommand) -> bool {
+pub(crate) fn command_needs_local_token(
+    state: &OrchestratorState,
+    cmd: &OrchestrationCommand,
+) -> bool {
     let thread = |id: &str| state.threads.get(id);
     let in_bot_project = |id: &str| thread(id).is_some_and(|t| is_bot_project(&t.project_id));
+    let message = |id: &str, mode: &Option<_>| {
+        thread(id).is_some_and(is_bot_home_thread) || (mode.is_some() && in_bot_project(id))
+    };
     match cmd {
         OrchestrationCommand::RespondApproval { request_id, .. } => {
             request_id.starts_with(fondation_bots::BOT_REQUEST_PREFIX)
@@ -1364,13 +1392,13 @@ fn command_needs_local_token(state: &OrchestratorState, cmd: &OrchestrationComma
             thread_id,
             runtime_mode,
             ..
-        } => {
-            thread(thread_id).is_some_and(is_bot_home_thread)
-                || (runtime_mode.is_some() && in_bot_project(thread_id))
+        } => message(thread_id, runtime_mode),
+        OrchestrationCommand::QueueTurn {
+            thread_id, choices, ..
         }
-        OrchestrationCommand::QueueTurn { thread_id, .. } => {
-            thread(thread_id).is_some_and(is_bot_home_thread)
-        }
+        | OrchestrationCommand::SteerRun {
+            thread_id, choices, ..
+        } => message(thread_id, &choices.runtime_mode),
         OrchestrationCommand::UpdateThread {
             thread_id,
             runtime_mode: Some(_),
@@ -1381,21 +1409,21 @@ fn command_needs_local_token(state: &OrchestratorState, cmd: &OrchestrationComma
     }
 }
 
-/// Status of a dispatch error for `/api/dispatch`: the bot rules' policy refusals answer 409
-/// (M16, like the shell move and the handoff), a bot action without the API token 401, any
-/// other error 400.
+/// Status of a dispatch error for `/api/dispatch`: a bot rule 409 (M16, like the shell move), a bot
+/// action without the API token 401, a restart 503 (the outbox sends it again, #16), the rest 400.
 pub fn dispatch_error_status(error: &str) -> StatusCode {
     use fondation_orchestrator::OrchestratorError as E;
     let policy = [
         E::BotHomeThreadMove,
         E::MoveIntoBotProject,
         E::BotProjectReserved,
-    ]
-    .map(|e| e.to_string());
-    if policy.iter().any(|m| m == error) {
+    ];
+    if policy.iter().any(|e| e.to_string() == error) {
         StatusCode::CONFLICT
     } else if error == LOCAL_TOKEN_REFUSED {
         StatusCode::UNAUTHORIZED
+    } else if crate::restart_resume::is_refusal(error) {
+        StatusCode::SERVICE_UNAVAILABLE
     } else {
         StatusCode::BAD_REQUEST
     }
@@ -1495,19 +1523,21 @@ pub fn intercept(
         tracing::warn!("bot_command_without_token_refused");
         return Some(Err(refused));
     }
-    let (thread_id, run_id, text) = match &env.command {
+    let (thread_id, run_id, text, attachments) = match &env.command {
         OrchestrationCommand::SendTurn {
             thread_id,
             run_id,
             text,
+            attachments,
             ..
         }
         | OrchestrationCommand::QueueTurn {
             thread_id,
             run_id,
             text,
+            attachments,
             ..
-        } => (thread_id, run_id, text),
+        } => (thread_id, run_id, text, attachments),
         _ => return None,
     };
     let bots = rt.bots()?;
@@ -1520,25 +1550,13 @@ pub fn intercept(
             return None;
         }
     };
-    let pushed = bots.store.push_inbox(
-        NewInboxEntry {
-            bot_id: bot.id.clone(),
-            source: InboxSource::App,
-            source_ref: Some(run_id.clone()),
-            coalesce_key: None,
-            body: text.clone(),
-            origin: InboxOrigin::Local,
-        },
-        now_ms(),
-    );
-    match pushed {
-        Ok(PushOutcome::Duplicate(_)) => {}
-        Ok(PushOutcome::Created(_) | PushOutcome::Coalesced(_)) => {
-            if tokio::runtime::Handle::try_current().is_ok() {
+    match crate::bot_queue::push(rt, &bot, run_id, text, attachments) {
+        Ok(new) => {
+            if new && tokio::runtime::Handle::try_current().is_ok() {
                 bots.supervisor.notify(&bot.id);
             }
         }
-        Err(e) => return Some(Err(e.to_string())),
+        Err(e) => return Some(Err(e)),
     }
     Some(Ok(CommandReceipt {
         idempotency_key: env.idempotency_key.clone(),
@@ -1621,7 +1639,7 @@ pub fn resolve_card(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::time::Duration;
 
@@ -1763,10 +1781,13 @@ mod tests {
             self.modes.lock().push(req.runtime_mode);
             self.cwds.lock().push(req.cwd.clone());
             self.endpoints.lock().push(req.mcp_endpoint_url.clone());
+            use fondation_providers::session_mcp::{claude_args, claude_config};
+            let mut args = claude_args(&req.session_mcp, None);
+            args.extend(claude_config(&req.session_mcp).map(|c| c.to_string()));
             self.turns.lock().push((
                 req.thread_id.clone(),
                 req.run_id.clone(),
-                fondation_providers::session_mcp::claude_args(&req.session_mcp),
+                args,
                 req.session_mcp.notes.clone(),
             ));
             if self.hold.load(std::sync::atomic::Ordering::SeqCst) {
@@ -1789,11 +1810,11 @@ mod tests {
         }
     }
 
-    struct Rig {
+    pub(crate) struct Rig {
         _dir: tempfile::TempDir,
-        rt: Arc<FondationRuntime>,
+        pub(crate) rt: Arc<FondationRuntime>,
         adapter: Arc<Recorder>,
-        home: String,
+        pub(crate) home: String,
     }
 
     fn bot(home: &str) -> Bot {
@@ -1831,7 +1852,7 @@ mod tests {
 
     /// Runtime with the recording provider, bots over `OkHelper`, one bot whose home thread is made
     /// by `RuntimeBotHost`. `stopped` keeps the supervisor from taking inbox entries.
-    async fn rig(stopped: bool) -> Rig {
+    pub(crate) async fn rig(stopped: bool) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let id = HostIdentity::load_or_create(&dir.path().join("id.json")).unwrap();
         let store = Arc::new(FondationStore::open(&dir.path().join("db")).unwrap());
@@ -2080,6 +2101,7 @@ mod tests {
             r.rt.dispatch(CommandEnvelope {
                 idempotency_key: "client_2".into(),
                 command: OrchestrationCommand::QueueTurn {
+                    choices: Default::default(),
                     thread_id: r.home.clone(),
                     run_id: "run_c2".into(),
                     text: "and then".into(),
@@ -2582,11 +2604,13 @@ mod tests {
                 ))
                 .await
                 .unwrap();
-            assert_eq!(
-                resp.status(),
-                StatusCode::OK,
-                "tunnel {tunnel} token {token}"
-            );
+            // Past the gate. Only a Mac has iMessage: elsewhere the route itself refuses.
+            let saved = if cfg!(target_os = "macos") {
+                StatusCode::OK
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            assert_eq!(resp.status(), saved, "tunnel {tunnel} token {token}");
         }
     }
 

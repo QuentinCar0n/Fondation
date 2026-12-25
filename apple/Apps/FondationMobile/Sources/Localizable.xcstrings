@@ -291,12 +291,12 @@
         }
       }
     },
-    "Applies when chats are not grouped by project. Grouped, a working thread stays in its project.": {
+    "Applies when chats are not grouped by project. Grouped, a working chat stays in its project.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "S’applique quand les conversations ne sont pas regroupées par projet. Regroupé, un fil en cours reste dans son projet."
+            "value": "S’applique quand les conversations ne sont pas regroupées par projet. Regroupé, une conversation en cours reste dans son projet."
           }
         }
       }
@@ -451,22 +451,22 @@
         }
       }
     },
-    "Auto-settle inactive threads": {
+    "Auto-settle inactive chats": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Classer automatiquement les fils inactifs"
+            "value": "Classer automatiquement les conversations inactives"
           }
         }
       }
     },
-    "Auto-settle merged threads": {
+    "Auto-settle merged chats": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Classer automatiquement les fils fusionnés"
+            "value": "Classer automatiquement les conversations fusionnées"
           }
         }
       }
@@ -491,12 +491,12 @@
         }
       }
     },
-    "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.": {
+    "Automatically resume chats when their usage limits reset. You can cancel auto-resume in each chat.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reprend automatiquement les fils quand leurs limites d’utilisation sont réinitialisées. Vous pouvez annuler la reprise automatique dans chaque fil."
+            "value": "Reprend automatiquement les conversations quand leurs limites d’utilisation sont réinitialisées. Vous pouvez annuler la reprise automatique dans chaque conversation."
           }
         }
       }
@@ -541,6 +541,16 @@
         }
       }
     },
+    "Beta: Chat groups": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bêta : groupes de conversations"
+          }
+        }
+      }
+    },
     "Beta: Fast worktree checkout": {
       "localizations": {
         "fr": {
@@ -557,16 +567,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bêta : liens invités"
-          }
-        }
-      }
-    },
-    "Beta: Thread groups": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bêta : groupes de fils"
           }
         }
       }
@@ -681,16 +681,6 @@
         }
       }
     },
-    "Cancel thread settings": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Annuler les réglages du fil"
-          }
-        }
-      }
-    },
     "Catalog": {
       "localizations": {
         "fr": {
@@ -711,12 +701,42 @@
         }
       }
     },
+    "Chat actions": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions de la conversation"
+          }
+        }
+      }
+    },
     "Chat defaults": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Réglages de conversation par défaut"
+          }
+        }
+      }
+    },
+    "Chat rows": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lignes de conversations"
+          }
+        }
+      }
+    },
+    "Chat title": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titre de la conversation"
           }
         }
       }
@@ -731,12 +751,32 @@
         }
       }
     },
-    "Chats without a project first, then each project with its latest chats. Pinned threads stay on top, and Snoozed and Settled stay below.": {
+    "Chats in a group list together, also across projects and machines.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les conversations sans projet d’abord, puis chaque projet avec ses dernières conversations. Les fils épinglés restent en haut, et les fils reportés et classés restent en dessous."
+            "value": "Les conversations d’un groupe sont listées ensemble, même entre projets et machines."
+          }
+        }
+      }
+    },
+    "Chats stay in their current lists.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les conversations restent dans leurs listes actuelles."
+          }
+        }
+      }
+    },
+    "Chats without a project first, then each project with its latest chats. Pinned chats stay on top, and Snoozed and Settled stay below.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les conversations sans projet d’abord, puis chaque projet avec ses dernières conversations. Les conversations épinglées restent en haut, et les conversations reportées et classées restent en dessous."
           }
         }
       }
@@ -791,12 +831,12 @@
         }
       }
     },
-    "Choose another project or create a new task.": {
+    "Choose another project or create a new chat.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisissez un autre projet ou créez une nouvelle tâche."
+            "value": "Choisissez un autre projet ou créez une nouvelle conversation."
           }
         }
       }
@@ -1061,6 +1101,16 @@
         }
       }
     },
+    "Computer": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordinateur"
+          }
+        }
+      }
+    },
     "Computers": {
       "localizations": {
         "fr": {
@@ -1151,32 +1201,32 @@
         }
       }
     },
+    "Copy chat": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier la conversation"
+          }
+        }
+      }
+    },
+    "Copy chat ID": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier l’ID de la conversation"
+          }
+        }
+      }
+    },
     "Copy context": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Copier le contexte"
-          }
-        }
-      }
-    },
-    "Copy thread": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copier le fil"
-          }
-        }
-      }
-    },
-    "Copy thread ID": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copier l’ID du fil"
           }
         }
       }
@@ -1211,22 +1261,22 @@
         }
       }
     },
-    "Could not queue task": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de mettre la tâche en file d’attente"
-          }
-        }
-      }
-    },
     "Could not restore draft": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Impossible de restaurer le brouillon"
+          }
+        }
+      }
+    },
+    "Could not save chat": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’enregistrer la conversation"
           }
         }
       }
@@ -1251,12 +1301,12 @@
         }
       }
     },
-    "Could not settle the thread": {
+    "Could not settle the chat": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossible de classer le fil"
+            "value": "Impossible de classer la conversation"
           }
         }
       }
@@ -1271,12 +1321,12 @@
         }
       }
     },
-    "Could not snooze thread": {
+    "Could not snooze chat": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossible de reporter le fil"
+            "value": "Impossible de reporter la conversation"
           }
         }
       }
@@ -1291,22 +1341,22 @@
         }
       }
     },
-    "Could not turn thread into project": {
+    "Could not turn chat into project": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossible de transformer le fil en projet"
+            "value": "Impossible de transformer la conversation en projet"
           }
         }
       }
     },
-    "Couldn't open a thread": {
+    "Couldn't open a chat": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossible d’ouvrir un fil"
+            "value": "Impossible d’ouvrir une conversation"
           }
         }
       }
@@ -1641,12 +1691,12 @@
         }
       }
     },
-    "Enter a path relative to the thread's workspace. A file already at that path is replaced.": {
+    "Enter a path relative to the chat's workspace. A file already at that path is replaced.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Saisissez un chemin relatif à l’espace de travail du fil. Un fichier déjà présent à ce chemin est remplacé."
+            "value": "Saisissez un chemin relatif à l’espace de travail de la conversation. Un fichier déjà présent à ce chemin est remplacé."
           }
         }
       }
@@ -1801,22 +1851,22 @@
         }
       }
     },
-    "Filter threads by environment": {
+    "Filter chats by environment": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filtrer les fils par environnement"
+            "value": "Filtrer les conversations par environnement"
           }
         }
       }
     },
-    "Filter threads by project": {
+    "Filter chats by project": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filtrer les fils par projet"
+            "value": "Filtrer les conversations par projet"
           }
         }
       }
@@ -1831,6 +1881,16 @@
         }
       }
     },
+    "Finished runs, approvals, failures and computer health show up here.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les exécutions terminées, approbations, échecs et l’état des ordinateurs apparaissent ici."
+          }
+        }
+      }
+    },
     "Finished runs, approvals, failures and machine health show up here.": {
       "localizations": {
         "fr": {
@@ -1841,12 +1901,12 @@
         }
       }
     },
-    "Fold working threads into a Working section. They return to the list when they need you. Off, they stay in the list with their status.": {
+    "Fold working chats into a Working section. They return to the list when they need you. Off, they stay in the list with their status.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Regroupez les fils en cours dans une section En cours. Ils reviennent dans la liste quand ils ont besoin de vous. Désactivé, ils restent dans la liste avec leur statut."
+            "value": "Regroupez les conversations en cours dans une section En cours. Elles reviennent dans la liste quand elles ont besoin de vous. Désactivé, elles restent dans la liste avec leur statut."
           }
         }
       }
@@ -1951,12 +2011,12 @@
         }
       }
     },
-    "Give each new thread a separate checkout.": {
+    "Give each new chat a separate checkout.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Donner à chaque nouveau fil un checkout séparé."
+            "value": "Donner à chaque nouvelle conversation un checkout séparé."
           }
         }
       }
@@ -2261,6 +2321,16 @@
         }
       }
     },
+    "Loading chat title": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chargement du titre de la conversation"
+          }
+        }
+      }
+    },
     "Loading environments": {
       "localizations": {
         "fr": {
@@ -2281,16 +2351,6 @@
         }
       }
     },
-    "Loading thread title": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chargement du titre du fil"
-          }
-        }
-      }
-    },
     "Long-press Send to use the other option once.": {
       "localizations": {
         "fr": {
@@ -2301,12 +2361,12 @@
         }
       }
     },
-    "Long-press a thread. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started threads join automatically. Subagents stay separate.": {
+    "Long-press a chat. Choose More → Add to group, or More → Group if already grouped. Forks and agent-started chats join automatically. Subagents stay separate.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Appuyez longuement sur un fil. Choisissez Plus → Ajouter au groupe, ou Plus → Groupe s’il est déjà groupé. Les forks et les fils lancés par un agent le rejoignent automatiquement. Les sous-agents restent séparés."
+            "value": "Appuyez longuement sur une conversation. Choisissez Plus → Ajouter au groupe, ou Plus → Groupe si elle est déjà groupée. Les forks et les conversations lancées par un agent le rejoignent automatiquement. Les sous-agents restent séparés."
           }
         }
       }
@@ -2417,6 +2477,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Minutes"
+          }
+        }
+      }
+    },
+    "Model": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modèle"
           }
         }
       }
@@ -2561,52 +2631,32 @@
         }
       }
     },
+    "New chat on branch": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouvelle conversation sur la branche"
+          }
+        }
+      }
+    },
+    "New chats": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouvelles conversations"
+          }
+        }
+      }
+    },
     "New group": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Nouveau groupe"
-          }
-        }
-      }
-    },
-    "New task": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nouvelle tâche"
-          }
-        }
-      }
-    },
-    "New thread": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nouveau fil"
-          }
-        }
-      }
-    },
-    "New thread on branch": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nouveau fil sur la branche"
-          }
-        }
-      }
-    },
-    "New threads": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nouveaux fils"
           }
         }
       }
@@ -2647,6 +2697,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aucune donnée en cache"
+          }
+        }
+      }
+    },
+    "No computer connected": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun ordinateur connecté"
           }
         }
       }
@@ -2761,6 +2821,26 @@
         }
       }
     },
+    "Open chat": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir la conversation"
+          }
+        }
+      }
+    },
+    "Open chats at your last message": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir les conversations sur votre dernier message"
+          }
+        }
+      }
+    },
     "Open legal documents in external browser": {
       "localizations": {
         "fr": {
@@ -2801,42 +2881,22 @@
         }
       }
     },
-    "Open thread": {
+    "Opening chat": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ouvrir le fil"
+            "value": "Ouverture de la conversation"
           }
         }
       }
     },
-    "Open threads at your last message": {
+    "Opening chats": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ouvrir les fils sur votre dernier message"
-          }
-        }
-      }
-    },
-    "Opening thread": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ouverture du fil"
-          }
-        }
-      }
-    },
-    "Opening threads": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ouverture des fils"
+            "value": "Ouverture des conversations"
           }
         }
       }
@@ -3251,22 +3311,22 @@
         }
       }
     },
+    "Rename chat": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommer la conversation"
+          }
+        }
+      }
+    },
     "Rename group": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Renommer le groupe"
-          }
-        }
-      }
-    },
-    "Rename thread": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renommer le fil"
           }
         }
       }
@@ -3321,22 +3381,22 @@
         }
       }
     },
+    "Reset chat filters": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réinitialiser les filtres de conversations"
+          }
+        }
+      }
+    },
     "Reset tabs": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Réinitialiser les onglets"
-          }
-        }
-      }
-    },
-    "Reset thread filters": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réinitialiser les filtres de fils"
           }
         }
       }
@@ -3461,12 +3521,12 @@
         }
       }
     },
-    "Same as the thread": {
+    "Same as the chat": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Comme le fil"
+            "value": "Comme la conversation"
           }
         }
       }
@@ -3501,12 +3561,12 @@
         }
       }
     },
-    "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long threads.": {
+    "Scale attached images to at most 2000px on the longest edge. Turn off to keep original dimensions up to 10 MB; some providers reject oversized images in long chats.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réduire les images jointes à 2000 px maximum sur le plus grand côté. Désactivez pour garder les dimensions d’origine jusqu’à 10 Mo ; certains fournisseurs rejettent les images trop grandes dans les longs fils."
+            "value": "Réduire les images jointes à 2000 px maximum sur le plus grand côté. Désactivez pour garder les dimensions d’origine jusqu’à 10 Mo ; certains fournisseurs rejettent les images trop grandes dans les longs conversations."
           }
         }
       }
@@ -3701,12 +3761,12 @@
         }
       }
     },
-    "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs Fondation Connect: sign in and link this machine in Sharing & access. Turning it off stops every guest link.": {
+    "Share a chat with a guest who watches it live in a browser and sends messages you approve. Needs Fondation Connect: sign in and link this machine in Sharing & access. Turning it off stops every guest link.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Partagez un fil avec un invité qui le suit en direct dans un navigateur et envoie des messages que vous approuvez. Nécessite Fondation Connect : connectez-vous et associez cette machine dans Partage et accès. Le désactiver arrête tous les liens invités."
+            "value": "Partagez une conversation avec un invité qui la suit en direct dans un navigateur et envoie des messages que vous approuvez. Nécessite Fondation Connect : connectez-vous et associez cette machine dans Partage et accès. Le désactiver arrête tous les liens invités."
           }
         }
       }
@@ -3821,22 +3881,22 @@
         }
       }
     },
+    "Snooze chats until their usage limits reset. Enable auto-resume to continue the agent after the reset.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reporte les conversations jusqu’à la réinitialisation de leurs limites d’utilisation. Activez la reprise automatique pour relancer l’agent après la réinitialisation."
+          }
+        }
+      }
+    },
     "Snooze mode": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Mode de report"
-          }
-        }
-      }
-    },
-    "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reporte les fils jusqu’à la réinitialisation de leurs limites d’utilisation. Activez la reprise automatique pour relancer l’agent après la réinitialisation."
           }
         }
       }
@@ -3901,12 +3961,12 @@
         }
       }
     },
-    "Start another shell for this thread": {
+    "Start another shell for this chat": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Démarrer un autre shell pour ce fil"
+            "value": "Démarrer un autre shell pour cette conversation"
           }
         }
       }
@@ -3931,22 +3991,22 @@
         }
       }
     },
-    "Start new threads in the existing workspace.": {
+    "Start new chats in the existing workspace.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Démarrer les nouveaux fils dans l’espace de travail existant."
+            "value": "Démarrer les nouvelles conversations dans l’espace de travail existant."
           }
         }
       }
     },
-    "Start new threads in the last project you used on this device.": {
+    "Start new chats in the last project you used on this device.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Démarrer les nouveaux fils dans le dernier projet utilisé sur cet appareil."
+            "value": "Démarrer les nouvelles conversations dans le dernier projet utilisé sur cet appareil."
           }
         }
       }
@@ -4101,6 +4161,26 @@
         }
       }
     },
+    "The chat could not be saved to the outbox.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La conversation n’a pas pu être enregistrée dans la boîte d’envoi."
+          }
+        }
+      }
+    },
+    "The chat's provider, with a small model.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fournisseur de la conversation, avec un petit modèle."
+          }
+        }
+      }
+    },
     "The folder must already exist on that machine.": {
       "localizations": {
         "fr": {
@@ -4131,32 +4211,12 @@
         }
       }
     },
-    "The shared content is no longer in the inbox. You can continue editing this task draft.": {
+    "The shared content is no longer in the inbox. You can continue editing this draft.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le contenu partagé n’est plus dans la boîte de réception. Vous pouvez continuer à modifier ce brouillon de tâche."
-          }
-        }
-      }
-    },
-    "The task could not be saved to the outbox.": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La tâche n’a pas pu être enregistrée dans la boîte d’envoi."
-          }
-        }
-      }
-    },
-    "The thread's provider, with a small model.": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le fournisseur du fil, avec un petit modèle."
+            "value": "Le contenu partagé n’est plus dans la boîte de réception. Vous pouvez continuer à modifier ce brouillon."
           }
         }
       }
@@ -4171,12 +4231,12 @@
         }
       }
     },
-    "This action needs a saved thread.": {
+    "This action needs a saved chat.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cette action nécessite un fil enregistré."
+            "value": "Cette action nécessite une conversation enregistrée."
           }
         }
       }
@@ -4211,22 +4271,22 @@
         }
       }
     },
+    "This deletes the chat and its history.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cela supprime la conversation et son historique."
+          }
+        }
+      }
+    },
     "This deletes the chats and their history. It can't be undone. Archive them to keep them out of the way instead.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Cela supprime les conversations et leur historique. Cette action est irréversible. Archivez-les plutôt pour les mettre de côté."
-          }
-        }
-      }
-    },
-    "This deletes the thread and its history.": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cela supprime le fil et son historique."
           }
         }
       }
@@ -4291,6 +4351,16 @@
         }
       }
     },
+    "This removes offline chats, server metadata, and cached branches for this environment. The saved connection and credentials stay intact.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cela supprime les conversations hors ligne, les métadonnées du serveur et les branches en cache pour cet environnement. La connexion et les identifiants enregistrés sont conservés."
+          }
+        }
+      }
+    },
     "This removes offline data for every environment. Connections, credentials, account data, and app preferences stay intact.": {
       "localizations": {
         "fr": {
@@ -4301,92 +4371,12 @@
         }
       }
     },
-    "This removes offline threads, server metadata, and cached branches for this environment. The saved connection and credentials stay intact.": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cela supprime les fils hors ligne, les métadonnées du serveur et les branches en cache pour cet environnement. La connexion et les identifiants enregistrés sont conservés."
-          }
-        }
-      }
-    },
     "This screen couldn't be displayed": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Cet écran n’a pas pu s’afficher"
-          }
-        }
-      }
-    },
-    "Thread actions": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Actions du fil"
-          }
-        }
-      }
-    },
-    "Thread rows": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lignes de fils"
-          }
-        }
-      }
-    },
-    "Thread settings": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réglages du fil"
-          }
-        }
-      }
-    },
-    "Thread title": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Titre du fil"
-          }
-        }
-      }
-    },
-    "Threads": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fils"
-          }
-        }
-      }
-    },
-    "Threads in a group list together, also across projects and machines.": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les fils d’un groupe sont listés ensemble, même entre projets et machines."
-          }
-        }
-      }
-    },
-    "Threads stay in their current lists.": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les fils restent dans leurs listes actuelles."
           }
         }
       }
@@ -4407,6 +4397,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aujourd’hui"
+          }
+        }
+      }
+    },
+    "Toggle chat details panel": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher ou masquer le panneau des détails de la conversation"
           }
         }
       }
@@ -4437,16 +4437,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Afficher ou masquer le tiroir du terminal"
-          }
-        }
-      }
-    },
-    "Toggle thread details panel": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Afficher ou masquer le panneau des détails du fil"
           }
         }
       }
@@ -4591,12 +4581,12 @@
         }
       }
     },
-    "Ungroup threads": {
+    "Ungroup chats": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dissocier les fils"
+            "value": "Dissocier les conversations"
           }
         }
       }
@@ -4911,22 +4901,22 @@
         }
       }
     },
-    "Writes thread titles with your signed-in provider. A title you rename stays.": {
+    "Writes chat titles with your signed-in provider. A title you rename stays.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rédige les titres des fils avec votre fournisseur connecté. Un titre que vous renommez est conservé."
+            "value": "Rédige les titres des conversations avec votre fournisseur connecté. Un titre que vous renommez est conservé."
           }
         }
       }
     },
-    "You can cancel auto-resume in each thread.": {
+    "You can cancel auto-resume in each chat.": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vous pouvez annuler la reprise automatique dans chaque fil."
+            "value": "Vous pouvez annuler la reprise automatique dans chaque conversation."
           }
         }
       }

@@ -112,6 +112,11 @@ struct ToastHost: View {
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .animation(.easeOut(duration: 0.18), value: center.toasts.map(\.id))
+        // Retry or Open as Chat on a sub-agent's card that did not happen (#12).
+        .onReceive(NotificationCenter.default.publisher(for: .fondationSubagentActionFailed)) { note in
+            guard let failure = note.object as? ActionFailure else { return }
+            center.show(.error, failure.title, description: failure.message, duration: 10)
+        }
     }
 }
 
@@ -142,19 +147,19 @@ private struct ToastCard: View {
                     case .info: Image(systemName: "info.circle.fill")
                     }
                 }
-                .font(.system(size: 13)).foregroundStyle(tint).frame(width: 16, height: 18)
+                .textFont(13).foregroundStyle(tint).frame(width: 16, height: 18)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(toast.repeats > 1 ? "\(toast.title) (\(toast.repeats))" : toast.title)
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(FStyle.textStrong(scheme))
+                        .textFont(13, weight: .medium).foregroundStyle(FStyle.textStrong(scheme))
                     if let d = toast.description {
-                        Text(d).font(.system(size: 12)).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
+                        Text(d).textFont(12).foregroundStyle(FStyle.fgMuted(scheme)).fixedSize(horizontal: false, vertical: true)
                     }
                     if !toast.expandable.isEmpty {
                         Button(expanded ? toast.expandLabels.1 : toast.expandLabels.0) { expanded.toggle() }
-                            .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(FStyle.fg(scheme))
+                            .buttonStyle(.plain).textFont(12, weight: .medium).foregroundStyle(FStyle.fg(scheme))
                         if expanded {
                             VStack(alignment: .leading, spacing: 2) {
-                                ForEach(toast.expandable, id: \.self) { Text($0).font(.system(size: 11, design: .monospaced)) }
+                                ForEach(toast.expandable, id: \.self) { Text($0).textFont(11, design: .monospaced) }
                             }
                             .foregroundStyle(FStyle.fgMuted(scheme))
                         }
@@ -162,7 +167,7 @@ private struct ToastCard: View {
                 }
                 Spacer(minLength: 4)
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(FStyle.fgMuted(scheme))
+                    Image(systemName: "xmark").glyphFont(9, weight: .semibold).foregroundStyle(FStyle.fgMuted(scheme))
                         .frame(width: 18, height: 18).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).help("Close toast").accessibilityLabel("Close toast")
@@ -233,7 +238,7 @@ struct QuitHoldOverlay: View {
         GeometryReader { geo in
             if let h = guardState.hint {
                 Text(h == "hold" ? "Hold ⌘Q or press twice to quit" : "Press ⌘Q again to quit")
-                    .font(.system(size: 14, weight: .medium))
+                    .textFont(14, weight: .medium)
                     .foregroundStyle(FStyle.canvas(scheme))
                     .padding(.horizontal, 32).padding(.vertical, 12)
                     .background(FStyle.fg(scheme).opacity(0.95), in: Capsule())

@@ -1,0 +1,45 @@
+id: DZ3
+title: Design tour of the changed iPhone screens, dark
+persona: P1
+lane: [nightly]
+devices: [ios]
+steps:
+  - simulator: { appearance: "dark", content_size: "large" }
+  - ios: { launch: ["-FONDATION_WELCOME", "1", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ3-dark-welcome" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ3-dark-prs" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-FONDATION_PR_FIXTURE", "8", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ3-dark-prs-rows" }
+  - ios: { launch: ["-FONDATION_TAB", "prs", "-FONDATION_PR_SECTION", "issues", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ3-dark-issues" }
+  - ios: { launch: ["-FONDATION_TAB", "usage", "-FONDATION_USAGE_FIXTURE", "empty", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ3-dark-usage-empty" }
+  - ios: { launch: ["-FONDATION_SCREEN", "automations", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ3-dark-automations" }
+  - ios: { launch: ["-FONDATION_SCREEN", "pair", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ3-dark-pair" }
+  - ios: { launch: ["-FONDATION_SCREEN", "thread-prs", "-FONDATION_THREAD", "${seed.markdown}", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ3-dark-thread-prs" }
+  - ios: { launch: ["-FONDATION_THREAD", "${seed.markdown}", "-FONDATION_PANEL", "right", "-FONDATION_SURFACE", "terminal", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ3-dark-panel-terminal" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Extensions", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ3-dark-set-extensions" }
+  - ios: { launch: ["-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Appearance", "-fondation.mobile.colorScheme", "system"] }
+  - sleep: 3600
+  - ios: { screenshot: "DZ3-dark-set-appearance" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "chat-list", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { tap: "fd.settings.open", timeout_ms: 15000 }
+  - sleep: 3600
+  - ios: { screenshot: "DZ3-dark-signin" }
+  - simulator: { appearance: "light", content_size: "large" }

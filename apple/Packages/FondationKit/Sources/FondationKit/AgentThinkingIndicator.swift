@@ -69,7 +69,7 @@ public struct AgentThinkingIndicator: View {
     let tokens: Int?
     let seed: Int
     let palette: Palette
-    let fontSize: CGFloat
+    @TextSize private var fontSize: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var visible = false
@@ -82,7 +82,7 @@ public struct AgentThinkingIndicator: View {
         self.tokens = tokens
         self.seed = Self.hash(seed)
         self.palette = palette
-        self.fontSize = fontSize
+        _fontSize = TextSize(wrappedValue: fontSize)
     }
 
     /// Style imposé (aperçus).
@@ -93,18 +93,13 @@ public struct AgentThinkingIndicator: View {
         self.tokens = tokens
         self.seed = Self.hash(seed)
         self.palette = palette
-        self.fontSize = fontSize
+        _fontSize = TextSize(wrappedValue: fontSize)
     }
 
     static func hash(_ s: String) -> Int { s.unicodeScalars.reduce(0) { $0 &+ Int($1.value) } }
 
-    /// threadFeed.ts : isWorking, pas de compactage en cours, dernière ligne pas une réponse en cours d'écriture.
-    public static func shows(_ page: TimelinePage) -> Bool {
-        let rs = page.thread.runState
-        guard rs.isWorking, rs.kind != "compacting" else { return false }
-        if let last = page.items.last, last.kind.type == "assistant_message", last.kind.streaming == true { return false }
-        return true
-    }
+    /// The live line is due now (the rules and the pause after a finished text: LiveTurnRow.swift).
+    public static func shows(_ page: TimelinePage) -> Bool { presence(page) == .shown }
 
     /// Style effectif pour un fil (réglage courant, Auto résolu par le thème puis le fournisseur).
     public static func style(providerInstanceId: String) -> WorkingIndicatorStyle {
@@ -187,7 +182,7 @@ public struct AgentWorkingRow: View {
             Text(frame)
                 .font(.system(size: fontSize + 2, weight: .semibold, design: .monospaced))
                 .foregroundStyle(Self.claudeOrange)
-                .frame(width: 16)
+                .glyphColumn(16)
             shimmer(Text("\(verb)…"), base: Self.claudeOrange.opacity(0.78), highlight: Self.claudeGlow,
                     font: .system(size: fontSize, weight: .medium), period: 2.0)
             interruptHint(parts)
@@ -226,7 +221,7 @@ public struct AgentWorkingRow: View {
         let breathe = animated ? 0.35 + 0.65 * (0.5 + 0.5 * cos(t * .pi * 2 / 1.6)) : 1
         return HStack(spacing: 7) {
             Text("•").font(mono).foregroundStyle(palette.fg).opacity(breathe)
-                .frame(width: 16)
+                .glyphColumn(16)
             shimmer(Text("Working"), base: palette.muted, highlight: palette.fg, font: mono, period: 2.2, width: 0.18)
             Text(Self.codexHint(elapsed))
                 .font(.system(size: fontSize - 1, design: .monospaced))
@@ -298,7 +293,7 @@ public struct AgentWorkingRow: View {
                     .rotationEffect(.degrees(angle))
             }
             .frame(width: fontSize - 2, height: fontSize - 2)
-            .frame(width: 16)
+            .glyphColumn(16)
             Text("Working").font(.system(size: fontSize - 0.5)).foregroundStyle(palette.muted)
             if let e = elapsed {
                 Text(Self.format(e)).font(.system(size: fontSize - 1.5)).foregroundStyle(palette.tertiary).monospacedDigit()
@@ -311,7 +306,7 @@ public struct AgentWorkingRow: View {
     private var fondationRow: some View {
         HStack(spacing: 7) {
             FondationWorkingMark(t: t, size: fontSize + 4, color: palette.fg, animated: animated)
-                .frame(width: 16)
+                .glyphColumn(16)
             shimmer(Text("Working"), base: palette.muted, highlight: palette.fg,
                     font: .system(size: fontSize - 0.5, weight: .medium), period: 2.4, width: 0.2)
             if let e = elapsed {

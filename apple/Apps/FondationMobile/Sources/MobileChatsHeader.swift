@@ -13,7 +13,7 @@ import UIKit
 struct MobileSectionTitleStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .font(.scaled(FMetrics.headerSize, weight: .semibold))
+            .textFont(FMetrics.headerSize, weight: .semibold)
             .foregroundStyle(MStyle.muted)
             .accessibilityAddTraits(.isHeader)
     }
@@ -80,21 +80,19 @@ struct MobileUsageBadgeRefresh: ViewModifier {
 
 // MARK: - Search
 
-/// Search of the chats list. iPhone: the field always sits under the title and hides on scroll
-/// (pull down to reveal, as in Mail), so the header needs no magnifier. iPad: the field shows
-/// once the magnifier is tapped (mobileSearch).
+/// Search of the chats list. iPhone: the field stays under the title. It is the only way in (no Search
+/// row, no magnifier), and a field that folds was already folded when a page above the list closed.
+/// iPad: the field shows once the magnifier is tapped (mobileSearch).
 struct MobileChatsSearch: ViewModifier {
     let phone: Bool
     @Binding var query: String
     @Binding var searching: Bool
     let prompt: String
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     func body(content: Content) -> some View {
         if phone {
-            // Accessibility sizes: the taller bar came up half folded, and a folding bar hides its text.
             content.searchable(text: $query, isPresented: $searching,
-                               placement: .navigationBarDrawer(displayMode: typeSize.isAccessibilitySize ? .always : .automatic),
+                               placement: .navigationBarDrawer(displayMode: .always),
                                prompt: prompt)
         } else {
             content.mobileSearch(text: $query, isPresented: $searching, prompt: prompt)

@@ -12,13 +12,13 @@ struct ExtensionsSettingsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SSection("Extensions", subtitle: "Built-in features you can turn off. Turning one off hides it on this Mac and on your iPhone and iPad.") {
+            SSection("Extensions", info: "Built-in features you can turn off. Turning one off hides it on this Mac and on your iPhone and iPad.") {
                 if !catalog.loaded {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); SMuted("Loading extensions…") }
                         .padding(.vertical, 12)
                         .padding(.horizontal, FMetrics.hPadding)
                 } else if catalog.legacy || catalog.extensions.isEmpty {
-                    SRow("No extensions", catalog.legacy ? "Update Fondation on this Mac to manage its extensions." : "This Mac has no extensions yet.")
+                    SRow("No extensions", catalog.legacy ? "Update Fondation on this Mac to manage its extensions." : "")
                 } else {
                     ForEach(catalog.extensions) { info in
                         ExtensionSettingsRow(row: ExtensionRowModel(info), catalog: catalog)
@@ -52,7 +52,7 @@ private struct ExtensionSettingsRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: Self.symbol(info.id))
-                    .font(.system(size: 15, weight: .regular))
+                    .glyphFont(15, weight: .regular)
                     .foregroundStyle(FStyle.accent(scheme))
                     .frame(width: 28, height: 28)
                     .background(FStyle.accent(scheme).opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -63,13 +63,14 @@ private struct ExtensionSettingsRow: View {
                         if !info.version.isEmpty { SMuted(info.version) }
                         if info.builtin { SBadge("Built in") }
                     }
+                    // Says what the extension is: its name alone does not.
                     if !info.summary.isEmpty {
                         SText(text: info.summary, size: 13.5, lineHeight: 19).foregroundStyle(SettingsColors.muted(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let line = row.stateLine {
                         HStack(spacing: 8) {
-                            Label(line, systemImage: "exclamationmark.triangle").font(.system(size: 12.5)).foregroundStyle(.orange)
+                            Label(line, systemImage: "exclamationmark.triangle").textFont(12.5).foregroundStyle(.orange)
                             // Restart = off then on (resets the circuit breaker).
                             SSmallButton("Restart") { Task { await restart() } }.disabled(busy)
                         }
@@ -88,14 +89,14 @@ private struct ExtensionSettingsRow: View {
                         SMuted("No special permissions")
                     } else {
                         ForEach(row.permissionWords, id: \.self) { word in
-                            Label(word, systemImage: "checkmark.shield").font(.system(size: 12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                            Label(word, systemImage: "checkmark.shield").textFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
                         }
                     }
                 }
                 .padding(.top, 4)
                 .padding(.leading, 4)
             } label: {
-                Text("Permissions").font(.system(size: 12.5)).foregroundStyle(SettingsColors.muted(scheme))
+                Text("Permissions").textFont(12.5).foregroundStyle(SettingsColors.muted(scheme))
             }
             .padding(.leading, 40)
             .accessibilityElement(children: .contain)
@@ -109,7 +110,7 @@ private struct ExtensionSettingsRow: View {
         // state (as fd.thread.status in ShellViews.swift).
         .overlay(alignment: .topLeading) {
             Text(row.stateValue)
-                .font(.system(size: 1))
+                .glyphFont(1)
                 .foregroundStyle(.clear)
                 .frame(width: 1, height: 1)
                 .allowsHitTesting(false)

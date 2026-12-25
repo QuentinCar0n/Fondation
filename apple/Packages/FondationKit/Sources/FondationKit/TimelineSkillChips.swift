@@ -49,6 +49,8 @@ struct SkillMentionMessageText: View {
     let onViewInstructions: (String) -> Void
     /// Same size as the replies (ReadingMetrics).
     private let messageSize = TimelineMessageSize()
+    /// Same space between two lines as the replies.
+    private var lineSpacing: CGFloat { messageSize.points * ReadingMetrics.lineSpacing }
 
     private var ranges: [(Range<String.Index>, String)] {
         SkillMentionText.ranges(in: text, skills: Set(skills.map(\.name)))
@@ -59,13 +61,14 @@ struct SkillMentionMessageText: View {
         if r.isEmpty {
             Text(text)
                 .font(messageSize.font())
+                .lineSpacing(lineSpacing)
                 .foregroundStyle(color)
                 .lineLimit(lineLimit)
                 .textSelection(.enabled)
         } else {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: lineSpacing) {
                 ForEach(Array(lines(r).enumerated()), id: \.offset) { _, line in
-                    MentionFlowLayout(spacing: 0, lineSpacing: 2) {
+                    MentionFlowLayout(spacing: 0, lineSpacing: lineSpacing) {
                         ForEach(Array(line.enumerated()), id: \.offset) { _, token in
                             switch token {
                             case .word(let w):
@@ -125,12 +128,12 @@ struct SkillMentionChip: View {
     var body: some View {
         Button { open.toggle() } label: {
             HStack(spacing: 3) {
-                Image(systemName: "sparkles").font(.system(size: 10, weight: .medium))
-                Text(skill?.name ?? name).font(.system(size: 13, weight: .medium))
+                Image(systemName: "sparkles").glyphFont(10, weight: .medium)
+                Text(skill?.name ?? name).textFont(13, weight: .medium)
             }
             .foregroundStyle(Self.accent)
             .padding(.horizontal, 4)
-            .frame(height: 20)
+            .frame(minHeight: 20)
             .background(Self.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -189,12 +192,12 @@ struct SkillMentionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(skill?.name ?? name).font(.system(size: 13, weight: .medium))
-            Text(description).font(.system(size: 13)).foregroundStyle(.secondary)
+            Text(skill?.name ?? name).textFont(13, weight: .medium)
+            Text(description).textFont(13).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let path = skill?.path, !path.isEmpty {
                 Button("View instructions") { onViewInstructions(path) }
-                    .buttonStyle(.bordered)
+                    .fBorderedButton()
                     .controlSize(.small)
             }
         }

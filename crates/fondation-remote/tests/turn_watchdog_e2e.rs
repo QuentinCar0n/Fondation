@@ -15,6 +15,10 @@ use fondation_providers::{ClaudeCliAdapter, ProviderRegistry};
 use fondation_remote::FondationRuntime;
 use fondation_store::FondationStore;
 
+#[path = "../src/test_script.rs"]
+mod test_script;
+use test_script::write_script;
+
 /// Fake `claude`: binds its session, then hangs.
 const SILENT_CLAUDE: &str = r#"#!/usr/bin/env python3
 import json, sys, time
@@ -59,9 +63,7 @@ fn start_turn(dir: &tempfile::TempDir, script: &str) -> (Arc<FondationRuntime>, 
     // SAFETY: every test of this binary sets the same value before its runtime starts.
     unsafe { std::env::set_var("FONDATION_FIRST_EVENT_TIMEOUT_SECS", "2") };
     let bin: PathBuf = dir.path().join("claude");
-    std::fs::write(&bin, script).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&bin, script);
     let work = dir.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
 

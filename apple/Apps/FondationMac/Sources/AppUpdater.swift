@@ -96,17 +96,17 @@ struct AppUpdateSettingsRows: View {
 
     private var detail: String {
         if let reason = updater.unavailableReason { return reason }
-        guard let last = updater.lastCheck else { return "Fondation checks GitHub Releases once a day." }
+        guard let last = updater.lastCheck else { return "" }
         return "Last checked \(last.formatted(date: .abbreviated, time: .shortened))."
     }
 
     var body: some View {
-        SRow("Automatic updates", detail) {
+        SRow("Automatic updates", detail, info: updater.isAvailable ? "Fondation checks GitHub Releases once a day." : "") {
             SSwitch(isOn: Binding(get: { updater.automaticallyChecks }, set: { updater.automaticallyChecks = $0 }),
                     label: "Check for updates automatically")
                 .disabled(!updater.isAvailable)
         }
-        SRow("Updates", "Version \(AppVersion.display).") {
+        SRow("Updates") {
             SButton("Check for Updates…") { updater.checkForUpdates() }
                 .disabled(!updater.isAvailable || !updater.canCheckForUpdates)
         }

@@ -19,6 +19,9 @@
 //   mac-ax <pid> value <text> [nth]           prints the element's AXValue (or its title)
 //   mac-ax <pid> count <text>                 prints the number of matching elements
 //   mac-ax <pid> windowid [onscreen]          prints the CGWindowID of the app's largest window (screencapture -l)
+//   mac-ax <pid> windowid menu                prints the CGWindowID of the menu that is open
+//   mac-ax <pid> fullscreen <timeout_ms>      waits for a window of the app that covers a whole display; prints its
+//                                             CGWindowID; exit 2 on timeout
 //   mac-ax <pid> serve                        one JSON command per stdin line ({"cmd":"press","args":["=fd.x"]}),
 //                                             one JSON answer per line: {"ok":true,"ms":12,"value":"..."} or
 //                                             {"ok":false,"ms":3,"code":2,"error":"not found"}; never exits on an error
@@ -158,7 +161,8 @@ func ensureOnTop(_ p: CGPoint) throws {
         let owner = w[kCGWindowOwnerPID as String] as? pid_t ?? 0
         let layer = w[kCGWindowLayer as String] as? Int ?? 0
         if owner == pid { return }
-        if layer > 0 { continue } // menu bar, status items, overlays above windows
+        // A question of the system, such as "out of application memory", takes the click without a word.
+        if layer > 0, w[kCGWindowOwnerName as String] as? String != "loginwindow" { continue } // menu bar, overlays
         throw Failure(code: 4, message: "refused: \(w[kCGWindowOwnerName as String] ?? "another app") covers \(p)")
     }
 }
@@ -180,6 +184,16 @@ func click(_ p: CGPoint) throws {
     CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
     usleep(80_000)
     CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap)
+}
+
+/// A right click, sent as events: AXShowMenu would hold the caller until the menu closes.
+func rightClick(_ p: CGPoint) throws {
+    try ensureOnTop(p)
+    glide(to: p)
+    usleep(200_000)
+    CGEvent(mouseEventSource: nil, mouseType: .rightMouseDown, mouseCursorPosition: p, mouseButton: .right)?.post(tap: .cghidEventTap)
+    usleep(80_000)
+    CGEvent(mouseEventSource: nil, mouseType: .rightMouseUp, mouseCursorPosition: p, mouseButton: .right)?.post(tap: .cghidEventTap)
 }
 
 let keyCodes: [String: CGKeyCode] = {
@@ -286,6 +300,10 @@ func run(_ a: [String]) throws -> String {
         let p = try point(a, 1)
         if cmd == "click" { try click(p) } else { try ensureOnTop(p); glide(to: p) }
         return "\(cmd) \(Int(p.x)) \(Int(p.y))"
+    case "rightclick":
+        let p = try point(a, 1)
+        try rightClick(p)
+        return "rightclick \(Int(p.x)) \(Int(p.y))"
     case "esc":
         try activateForKeys()
         postKey(53, flags: [])
@@ -390,6 +408,20 @@ func run(_ a: [String]) throws -> String {
         let acrossJump = moving.map { abs($0 - typical) }.max() ?? 0
         let jump = max(inStepJump, acrossJump)
         return "max_jump=\(n(jump)) steps=\(moving.count) moves=\(stepMoves.map { String(n($0)) }.joined(separator: ","))"
+    case "wheel":
+        // The same scroll as a finger that does not stop, with nothing asked of the app meanwhile: its frames are
+        // counted (MacFrameProbe). dy over 0 goes to older messages. usage: wheel <container> <events> <dy>
+        guard a.count > 3, let events = Int(a[2]), let dy = Int32(a[3]) else { throw Failure(code: 64, message: "usage: wheel <container> <events> <dy>") }
+        guard let view = find(a[1], nth: 0), let box = frame(view) else { throw Failure(code: 2, message: "not found") }
+        let center = CGPoint(x: box.midX, y: box.minY + box.height * 0.4)
+        try ensureOnTop(center)
+        glide(to: center)
+        usleep(600_000)
+        for _ in 0..<events {
+            CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+            usleep(8_000)
+        }
+        return "wheel \(events) x \(dy)"
     case "windowid":
         // The largest on-screen window of the app. The first window in the list was sometimes a
         // hidden 500x500 one (SwiftUI keeps windows that are not shown): every capture of it was white.
@@ -402,12 +434,37 @@ func run(_ a: [String]) throws -> String {
             ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowLayer as String] as? Int) == 0
                 && (($0[kCGWindowBounds as String] as? [String: Double])?["Height"] ?? 0) > 100
         }
+        // `windowid menu`: a menu is a window of its own, on the level of the pop-up menus.
+        if a.count > 1, a[1] == "menu" {
+            let menus = windows.filter {
+                ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowIsOnscreen as String] as? Bool) == true
+                    && ($0[kCGWindowLayer as String] as? Int) == Int(CGWindowLevelForKey(.popUpMenuWindow))
+            }
+            guard let id = menus.max(by: { area($0) < area($1) })?[kCGWindowNumber as String] as? Int else { throw Failure(code: 2, message: "no menu on screen") }
+            return String(id)
+        }
         let onScreen = mine.filter { ($0[kCGWindowIsOnscreen as String] as? Bool) == true }
         // `windowid onscreen`: an on-screen window or nothing (captures), never a hidden one.
         if a.count > 1, a[1] == "onscreen", onScreen.isEmpty { throw Failure(code: 2, message: "no window on screen") }
         guard let w = (onScreen.isEmpty ? mine : onScreen).max(by: { area($0) < area($1) }),
               let id = w[kCGWindowNumber as String] as? Int else { throw Failure(code: 2, message: "no window") }
         return String(id)
+    case "fullscreen":
+        guard a.count > 1, let ms = Int(a[1]) else { throw Failure(code: 64, message: "usage: fullscreen <timeout_ms>") }
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16), count: UInt32 = 0
+        CGGetActiveDisplayList(16, &ids, &count)
+        let displays = ids.prefix(Int(count)).map(CGDisplayBounds)
+        var found: Int?
+        // Whatever its level: the player of the system has a window of its own for the full screen.
+        _ = try poll(ms) {
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+            found = windows.first {
+                guard ($0[kCGWindowOwnerPID as String] as? pid_t) == pid, let b = $0[kCGWindowBounds as String] as? [String: Double] else { return false }
+                return displays.contains(CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0))
+            }?[kCGWindowNumber as String] as? Int
+            return found != nil
+        }
+        return String(found ?? 0)
     default:
         throw Failure(code: 64, message: "unknown command \(cmd)")
     }

@@ -22,6 +22,8 @@ final class ArtifactViewerModel {
     var opening: CGImage?
     /// The same picture, kept for the share sheet with the version it shows.
     @ObservationIgnored private var cover: (version: Int, image: CGImage)?
+    /// The picture that the card of the conversation asks for.
+    @ObservationIgnored private let cardPicture: ArtifactPictureRequest?
 
     enum Sending: Equatable { case idle, sending, failed(String) }
     private(set) var sending = Sending.idle
@@ -32,10 +34,12 @@ final class ArtifactViewerModel {
     private let outbox: MessageOutbox
     @ObservationIgnored private var lastForm: ArtifactFormDraft?
 
-    init(_ item: TurnItem, store: FondationStoreViewModel, opening: CGImage? = nil, outbox: MessageOutbox = .shared) {
+    init(_ item: TurnItem, store: FondationStoreViewModel, opening: CGImage? = nil, cardPicture: ArtifactPictureRequest? = nil,
+         outbox: MessageOutbox = .shared) {
         known = item
         self.outbox = outbox
         self.opening = opening
+        self.cardPicture = cardPicture
         self.store = store
         draft = Self.drafts[item.id] ?? ""
         cover = opening.map { (card.version, $0) }
@@ -181,6 +185,10 @@ final class ArtifactViewerModel {
     func versionChanged() {
         asked = false
         if let selected, selected == card.version { self.selected = nil }
+        // The card is not drawn while the viewer covers it: its new picture is ready when the viewer closes.
+        guard let cardPicture, let html = html(card.version), !html.isEmpty else { return }
+        let next = cardPicture.of(card.version, html)
+        Task { _ = await ArtifactPictures.shared.picture(next) }
     }
 }
 

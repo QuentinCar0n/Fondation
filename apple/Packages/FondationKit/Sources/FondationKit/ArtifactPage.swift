@@ -130,6 +130,9 @@ final class ArtifactPageHost: NSObject, WKNavigationDelegate, WKUIDelegate, WKSc
     private var replaced: (() -> Void)?
     private(set) var loaded = false
     private(set) var committed = false
+    /// The page is on screen, once for each load: what stands in for it leaves.
+    var onShown: () -> Void = {}
+    private var loads = 0, shownLoad = 0
 
     /// `forms`: the page may offer to use the answers of a form (its button shows only then).
     init(frame: CGRect = .zero, forms: Bool) {
@@ -218,7 +221,32 @@ final class ArtifactPageHost: NSObject, WKNavigationDelegate, WKUIDelegate, WKSc
         loaded = false
         committed = false
         firstLoad = true
+        loads += 1
         webView.loadHTMLString(html, baseURL: nil)
+        uncover(loads, after: Self.longestCover)
+    }
+
+    /// A picture or a font that never answers keeps a load open for a minute, and the page can be used long before:
+    /// what covers it leaves 3 s after the first paint, and 8 s after the start in any case.
+    static let coverAfterPaint = Duration.seconds(3), longestCover = Duration.seconds(8)
+
+    private func uncover(_ load: Int, painted: Bool = false, after wait: Duration = .zero) {
+        Task { [weak self] in
+            if painted { await self?.painted() }
+            if wait > .zero { try? await Task.sleep(for: wait) }
+            self?.shown(load)
+        }
+    }
+
+    private func shown(_ load: Int) {
+        guard load == loads, shownLoad != load else { return }
+        shownLoad = load
+        if !loaded, let look { // else the page has them since the end of its load
+            webView.evaluateJavaScript(look.script)
+            readGround()
+        }
+        onShown()
+        endReplace()
     }
 
     private func endReplace() {
@@ -249,7 +277,10 @@ final class ArtifactPageHost: NSObject, WKNavigationDelegate, WKUIDelegate, WKSc
         }
     }
 
-    func webView(_: WKWebView, didCommit _: WKNavigation!) { committed = true }
+    func webView(_: WKWebView, didCommit _: WKNavigation!) {
+        committed = true
+        uncover(loads, painted: true, after: Self.coverAfterPaint)
+    }
 
     func webView(_ webView: WKWebView, didFinish _: WKNavigation!) {
         loaded = true
@@ -260,7 +291,10 @@ final class ArtifactPageHost: NSObject, WKNavigationDelegate, WKUIDelegate, WKSc
         #endif
         readGround()
         onLoaded()
-        endReplace()
+        #if os(macOS)
+        endReplace() // the place of the reader, before the paint
+        #endif
+        uncover(loads, painted: true)
     }
 
     func webView(_: WKWebView, didFail _: WKNavigation!, withError error: Error) { failed(error) }
@@ -324,7 +358,8 @@ struct ArtifactPageView {
     let label: String
     /// Room of the bars over the page (iOS).
     var insets = EdgeInsets()
-    var onLoaded: () -> Void = {}
+    /// The page is on screen.
+    var onShown: () -> Void = {}
     var onFailed: () -> Void = {}
     var onLink: (URL) -> Void = { _ in }
     var onForm: ((ArtifactFormDraft) -> Void)?
@@ -363,7 +398,7 @@ struct ArtifactPageView {
         #if os(iOS)
         host.inset(UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0))
         #endif
-        host.onLoaded = onLoaded
+        host.onShown = onShown
         host.onFailed = onFailed
         host.onLink = onLink
         host.onForm = onForm
@@ -373,6 +408,28 @@ struct ArtifactPageView {
 }
 
 extension ArtifactPageHost {
+    /// Waits until a page that is loaded is also painted: what stands in for it can leave. A busy device paints it
+    /// well after the load. 1.5 s at most, for a page that never draws.
+    func painted() async {
+        let web = webView!
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            var answered = false
+            func answer() {
+                guard !answered else { return }
+                answered = true
+                done.resume()
+            }
+            // The system takes this picture after the next frame of the page is on screen.
+            let corner = WKSnapshotConfiguration()
+            corner.rect = CGRect(x: 0, y: 0, width: 1, height: 1)
+            web.takeSnapshot(with: corner) { _, _ in answer() }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(1_500))
+                answer()
+            }
+        }
+    }
+
     /// A new version in the same place: the old page stays in view until the new one is drawn, and
     /// the reader keeps the place they had.
     func replace(_ html: String, look: ArtifactLook) {
@@ -383,17 +440,14 @@ extension ArtifactPageHost {
         let cover = web.snapshotView(afterScreenUpdates: false)
         if let cover {
             cover.frame = web.bounds
+            cover.accessibilityElementsHidden = true // VoiceOver stays with the page
             web.addSubview(cover)
         }
-        replaced = {
-            // One turn later the content has its size, and the page its colors.
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(120))
-                let s = web.scrollView
-                let end = max(-s.adjustedContentInset.top, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height)
-                s.contentOffset = CGPoint(x: 0, y: min(offset.y, end))
-                UIView.animate(withDuration: 0.18, animations: { cover?.alpha = 0 }, completion: { _ in cover?.removeFromSuperview() })
-            }
+        replaced = { // on screen: the content has its size, and the page its colors
+            let s = web.scrollView
+            let end = max(-s.adjustedContentInset.top, s.contentSize.height + s.adjustedContentInset.bottom - s.bounds.height)
+            s.contentOffset = CGPoint(x: 0, y: min(offset.y, end))
+            UIView.animate(withDuration: 0.18, animations: { cover?.alpha = 0 }, completion: { _ in cover?.removeFromSuperview() })
         }
         load(html, look: look)
         #else

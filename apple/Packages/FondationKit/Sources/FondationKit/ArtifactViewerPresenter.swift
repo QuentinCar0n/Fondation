@@ -7,7 +7,7 @@ import WebKit
 @MainActor
 enum ArtifactViewerPresenter {
     #if os(iOS)
-    static func open(_ item: TurnItem, store: FondationStoreViewModel, picture: CGImage? = nil) {
+    static func open(_ item: TurnItem, store: FondationStoreViewModel, picture: CGImage? = nil, card: ArtifactPictureRequest? = nil) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         // iPad with two windows: the window that holds the card.
         let source = ArtifactZoomSources.shared.view(item.id)
@@ -15,17 +15,17 @@ enum ArtifactViewerPresenter {
               var top = window.rootViewController else { return }
         while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
         guard !(top is ArtifactViewerController) else { return }
-        top.present(ArtifactViewerController(ArtifactViewerModel(item, store: store, opening: picture), itemId: item.id), animated: true)
+        top.present(ArtifactViewerController(ArtifactViewerModel(item, store: store, opening: picture, cardPicture: card), itemId: item.id), animated: true)
     }
     #else
     private static var windows: [String: (window: NSWindow, closed: any NSObjectProtocol)] = [:]
 
-    static func open(_ item: TurnItem, store: FondationStoreViewModel, picture: CGImage? = nil) {
+    static func open(_ item: TurnItem, store: FondationStoreViewModel, picture: CGImage? = nil, card: ArtifactPictureRequest? = nil) {
         if let open = windows[item.id] {
             open.window.makeKeyAndOrderFront(nil)
             return
         }
-        let model = ArtifactViewerModel(item, store: store, opening: picture)
+        let model = ArtifactViewerModel(item, store: store, opening: picture, cardPicture: card)
         let hosting = NSHostingController(rootView: ArtifactWindowRoot(model: model))
         hosting.sceneBridgingOptions = [.toolbars, .title]
         let w = NSWindow(contentViewController: hosting)

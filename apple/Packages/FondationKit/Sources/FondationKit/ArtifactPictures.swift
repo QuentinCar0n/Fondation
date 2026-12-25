@@ -22,6 +22,11 @@ struct ArtifactPictureRequest: Hashable, Sendable {
         Self(artifact: artifact, version: version, html: html, size: CGSize(width: 360, height: 280), scale: 1, look: look)
     }
 
+    /// The same picture of another version.
+    func of(_ version: Int, _ html: String) -> Self {
+        Self(artifact: artifact, version: version, html: html, size: size, scale: scale, look: look)
+    }
+
     /// Name of the picture in the cache.
     var key: String {
         let named = "\(artifact)|\(version)|\(html.utf8.count)|\(Int(size.width))x\(Int(size.height))@\(scale)|\(look.page)|\(look.script)"

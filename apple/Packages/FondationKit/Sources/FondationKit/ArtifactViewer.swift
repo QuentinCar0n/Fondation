@@ -136,7 +136,7 @@ struct ArtifactViewer: View {
             GeometryReader { room in
                 ArtifactPageView(pageID: id, html: html, look: look, label: model.title,
                                  insets: bleeds ? room.safeAreaInsets : EdgeInsets(),
-                                 onLoaded: uncover,
+                                 onShown: uncover,
                                  onFailed: { failed.insert(id) },
                                  onLink: { if link == nil { link = $0 } },
                                  onForm: { model.fill($0) },
@@ -161,13 +161,10 @@ struct ArtifactViewer: View {
         }
     }
 
-    /// The page is loaded: a moment later it is painted, and the picture of the card leaves.
+    /// The page is on screen: the picture of the card leaves.
     private func uncover() {
         guard model.opening != nil else { return }
-        Task {
-            try? await Task.sleep(for: .milliseconds(120))
-            withAnimation(FMotion.fade) { model.opening = nil }
-        }
+        withAnimation(FMotion.fade) { model.opening = nil }
     }
 
     private func problem(_ version: Int, _ id: String) -> some View {

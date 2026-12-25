@@ -209,6 +209,14 @@ struct ApprovalButtonStyle: PrimitiveButtonStyle {
     let kind: Kind
     let size: ApprovalActions.Size
 
+    /// For a button that waits for an entry: the solid look does not fade by itself when it is off, the glass does.
+    static var offOpacity: Double {
+        #if os(iOS)
+        if #available(iOS 26.0, *) { return 1 }
+        #endif
+        return 0.5
+    }
+
     func makeBody(configuration: Configuration) -> some View {
         ApprovalStyledButton(configuration: configuration, kind: kind, size: size)
     }

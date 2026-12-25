@@ -134,8 +134,9 @@ struct SecretRequestCard: View {
                         .accessibilityIdentifier("secretRequestFailure")
                 }
                 Button("Save securely") { save(reqId) }
-                    .fAccentProminentButton(glass: false)
+                    .buttonStyle(ApprovalButtonStyle(kind: .primary, size: .regular))
                     .disabled(draft.sending || !complete)
+                    .opacity(draft.sending || !complete ? ApprovalButtonStyle.offOpacity : 1)
                     .accessibilityIdentifier("secretRequestSave")
                 HStack(spacing: 8) {
                     HStack(spacing: 6) {

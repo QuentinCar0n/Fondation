@@ -38,7 +38,7 @@ extension FondationStoreViewModel: OutboxHost {
                                       useWorktree: c.useWorktree, baseBranch: c.baseBranch, idempotencyKey: c.key)
         if OutboxSendOutcome.of(status: reply.status) == .sent {
             creatingAccepted(m.threadId)
-            Task { await refreshShell() } // the message does not wait for the lists
+            requestRefresh { $0.shell = true } // the message does not wait for the lists
         }
         return reply
     }

@@ -52,6 +52,7 @@ public final class FondationStoreViewModel {
     @ObservationIgnored var settingCachedPage = false
     @ObservationIgnored var recentPages = RecentThreadPages()
     @ObservationIgnored var creating: [String: CreatingThread] = [:] // FondationAPI+CreatingThreads.swift
+    @ObservationIgnored var listsLater = ListsAfterFirstMessage()
     @ObservationIgnored var pageCacheWrite: Task<Void, Never>?
     public var sideChatThreadId: String?
     public var sideChatPage: TimelinePage?
@@ -237,6 +238,8 @@ public final class FondationStoreViewModel {
         var settled = false
         var thread = false
         var diff = false
+        /// Not after the first message of a new chat (`putOffLists`).
+        var now = false
         var isEmpty: Bool { !shell && !settled && !thread }
     }
 
@@ -617,8 +620,9 @@ public final class FondationStoreViewModel {
         guard refreshRunner == nil else { return }
         refreshRunner = Task { [weak self] in
             while let me = self, !me.pendingRefresh.isEmpty, !Task.isCancelled {
-                let p = me.pendingRefresh
+                var p = me.pendingRefresh
                 me.pendingRefresh = PendingRefresh()
+                me.putOffLists(&p)
                 if p.shell { await me.refreshShell() }
                 if p.settled && me.settledLoaded { await me.refreshSettledThreads() }
                 if p.thread {
@@ -789,8 +793,10 @@ public final class FondationStoreViewModel {
                 // Perf: another thread's run state change does not reload the open thread and its diff.
                 let shown = evType != "thread_upserted" || Self.eventShowsThread(ev, selectedThreadId, sideChatThreadId)
                 if evType == "thread_upserted" { applyStreamedThread(ev); TurnQueueChanges.shared.note(ev) }
+                let now = evType != "thread_upserted" || Self.eventNeedsThePerson(ev)
                 requestRefresh {
                     $0.shell = true
+                    if now { $0.now = true }
                     if shown {
                         $0.thread = true
                         $0.diff = true

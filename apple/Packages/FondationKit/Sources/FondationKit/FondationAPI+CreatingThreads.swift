@@ -28,6 +28,7 @@ extension FondationStoreViewModel {
                                   settledCount: s.settledCount, cursorSeq: s.cursorSeq)
         }
         guard select else { return }
+        listsLater.until = ContinuousClock.now + listsLater.time
         selectedThreadId = m.threadId
         showCreatingPage(m.threadId)
     }

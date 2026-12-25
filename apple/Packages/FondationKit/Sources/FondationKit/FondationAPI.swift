@@ -1045,7 +1045,7 @@ public final class FondationStoreViewModel {
             ]
         }
         if baseRef == nil { diffLoading = true }
-        var loaded = false
+        var loaded = isCreating(threadId) // the host does not know this chat yet: no changes, not a failure
         if let url = comps?.url,
            let (diffData, resp) = try? await session.data(from: url),
            let diffs = try? JSONDecoder().decode([DiffFile].self, from: diffData) {

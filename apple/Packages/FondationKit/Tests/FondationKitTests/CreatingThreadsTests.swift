@@ -35,6 +35,16 @@ struct CreatingThreadsTests {
         #expect(store.selectedThreadId == m.threadId && store.lastError == nil && store.currentPage != nil)
     }
 
+    @Test func aChatTheHostDoesNotKnowYetHasNoFailedChanges() async {
+        let m = first()
+        store.beginThread(for: m)
+        await store.refreshDiff(threadId: m.threadId)
+        #expect(!store.diffLoadFailed && !store.diffLoading, "no Retry for a chat that is being created")
+        store.creatingAccepted(m.threadId)
+        await store.refreshDiff(threadId: m.threadId)
+        #expect(store.diffLoadFailed, "the host has the chat and does not answer")
+    }
+
     @Test func theLocalRowGivesWayToTheHostsOne() throws {
         store.shell = shell()
         let a = first("a"), b = first("b")

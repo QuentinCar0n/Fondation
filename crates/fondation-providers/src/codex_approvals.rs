@@ -322,7 +322,7 @@ pub fn card_text(method: &str, params: &Value, files: &[String]) -> (String, Opt
                 }
             }
             if lines.is_empty() && p != json!({}) {
-                lines.push(p.to_string());
+                lines.extend(crate::secret_arguments::text(&p));
             }
             let detail = (!lines.is_empty()).then(|| lines.join("\n"));
             ("Grant permissions".to_string(), with_reason(detail))
@@ -339,8 +339,7 @@ pub fn card_text(method: &str, params: &Value, files: &[String]) -> (String, Opt
                 .unwrap_or_else(|| "a tool".into());
             let args = params
                 .pointer("/_meta/tool_params")
-                .filter(|a| !a.is_null() && **a != json!({}))
-                .map(Value::to_string);
+                .and_then(crate::secret_arguments::text);
             (format!("Use {tool} from {server}"), args)
         }
         other => (format!("Allow {other}"), with_reason(None)),

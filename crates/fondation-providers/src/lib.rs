@@ -14,6 +14,7 @@ pub mod custom_models;
 pub mod line_reader;
 pub mod model_catalog;
 pub mod review_guide_replay;
+pub mod secret_arguments;
 pub mod session_mcp;
 pub mod turn_usage;
 

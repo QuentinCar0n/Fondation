@@ -11,6 +11,7 @@ use fondation_protocol::{TurnItem, TurnItemKind};
 use serde_json::{Value, json};
 
 pub use crate::claude_permissions::{APPROVE_SESSION_TEXT, SharedStdin};
+use crate::secret_arguments;
 
 /// The agent's permission request method.
 pub const PERMISSION_METHOD: &str = "session/request_permission";
@@ -183,7 +184,7 @@ pub fn card_kind(card_request_id: &str, params: &Value) -> TurnItemKind {
     };
     let command = run
         .map(|c| raw.map_or(c.clone(), |r| format!("{c}{}", surroundings(r))))
-        .or_else(|| raw.map(|r| cut(&r.to_string())))
+        .or_else(|| raw.and_then(secret_arguments::text).map(|t| cut(&t)))
         .or_else(|| files(&call));
     TurnItemKind::ApprovalRequest {
         request_id: card_request_id.to_string(),

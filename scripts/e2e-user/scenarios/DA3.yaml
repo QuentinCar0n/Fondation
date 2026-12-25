@@ -12,16 +12,18 @@ steps:
   - daemon: { create_thread: { title: "DA3 long ${uid}" } }
   - daemon: { send: "/echo Ready." }
   - daemon: { settle: true }
-  # A draft is there already, so the words pass the eight lines of the field.
-  - sh: "p='0.8 0.2'; for i in $(seq 19); do p=\"$p 0.15 0.2\"; done; echo \"live $p $p $p $p $p $p $p 1\""
+  # The last phrase stops at "echo", as in DA1: the pictures are read (lib/last-words.swift).
+  # A draft is there already, so the words pass the eight lines of the field. It stays under 400 characters: the bench types it
+  # with real keys then, a longer text is put into the field without the app knowing it.
+  - sh: "q='0.8 0.2'; for i in $(seq 14); do q=\"$q 0.15 0.2\"; done; p=$q; for i in $(seq 5); do p=\"$p 0.15 0.2\"; done; echo \"live $p $p $p $p $p $p $q 1\""
   - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DICTATION_SOUND: "${sh}" } }
   - mac: { visible: "Start voice input", timeout_ms: 20000 }
   - sleep: 1500
-  - mac: { type: "fd.composer.field", text: "Point one of the plan stays as we wrote it together last week. Point two of the plan stays as we wrote it together last week. Point three of the plan stays as we wrote it together last week. Point four of the plan stays as we wrote it together last week. Point five of the plan stays as we wrote it together last week. Point six of the plan stays as we wrote it together last week. Point seven of the plan stays as we wrote it together last week." }
+  - mac: { type: "fd.composer.field", text: "Point one of the plan stays as we wrote it together last week. Point two of the plan stays as we wrote it together last week. Point three of the plan stays as we wrote it together last week. Point four of the plan stays as we wrote it together last week. Point five of the plan stays as we wrote it together last week. Point six of the plan stays as we wrote it together last week." }
   - sleep: 1000
   - mac: { press: "Start voice input" }
   - mac: { visible: "Stop voice input", timeout_ms: 5000 }
-  - sleep: 27000
+  - sleep: 20000
   - mac: { screenshot: "DA3-follow" }
   - mac: { wheel: "fd.composer.field", by: 6, events: 12 }
   - sleep: 500
@@ -29,15 +31,20 @@ steps:
   - sleep: 4000
   - mac: { screenshot: "DA3-still-paused" }
   - mac: { wheel: "fd.composer.field", by: -20, events: 20 }
+  # The voice still speaks: these two pictures end on different words.
   - sleep: 1000
   - mac: { screenshot: "DA3-resumed" }
-  - sleep: 14000
+  - sleep: 3000
+  - mac: { screenshot: "DA3-still-followed" }
+  - sleep: 20000
   - mac: { screenshot: "DA3-before-stop" }
+  - sh: "swift scripts/e2e-user/lib/last-words.swift '${out}/shots/mac-DA3-before-stop.png' echo"
   - mac: { press: "Stop voice input" }
   - sleep: 4000
   - mac: { screenshot: "DA3-final" }
+  - sh: "swift scripts/e2e-user/lib/last-words.swift '${out}/shots/mac-DA3-final.png' echo"
   - mac: { press: "fd.composer.send" }
-  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='point one of the plan stays as we wrote it together last week. point two of the plan stays as we wrote it together last week. point three of the plan stays as we wrote it together last week. point four of the plan stays as we wrote it together last week. point five of the plan stays as we wrote it together last week. point six of the plan stays as we wrote it together last week. point seven of the plan stays as we wrote it together last week. alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet') == 1", timeout_ms: 20000 }
+  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='point one of the plan stays as we wrote it together last week. point two of the plan stays as we wrote it together last week. point three of the plan stays as we wrote it together last week. point four of the plan stays as we wrote it together last week. point five of the plan stays as we wrote it together last week. point six of the plan stays as we wrote it together last week. alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo') == 1", timeout_ms: 20000 }
   - check: { daemon: "count(items where kind=='user_message') == 2", blocking: true }
 teardown:
   - sh: "defaults delete com.ultra.fondation.mac.e2e pref.voice.transcriber || true"

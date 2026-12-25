@@ -13,6 +13,14 @@ import FondationKit
 // - Storage, dedupe, coalescing, rate limit, badge and cross-device read state live in FondationKit's
 //   NoticeCenter (design/notifications/inventory.md); this file adapts it to the iOS views.
 
+extension View {
+    /// Over the whole app, under the header of the page on screen: a request stays until someone answers it, and Back
+    /// must answer meanwhile.
+    func mobileNotices(_ center: NoticeCenter = .shared) -> some View {
+        overlay { NoticeSurfaceHost(center: center).underMobileHeader() }
+    }
+}
+
 // MARK: - Preferences
 
 enum MobileNoticeEvent: String, Codable, CaseIterable, Sendable {

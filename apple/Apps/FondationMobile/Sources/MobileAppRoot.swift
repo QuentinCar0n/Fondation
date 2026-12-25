@@ -27,7 +27,7 @@ struct MobileAppRoot: View {
             }
         }
         // [notices] One place for requests: banner at the top, inbox sheet (FondationKit).
-        .overlay { NoticeSurfaceHost() }
+        .mobileNotices()
         .protocolCompatibilityBanner(store) // other device too old or too new (FondationKit WireCompatibility.swift)
         .benchReduceMotion() // -FONDATION_REDUCE_MOTION 1, Debug only (FondationKit Motion.swift)
         .task { ChatPerfProbe.startIfRequested(store: store) } // perf bench, inert without FONDATION_PERF_PROBE

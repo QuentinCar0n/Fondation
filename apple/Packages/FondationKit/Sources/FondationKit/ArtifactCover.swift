@@ -4,14 +4,40 @@ import WebKit
 // What a page of the viewer shows until it is painted, in Compare and on the way back from it (#31).
 // Two new pages need seconds on a busy device: without this, both places stay empty.
 
+/// A picture that stands in for a page, and the size in points of the page it was taken from.
+struct ArtifactStandIn {
+    let image: CGImage
+    let size: CGSize
+
+    /// Its size over a page of this width. The card draws its page a little wider than the viewer, and the strip a
+    /// little narrower. Text and charts keep their height there, so only the width is fitted: the lines are where
+    /// the live page has them, and nothing moves up or down when it arrives. Far from its own width it is enlarged.
+    func fitted(_ width: CGFloat) -> CGSize {
+        guard size.width > 0 else { return .zero }
+        let fit = width / size.width
+        return CGSize(width: width, height: (0.85...1.25).contains(fit) ? size.height : size.height * fit)
+    }
+}
+
+struct ArtifactStandInView: View {
+    let picture: ArtifactStandIn
+    let width: CGFloat
+
+    var body: some View {
+        let size = picture.fitted(width)
+        Image(decorative: picture.image, scale: 1).resizable().interpolation(.high)
+            .frame(width: size.width, height: size.height)
+    }
+}
+
 /// A page, under its picture or the loading sign until it says that it is on screen.
 struct ArtifactCovered<Page: View>: View {
     let size: CGSize
-    let picture: () -> CGImage?
+    let picture: () -> ArtifactStandIn?
     let page: (_ shown: @escaping () -> Void) -> Page
     @State private var covered: Bool
 
-    init(_ covered: Bool, size: CGSize, picture: @escaping () -> CGImage?, @ViewBuilder page: @escaping (_ shown: @escaping () -> Void) -> Page) {
+    init(_ covered: Bool, size: CGSize, picture: @escaping () -> ArtifactStandIn?, @ViewBuilder page: @escaping (_ shown: @escaping () -> Void) -> Page) {
         self.size = size
         self.picture = picture
         self.page = page
@@ -27,9 +53,7 @@ struct ArtifactCovered<Page: View>: View {
 
     @ViewBuilder private var cover: some View {
         if let picture = picture() {
-            Image(decorative: picture, scale: 1).resizable().scaledToFit()
-                .frame(width: size.width)
-                .fixedSize(horizontal: false, vertical: true)
+            ArtifactStandInView(picture: picture, width: size.width)
                 .frame(height: size.height, alignment: .top)
                 .clipped()
         } else {
@@ -41,7 +65,7 @@ struct ArtifactCovered<Page: View>: View {
 extension ArtifactPageHost {
     /// The page as it is on screen, without the room of the bars. Nil when it is scrolled or enlarged (the next
     /// page starts at its top), not painted yet, or too slow to answer: a tap does not wait for it.
-    func still() async -> CGImage? {
+    func still() async -> ArtifactStandIn? {
         guard isShown, let web = webView else { return nil }
         let part = WKSnapshotConfiguration()
         #if os(iOS)
@@ -53,7 +77,7 @@ extension ArtifactPageHost {
         #endif
         part.afterScreenUpdates = false
         guard part.rect.width > 0, part.rect.height > 0 else { return nil }
-        return await withCheckedContinuation { (done: CheckedContinuation<CGImage?, Never>) in
+        let image = await withCheckedContinuation { (done: CheckedContinuation<CGImage?, Never>) in
             var answered = false
             func answer(_ image: CGImage?) {
                 guard !answered else { return }
@@ -75,5 +99,6 @@ extension ArtifactPageHost {
                 answer(nil)
             }
         }
+        return image.map { ArtifactStandIn(image: $0, size: part.rect.size) }
     }
 }

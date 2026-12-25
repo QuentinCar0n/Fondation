@@ -146,9 +146,8 @@ struct ArtifactViewer: View {
                         // Not at the sides: a folded iPhone or a turned one has the camera and the clock there.
                         .ignoresSafeArea(edges: bleeds ? .vertical : [])
                         .overlay(alignment: .top) {
-                            if bleeds, version == model.card.version, let picture = model.opening {
-                                Image(decorative: picture, scale: 1).resizable().scaledToFit()
-                                    .frame(width: room.size.width)
+                            if bleeds, version == model.card.version, let picture = model.openingPicture {
+                                ArtifactStandInView(picture: picture, width: room.size.width)
                                     .allowsHitTesting(false)
                                     .transition(.opacity)
                             }

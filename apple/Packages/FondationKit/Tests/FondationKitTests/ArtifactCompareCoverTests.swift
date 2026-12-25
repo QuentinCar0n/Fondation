@@ -100,7 +100,8 @@ import WebKit
             if model.still(2, look, width: 420) != nil { break }
             await model.compare(look)
         }
-        let picture = try #require(model.still(2, look, width: 420))
+        let still = try #require(model.still(2, look, width: 420)), picture = still.image
+        #expect(still.size.width == 420 && still.fitted(420) == still.size)
         // It starts at the top of the page, below the bar of the window: the first line is the band of the page.
         let rep = NSBitmapImageRep(cgImage: picture), scale = CGFloat(picture.width) / 420
         let first = try #require(rep.colorAt(x: picture.width / 2, y: Int(4 * scale))?.usingColorSpace(.sRGB))
@@ -133,11 +134,75 @@ import WebKit
         #expect(await host.still() == nil, "nothing is loaded")
         host.load("<body style=\"height:3000px\">1", look: look)
         try await until { host.isShown }
-        var picture: CGImage?
+        var picture: ArtifactStandIn?
         for _ in 0..<40 where picture == nil { picture = await host.still() }
         #expect(picture != nil)
         _ = try await host.webView.evaluateJavaScript("window.scrollTo(0,500)")
         #expect(await host.still() == nil)
+    }
+
+    // MARK: The live page takes the place of its picture
+
+    /// Three marks at the heights where a chart has its title, a bar and its axis. The page keeps them at any width.
+    nonisolated private static let marks = [30, 120, 250]
+    nonisolated private static let chart = "<body style='margin:0;background:#fff;position:relative'>"
+        + marks.map { "<div style='position:absolute;left:0;right:0;top:\($0)px;height:4px;background:#000'></div>" }.joined()
+
+    /// Where the dark marks begin, in points from the top.
+    private func tops(_ image: CGImage, height: CGFloat) throws -> [CGFloat] {
+        let rep = NSBitmapImageRep(cgImage: image), point = CGFloat(image.height) / height
+        var found: [CGFloat] = [], dark = false
+        for y in 0..<image.height {
+            let now = try #require(rep.colorAt(x: image.width / 2, y: y)?.usingColorSpace(.sRGB)).redComponent < 0.5
+            if now, !dark { found.append(CGFloat(y) / point) }
+            dark = now
+        }
+        return found
+    }
+
+    /// On an iPhone the card draws its page 434 pt wide, the strip 360 pt, and the viewer shows it 402 pt wide. On the
+    /// film of ART2 the axis of the chart moved by 20 pt when the live page came.
+    @Test(arguments: [CGFloat(434), 360])
+    func nothingMovesUpOrDownWhenTheLivePageArrives(drawn: CGFloat) async throws {
+        func draw(_ width: CGFloat) async throws -> CGImage {
+            let request = ArtifactPictureRequest(artifact: "art_\(UUID().uuidString)", version: 1, html: Self.chart,
+                                                 size: CGSize(width: width, height: 270), scale: 2, look: look)
+            return try #require(await ArtifactPictures.shared.picture(request))
+        }
+        let live = try tops(try await draw(402), height: 270)
+        try #require(live.count == Self.marks.count)
+        let picture = ArtifactStandIn(image: try await draw(drawn), size: CGSize(width: drawn, height: 270))
+        let shown = ImageRenderer(content: ArtifactStandInView(picture: picture, width: 402))
+        shown.scale = 2
+        let image = try #require(shown.cgImage)
+        #expect(image.width == 804)
+        let stood = try tops(image, height: CGFloat(image.height) / 2)
+        try #require(stood.count == live.count)
+        for (a, b) in zip(stood, live) { #expect(abs(a - b) <= 1, "a mark at \(a) pt goes to \(b) pt") }
+    }
+
+    /// A wide window is another page: its picture is enlarged as a whole, not pulled in one direction.
+    @Test func aPictureFarFromItsOwnWidthKeepsItsShape() throws {
+        let image = try #require(NSImage(size: NSSize(width: 4, height: 3), flipped: false) { _ in true }.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let picture = ArtifactStandIn(image: image, size: CGSize(width: 400, height: 300))
+        #expect(picture.fitted(800) == CGSize(width: 800, height: 600))
+        #expect(picture.fitted(200) == CGSize(width: 200, height: 150))
+        #expect(picture.fitted(380) == CGSize(width: 380, height: 300))
+    }
+
+    /// The viewer opens with the picture of the card, and knows how wide its page was.
+    @Test func theViewerOpensWithTheSizeOfThePageOfTheCard() throws {
+        let item = try JSONDecoder().decode(TurnItem.self, from: Data("""
+        {"id":"i","thread_id":"t","run_id":"r","ordinal":1,"created_at_ms":1,"updated_at_ms":1,"kind":{"type":"html_visual",\
+        "html":"<p>page</p>","artifact":{"id":"art_size","kind":"chart","state":"ready","version":1,"version_count":1}}}
+        """.utf8))
+        let card = ArtifactPictureRequest(artifact: "art_size", version: 1, html: "<p>page</p>", size: CGSize(width: 434, height: 269), scale: 3, look: look)
+        let image = try #require(NSImage(size: NSSize(width: 4, height: 3), flipped: false) { _ in true }.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let model = ArtifactViewerModel(item, store: FondationStoreViewModel(baseURL: URL(string: "http://127.0.0.1:9")!), opening: image, cardPicture: card)
+        #expect(model.openingPicture?.size == card.size)
+        #expect(model.still(1, look, width: 402)?.size == card.size)
+        model.opening = nil
+        #expect(model.openingPicture == nil)
     }
 }
 #endif

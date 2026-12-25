@@ -20,7 +20,7 @@ final class ArtifactViewerModel {
     @ObservationIgnored private(set) var compared = false
     /// The page on screen, and its picture from the moment Compare opened.
     @ObservationIgnored weak var page: ArtifactPageHost?
-    @ObservationIgnored private var kept: (version: Int, look: ArtifactLook, image: CGImage)?
+    @ObservationIgnored private var kept: (version: Int, look: ArtifactLook, picture: ArtifactStandIn)?
     /// A version that is no longer kept, or no answer.
     private(set) var missing: Set<Int> = []
     /// The picture of the card, on screen until the live page is drawn.
@@ -78,24 +78,33 @@ final class ArtifactViewerModel {
     func compare(_ look: ArtifactLook) async {
         guard !comparing else { comparing = false; return }
         let version = shown
-        let image = await page?.still()
+        let picture = await page?.still()
         guard browsing, older != nil, !comparing else { return }
-        kept = image.map { (version, look, $0) }
+        kept = picture.map { (version, look, $0) }
         compared = true
         comparing = true
     }
 
     /// What stands in for a page that is not painted yet: the page that was on screen, the picture of the card,
     /// or the small picture of the strip where it is not enlarged much.
-    func still(_ version: Int, _ look: ArtifactLook, width: CGFloat) -> CGImage? {
-        if let kept, kept.version == version, kept.look == look { return kept.image }
+    func still(_ version: Int, _ look: ArtifactLook, width: CGFloat) -> ArtifactStandIn? {
+        if let kept, kept.version == version, kept.look == look { return kept.picture }
         guard let html = html(version) else { return nil }
         if let cardPicture, cardPicture.look == look {
-            if let ready = ArtifactPictures.shared.ready(cardPicture.of(version, html).key) { return ready }
-            if let cover, cover.version == version { return cover.image }
+            if let ready = ArtifactPictures.shared.ready(cardPicture.of(version, html).key) { return cardStandIn(ready) }
+            if let cover, cover.version == version { return cardStandIn(cover.image) }
         }
         let small = ArtifactPictureRequest.thumb(card.id, version, html, look)
-        return width <= small.size.width * 1.25 ? ArtifactPictures.shared.ready(small.key) : nil
+        guard width <= small.size.width * 1.25, let ready = ArtifactPictures.shared.ready(small.key) else { return nil }
+        return ArtifactStandIn(image: ready, size: small.size)
+    }
+
+    /// The picture that the viewer opens with.
+    var openingPicture: ArtifactStandIn? { opening.map(cardStandIn) }
+
+    /// A picture of the card, with the size of the page it was drawn from.
+    private func cardStandIn(_ image: CGImage) -> ArtifactStandIn {
+        ArtifactStandIn(image: image, size: cardPicture?.size ?? CGSize(width: image.width, height: image.height))
     }
 
     /// What the shown version is compared with the current one: itself, or the one before.

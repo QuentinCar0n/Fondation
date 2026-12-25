@@ -51,9 +51,8 @@ struct AutomationPage: View {
                 }
                 .pageInfoHost(infoNotes)
             } else {
-                Spacer()
-                ProgressView().controlSize(.small)
-                Spacer()
+                // As wide as the page: its background was a dark band behind the loading sign.
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background(FondationPalette.contentBg(scheme))

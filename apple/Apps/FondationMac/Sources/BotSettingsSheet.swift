@@ -83,7 +83,7 @@ struct BotSettingsSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Rectangle().fill(FStyle.fg(scheme).opacity(0.08)).frame(height: 0.5)
+            Rectangle().fill(FStyle.fg(scheme).opacity(0.08)).hairlineHeight()
             Group {
                 if let bot {
                     if let top = path.last {

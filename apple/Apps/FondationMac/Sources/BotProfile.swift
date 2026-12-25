@@ -35,7 +35,7 @@ struct BotRowGroup<Content: View>: View {
                 ForEach(Array(subs.enumerated()), id: \.offset) { i, sub in
                     sub
                     if i < subs.count - 1 {
-                        Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5).padding(.leading, dividerInset)
+                        Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight().padding(.leading, dividerInset)
                     }
                 }
             }

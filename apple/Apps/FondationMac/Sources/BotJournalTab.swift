@@ -45,7 +45,7 @@ struct BotJournalTab: View {
                     // The actions on one solid card, hairlines between rows (data visual language).
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
-                            if i > 0 { Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5) }
+                            if i > 0 { Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight() }
                             BotJournalRow(entry: e, thumbURL: e.hasThumb ? store.botThumbURL(e.id) : nil,
                                           running: e.inboxId == activeInboxId)
                         }

@@ -75,7 +75,7 @@ struct HealthOptInView: View {
     private var promises: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(Self.promiseList.enumerated()), id: \.offset) { i, p in
-                if i > 0 { Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5).padding(.leading, 64) }
+                if i > 0 { Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight().padding(.leading, 64) }
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: p.symbol)
                         .textFont(.style(.subheadline, weight: .semibold))

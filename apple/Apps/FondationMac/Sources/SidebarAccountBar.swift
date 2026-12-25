@@ -549,7 +549,7 @@ struct SidebarAccountMenu: View {
 
     private var surface: Color { scheme == .dark ? FStyle.surfaceDark : FStyle.hex(0xFFFFFF) }
     private var edge: Color { scheme == .dark ? .white.opacity(0.09) : .black.opacity(0.09) }
-    private var hairline: some View { Rectangle().fill(edge).frame(height: 0.5) }
+    private var hairline: some View { Rectangle().fill(edge).hairlineHeight() }
     private var muted: Color { FStyle.fg(scheme).opacity(0.55) }
 
     private func move(_ d: Int) {

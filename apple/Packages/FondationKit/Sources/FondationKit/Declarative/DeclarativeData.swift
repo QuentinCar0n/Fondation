@@ -149,7 +149,7 @@ struct DeclarativeBars: View {
         .accessibilityIdentifier("fd.declarative.bars")
     }
 
-    private var line: some View { Rectangle().fill(DataSurface.grid(scheme)).frame(height: 0.5) }
+    private var line: some View { Rectangle().fill(DataSurface.grid(scheme)).hairlineHeight() }
 
     @ViewBuilder private var period: some View {
         if let p = bars.period { Text(p).fixedSize() }

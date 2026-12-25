@@ -161,7 +161,7 @@ struct ArtifactCard: View {
                     cover(shown, status).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .clipped()
-                Rectangle().fill(DataSurface.hairline(scheme)).frame(height: 0.5)
+                Rectangle().fill(DataSurface.hairline(scheme)).hairlineHeight()
                 ArtifactCaption(title: title, status: status, compact: size == .half)
                 Spacer(minLength: 0)
             }

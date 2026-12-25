@@ -76,7 +76,7 @@ struct CentralMemoryRow<Content: View>: View {
 struct CentralMemoryDivider: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        Rectangle().fill(FStyle.cardBorder(scheme).opacity(0.6)).frame(height: 0.5).padding(.leading, 14)
+        Rectangle().fill(FStyle.cardBorder(scheme).opacity(0.6)).hairlineHeight().padding(.leading, 14)
     }
 }
 

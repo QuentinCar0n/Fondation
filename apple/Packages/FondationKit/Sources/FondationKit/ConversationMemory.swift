@@ -326,7 +326,7 @@ public struct ConversationMemorySettingsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var divider: some View { Rectangle().fill(FStyle.cardBorder(scheme).opacity(0.6)).frame(height: 0.5).padding(.leading, 14) }
+    private var divider: some View { Rectangle().fill(FStyle.cardBorder(scheme).opacity(0.6)).hairlineHeight().padding(.leading, 14) }
 
     private func toneColor(_ t: ConversationMemoryModel.StatusTone) -> Color {
         switch t {

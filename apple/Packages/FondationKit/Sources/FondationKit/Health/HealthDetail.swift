@@ -297,7 +297,7 @@ struct HealthMetricDetail: View {
                 .buttonStyle(.plain)
                 if showTable {
                     ForEach(points.reversed()) { p in
-                        Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5)
+                        Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight()
                         HStack {
                             Text(HealthDates.label(p.date, bucket: range.bucket)).foregroundStyle(DataSurface.primary(scheme))
                             Spacer()

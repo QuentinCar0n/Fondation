@@ -40,7 +40,7 @@ import Testing
                 .defaultScrollAnchor(.top, for: .sizeChanges)
                 .id(chat.thread)
                 .followsTimelineEnd(chat.follower, threadId: chat.thread, scrollToEnd: { proxy.scrollTo("bottom", anchor: .bottom) },
-                                    earlier: { chat.asked += 1 })
+                                    earlier: { chat.asked += 1; return true })
                 .keepsReaderPosition(threadId: chat.thread)
                 .onChange(of: chat.target) { _, row in
                     guard let row else { return }
@@ -61,12 +61,12 @@ import Testing
         var distance: CGFloat { (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.maxY }
     }
 
-    private static func scrollView(in view: NSView) -> NSScrollView? {
+    static func scrollView(in view: NSView) -> NSScrollView? {
         if let found = view as? NSScrollView { return found }
         return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
     }
 
-    private static func pause(_ ms: Int) async throws { try await Task.sleep(for: .milliseconds(ms)) }
+    static func pause(_ ms: Int) async throws { try await Task.sleep(for: .milliseconds(ms)) }
 
     private static func show(rows: Int = 60) async throws -> Shown {
         let chat = Chat()
@@ -81,7 +81,7 @@ import Testing
         return Shown(chat: chat, window: window, scroll: try #require(scrollView(in: host)))
     }
 
-    private static func event(_ wheel: Wheel, _ dy: Int32, phase: Int64 = 0) throws -> NSEvent {
+    static func event(_ wheel: Wheel, _ dy: Int32, phase: Int64 = 0) throws -> NSEvent {
         let e = try #require(CGEvent(scrollWheelEvent2Source: nil, units: wheel == .notches ? .line : .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0))
         if wheel == .trackpad { e.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase) }
         return try #require(NSEvent(cgEvent: e))

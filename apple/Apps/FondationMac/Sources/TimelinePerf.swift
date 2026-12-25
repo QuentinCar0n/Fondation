@@ -143,11 +143,14 @@ final class TimelineTailWindow {
         !ChatPerfFlags.legacy && start(blocks, threadId: threadId) > 0
     }
 
-    func showMore(_ blocks: [TimelineBlock], threadId: String) {
+    /// One more step of rows. False when all of them are shown.
+    @discardableResult
+    func showMore(_ blocks: [TimelineBlock], threadId: String) -> Bool {
         let s = start(blocks, threadId: threadId)
-        guard s > 0 else { return }
+        guard s > 0 else { return false }
         self.threadId = threadId
         firstId = blocks[max(0, s - Self.step)].id
+        return true
     }
 
     /// The reader left the end: the window stops sliding, so blocks that arrive at the end do not take
@@ -226,7 +229,8 @@ struct TimelineFollowing: ViewModifier {
             content.followsTimelineEnd(TimelineTailWindow.shared.follower, threadId: threadId, scrollToEnd: { proxy.scrollTo("bottom", anchor: .bottom) }, left: {
                 if let threadId { TimelineTailWindow.shared.hold(TimelineBlockCache.last, threadId: threadId) }
             }, earlier: {
-                if let threadId { TimelineTailWindow.shared.showMore(TimelineBlockCache.last, threadId: threadId) }
+                guard let threadId else { return false }
+                return TimelineTailWindow.shared.showMore(TimelineBlockCache.last, threadId: threadId)
             })
         }
     }

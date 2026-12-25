@@ -29,6 +29,8 @@ import AppKit
     private var jumpEnds: ContinuousClock.Instant?
     #if os(macOS)
     private weak var live: NSScrollView?
+    /// The scroll view of the timeline, also after the gesture.
+    private weak var view: NSScrollView?
     var readerScrolls: Bool { phaseScrolls || live != nil }
     #else
     var readerScrolls: Bool { phaseScrolls }
@@ -50,6 +52,7 @@ import AppKit
         earlier = TimelineEarlierRule()
         #if os(macOS)
         live = nil
+        view = nil
         #endif
     }
 
@@ -77,7 +80,22 @@ import AppKit
         return following && owed
     }
 
-    func wantsEarlier() -> Bool { earlier.wantsMore(geometry, following: following) }
+    func wantsEarlier(from old: TimelineFollowRule.Geometry, to new: TimelineFollowRule.Geometry) -> Bool {
+        #if os(macOS)
+        // SwiftUI keeps the place of the top row, but the button and the header above the first turn are no rows.
+        let missing = earlier.missing(from: old, to: new)
+        if !following, missing > 0, let view {
+            view.contentView.scroll(to: NSPoint(x: view.contentView.bounds.minX, y: view.contentView.bounds.minY + missing))
+            view.reflectScrolledClipView(view.contentView)
+        }
+        #endif
+        return earlier.wantsMore(from: old, to: new, following: following)
+    }
+
+    func nothingJoins() { earlier.nothingJoins() }
+
+    /// The timeline follows its end and no gesture is on its way.
+    var restsAtEnd: Bool { following && !readerScrolls }
 
     #if os(macOS)
     /// `scroll` tells of a gesture. Every scroll view of the app does: the one with the size of the timeline is it.
@@ -87,6 +105,7 @@ import AppKit
         guard live !== scroll, let document = scroll.documentView,
               abs(document.frame.height - geometry.height) < 2, abs(scroll.contentView.bounds.height - geometry.container) < 2 else { return }
         live = scroll
+        view = scroll
     }
 
     /// The end, without a `scrollTo`: down only, by what is missing.
@@ -104,7 +123,7 @@ private struct TimelineFollowsEnd: ViewModifier {
     let threadId: String?
     let scrollToEnd: () -> Void
     let left: () -> Void
-    let earlier: () -> Void
+    let earlier: () -> Bool
 
     func body(content: Content) -> some View {
         content
@@ -124,7 +143,14 @@ private struct TimelineFollowsEnd: ViewModifier {
                     scrollToEnd()
                     #endif
                 }
-                if follower.wantsEarlier() { earlier() }
+                guard follower.wantsEarlier(from: old, to: new) else { return }
+                guard earlier() else { return follower.nothingJoins() }
+                // A jump to the end in the same frame as the rows aims at the old end, and SwiftUI does not always
+                // tell of the new height then.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    if follower.restsAtEnd { scrollToEnd() }
+                }
             }
             .onScrollPhaseChange { _, phase in
                 // The reader moves the timeline (wheel, trackpad, scroller, momentum), not a `scrollTo` or a layout pass.
@@ -149,9 +175,9 @@ private struct TimelineFollowsEnd: ViewModifier {
 
 public extension View {
     /// See `TimelineFollower`. `scrollToEnd`: a `scrollTo` of the last row. `left`: the reader left the end.
-    /// `earlier`: one more step of earlier turns joins the list.
+    /// `earlier`: one more step of earlier turns joins the list, false when there is none.
     func followsTimelineEnd(_ follower: TimelineFollower, threadId: String?, scrollToEnd: @escaping () -> Void,
-                            left: @escaping () -> Void = {}, earlier: @escaping () -> Void = {}) -> some View {
+                            left: @escaping () -> Void = {}, earlier: @escaping () -> Bool = { false }) -> some View {
         modifier(TimelineFollowsEnd(follower: follower, threadId: threadId, scrollToEnd: scrollToEnd, left: left, earlier: earlier))
     }
 }

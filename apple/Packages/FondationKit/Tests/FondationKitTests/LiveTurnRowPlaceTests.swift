@@ -47,10 +47,11 @@ import Testing
 
     private struct Look: Equatable { var message: CGFloat, text: Bool, line: Bool }
 
-    static func page(message: String = "msg_1", _ more: [(id: String, kind: [String: Any])] = []) -> TimelinePage {
+    static func page(message: String = "msg_1", run: String = "running", _ more: [(id: String, kind: [String: Any])] = []) -> TimelinePage {
         let all = [(id: message, kind: ["type": "user_message", "text": "Hi"] as [String: Any])] + more
         let items = all.enumerated().map { ThreadStatusLineTests.item($1.id, ordinal: UInt64($0 + 1), $1.kind) }
-        return TimelinePage(thread: ThreadStatusLineTests.thread(run: ["kind": "running", "run_id": "r1", "started_at_ms": 1]),
+        let state: [String: Any] = run == "idle" ? ["kind": run] : ["kind": run, "run_id": "r1", "started_at_ms": 1]
+        return TimelinePage(thread: ThreadStatusLineTests.thread(run: state),
                             items: items, hasEarlier: false, gapBeforeOrdinal: nil, totalItems: UInt64(items.count))
     }
 
@@ -120,6 +121,23 @@ import Testing
         #expect(seen.allSatisfy { $0.line }, "the line blinks: \(seen)")
         #expect(seen.last == Look(message: Self.after - 46, text: true, line: true), "\(seen)")
         #expect(zip(places, places.dropFirst()).allSatisfy { $0 >= $1 }, "the message goes back: \(places)")
+    }
+
+    /// A turn that starts and ends within a moment: its first page from the host holds the whole answer. "Setting up" faded
+    /// out under the finished answer.
+    @Test(arguments: ["msg_1", "local_1"]) func noLineLeavesUnderAnAnswerThatIsAlreadyFinished(first: String) async throws {
+        let ended = Self.page(run: "idle", [Self.step, Self.text(streaming: false)])
+        let seen = try await looks(first: first, [(0.1, Self.page(message: first, run: "starting")), (1, ended)])[1], places = seen.map(\.message)
+        #expect(seen.allSatisfy { !($0.text && $0.line) }, "the line is still there under the answer: \(seen)")
+        #expect(places.last == Self.after && zip(places, places.dropFirst()).allSatisfy { $0 >= $1 }, "the message passes its place: \(places)")
+    }
+
+    /// The end of the turn comes just after a whole text: the line goes, and no row moves for it.
+    @Test func theEndRightAfterAWholeTextMovesNothing() async throws {
+        let text = Self.text(streaming: false)
+        let seen = try await looks([(0.1, Self.page([text])), (1, Self.page(run: "idle", [text]))])[1]
+        #expect(seen.allSatisfy { $0.message == Self.after }, "a row moves: \(seen)")
+        #expect(seen.last?.line == false, "\(seen)")
     }
 
     /// After a text that was written before the eyes of the reader, the next step brings the line back.

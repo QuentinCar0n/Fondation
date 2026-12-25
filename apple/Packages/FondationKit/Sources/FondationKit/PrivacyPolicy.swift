@@ -13,7 +13,7 @@ public enum PrivacyPolicy {
         public let paragraphs: [String]
     }
 
-    public static let updated = "December 21, 2026"
+    public static let updated = "December 25, 2026"
 
     public static let summary = "Fondation runs on machines you own. Your threads, files and settings stay on them. Fondation's own servers are only used by the optional features below, and they never store the content of your threads."
 
@@ -37,7 +37,7 @@ public enum PrivacyPolicy {
             "The account service runs on Microsoft Azure in the United States, with database backups kept for 7 days. Sign-in emails are sent through Azure Communication Services. The account service never stores thread, message, file or prompt content.",
         ]),
         Section(id: "memory", title: "Central memory", symbol: "brain.head.profile", paragraphs: [
-            "Memories (facts about you, your projects and your chats that agents may reuse) are stored in a local database on the machine where the daemon runs. Memories that look like a secret or health data are refused.",
+            "Memories (facts about you, your projects and your chats that agents may reuse) are stored in a local database on the machine where the daemon runs. Memories that look like a secret are refused. Health data is refused too, unless you type it yourself.",
             "At the start of a turn, the memories that match your message are added to what is sent to the agent you use, under that agent's terms.",
             "At the end of a turn, the model chosen for thread titles reads your message, the agent's final answer and related memories to propose new memories, which wait for your approval. That model is one of your own agents, under its terms. Turns that used a health, finance or secret tool are never read. You can turn this off in Settings > Memory.",
             "To search memories by meaning, the daemon downloads a model (multilingual-e5-small, about 135 MB) once from Hugging Face. Your memories are embedded on your machine and never sent for this.",

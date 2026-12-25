@@ -142,7 +142,7 @@ struct CentralMemorySettingsCards: View {
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 18 : 16) {
             CentralMemoryCard(title: "How agents use memory",
-                              footer: "Health data is never remembered. Lines that look like a secret are left out.",
+                              footer: "Agents never save health data or secrets.",
                               compact: compact) {
                 toggle("Give memories to agents", "Pinned memories and the best matches go before each message, for Claude, Codex and other agents.",
                        Binding(get: { model.config.inject }, set: { v in Task { await model.update(["inject": v]) } }),

@@ -37,7 +37,9 @@ private struct ComposerInsetReader: ViewModifier {
 
     func body(content: Content) -> some View {
         let count = files()
-        content.onGeometryChange(for: ComposerInset.self) { [draft, count] proxy in
+        // Reduce Motion: a file that comes or goes puts the composer in place at once, like the conversation. Only the file fades.
+        content.transaction(value: count) { if reduceMotion { $0.animation = nil } }
+            .onGeometryChange(for: ComposerInset.self) { [draft, count] proxy in
             ComposerInset(height: proxy.size.height, draft: draft, files: count)
         } action: { old, new in
             guard new.draft != nil, abs(new.height - inset) > 0.5 else { return }

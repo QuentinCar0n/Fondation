@@ -2440,7 +2440,9 @@ struct ComposerTravel: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .transaction { t in if reduceMotion { t.animation = nil } }
+            // Only for the move itself: at any other change the content would jump while its place, outside of this zoom, still
+            // moves. An image added pushed the composer under the edge of the window for a moment (#25).
+            .transaction(value: trigger) { t in if reduceMotion { t.animation = nil } }
             .keyframeAnimator(initialValue: Frame(), trigger: trigger) { view, f in
                 view.scaleEffect(f.scale).opacity(f.opacity)
             } keyframes: { _ in

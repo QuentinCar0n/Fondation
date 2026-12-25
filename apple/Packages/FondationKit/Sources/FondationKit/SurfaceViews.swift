@@ -1848,6 +1848,11 @@ public struct FilesExplorerView: View {
 public struct TerminalGrid: Equatable, Sendable {
     public let cols: UInt16
     public let rows: UInt16
+
+    public init(cols: UInt16, rows: UInt16) {
+        self.cols = cols
+        self.rows = rows
+    }
 }
 
 public struct LiveTerminalView: View {

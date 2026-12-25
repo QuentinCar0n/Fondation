@@ -34,9 +34,10 @@ struct MobileScreensTerminalScreen: View {
     @State private var keyboard = false
     /// [chat-ui] Pincement : taille de départ du geste en cours.
     @State private var pinchBase: Double?
-    /// [chat-ui] Grille demandée au démon (colonnes, lignes), d'après la taille de la surface et de la police.
-    @State private var grid: (cols: UInt16, rows: UInt16)?
-    @State private var surfaceSize: CGSize = .zero
+    /// [chat-ui] Grille demandée au démon (colonnes, lignes).
+    @State private var grid: TerminalGrid?
+    /// What fits on the screen now, counted by `MobileTerminalRoom`.
+    @State private var room: TerminalGrid?
     @State private var copiedScreen = false
     @Environment(\.scenePhase) private var scenePhase
     /// Droits terminal de la connexion (terminal:read, terminal:operate).
@@ -231,22 +232,19 @@ struct MobileScreensTerminalScreen: View {
         let lines = snap?.lines ?? []
         let cursorRow = Int(snap?.cursorRow ?? 0)
         let cursorCol = Int(snap?.cursorCol ?? 0)
-        return GeometryReader { geo in
+        return MobileTerminalRoom(fontSize: fontSize, onFit: { room = $0; fit(tid) }) {
             ScrollViewReader { proxy in
                 ScrollView([.vertical]) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(lines.enumerated()), id: \.offset) { row, line in
-                            Text(row == cursorRow && keyboard ? Self.withCursor(line, col: cursorCol) : AttributedString(line.isEmpty ? " " : line))
-                                .textFont(fontSize, design: .monospaced)
-                                .foregroundStyle(Color(white: 0.92))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
+                            MobileTerminalLine(text: row == cursorRow && keyboard ? Self.withCursor(line, col: cursorCol)
+                                : AttributedString(line.isEmpty ? " " : line), fontSize: fontSize)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .id(row)
                         }
-                        Color.clear.frame(height: 1).id("end")
+                        Color.clear.frame(height: MobileTerminalMetrics.mark).id("end")
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .padding(.horizontal, MobileTerminalMetrics.sides).padding(.vertical, MobileTerminalMetrics.ends)
                     .textSelection(.enabled)
                 }
                 .defaultScrollAnchor(.bottom)
@@ -275,9 +273,6 @@ struct MobileScreensTerminalScreen: View {
                     .opacity(0.01)
                     .accessibilityLabel("Terminal input")
             }
-            .onAppear { surfaceSize = geo.size; fit(tid) }
-            .onChange(of: geo.size) { _, s in surfaceSize = s; fit(tid) }
-            .onChange(of: fontSize) { fit(tid) }
             .onChange(of: tid) { grid = nil; fit(tid) }
         }
     }
@@ -296,27 +291,20 @@ struct MobileScreensTerminalScreen: View {
         return before
     }
 
-    /// Colonnes et lignes qui tiennent dans la surface à la taille de police courante.
-    private static func gridFor(size: CGSize, fontSize: Double) -> (cols: UInt16, rows: UInt16)? {
-        guard size.width > 40, size.height > 40 else { return nil }
-        let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-        let cw = ("M" as NSString).size(withAttributes: [.font: font]).width
-        let lh = font.lineHeight
-        let cols = Int((size.width - 16) / max(cw, 1))
-        let rows = Int((size.height - 12) / max(lh, 1))
-        return (UInt16(min(max(cols, 20), 300)), UInt16(min(max(rows, 8), 200)))
-    }
-
     /// [chat-ui] Envoie la taille de grille au PTY quand elle change (rotation, clavier, zoom).
     private func fit(_ tid: String) {
-        guard let g = Self.gridFor(size: surfaceSize, fontSize: fontSize) else { return }
-        if let cur = grid, cur.cols == g.cols, cur.rows == g.rows { return }
+        guard let g = room, g != grid else { return }
         grid = g
         Task {
             // Petit délai : un pincement ou une rotation envoient une seule taille finale.
             try? await Task.sleep(for: .milliseconds(180))
-            guard let now = grid, now.cols == g.cols, now.rows == g.rows else { return }
+            guard grid == g else { return }
             await store.resizeTerminal(terminalId: tid, cols: g.cols, rows: g.rows)
+            // The new size comes with the next words of the program. One that stays quiet keeps the old rows
+            // on the screen, so they are read again.
+            try? await Task.sleep(for: .milliseconds(200))
+            guard grid == g, let shown = store.terminalSnapshots[tid], shown.cols != g.cols || shown.rows != g.rows else { return }
+            await store.refreshTerminalSnapshot(terminalId: tid)
         }
     }
 
@@ -509,7 +497,7 @@ struct MobileScreensTerminalScreen: View {
     private func restart(_ tid: String) async {
         guard let root = workspaceRoot else { return }
         await store.closeTerminal(terminalId: tid)
-        let g = Self.gridFor(size: surfaceSize, fontSize: fontSize) ?? (48, 40)
+        let g = room ?? TerminalGrid(cols: 48, rows: 40)
         await store.openTerminal(terminalId: tid, cwd: root, cols: g.cols, rows: g.rows)
         await refreshStatuses()
     }
@@ -574,7 +562,7 @@ struct MobileScreensTerminalScreen: View {
         var n = sessions.count + 1
         var id = "\(prefix)_\(n)"
         while sessions.contains(id) { n += 1; id = "\(prefix)_\(n)" }
-        let g = Self.gridFor(size: surfaceSize, fontSize: fontSize) ?? (48, 40)
+        let g = room ?? TerminalGrid(cols: 48, rows: 40)
         await store.openTerminal(terminalId: id, cwd: root, cols: g.cols, rows: g.rows)
         sessions.append(id)
         terminalId = id

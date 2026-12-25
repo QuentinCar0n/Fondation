@@ -459,8 +459,8 @@ final class CommandServer: XCTestCase {
             let text = cmd["text"] as? String ?? ""
             let timeout = (cmd["timeout_ms"] as? Double ?? 10_000) / 1000
             let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-            let match = springboard.descendants(matching: .any)
             // Without a text: the newest one, when the system hides its words (AP3).
+            let match = springboard.descendants(matching: .any)
                 .matching(text.isEmpty ? NSPredicate(format: "identifier == 'NotificationShortLookView'")
                     : NSPredicate(format: "label CONTAINS %@", text)).firstMatch
             // The turn Live Activity (IOS-4) makes the system ask "Allow Live Activities from
@@ -480,16 +480,15 @@ final class CommandServer: XCTestCase {
                 openNotificationCenter(springboard)
                 guard waitAnsweringPrompt(5) else { throw CommandError.failed("no notification containing \(text)") }
             }
-            match.tap()
             // AP2: a long press opens the notification with its buttons, and leaves it open.
             if cmd["hold"] as? Bool == true {
                 match.press(forDuration: 1.5)
                 return NSNull()
             }
+            match.tap()
             _ = app.wait(for: .runningForeground, timeout: 5)
             return NSNull()
 
-        case "systemButton":
         case "notificationCenter":
             // AP2: the Live Activity of a turn is there too.
             let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -534,6 +533,7 @@ final class CommandServer: XCTestCase {
             settings.terminate()
             return choice
 
+        case "systemButton":
             // #2: a button of the system over the app, which the app does not hold: the permission of the first use of
             // Face ID, or its Cancel. The first of `labels` that shows. The value is the text of the alert, if any.
             let labels = cmd["labels"] as? [String] ?? ["Allow", "OK"]
@@ -684,7 +684,6 @@ final class CommandServer: XCTestCase {
         return window.contains(CGPoint(x: s.frame.midX, y: s.frame.midY))
     }
 
-    /// Taps a screen point from the app's origin, without resolving the element again.
     @MainActor
     private func openNotificationCenter(_ springboard: XCUIApplication) {
         let start = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.001))
@@ -704,6 +703,7 @@ final class CommandServer: XCTestCase {
         return true
     }
 
+    /// Taps a screen point from the app's origin, without resolving the element again.
     @MainActor
     private func tapCentre(_ frame: CGRect) {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()

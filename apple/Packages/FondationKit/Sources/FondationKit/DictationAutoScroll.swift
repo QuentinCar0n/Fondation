@@ -125,7 +125,7 @@ public enum DictationAutoScroll {
         bounds.origin.y = max(0, editor.frame.maxY - bounds.height)
         let end = clip.constrainBoundsRect(bounds).origin
         guard abs(end.y - clip.bounds.origin.y) > 0.5 else { stopAnimation(); return }
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+        guard !FMotion.reduced else {
             clip.setBoundsOrigin(end)
             return
         }

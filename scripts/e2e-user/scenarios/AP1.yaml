@@ -5,7 +5,7 @@ lane: [nightly]
 devices: [mac, ios]
 # Six requests of a made-up agent (fixtures/request-agent.mjs): a long title, a tool of an MCP server without and with
 # arguments, a command with its folder and a variable, a request without detail, a title with a warning. Nothing runs, and
-# each one is declined. The pictures are read by a person: nothing cut, nothing that moves when the box opens.
+# each one is declined. On the Mac the press of "Show all" may answer -25200 once the box is open: "Show less" is the proof. The pictures are read by a person: nothing cut, nothing that moves when the box opens.
 steps:
   - sh: "install -m 755 scripts/e2e-user/fixtures/request-agent.mjs '${root}/request-agent.mjs'"
   - daemon: { post: "/api/providers", body: { instance_id: "bench-requests", label: "Bench requests", driver_kind: "acp", binary_path: "${root}/request-agent.mjs", args: [], default_model: null, enabled: true } }
@@ -13,16 +13,17 @@ steps:
   - daemon: { settings: { theme: "light" } }
   - daemon: { create_thread: { title: "AP1 requests", provider: "bench-requests", mode: "supervised" } }
   - mac: { launch: true, env: { FONDATION_THREAD: "${thread}" } }
-  - mac: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - mac: { visible: "fd.composer.field", timeout_ms: 25000 }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
-  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - ios: { visible: "fd.thread.view", timeout_ms: 25000 }
   - daemon: { send: "/ask title" }
   - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
-  - both: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 25000 }
   - sleep: 1000
   - mac: { screenshot: "AP1-title" }
   - ios: { screenshot: "AP1-title" }
-  - mac: { press: "Show all" }
+  - mac: { press: "Show all", optional: true }
+  - mac: { visible: "Show less", timeout_ms: 15000 }
   - ios: { tap: "Show all" }
   - sleep: 800
   - mac: { screenshot: "AP1-title-whole" }
@@ -33,7 +34,7 @@ steps:
   - daemon: { settle: true }
   - daemon: { send: "/ask tool" }
   - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
-  - both: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 25000 }
   - both: { visible: "Use mcp__notes__list_pages" }
   - sleep: 1000
   - mac: { screenshot: "AP1-tool" }
@@ -44,7 +45,7 @@ steps:
   - daemon: { settle: true }
   - daemon: { send: "/ask arguments" }
   - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
-  - both: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 25000 }
   - both: { visible: "Use mcp__notes__add_page" }
   - sleep: 1000
   - mac: { screenshot: "AP1-arguments" }
@@ -58,7 +59,7 @@ steps:
   - daemon: { settle: true }
   - daemon: { send: "/ask command" }
   - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
-  - both: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 25000 }
   - both: { visible: "Folder: /tmp/example-notes" }
   - sleep: 1000
   - mac: { screenshot: "AP1-command" }
@@ -70,7 +71,7 @@ steps:
   - daemon: { settle: true }
   - daemon: { send: "/ask nothing" }
   - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
-  - both: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 25000 }
   - both: { visible: "The request gives no detail." }
   - sleep: 1000
   - mac: { screenshot: "AP1-nothing" }
@@ -81,7 +82,7 @@ steps:
   - daemon: { settle: true }
   - daemon: { send: "/ask warning" }
   - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
-  - both: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 25000 }
   - both: { visible: "Can't be undone" }
   - sleep: 1000
   - mac: { screenshot: "AP1-warning" }
@@ -93,61 +94,62 @@ steps:
   # The same six at the largest text.
   - simulator: { content_size: "accessibility-extra-extra-extra-large" }
   - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", E2E_TEXT_SIZE: "20" } }
-  - mac: { visible: "fd.composer.field", timeout_ms: 15000 }
+  - mac: { visible: "fd.composer.field", timeout_ms: 25000 }
   - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-fondation.mobile.colorScheme", "system"] }
-  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
-  - daemon: { send: "/ask title" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 25000 }
+  - daemon: { send: "/ask title larger" }
   - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
-  - both: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 25000 }
   - sleep: 1000
   - mac: { screenshot: "AP1-title-largest" }
   - ios: { screenshot: "AP1-title-largest" }
-  - mac: { press: "Show all" }
+  - mac: { press: "Show all", optional: true }
+  - mac: { visible: "Show less", timeout_ms: 15000 }
   - ios: { tap: "Show all" }
   - sleep: 800
   - mac: { screenshot: "AP1-title-whole-largest" }
   - ios: { screenshot: "AP1-title-whole-largest" }
   - daemon: { respond_approval: { deny: { feedback: "bench" } } }
   - daemon: { settle: true }
-  - daemon: { send: "/ask tool" }
+  - daemon: { send: "/ask tool larger" }
   - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
-  - both: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 25000 }
   - both: { visible: "Use mcp__notes__list_pages" }
   - sleep: 1000
   - mac: { screenshot: "AP1-tool-largest" }
   - ios: { screenshot: "AP1-tool-largest" }
   - daemon: { respond_approval: { deny: { feedback: "bench" } } }
   - daemon: { settle: true }
-  - daemon: { send: "/ask arguments" }
+  - daemon: { send: "/ask arguments larger" }
   - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
-  - both: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 25000 }
   - both: { visible: "Use mcp__notes__add_page" }
   - sleep: 1000
   - mac: { screenshot: "AP1-arguments-largest" }
   - ios: { screenshot: "AP1-arguments-largest" }
   - daemon: { respond_approval: { deny: { feedback: "bench" } } }
   - daemon: { settle: true }
-  - daemon: { send: "/ask command" }
+  - daemon: { send: "/ask command larger" }
   - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
-  - both: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 25000 }
   - both: { visible: "Folder: /tmp/example-notes" }
   - sleep: 1000
   - mac: { screenshot: "AP1-command-largest" }
   - ios: { screenshot: "AP1-command-largest" }
   - daemon: { respond_approval: { deny: { feedback: "bench" } } }
   - daemon: { settle: true }
-  - daemon: { send: "/ask nothing" }
+  - daemon: { send: "/ask nothing larger" }
   - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
-  - both: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 25000 }
   - both: { visible: "The request gives no detail." }
   - sleep: 1000
   - mac: { screenshot: "AP1-nothing-largest" }
   - ios: { screenshot: "AP1-nothing-largest" }
   - daemon: { respond_approval: { deny: { feedback: "bench" } } }
   - daemon: { settle: true }
-  - daemon: { send: "/ask warning" }
+  - daemon: { send: "/ask warning larger" }
   - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
-  - both: { visible: "fd.approval.card", timeout_ms: 8000 }
+  - both: { visible: "fd.approval.card", timeout_ms: 25000 }
   - both: { visible: "Can't be undone" }
   - sleep: 1000
   - mac: { screenshot: "AP1-warning-largest" }

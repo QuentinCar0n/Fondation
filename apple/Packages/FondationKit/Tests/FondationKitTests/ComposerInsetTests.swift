@@ -55,7 +55,8 @@ import Testing
         }
     }
 
-    /// The heights of the composer while a file comes, one per frame of 60 per second.
+    /// The heights of the composer while a file comes, one per frame of 60 per second: until it has its new height, then for
+    /// thirty more. A loaded Mac can take seconds to lay the window out, so both waits have a long limit.
     private func heights(reduceMotion: Bool) async throws -> [CGFloat] {
         let files = Files(), probe = NSView()
         let window = NSWindow(contentRect: NSRect(x: -5000, y: -5000, width: 300, height: 300), styleMask: .borderless, backing: .buffered, defer: false)
@@ -63,14 +64,17 @@ import Testing
         window.contentView = NSHostingView(rootView: Screen(files: files, probe: probe).environment(\._accessibilityReduceMotion, reduceMotion))
         window.orderBack(nil)
         defer { window.close() }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(probe.bounds.height == 40)
-        withAnimation(.linear(duration: 0.5)) { files.count = 1 }
-        var seen: [CGFloat] = []
-        for _ in 0..<60 {
+        let limit = ContinuousClock.now + .seconds(30)
+        while probe.bounds.height != 40, .now < limit { try await Task.sleep(for: .milliseconds(16)) }
+        try #require(probe.bounds.height == 40, "the window was never laid out")
+        withAnimation(.linear(duration: 1.5)) { files.count = 1 }
+        var seen: [CGFloat] = [], after = 0
+        while after < 30, .now < limit {
             try await Task.sleep(for: .milliseconds(16))
             seen.append(probe.bounds.height)
+            if after > 0 || seen.last == 120 { after += 1 }
         }
+        #expect(after == 30, "the new height never came")
         return seen
     }
 

@@ -134,24 +134,26 @@ struct ArtifactViewer: View {
             problem(version, id)
         } else if let html = model.html(version), !html.isEmpty, version > 0 {
             GeometryReader { room in
-                ArtifactPageView(pageID: id, html: html, look: look, label: model.title,
-                                 insets: bleeds ? room.safeAreaInsets : EdgeInsets(),
-                                 onShown: uncover,
-                                 onFailed: { failed.insert(id) },
-                                 onLink: { if link == nil { link = $0 } },
-                                 onForm: { model.fill($0) },
-                                 onGround: { ownGround = $0 },
-                                 onHost: onHost)
-                    // Not at the sides: a folded iPhone or a turned one has the camera and the clock there.
-                    .ignoresSafeArea(edges: bleeds ? .vertical : [])
-                    .overlay(alignment: .top) {
-                        if bleeds, version == model.card.version, let picture = model.opening {
-                            Image(decorative: picture, scale: 1).resizable().scaledToFit()
-                                .frame(width: room.size.width)
-                                .allowsHitTesting(false)
-                                .transition(.opacity)
+                ArtifactCovered(!bleeds || model.compared, size: room.size, picture: { model.still(version, look, width: room.size.width) }) { shown in
+                    ArtifactPageView(pageID: id, html: html, look: look, label: model.title,
+                                     insets: bleeds ? room.safeAreaInsets : EdgeInsets(),
+                                     onShown: { uncover(); shown() },
+                                     onFailed: { failed.insert(id) },
+                                     onLink: { if link == nil { link = $0 } },
+                                     onForm: { model.fill($0) },
+                                     onGround: { ownGround = $0 },
+                                     onHost: { model.page = $0; onHost($0) })
+                        // Not at the sides: a folded iPhone or a turned one has the camera and the clock there.
+                        .ignoresSafeArea(edges: bleeds ? .vertical : [])
+                        .overlay(alignment: .top) {
+                            if bleeds, version == model.card.version, let picture = model.opening {
+                                Image(decorative: picture, scale: 1).resizable().scaledToFit()
+                                    .frame(width: room.size.width)
+                                    .allowsHitTesting(false)
+                                    .transition(.opacity)
+                            }
                         }
-                    }
+                }
             }
             .id("\(bleeds ? "page" : id)-\(reloads)")
         } else if model.card.phase == .creating {
@@ -199,7 +201,7 @@ struct ArtifactViewer: View {
     }
 
     private var compareButton: some View {
-        Button { model.comparing.toggle() } label: { Image(systemName: "rectangle.split.1x2") }
+        Button { Task { await model.compare(look) } } label: { Image(systemName: "rectangle.split.1x2") }
             .accessibilityLabel("Compare with the current version")
             .accessibilityAddTraits(model.comparing ? .isSelected : [])
             .help("Compare with the current version")

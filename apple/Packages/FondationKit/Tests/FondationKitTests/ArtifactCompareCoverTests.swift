@@ -1,0 +1,143 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import Testing
+import WebKit
+@testable import FondationKit
+
+/// Compare opens two new pages, and closing it a third one (#31). None of them is an empty place: on the film of
+/// ART2 both panes were empty, one of them for 4 seconds.
+@MainActor @Suite(.serialized) struct ArtifactCompareCoverTests {
+    /// `/api/artifacts/<id>` has two versions, `/versions/<n>` a page.
+    private final class Versions: URLProtocol {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+        override func startLoading() {
+            let url = request.url!
+            let rows = #"{"version":1,"title":"T","created_at_ms":1},{"version":2,"title":"T","created_at_ms":2}"#
+            let id = url.pathComponents.first { $0.hasPrefix("art_") } ?? ""
+            let body = #"{"id":"\#(id)","title":"T","state":"ready","version":2,"created_at_ms":1,"html":"\#(ArtifactCompareCoverTests.page("one"))","versions":[\#(rows)]}"#
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    private let look = ArtifactLook.now(.light, textScale: Double(AppFonts().textScale))
+    /// A band at the top of a white page, which is busy for half a second when it is loaded: it is painted after that.
+    nonisolated private static func page(_ text: String) -> String {
+        "<body style='margin:0;background:#fff'><div style='height:20px;background:#f0f'></div><p>\(text)</p>"
+            + "<script>addEventListener('load',()=>setTimeout(()=>{const t=Date.now();while(Date.now()-t<500);},0))</script>"
+    }
+
+    /// A viewer at version 2 of 2, open in a window as wide as `width`, with its page on screen and its versions open.
+    private func open(width: CGFloat) async throws -> (model: ArtifactViewerModel, window: NSWindow) {
+        let item = try JSONDecoder().decode(TurnItem.self, from: JSONSerialization.data(withJSONObject: [
+            "id": "i", "thread_id": "t", "run_id": "r", "ordinal": 1, "created_at_ms": 1, "updated_at_ms": 1,
+            "kind": ["type": "html_visual", "html": Self.page("two"),
+                     "artifact": ["id": "art_\(UUID().uuidString)", "kind": "chart", "state": "ready", "version": 2, "version_count": 2]] as [String: Any],
+        ] as [String: Any]))
+        let store = FondationStoreViewModel(baseURL: URL(string: "http://127.0.0.1:9")!)
+        let web = URLSessionConfiguration.ephemeral
+        web.protocolClasses = [Versions.self]
+        store.session = URLSession(configuration: web)
+        let model = ArtifactViewerModel(item, store: store)
+        await model.loadVersions()
+        await model.loadPage(1)
+        try #require(model.versions.count == 2 && model.html(1) != nil)
+        // As in ArtifactViewerPresenter: the page passes under the bar of the window.
+        let hosting = NSHostingController(rootView: ArtifactViewer(model: model).preferredColorScheme(.light))
+        hosting.sceneBridgingOptions = [.toolbars, .title]
+        let window = NSWindow(contentViewController: hosting)
+        window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
+        window.toolbarStyle = .unified
+        window.isReleasedWhenClosed = false
+        window.setContentSize(NSSize(width: width, height: 700))
+        window.setFrameOrigin(NSPoint(x: -3000, y: 100))
+        window.orderBack(nil)
+        model.browsing = true
+        try await until { model.page?.isShown == true }
+        return (model, window)
+    }
+
+    private func until(_ seconds: Double = 12, at line: SourceLocation = #_sourceLocation, _ done: () -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(seconds)
+        while !done(), .now < end { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(done(), sourceLocation: line)
+    }
+
+    private static func all<V: NSView>(_ type: V.Type, in view: NSView?) -> [V] {
+        guard let view, !view.isHidden else { return [] }
+        return (view as? V).map { [$0] } ?? view.subviews.flatMap { all(type, in: $0) }
+    }
+
+    private func signs(_ window: NSWindow) -> Int { Self.all(NSProgressIndicator.self, in: window.contentView).count }
+
+    @Test func compareAndTheWayBackShowASignUntilTheirPagesArePainted() async throws {
+        let (model, window) = try await open(width: 700) // too wide for the small pictures
+        defer { window.close() }
+        #expect(signs(window) == 0)
+        model.page = nil // no picture of the page that was on screen
+        await model.compare(look)
+        try await until(1) { signs(window) == 2 }
+        // The page of before has left: a quick way back would find it again, still painted.
+        try await until { signs(window) == 0 && Self.all(WKWebView.self, in: window.contentView).count == 2 }
+        model.page = nil
+        await model.compare(look)
+        try await until(1) { signs(window) == 1 }
+        try await until { signs(window) == 0 }
+    }
+
+    @Test func thePageThatWasOnScreenStandsInForItself() async throws {
+        let (model, window) = try await open(width: 420)
+        defer { window.close() }
+        // On a busy Mac the picture can need more than the 0.2 s that a tap waits: then it is asked again.
+        for _ in 0..<40 {
+            try await until { model.page?.isShown == true }
+            await model.compare(look)
+            #expect(model.comparing)
+            if model.still(2, look, width: 420) != nil { break }
+            await model.compare(look)
+        }
+        let picture = try #require(model.still(2, look, width: 420))
+        // It starts at the top of the page, below the bar of the window: the first line is the band of the page.
+        let rep = NSBitmapImageRep(cgImage: picture), scale = CGFloat(picture.width) / 420
+        let first = try #require(rep.colorAt(x: picture.width / 2, y: Int(4 * scale))?.usingColorSpace(.sRGB))
+        let after = try #require(rep.colorAt(x: picture.width / 2, y: Int(26 * scale))?.usingColorSpace(.sRGB))
+        #expect(first.redComponent > 0.8 && first.greenComponent < 0.4 && first.blueComponent > 0.8, "first line \(first)")
+        #expect(after.greenComponent > 0.9, "after the band \(after)")
+        // Another look is another picture.
+        #expect(model.still(2, .now(.dark, textScale: 1), width: 700) == nil)
+        await model.compare(look)
+        try await until(1) { model.still(2, look, width: 420) != nil }
+    }
+
+    /// The small picture of the strip is for a phone: a wide pane would show it twice as large as the page.
+    @Test func theSmallPictureStandsInOnlyWhereItIsNotEnlargedMuch() async throws {
+        let (model, window) = try await open(width: 420)
+        defer { window.close() }
+        let small = ArtifactPictureRequest.thumb(model.card.id, 1, try #require(model.html(1)), look)
+        _ = await ArtifactPictures.shared.picture(small)
+        #expect(model.still(1, look, width: 402) != nil)
+        #expect(model.still(1, look, width: 700) == nil)
+    }
+
+    @Test func aScrolledPageLeavesNoPicture() async throws {
+        let host = ArtifactPageHost(frame: CGRect(x: 0, y: 0, width: 300, height: 300), forms: false)
+        let window = NSWindow(contentRect: NSRect(x: -3000, y: 100, width: 300, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView?.addSubview(host.webView)
+        window.orderBack(nil)
+        #expect(await host.still() == nil, "nothing is loaded")
+        host.load("<body style=\"height:3000px\">1", look: look)
+        try await until { host.isShown }
+        var picture: CGImage?
+        for _ in 0..<40 where picture == nil { picture = await host.still() }
+        #expect(picture != nil)
+        _ = try await host.webView.evaluateJavaScript("window.scrollTo(0,500)")
+        #expect(await host.still() == nil)
+    }
+}
+#endif

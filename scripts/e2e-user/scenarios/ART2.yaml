@@ -39,6 +39,8 @@ steps:
   # Two versions, one over the other: each name is whole, below the buttons. The page above it fades out there.
   - ios: { tap: "fd.artifact.compare" }
   - ios: { visible: "fd.artifact.pane", timeout_ms: 5000 }
+  # Its two pages are new: until each one is painted, its place has a picture or the loading sign. Read the film from the tap.
+  - ios: { screenshot: "ART2-compare-start" }
   - ios: { above: "fd.artifact.compare", below: "fd.artifact.pane" }
   - sleep: 2500
   - ios: { screenshot: "ART2-compare" }
@@ -46,5 +48,11 @@ steps:
   - sleep: 4000
   - ios: { above: "fd.artifact.compare", below: "fd.artifact.pane" }
   - ios: { screenshot: "ART2-compare-largest" }
+  # The way back opens a new page too.
+  - simulator: { content_size: "large" }
+  - sleep: 3000
+  - ios: { tap: "fd.artifact.compare" }
+  - ios: { gone: "fd.artifact.pane", timeout_ms: 5000 }
+  - ios: { screenshot: "ART2-compare-closed" }
 teardown:
   - simulator: { appearance: "dark", content_size: "large" }

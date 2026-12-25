@@ -133,6 +133,7 @@ final class ArtifactPageHost: NSObject, WKNavigationDelegate, WKUIDelegate, WKSc
     /// The page is on screen, once for each load: what stands in for it leaves.
     var onShown: () -> Void = {}
     private var loads = 0, shownLoad = 0
+    var isShown: Bool { loads > 0 && shownLoad == loads }
 
     /// `forms`: the page may offer to use the answers of a form (its button shows only then).
     init(frame: CGRect = .zero, forms: Bool) {

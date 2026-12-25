@@ -390,6 +390,7 @@ struct MobileAddSecretSheet: View {
             MSPage(spacing: 18) {
                 MSSection(footer: "Letters, digits and _, like GITHUB_TOKEN.") {
                     TextField("Name", text: $name)
+                        .accessibilityLabel("Secret name")
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .textFont(MSType.body)
@@ -397,12 +398,14 @@ struct MobileAddSecretSheet: View {
                 }
                 MSSection {
                     SecureField("Value", text: $value)
+                        .accessibilityLabel("Secret value")
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .textFont(MSType.body)
                         .padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
                     MSSeparator()
                     TextField("Description (optional)", text: $note)
+                        .accessibilityLabel("Description (optional)")
                         .textFont(MSType.body)
                         .padding(.horizontal, 16).frame(minHeight: MSMetrics.hig.minRow)
                 }

@@ -18,7 +18,8 @@ struct AutomationsSidebarSection: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Group {
+        // A stack, not a Group: the task of an empty Group never starts, and the list was then never read.
+        VStack(spacing: 0) {
             // The Automations extension turned off in Settings > Extensions: no section (plan 3.6).
             if automations.available && MainPage.automation.isAvailable {
                 VStack(spacing: 0) {

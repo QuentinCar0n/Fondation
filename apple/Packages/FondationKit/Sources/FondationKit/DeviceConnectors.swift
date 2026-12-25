@@ -812,13 +812,17 @@ public final class DeviceConnectorService {
         let err = applyVault(code, data)
         needsRegister = true
         kick()
+        if err == nil { Task { await refreshPasswordSources() } }
         return err
     }
 
     public func deleteSecret(_ name: String) async -> String? {
         let escaped = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
         let (code, data) = await send("DELETE", "api/device-connectors/vault/\(escaped)")
-        return applyVault(code, data)
+        let err = applyVault(code, data)
+        // The row of the vault counts its secrets.
+        if err == nil { Task { await refreshPasswordSources() } }
+        return err
     }
 
     public func setVaultEnabled(_ on: Bool) async {

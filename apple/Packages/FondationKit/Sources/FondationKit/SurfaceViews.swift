@@ -126,10 +126,10 @@ public struct DiffInspectorView: View {
     }
 
     private var visibleDiffs: [DiffFile] {
-        hideTests ? store.currentDiffs.filter { !Self.isTestFile($0.path) } : store.currentDiffs
+        hideTests ? store.panelDiffs.filter { !Self.isTestFile($0.path) } : store.panelDiffs
     }
 
-    private var hiddenTestCount: Int { hideTests ? store.currentDiffs.count - visibleDiffs.count : 0 }
+    private var hiddenTestCount: Int { hideTests ? store.panelDiffs.count - visibleDiffs.count : 0 }
     private var allExpanded: Bool { !visibleDiffs.isEmpty && visibleDiffs.allSatisfy { expanded.contains($0.path) } }
 
     private func setAllExpanded(_ on: Bool) {
@@ -153,12 +153,12 @@ public struct DiffInspectorView: View {
             .onChange(of: store.diffBase) { _, _ in refresh() }
             .onChange(of: store.diffIgnoreWhitespace) { _, _ in refresh() }
             .task(id: store.selectedThreadId) { refresh() }
-            .onChange(of: store.currentDiffs.map(\.path)) { _, paths in
+            .onChange(of: store.panelDiffs.map(\.path)) { _, paths in
                 // Fichiers dépliés par défaut (réglage Default diff file state).
                 if SharedPrefs.diffFilesExpanded() { expanded.formUnion(paths) }
             }
             .onAppear {
-                if SharedPrefs.diffFilesExpanded() { expanded = Set(store.currentDiffs.map(\.path)) }
+                if SharedPrefs.diffFilesExpanded() { expanded = Set(store.panelDiffs.map(\.path)) }
                 if SharedPrefs.diffHidesWhitespace() { store.diffIgnoreWhitespace = true }
             }
 
@@ -206,7 +206,7 @@ public struct DiffInspectorView: View {
                         .textFont(12).foregroundStyle(FStyle.textMuted(scheme))
                         .padding(.horizontal, 12).frame(height: 28)
                     }
-                    if visibleDiffs.isEmpty && hiddenTestCount == 0 && store.diffLoading {
+                    if visibleDiffs.isEmpty && hiddenTestCount == 0 && store.panelDiffLoading {
                         // DiffPanelLoadingState, libellé selon la portée.
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
@@ -214,7 +214,7 @@ public struct DiffInspectorView: View {
                         }
                         .textFont(13).foregroundStyle(FStyle.textMuted(scheme))
                         .frame(maxWidth: .infinity).padding(.top, 40)
-                    } else if visibleDiffs.isEmpty && hiddenTestCount == 0 && store.diffLoadFailed {
+                    } else if visibleDiffs.isEmpty && hiddenTestCount == 0 && store.panelDiffFailed {
                         FEmptyState("Couldn't load the changes", systemImage: "exclamationmark.triangle", action: ("Retry", { refresh() }))
                     } else if visibleDiffs.isEmpty && hiddenTestCount == 0 && store.diffScope == "turn"
                                 && store.currentPage?.items.contains(where: { $0.kind.type == "checkpoint" }) == false {
@@ -425,12 +425,12 @@ public struct DiffInspectorView: View {
             Button("Collapse all files") { setAllExpanded(false) }
             Divider()
             Button("Mark all as viewed") {
-                for f in store.currentDiffs where !store.viewedFiles.contains(f.path) {
+                for f in store.panelDiffs where !store.viewedFiles.contains(f.path) {
                     Task { await store.toggleFileViewed(filePath: f.path) }
                 }
             }
             Button("Mark all as not viewed") {
-                for f in store.currentDiffs where store.viewedFiles.contains(f.path) {
+                for f in store.panelDiffs where store.viewedFiles.contains(f.path) {
                     Task { await store.toggleFileViewed(filePath: f.path) }
                 }
             }

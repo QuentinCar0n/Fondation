@@ -58,10 +58,16 @@ struct CreatingThreadsTests {
     @Test func changesReadAgainDoNotSayLoading() async {
         let m = first()
         store.beginThread(for: m)
-        #expect(await loadsWhileReading(m.threadId), "nothing is known yet")
+        #expect(await !loadsWhileReading(m.threadId), "a chat being created has none")
+        store.creatingAccepted(m.threadId)
+        let c = URLSessionConfiguration.ephemeral, real = store.session
+        c.protocolClasses = [ListsStub.self]
+        store.session = URLSession(configuration: c)
+        #expect(await !loadsWhileReading(m.threadId), "nor when the host has it")
         #expect(await !loadsWhileReading(m.threadId), "the same changes again")
         store.diffScope = "turn"
         #expect(await loadsWhileReading(m.threadId), "other changes")
+        store.session = real // no host answers
         #expect(await loadsWhileReading("another"), "another chat")
         #expect(await loadsWhileReading("another"), "the last try failed")
     }

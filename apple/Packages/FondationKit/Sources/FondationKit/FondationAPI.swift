@@ -1042,6 +1042,14 @@ public final class FondationStoreViewModel {
     /// Rafraîchit le diff. Sans `baseRef`, applique les options du panneau (`diffScope`, `diffBase`,
     /// `diffIgnoreWhitespace`) ; avec `baseRef`, compare l'arbre de travail à cette ref.
     public func refreshDiff(threadId: String, baseRef: String? = nil) async {
+        let asked = baseRef == nil ? "\(threadId) \(diffScope) \(diffBase) \(diffIgnoreWhitespace)" : nil
+        if isCreating(threadId) { // the host does not know this chat yet: no changes, nothing to ask
+            diffKnown = asked
+            currentDiffs = []
+            diffLoading = false
+            diffLoadFailed = false
+            return
+        }
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/threads/\(threadId)/diff"), resolvingAgainstBaseURL: false)
         if let baseRef {
             comps?.queryItems = [URLQueryItem(name: "base", value: baseRef)]
@@ -1052,9 +1060,8 @@ public final class FondationStoreViewModel {
                 URLQueryItem(name: "ignore_ws", value: diffIgnoreWhitespace ? "true" : "false"),
             ]
         }
-        let asked = baseRef == nil ? "\(threadId) \(diffScope) \(diffBase) \(diffIgnoreWhitespace)" : nil
         if asked != nil { diffLoading = diffKnown != asked }
-        var loaded = isCreating(threadId) // the host does not know this chat yet: no changes, not a failure
+        var loaded = false
         if let url = comps?.url,
            let (diffData, resp) = try? await session.data(from: url),
            let diffs = try? JSONDecoder().decode([DiffFile].self, from: diffData) {

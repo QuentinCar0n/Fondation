@@ -391,6 +391,9 @@ in the `env` of the Mac app. The setting of the simulator or of the Mac does not
 **The first message, frame by frame** (FM1, FM2). `lib/first-line.py` follows its first line in the run's film and fails on a blank
 frame, a jump, a move after it came to rest, or a hole in the film while it moves. With `--fade` nothing may move at all.
 
+**The message field and the keyboard, frame by frame** (KB3). `lib/keyboard-film.py` follows the row of buttons of the field in
+the run's film, up and down, and fails when it goes past one of its two places, turns round, or jumps.
+
 **A press and its result.** `press: <target>` with `then: { value: "Expanded" }`, `{ visible: <target> }` or
 `{ gone: <target> }` presses once and waits for that result (`timeout_ms`, default 3 s). It fails when the result does not come,
 when it was there before the press, and for every AXPress error but -25200: that one also comes when the press worked and

@@ -14,11 +14,10 @@ extension EnvironmentValues {
 
 /// The composer of the new chat on the bottom edge of the screen.
 enum MobileHomeInset {
-    /// The part of `inset` (the page's bottom safe area) that belongs to the tab bar, which the new chat
-    /// does not show. Nothing to take back over a keyboard, or before the window's own inset is known.
-    static func tabBar(inset: CGFloat, window: CGFloat?, keyboard: CGFloat) -> CGFloat {
-        guard let window else { return 0 }
-        return max(0, inset - max(window, keyboard))
+    /// The room under the composer: the keyboard, or the window's own bottom inset. Never the hidden tab bar.
+    /// `page` reaches the bottom of the screen.
+    @MainActor static func bottom(page: CGRect, keyboard: CGRect, window: CGFloat) -> CGFloat {
+        max(MobileKeyboard.overlap(page, keyboard: keyboard), window)
     }
 }
 

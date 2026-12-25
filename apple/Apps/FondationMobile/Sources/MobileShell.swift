@@ -60,6 +60,7 @@ struct MobileShellView: View {
     @FocusState private var composerFocused: Bool
     @Environment(\.mobileHomeWindowBottom) private var homeWindowBottom
     @State private var recentsHeight: CGFloat = 0
+    @State private var recentsAway = false
     @State private var showImporter = false
     @State private var showPhotoPicker = false
     @State private var showAttachTray = false // plateau "Add to message" (MobileAttachmentTray.swift)
@@ -145,14 +146,16 @@ struct MobileShellView: View {
     @AppStorage("fondation.ipad.inspectorWidth") private var inspectorWidth: Double = 380
     private let inspectorThread = MobileScreensInspectorThread.shared // [ios-screens] MobileScreensIPadInspectorThread.swift
 
+    /// The new chat page of the iPhone: no safe area at the bottom, its own room for the keyboard.
+    private var ownsBottom: Bool { landing && !isPad }
+
     // Split in two for the type checker (Xcode 26 on CI times out on one long chain).
     private var bodyCore: some View {
         GeometryReader { geo in
             let w = geo.size.width
-            let keyboardOverlap = landing && !isPad
-                ? MobileKeyboard.overlap(geo.frame(in: .global), keyboard: MobileKeyboard.shared.frame) : 0
-            let tabBarInset = landing && !isPad
-                ? MobileHomeInset.tabBar(inset: geo.safeAreaInsets.bottom, window: homeWindowBottom, keyboard: MobileKeyboard.shared.frame.height) : 0
+            // The new chat page reaches the bottom of the screen and keeps the room of the keyboard itself.
+            let homeBottom = ownsBottom
+                ? MobileHomeInset.bottom(page: geo.frame(in: .global), keyboard: MobileKeyboard.shared.frame, window: homeWindowBottom ?? geo.safeAreaInsets.bottom) : 0
             ZStack(alignment: .topLeading) {
                 HStack(spacing: 0) {
                     if isPad && showSidebarPinned && !embedded {
@@ -164,7 +167,7 @@ struct MobileShellView: View {
                     }
                     let docked = dockedInspector && showRightPanel
                     mainColumn(width: (isPad && showSidebarPinned && !embedded ? w - 256 : w) - (docked ? inspectorWidth : 0))
-                        .padding(.bottom, keyboardOverlap - tabBarInset)
+                        .padding(.bottom, homeBottom)
                         .animation(MobileMotion.spring, value: showsAttachmentStrip) // the composer and the page above it move together (#25)
                     if docked { // [ios-screens] workspace-inspector-pane.tsx
                         // "Resize detail pane" pour l'inspecteur de fichiers (workspace-inspector-pane.tsx),
@@ -251,6 +254,8 @@ struct MobileShellView: View {
                 }
             }
         }
+        // One source moves the message field: with the system's own room too, the field leapt over the page.
+        .ignoresSafeArea(ownsBottom ? .all : [], edges: .bottom)
         .background(FStyle.canvas(scheme).ignoresSafeArea())
         .mobileColorScheme()
         .tint(MStyle.primary)
@@ -836,20 +841,25 @@ struct MobileShellView: View {
             if landing {
                 // Chats root: the recent chats above the composer, out of the way while typing. They fade
                 // first and give their room back with the keyboard, so the greeting moves once.
-                let recentsAway = composerFocused || focusOnArrival.wrappedValue
+                let away = composerFocused || focusOnArrival.wrappedValue, keyboardUp = MobileKeyboard.shared.frame.height > 0
                 ZStack(alignment: .bottom) {
                     if !recentsAway {
                         MobileHomeRecents(store: store) { onOpenRecent?($0) }
                             .frame(width: width)
                             .padding(.bottom, 10)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { recentsHeight = $0 }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !keyboardUp { recentsHeight = $0 } }
+                            .frame(height: keyboardUp ? 0 : nil, alignment: .bottom)
                             .transition(.mobileSoftFade)
-                    } else if MobileKeyboard.shared.frame.height == 0 {
-                        Color.clear.frame(height: recentsHeight) // a hardware keyboard: nothing moves
+                    } else {
+                        // Their room goes and comes with the keyboard. With a hardware keyboard nothing moves.
+                        Color.clear.frame(height: keyboardUp ? 0 : recentsHeight)
                     }
                 }
-                // On the way back the rows wait for the composer to have passed over their place.
-                .animation(recentsAway ? MobileMotion.fade : MobileMotion.fade.delay(0.15), value: recentsAway)
+                // Not `.animation(value:)`: the focus changes inside a system update without animations. On the way
+                // back the rows wait for the composer to have passed over their place.
+                .onChange(of: away, initial: true) { _, away in
+                    withAnimation(away ? MobileMotion.fade : MobileMotion.fade.delay(0.15)) { recentsAway = away }
+                }
             } else {
                 // A thread that needs you or works: "Continue" above the composer (MobileHomeContinueCard.swift).
                 MobileHomeContinueCard(store: store).frame(width: colWidth).padding(.bottom, 2)

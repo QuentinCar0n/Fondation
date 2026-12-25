@@ -19,8 +19,7 @@ import UIKit
     /// duration UIKit announces left the composer behind the keyboard for a quarter of a second.
     nonisolated static let motion = Animation.spring(duration: 0.25, bounce: 0)
 
-    /// A pop from the tabbed chat list can leave the old safe area in place.
-    /// Measure the remaining overlap, never add the keyboard's full height twice.
+    /// The part of the page under the keyboard. A floating keyboard covers nothing.
     static func overlap(_ home: CGRect, keyboard: CGRect) -> CGFloat {
         guard keyboard.maxY >= home.maxY, keyboard.intersects(home) else { return 0 }
         return home.intersection(keyboard).height
@@ -36,20 +35,34 @@ import UIKit
         c.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { note in
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
-            MainActor.assumeIsolated {
-                withAnimation(duration > 0 ? Self.motion : nil) { MobileKeyboard.shared.frame = frame }
+            let screen = note.object as? UIScreen
+            Self.afterUIKit { keyboard in
+                // A keyboard that leaves ends below the screen: gone, in this one change.
+                let gone = screen.map { frame.minY >= $0.bounds.maxY } ?? false
+                keyboard.move(to: gone ? .zero : frame, animated: duration > 0)
             }
         }
         c.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { MobileKeyboard.shared.visible = true }
+            Self.afterUIKit { $0.visible = true }
         }
         c.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { note in
             let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
-            MainActor.assumeIsolated {
-                MobileKeyboard.shared.visible = false
-                withAnimation(duration > 0 ? Self.motion : nil) { MobileKeyboard.shared.frame = .zero }
+            Self.afterUIKit { keyboard in
+                keyboard.visible = false
+                keyboard.move(to: .zero, animated: duration > 0)
             }
         }
+    }
+
+    /// UIKit posts these notifications inside its own animation of the keyboard. A page changed in there was animated
+    /// twice on the way down: its field first leapt a whole keyboard too high. One turn later only `motion` moves it.
+    nonisolated private static func afterUIKit(_ change: @escaping @MainActor (MobileKeyboard) -> Void) {
+        DispatchQueue.main.async { change(.shared) }
+    }
+
+    private func move(to new: CGRect, animated: Bool) {
+        guard new != frame else { return }
+        withAnimation(animated ? Self.motion : nil) { frame = new }
     }
 }
 

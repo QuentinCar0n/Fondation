@@ -2834,6 +2834,7 @@ struct FondationMacRootView: View {
                 .accessibilityLabel("Message \(store.selectedThread?.title ?? "New chat")")
                 .accessibilityIdentifier("fd.composer.field") // AXValue is the text itself
                 .onAppear { ComposerAutocomplete.install() } // prédictions en ligne du système
+                .task { await DictationAutoScroll.keepOpenedDraft() } // the first key must not replace the draft (#16)
                 .onChange(of: promptText) { old, t in
                     if ComposerDraftStore.shared.wasCleared(composerKey, from: old, to: t) { DictationDraftTakes.shared.confirm(composerKey) } // thrown away by hand (#16, #18)
                     keepDraft()

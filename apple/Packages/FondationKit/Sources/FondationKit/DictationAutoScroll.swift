@@ -36,6 +36,26 @@ public enum DictationAutoScroll {
         f.currentEditor()?.selectedRange = NSRange(location: (f.stringValue as NSString).length, length: 0)
     }
 
+    /// A window that opens gives the focus to its composer, and AppKit then selects the whole draft: the first key would
+    /// replace it (#16). The caret goes to the end of the draft instead. True once a draft is being edited.
+    @discardableResult
+    public static func keepOpenedDraft(in window: NSWindow) -> Bool {
+        guard let editor = composerField(in: window)?.currentEditor() else { return false }
+        let end = (editor.string as NSString).length
+        guard end > 0 else { return false }
+        if editor.selectedRange == NSRange(location: 0, length: end) { editor.selectedRange = NSRange(location: end, length: 0) }
+        return true
+    }
+
+    /// The same for the window that comes on screen now: the focus arrives a few frames after the composer. It looks for
+    /// three seconds at most and acts once, so a person who selects all the draft keeps the selection.
+    public static func keepOpenedDraft() async {
+        for _ in 0..<60 {
+            if NSApp.windows.contains(where: { $0.isVisible && keepOpenedDraft(in: $0) }) { return }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+        }
+    }
+
     /// Applique `update` (nouveau texte dicté) puis ramène l'éditeur à la fin s'il y était.
     public static func follow(_ update: () -> Void) {
         let candidate = target()

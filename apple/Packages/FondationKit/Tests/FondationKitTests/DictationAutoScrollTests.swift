@@ -57,6 +57,33 @@ struct DictationAutoScrollTests {
         private var height: CGFloat { composer.currentEditor()?.frame.maxY ?? 0 }
     }
 
+    @Test func theFirstKeyAfterAnOpeningKeepsTheDraft() throws {
+        let p = Page()
+        p.composer.stringValue = "Words of yesterday"
+        p.window.makeFirstResponder(p.composer) // what a window does when it opens
+        let editor = try #require(p.composer.currentEditor() as? NSTextView)
+        #expect(editor.selectedRange().length == 18, "AppKit selects the whole draft")
+        #expect(DictationAutoScroll.keepOpenedDraft(in: p.window))
+        editor.insertText("!", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(editor.string == "Words of yesterday!")
+    }
+
+    @Test func aCaretThatThePersonPlacedStaysWhereItIs() throws {
+        let p = Page()
+        p.composer.stringValue = "Words of yesterday"
+        p.window.makeFirstResponder(p.composer)
+        let editor = try #require(p.composer.currentEditor())
+        editor.selectedRange = NSRange(location: 5, length: 3)
+        #expect(DictationAutoScroll.keepOpenedDraft(in: p.window))
+        #expect(editor.selectedRange == NSRange(location: 5, length: 3))
+    }
+
+    @Test func anEmptyComposerIsNotDoneYet() {
+        let p = Page()
+        p.window.makeFirstResponder(p.composer)
+        #expect(!DictationAutoScroll.keepOpenedDraft(in: p.window)) // its draft can still arrive
+    }
+
     @Test func aClickInAnAnswerDoesNotStopTheFollow() async throws {
         let p = Page()
         p.window.makeFirstResponder(p.answer)

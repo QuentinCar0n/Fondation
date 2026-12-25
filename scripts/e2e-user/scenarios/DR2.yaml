@@ -10,12 +10,15 @@ steps:
   - mac: { launch: true, env: { FONDATION_THREAD: "${kept}" } }
   - mac: { visible: "fd.composer.field", timeout_ms: 20000 }
   - sleep: 1500
-  - mac: { type: "fd.composer.field", text: "draft ${uid}" }
+  - mac: { type: "fd.composer.field", text: "Draft ${uid}!" }
   - sleep: 600
   - mac: { launch: true, env: { FONDATION_THREAD: "${kept}" } }
   - mac: { visible: "fd.composer.field", timeout_ms: 20000 }
   - sleep: 1500
   - mac: { screenshot: "DR2-draft-after-quit" }
+  # The first key works at the end of the draft: before, the whole draft was selected and one key replaced it.
+  - mac: { key: "delete" }
+  - mac: { value: "fd.composer.field", equals: "Draft ${uid}", timeout_ms: 2000 }
   - mac: { key: "return" }
   - wait: { daemon: "count(items where kind=='user_message') == 1", timeout_ms: 40000 }
   - wait: { daemon: "run.state == 'completed'", timeout_ms: 30000 }

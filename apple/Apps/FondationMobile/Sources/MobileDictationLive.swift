@@ -584,52 +584,60 @@ final class MSDictationLive {
 /// contrôle d'enregistrement ici (#10) : la pause et sa reprise sont dans le compositeur.
 struct MSDictationLiveBanners: ViewModifier {
     let store: FondationStoreViewModel
+    var notices = NoticeCenter.shared
     @State private var live = MSDictationLive.shared
     @State private var dictation = MobileDictation.shared
     @State private var showSaved = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var textSize
 
+    /// A request (NoticeSurfaceHost) has the same place, and someone waits for its answer: it goes first. A dictation keeps what
+    /// it has to say until then.
+    static func waits(for notices: NoticeCenter) -> Bool { !notices.inboxPresented && !notices.appBook.banners.isEmpty }
+
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .top) {
                 VStack(spacing: 6) {
-                    if let reason = live.endReason {
-                        banner(icon: "exclamationmark.triangle.fill", text: FondationDictationText.ended(reason), tint: .orange) {
-                            Button { live.dismissEnd() } label: { Image(systemName: "xmark") }
-                                .accessibilityLabel("Dismiss")
-                        }
-                    }
-                    if dictation.session.phase == .recording, let w = dictation.session.micWarning {
-                        banner(icon: "mic.slash.fill", text: w, tint: .orange) { EmptyView() }
-                            .accessibilityAddTraits(.isStaticText)
-                    }
-                    if let saved = MSSavedTakes.banner(offered, waits: { live.waits($0, connected: store.isConnected) }), dictation.session.phase == .idle {
-                        banner(icon: saved.calm ? "waveform" : "waveform.badge.exclamationmark", text: saved.text, tint: saved.calm ? .secondary : FStyle.accentAuto) {
-                            Button("Review") { showSaved = true }.textFont(13, weight: .semibold)
-                        }
-                    }
-                    if dictation.session.phase == .idle, let offer = live.issuesOffer {
-                        banner(icon: "ladybug", text: "Turn this dictation into issues for \(offer.label)", tint: FStyle.accentAuto) {
-                            HStack(spacing: 10) {
-                                Button("Make issues") { live.makeIssues() }.textFont(13, weight: .semibold)
-                                Button { live.dismissIssues() } label: { Image(systemName: "xmark") }
+                    if !Self.waits(for: notices) {
+                        if let reason = live.endReason {
+                            banner(icon: "exclamationmark.triangle.fill", text: FondationDictationText.ended(reason), tint: .orange) {
+                                Button { live.dismissEnd() } label: { Image(systemName: "xmark") }
                                     .accessibilityLabel("Dismiss")
                             }
                         }
-                    }
-                    if let m = live.lastMessage {
-                        banner(icon: "text.bubble", text: m, tint: .secondary) {
-                            Button { live.dismissMessage() } label: { Image(systemName: "xmark") }
-                                .accessibilityLabel("Dismiss")
+                        if dictation.session.phase == .recording, let w = dictation.session.micWarning {
+                            banner(icon: "mic.slash.fill", text: w, tint: .orange) { EmptyView() }
+                                .accessibilityAddTraits(.isStaticText)
                         }
-                        // Several takes: one message follows the other, each for its own 4 s.
-                        .task(id: m) { try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled { live.dismissMessage() } }
+                        if let saved = MSSavedTakes.banner(offered, waits: { live.waits($0, connected: store.isConnected) }), dictation.session.phase == .idle {
+                            banner(icon: saved.calm ? "waveform" : "waveform.badge.exclamationmark", text: saved.text, tint: saved.calm ? .secondary : FStyle.accentAuto) {
+                                Button("Review") { showSaved = true }.textFont(13, weight: .semibold)
+                            }
+                        }
+                        if dictation.session.phase == .idle, let offer = live.issuesOffer {
+                            banner(icon: "ladybug", text: "Turn this dictation into issues for \(offer.label)", tint: FStyle.accentAuto) {
+                                HStack(spacing: 10) {
+                                    Button("Make issues") { live.makeIssues() }.textFont(13, weight: .semibold)
+                                    Button { live.dismissIssues() } label: { Image(systemName: "xmark") }
+                                        .accessibilityLabel("Dismiss")
+                                }
+                            }
+                        }
+                        if let m = live.lastMessage {
+                            banner(icon: "text.bubble", text: m, tint: .secondary) {
+                                Button { live.dismissMessage() } label: { Image(systemName: "xmark") }
+                                    .accessibilityLabel("Dismiss")
+                            }
+                            // Several takes: one message follows the other, each for its own 4 s.
+                            .task(id: m) { try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled { live.dismissMessage() } }
+                        }
                     }
                 }
                 .padding(.horizontal, 12)
                 .animation(MobileMotion.snappy, value: dictation.session.micWarning)
                 .animation(MobileMotion.snappy, value: offered.count)
+                .animation(MobileMotion.snappy, value: Self.waits(for: notices))
                 .animation(MobileMotion.snappy, value: live.endReason)
                 .underMobileHeader()
             }
@@ -656,7 +664,7 @@ struct MSDictationLiveBanners: ViewModifier {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+        .transition(reduceMotion ? .opacity : .offset(y: -10).combined(with: .opacity)) // from the top edge it would travel over Back
     }
 }
 

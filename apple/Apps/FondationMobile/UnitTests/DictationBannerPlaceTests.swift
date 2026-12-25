@@ -127,6 +127,20 @@ final class DictationBannerPlaceTests: XCTestCase {
         }
     }
 
+    /// Both have the same place: the banner of a dictation waits until the request is answered or closed.
+    func testABannerOfADictationWaitsForARequest() async throws {
+        let suite = "DictationBannerPlaceTests"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let center = NoticeCenter(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        XCTAssertFalse(MSDictationLiveBanners.waits(for: center))
+        for id in ["pair:1", "pair:2"] { center.post(AppNotice(id: id, kind: .pairingRequest, title: "Mac wants to connect")) }
+        XCTAssertTrue(MSDictationLiveBanners.waits(for: center))
+        center.withdraw(notice: "pair:1")
+        XCTAssertTrue(MSDictationLiveBanners.waits(for: center), "the second request comes next")
+        center.hideNoticeBanner("pair:2")
+        XCTAssertFalse(MSDictationLiveBanners.waits(for: center), "closed: it stays in the inbox only")
+    }
+
     /// At the largest text the words of a request scroll in the space they have, and its buttons stay on the screen.
     func testARequestIsNeverTallerThanItsPlace() {
         let request = AppNotice(id: "device:1", kind: .deviceApproval, title: "iPad wants to join your Fondation account",

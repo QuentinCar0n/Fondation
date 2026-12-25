@@ -11,7 +11,7 @@ function app(late, { stuck = false } = {}) {
   const rows = [], taps = [];
   return {
     rows, taps,
-    tap: async (t) => { chat = t.split(".").pop(); taps.push(chat); return { ok: true }; },
+    tap: async (t) => { if (t.startsWith("fd.")) chat = t.split(".").pop(); taps.push(t.split(".").pop()); return { ok: true }; },
     cmd: async (c, target, nth, dy) => {
       if (c === "wheel") {
         if (!stuck) end = dy < 0;
@@ -73,16 +73,60 @@ test("no verdict when the chat without artifacts moves as much by itself", () =>
   assert.match(v.error, /no verdict/);
 });
 
+test("the earlier turns are shown before each round, and their scrolls do not count", async () => {
+  // Scrolls 0 to 2 of each round (up, up, back to the end) are the way to the button: their frames are bad.
+  const drv = app((chat, n) => (n % 5 < 3 ? 900 : 4));
+  const r = await run(drv, {}, { earlier: 2 });
+  assert.equal(r.ok, true);
+  assert.deepEqual([r.value.base, r.value.with], [2, 2]);
+  assert.deepEqual(drv.taps.slice(0, 6), ["b", "Show earlier turns", "Show earlier turns", "a", "Show earlier turns", "Show earlier turns"]);
+  // `missing`: the press of each chat that finds no button. At the first one the rows are there already.
+  const without = (missing) => {
+    const one = app(() => 4), tap = one.tap;
+    let press = 0;
+    one.tap = async (t) => { if (t.startsWith("fd.")) press = 0; else if (++press === missing) return { ok: false, error: "not found" }; return tap(t); };
+    return one;
+  };
+  assert.equal((await run(without(1), {}, { earlier: 2 })).ok, true);
+  assert.match((await run(without(2), {}, { earlier: 2 })).error, /press 2 of "Show earlier turns"/);
+});
+
 test("a list that does not move, or a probe that writes nothing, fails", async () => {
   assert.match((await run(app(() => 4, { stuck: true }))).error, /did not move/);
   assert.match((await run(app(() => 4), { read: () => { throw new Error("no file"); } })).error, /no scroll row/);
 });
 
-test("a build is seen by its lock or by its compilers", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-"));
-  const none = () => { throw Object.assign(new Error("exit 1"), { status: 1 }); };
-  assert.equal(buildRunning({ lock: dir, exec: none }), "the build lock is held");
-  assert.equal(buildRunning({ lock: path.join(dir, "no"), exec: none }), null);
-  assert.equal(buildRunning({ lock: path.join(dir, "no"), exec: () => "12\n13\n" }), "2 compiler processes");
-  assert.match(buildRunning({ lock: path.join(dir, "no"), exec: () => { throw new Error("denied"); } }), /cannot be read/);
+test("a build is seen by its lock, by a compiler at work, or by the load", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-")), no = path.join(dir, "no");
+  const ps = (text) => () => text, calm = { exec: ps(" 40.0 /usr/bin/node\n  0.3 /x/usr/bin/swift-frontend\n"), load: () => 8 };
+  assert.equal(buildRunning({ ...calm, lock: dir }), "the build lock is held");
+  assert.equal(buildRunning({ ...calm, lock: no }), null);
+  assert.equal(buildRunning({ ...calm, lock: no, exec: ps(" 98.7 /x/usr/bin/swift-frontend\n 12,5 /y/clang\n 50.0 /usr/bin/xcodebuild\n") }), "2 compilers at work");
+  assert.equal(buildRunning({ ...calm, lock: no, load: () => 31.4 }), "the load is 31");
+  assert.match(buildRunning({ ...calm, lock: no, exec: () => { throw new Error("denied"); } }), /cannot be read/);
+  // The run's own ticket keeps the queue silent; the ticket of another agent does not count as that.
+  fs.writeFileSync(path.join(dir, "owner"), "3d50e108 #30: silent queue, pid 12");
+  assert.equal(buildRunning({ ...calm, lock: dir, mine: "3d50e108 #30: silent" }), null);
+  assert.equal(buildRunning({ ...calm, lock: dir, mine: "another" }), "the build lock is held");
+});
+
+test("when the time is over, enough good rounds still give a verdict", async () => {
+  // Each look at the clock is a minute. Four rounds of each chat are wanted.
+  const clock = () => { let t = 0; return () => (t += 60_000); };
+  const some = await run(app(() => 4), { now: clock() }, { minutes: 5, at_least: 1 });
+  assert.equal(some.ok, true);
+  assert.ok(some.value.rounds >= 1 && some.value.rounds < 4, `${some.value.rounds} rounds`);
+  const few = await run(app(() => 4), { now: clock() }, { minutes: 5, at_least: 3 });
+  assert.equal(few.ok, false);
+  assert.match(few.error, /no figures: 5 minutes are over/);
+});
+
+test("the time limit also ends the wait for a quiet Mac", async () => {
+  // Build 15: the 15 minutes were over while the loop waited for the load to fall, and nothing looked at the clock there.
+  let t = 0;
+  const drv = app(() => 4), busy = () => (drv.rows.length >= 12 ? "the load is 30" : null);
+  const opts = { busy, now: () => t, sleep: async (ms) => { t += ms; } };
+  const r = await run(drv, opts, { minutes: 5, at_least: 1, quiet_ms: 3_600_000 });
+  assert.ok(t < 6 * 60_000, `it stopped after ${Math.round(t / 60_000)} minutes`);
+  assert.equal(r.ok, true);
 });

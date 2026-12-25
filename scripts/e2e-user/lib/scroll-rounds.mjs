@@ -2,22 +2,29 @@
 // gets slower or faster during the run counts for both. No figure is taken while a build runs: such a round is thrown away.
 
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { place } from "./place.mjs";
 
 const BUILD_LOCK = "/tmp/fd-agents-build.lock";
-const COMPILERS = "swift-frontend|swiftc|clang|clang\\+\\+|rustc|ld|dsymutil";
+const COMPILERS = /(?:^|\/)(?:swift-frontend|swiftc|clang|clang\+\+|rustc|ld|dsymutil)$/;
 
-/// What makes the figures worthless now, or null. `xcodebuild` alone is not a build: it runs the iPhone tests too.
-export function buildRunning({ lock = BUILD_LOCK, exec = execFileSync } = {}) {
-  if (fs.existsSync(lock)) return "the build lock is held";
-  try {
-    const pids = String(exec("/usr/bin/pgrep", ["-x", COMPILERS], { encoding: "utf8" })).trim().split(/\s+/).filter(Boolean);
-    return pids.length ? `${pids.length} compiler processes` : null;
-  } catch (e) {
-    if (e.status === 1) return null; // pgrep found nothing
-    return `the processes cannot be read (${e.message})`;
+/// What makes the figures worthless now, or null: a build of another agent, a compiler at work, or a high load of the Mac.
+/// `mine`: the text of the run's own build ticket, taken to keep the queue silent (E2E_BUILD_TICKET). A compiler below 5 % of a
+/// processor waits for work. `xcodebuild` alone is not a build: it runs the iPhone tests too.
+export function buildRunning({ lock = BUILD_LOCK, exec = execFileSync, mine = process.env.E2E_BUILD_TICKET, load = () => os.loadavg()[0], maxLoad = 25 } = {}) {
+  if (fs.existsSync(lock)) {
+    let owner = "";
+    try { owner = fs.readFileSync(path.join(lock, "owner"), "utf8"); } catch { /* given back at this moment, or without a name */ }
+    if (!mine || !owner.includes(mine)) return "the build lock is held";
   }
+  try {
+    const at = String(exec("/bin/ps", ["-Ao", "pcpu=,comm="], { encoding: "utf8" })).split("\n").map((l) => /^\s*([\d.,]+)\s+(.*?)\s*$/.exec(l))
+      .filter((m) => m && COMPILERS.test(m[2]) && Number(m[1].replace(",", ".")) > 5);
+    if (at.length) return `${at.length} compiler${at.length > 1 ? "s" : ""} at work`;
+  } catch (e) { return `the processes cannot be read (${e.message})`; }
+  return load() >= maxLoad ? `the load is ${Math.round(load())}` : null;
 }
 
 export const median = (xs) => {
@@ -47,19 +54,25 @@ export function verdict(rounds, maxDiff) {
   return { ok: diff <= maxDiff, value, error: `the chat with artifacts loses ${one(diff)} ms/s more, at most ${maxDiff} wanted` };
 }
 
-/// `scroll_rounds: { base, with, probe, at_end, rounds, events, dy, max_diff, quiet_ms }`: threads `base` and `with` in the sidebar,
-/// `probe` the file of FONDATION_FRAME_PROBE, `at_end` a text on screen only at the end of both chats.
+/// `scroll_rounds: { base, with, probe, at_end, rounds, events, dy, max_diff, quiet_ms, minutes, at_least }`: threads `base` and `with` in the sidebar,
+/// `probe` the file of FONDATION_FRAME_PROBE, `at_end` a text on screen only at the end of both chats. `earlier`: how many times
+/// "Show earlier turns" is pressed before each round, because a chat that is opened again can start with its last few rows.
+/// After `minutes`, or when it does not get quiet, `at_least` good rounds of each chat (default: all `rounds`) still give a verdict.
 export async function scrollRounds(drv, p, { out, sleep, busy = buildRunning, read = (f) => JSON.parse(fs.readFileSync(f, "utf8")), now = Date.now }) {
   const quietMs = p.quiet_ms ?? 240_000, events = p.events ?? 200, dy = p.dy ?? 15;
   const rows = () => { try { return read(p.probe).filter((r) => r.transition === "scroll"); } catch { return []; } };
   const thrown = [];
   let waited = 0;
 
+  const kept = [], start = now(), atLeast = p.at_least ?? p.rounds ?? 6;
+  const over = () => (p.minutes && now() - start > p.minutes * 60_000 ? `${p.minutes} minutes are over, ${kept.length} good rounds, ${thrown.length} disturbed` : null);
+  /// Null when the Mac is quiet, else why there are no more rounds. The time limit holds during the wait too.
   const quiet = async () => {
     for (;;) {
-      const why = busy();
+      const late = over(), why = busy();
+      if (late) return late;
       if (!why) return null;
-      if (waited >= quietMs) return why;
+      if (waited >= quietMs) return `${why}, for ${Math.round(waited / 1000)} s`;
       const t = now();
       await sleep(2000);
       waited += Math.max(now() - t, 1);
@@ -77,10 +90,25 @@ export async function scrollRounds(drv, p, { out, sleep, busy = buildRunning, re
     if (there !== atEnd) throw new Error(atEnd ? `"${p.at_end}" is not back on screen` : `"${p.at_end}" is still on screen: the list did not move`);
     return got;
   };
+  /// Up to the button and press it, `times` times, then back to the end. The probe has written these scrolls before the round.
+  /// The app keeps the rows of the last chat whose button was pressed: there the way up does not reach a button, and none is needed.
+  const showEarlier = async (times) => {
+    for (let i = 0; i < times; i++) {
+      await drv.cmd("wheel", "fd.thread.view", events, dy);
+      await sleep(500);
+      const r = await drv.tap("Show earlier turns");
+      if (!r.ok && i === 0) break;
+      if (!r.ok) throw new Error(`press ${i + 1} of "Show earlier turns": ${r.error}`);
+      await sleep(700);
+    }
+    await drv.cmd("wheel", "fd.thread.view", events * 2, -dy);
+    await sleep(2000);
+  };
   const round = async (chat) => {
     const tapped = await drv.tap(`fd.sidebar.thread.${p[chat]}`);
     if (!tapped.ok) throw new Error(tapped.error);
     await sleep(2000);
+    if (p.earlier) await showEarlier(p.earlier);
     if (!(await place("mac", drv, p.at_end)).ok) throw new Error(`"${p.at_end}" is not on screen at the start`);
     const up = await go(dy, false), half = busy();
     const down = await go(-dy, true), all = [...up, ...down];
@@ -88,7 +116,9 @@ export async function scrollRounds(drv, p, { out, sleep, busy = buildRunning, re
       frames: all.reduce((t, r) => t + r.frames, 0), max_frame_ms: Math.max(...all.map((r) => r.max_frame_ms)), period_ms: all[0].period_ms };
   };
 
-  const kept = [];
+  const enough = () => ["base", "with"].every((k) => kept.filter((r) => r.chat === k).length >= atLeast);
+  /// No more rounds: the figures of the good ones, or none.
+  const stop = (why) => (enough() ? { ...verdict(kept, p.max_diff ?? 5), stopped: why } : { ok: false, refused: true, error: `no figures: ${why}` });
   let end;
   try {
     // Once each for nothing: the pictures of the cards are drawn on the way.
@@ -97,11 +127,11 @@ export async function scrollRounds(drv, p, { out, sleep, busy = buildRunning, re
     for (const chat of order(p.rounds ?? 6)) {
       for (;;) {
         const why = await quiet();
-        if (why) { end = { ok: false, refused: true, error: `no figures: ${why}, for ${Math.round(waited / 1000)} s` }; break; }
+        if (why) { end = stop(why); break; }
         const r = await round(chat);
         if (!r.disturbed) { kept.push(r); break; }
         thrown.push(r);
-        if (thrown.length > 12) { end = { ok: false, refused: true, error: `no figures: ${thrown.length} rounds disturbed, the last by ${r.disturbed}` }; break; }
+        if (thrown.length > 12) { end = stop(`${thrown.length} rounds disturbed, the last by ${r.disturbed}`); break; }
       }
       if (end) break;
     }

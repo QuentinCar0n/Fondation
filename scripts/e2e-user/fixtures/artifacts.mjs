@@ -55,8 +55,9 @@ if (what === "chart") {
   const parts = [all.slice(0, 4), all.slice(4, 7), all.slice(7, 10), all.slice(10)];
   await render({ title: `Blocks ${n}`, kind: "report", html: parts[n - 1].join("\n") });
 } else if (what === "long") {
+  // Two to six lines each: 26 steps of the wheel (ART6) stay below the top of the list.
   for (let i = 0; i < 40; i++) {
-    await say(`Turn ${i + 1}. ${"The build passed and the notes are in the folder. ".repeat(1 + (i % 5))}`);
+    await say(`Turn ${i + 1}. ${"The build passed and the notes are in the folder. ".repeat(4 + (i % 5))}`);
     if (n > 0 && i % 4 === 3) await render({ title: `Focus time, week ${i + 10}`, kind: "chart", html: chart([38, 41, 62, 44, 51, 30, 42].map((v, k) => ((v * (i + k + 3)) % 60) + 5).join(",")) });
   }
 } else throw new Error(`unknown fixture ${what}`);

@@ -239,6 +239,10 @@ changes). It refuses to run (BUILD, BLOCKED, exit 2) when a Swift app was built 
 latest Swift commit, unless `--reuse-build` is given. The stamp counts only for the binary it
 was written for (same mtime): an app rebuilt by someone else since is judged by its own mtime.
 
+**Exit code.** 0: each scenario that had to run passed. 1: one failed, or the UI score went down. 2: one did not run, or none
+did (the simulator did not start, a driver went down): it is BLOCKED in the report, and the run proves nothing about it.
+A scenario that the options leave out (`--no-mac`, another simulator) does not change the code when another one ran.
+
 **Locks.** Every agent wraps simulator and Mac test app use in
 `until mkdir /tmp/fd-agents-e2e.lock 2>/dev/null; do sleep 20; done; ( ... ); rmdir /tmp/fd-agents-e2e.lock`
 and every `xcodebuild` / `swift build` in the same with `/tmp/fd-agents-build.lock`. The bench

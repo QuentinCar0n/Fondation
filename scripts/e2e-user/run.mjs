@@ -44,6 +44,7 @@ import { place, samePlace } from "./lib/place.mjs";
 import { menuShot } from "./lib/menu-shot.mjs";
 import { scrollRounds } from "./lib/scroll-rounds.mjs";
 import { pressThen } from "./lib/press.mjs";
+import { exitCode, notRun } from "./lib/verdict.mjs";
 import { SEED_THREADS, seed } from "./fixtures/seed.mjs";
 import { acquireDirLock, agentsLockDirs, describeOwner, aggregateScores, buildFreshness, crashBelongs, crashOwner, LEGACY_E2E_LOCK, lanePort, lastDurations, mergeLaneResults, releaseDirLock, scoreDrops, settledCapture, shardScenarios, slug } from "./lib/bench.mjs";
 
@@ -329,7 +330,7 @@ function drivers(target) {
 }
 
 class StepError extends Error {
-  constructor(msg, { blocked = false, blocking = false } = {}) { super(msg); this.blocked = blocked; this.blocking = blocking; }
+  constructor(msg, { blocked = false, blocking = false, leftOut = false } = {}) { super(msg); this.blocked = blocked; this.blocking = blocking; this.leftOut = leftOut; }
 }
 
 // One UI action on one device. `a` is the step body: { press: x } | { tap: x } | { type: x, text } ...
@@ -684,7 +685,7 @@ async function runStep(step, vars, state) {
       return {};
     }
     case "net": {
-      if (!ctx.proxy) throw new StepError("no proxy (Direct mode only)", { blocked: true });
+      if (!ctx.proxy) throw new StepError("no proxy (Direct mode only)", { blocked: true, leftOut: O.pairing });
       state.lastAction = Date.now();
       // `refuse: <path>` (with `status`, default 500): the host answers no to every POST there. `allow: true` ends it, and
       // fails when nothing was refused: the scenario would have proven nothing.
@@ -717,7 +718,7 @@ async function runStep(step, vars, state) {
     }
     case "simulator": {
       if (skipOptional("ios", vars)) return { value: "skipped: no ios driver (optional_devices)" };
-      if (O.device) throw new StepError("simulator setting on a real iPhone", { blocked: true });
+      if (O.device) throw new StepError("simulator setting on a real iPhone", { blocked: true, leftOut: true });
       if (a.content_size) ctx.ios.setContentSize(a.content_size);
       if (a.appearance) ctx.ios.setAppearance(a.appearance);
       await sleep(800);
@@ -891,15 +892,15 @@ async function runScenario(s, attempt) {
   vars.optionalDevices = optional;
   const needs = (s.devices ?? ["mac", "ios"]).filter((d) => !(optional.has(d) && !(d === "mac" ? ctx.mac : ctx.ios)));
   for (const dev of needs) {
-    if (dev === "mac" && !ctx.mac) return { status: "BLOCKED", reason: "Mac driver off (--no-mac or not started)" };
-    if (dev === "ios" && !ctx.ios) return { status: "BLOCKED", reason: "iOS driver off (--no-ios or not started)" };
+    if (dev === "mac" && !ctx.mac) return { status: "BLOCKED", reason: "Mac driver off (--no-mac or not started)", leftOut: O.noMac };
+    if (dev === "ios" && !ctx.ios) return { status: "BLOCKED", reason: "iOS driver off (--no-ios or not started)", leftOut: O.noIos };
   }
-  if (s.mode === "pairing" && !O.pairing) return { status: "BLOCKED", reason: "needs --pairing (nightly lane)" };
+  if (s.mode === "pairing" && !O.pairing) return { status: "BLOCKED", reason: "needs --pairing (nightly lane)", leftOut: true };
   // `simulators: [iPhone]`: design shots judged as the user's phone. "iPhone Duo" draws the
   // system chrome (status bar, navigation bar buttons, tab bar) on a rail along the trailing
   // edge of its wide screen, SpringBoard included, so its captures say nothing about an iPhone.
   if (needs.includes("ios") && s.simulators && !O.device && !s.simulators.includes(SIMULATOR)) {
-    return { status: "BLOCKED", reason: `runs on ${s.simulators.join(", ")} only (this lane: ${SIMULATOR})` };
+    return { status: "BLOCKED", reason: `runs on ${s.simulators.join(", ")} only (this lane: ${SIMULATOR})`, leftOut: true };
   }
   if (needs.includes("ios") && ctx.ios) {
     try {
@@ -960,7 +961,7 @@ async function runScenario(s, attempt) {
         shot.push(path.relative(OUT, lf));
       }
     }
-    if (e.blocked) return { status: "BLOCKED", reason: e.message };
+    if (e.blocked) return { status: "BLOCKED", reason: e.message, leftOut: e.leftOut };
     // A timeout on the welcome screen is a lost pairing, not a missing element: say so.
     if (needsPairedIos(s) && await iosOnWelcome()) {
       ctx.iosPaired = false;
@@ -1583,7 +1584,7 @@ async function main() {
         }
         say(`  ${r.status} ${r.reason ?? ""}`);
         // `ms` (retry included): the next --shard-ios balances its lanes with it.
-        results.push({ id: s.id, title: s.title, rep, status: r.status, blocking: r.blocking, reason: r.reason, evidence: r.evidence, ms: Date.now() - started });
+        results.push({ id: s.id, title: s.title, rep, status: r.status, blocking: r.blocking, leftOut: r.leftOut, reason: r.reason, evidence: r.evidence, ms: Date.now() - started });
         memorySample(s.id);
       }
     }
@@ -1604,7 +1605,9 @@ async function main() {
   } catch (e) {
     say("bench error:", e.message);
     journal({ error: String(e.stack ?? e) });
-    results.push({ id: "SETUP", title: "Banc", status: "BLOCKED", reason: e.message });
+    let left = [];
+    try { if (!O.replay && LANE !== "explore") left = pickScenarios(loadScenarios()); } catch { /* the scenarios themselves are the error */ }
+    results.push(...notRun(left, results, e.message, O.repeat), { id: "SETUP", title: "Banc", status: "BLOCKED", reason: e.message });
   } finally {
     memorySample("end");
     extra.perf = perfSummary();
@@ -1613,8 +1616,7 @@ async function main() {
     writeReport(results, extra);
   }
   say(`report: ${path.relative(REPO, path.join(OUT, "report.md"))}`);
-  const bad = results.some((r) => r.status === "FAIL" || (r.explore && r.status === "BLOCKED")) || extra.ui?.drops?.length;
-  process.exit(bad ? 1 : 0);
+  process.exit(exitCode(results, { drops: extra.ui?.drops }));
 }
 
 // ── Sharded run (--shard-ios): one build, one lane per simulator, one merged report ─────────
@@ -1711,8 +1713,7 @@ async function sharded() {
   ctx.lanes = laneData.map((d) => ({ sim: d.lane, port: d.info.port, mac: !!d.extra.mac, dir: d.dir, minutes: d.extra.minutes, count: d.results.length, exit: d.exit.code }));
   writeReport(results, extra);
   say(`report: ${path.relative(REPO, path.join(OUT, "report.md"))} (${ctx.lanes.map((l) => `${l.sim} ${l.minutes?.toFixed(1) ?? "?"} min`).join(", ")}, total ${((Date.now() - t0) / 60000).toFixed(1)} min)`);
-  const bad = results.some((r) => r.status === "FAIL" || (r.explore && r.status === "BLOCKED") || r.id === "SETUP") || extra.ui?.drops?.length;
-  process.exit(bad ? 1 : 0);
+  process.exit(exitCode(results, { drops: extra.ui?.drops }));
 }
 
 main();

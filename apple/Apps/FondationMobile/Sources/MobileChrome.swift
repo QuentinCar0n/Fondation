@@ -183,37 +183,49 @@ struct WorkedForStats: Equatable {
 
 struct WorkedForSummary: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     let stats: WorkedForStats
 
     var body: some View {
-        HStack(spacing: 8) {
-            if stats.commands > 0 {
-                Label { Text("\(stats.commands)") } icon: { Image(systemName: "terminal") }
-                    .accessibilityLabel("\(stats.commands) \(stats.commands == 1 ? "command" : "commands")")
-            }
-            if stats.tools > 0 {
-                Label { Text("\(stats.tools)") } icon: { Image(systemName: "wrench.and.screwdriver") }
-                    .accessibilityLabel("\(stats.tools) \(stats.tools == 1 ? "tool" : "tools")")
-            }
-            if stats.files > 0 {
-                HStack(spacing: 4) {
-                    Image(systemName: "doc")
-                    Text("\(stats.files)")
-                    if stats.added > 0 { Text("+\(stats.added)").foregroundStyle(FondationPalette.doneGreen.opacity(0.9)) }
-                    if stats.removed > 0 { Text("\u{2212}\(stats.removed)").foregroundStyle(FondationPalette.diffRed.opacity(0.9)) }
+        Group {
+            if typeSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { counts }
+                    VStack(alignment: .leading, spacing: 4) { counts }
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(stats.files) \(stats.files == 1 ? "file" : "files"), \(stats.added) added, \(stats.removed) removed")
-            }
-            if stats.failed > 0 {
-                Label { Text("\(stats.failed)") } icon: { Image(systemName: "xmark.circle") }
-                    .foregroundStyle(FondationPalette.diffRed.opacity(0.85))
-                    .accessibilityLabel("\(stats.failed) failed")
+            } else {
+                HStack(spacing: 8) { counts }
             }
         }
         .labelStyle(WorkedForLabelStyle())
         .textFont(12, weight: .regular).monospacedDigit()
         .foregroundStyle(FStyle.textDim(scheme))
+    }
+
+    @ViewBuilder private var counts: some View {
+        if stats.commands > 0 {
+            Label { Text("\(stats.commands)") } icon: { Image(systemName: "terminal") }
+                .accessibilityLabel("\(stats.commands) \(stats.commands == 1 ? "command" : "commands")")
+        }
+        if stats.tools > 0 {
+            Label { Text("\(stats.tools)") } icon: { Image(systemName: "wrench.and.screwdriver") }
+                .accessibilityLabel("\(stats.tools) \(stats.tools == 1 ? "tool" : "tools")")
+        }
+        if stats.files > 0 {
+            HStack(spacing: 4) {
+                Image(systemName: "doc")
+                Text("\(stats.files)")
+                if stats.added > 0 { Text("+\(stats.added)").foregroundStyle(FondationPalette.doneGreen.opacity(0.9)) }
+                if stats.removed > 0 { Text("\u{2212}\(stats.removed)").foregroundStyle(FondationPalette.diffRed.opacity(0.9)) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(stats.files) \(stats.files == 1 ? "file" : "files"), \(stats.added) added, \(stats.removed) removed")
+        }
+        if stats.failed > 0 {
+            Label { Text("\(stats.failed)") } icon: { Image(systemName: "xmark.circle") }
+                .foregroundStyle(FondationPalette.diffRed.opacity(0.85))
+                .accessibilityLabel("\(stats.failed) failed")
+        }
     }
 }
 
@@ -234,6 +246,7 @@ struct WorkedForRow: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.mobileBotChrome) private var botChrome
     @Environment(\.timelineStore) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     let items: [TurnItem]
     let durationMs: Int64
     let running: Bool
@@ -282,7 +295,8 @@ struct WorkedForRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
+            // The agents go under the header at the accessibility text sizes: no word of either is cut (#21).
+            TextStack(spacing: 0) {
                 Button {
                     withAnimation(MobileMotion.snappy) { toggle() }
                 } label: {
@@ -293,6 +307,11 @@ struct WorkedForRow: View {
                                 .textFont(13)
                                 .foregroundStyle(FStyle.textMuted(scheme))
                                 .layoutPriority(1)
+                        } else if typeSize.isAccessibilitySize {
+                            VStack(alignment: .leading, spacing: 4) {
+                                workedLabel
+                                WorkedForSummary(stats: .init(items))
+                            }
                         } else {
                         workedLabel
                             .layoutPriority(1)
@@ -304,7 +323,8 @@ struct WorkedForRow: View {
                             .foregroundStyle(FStyle.textDim(scheme))
                             .rotationEffect(.degrees(expanded ? 90 : 0))
                     }
-                    .lineLimit(1)
+                    .textLines(1)
+                    .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
                     .padding(.vertical, 6)
                     // Toute la largeur de la ligne ouvre le pli (zone exposée à l'accessibilité, fil UIKit compris).
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -316,7 +336,7 @@ struct WorkedForRow: View {
                 // [ios-threads] Thread-work-log.tsx group header hint.
                 .accessibilityHint(Self.hint(expanded: expanded, count: items.count))
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                if let trailing { trailing.frame(maxWidth: 220, alignment: .trailing) }
+                if let trailing { trailing.frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 220, alignment: typeSize.isAccessibilitySize ? .leading : .trailing) }
             }
             // No step yet: only the place of the header.
             .opacity(items.isEmpty ? 0 : 1)

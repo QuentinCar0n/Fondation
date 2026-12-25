@@ -34,10 +34,10 @@ final class SymbolStaysInShapeTests: XCTestCase {
                        "\(symbol), \(style)", side: side, circle: cornerRadius == nil, line: line)
     }
 
-    private func checkShape(_ tile: some View, _ name: String, side: CGFloat, circle: Bool, line: UInt = #line) throws {
+    private func checkShape(_ tile: some View, _ name: String, side: CGFloat, circle: Bool, slack: CGFloat = 0.75, line: UInt = #line) throws {
         for size in [DynamicTypeSize.large, .accessibility5] {
             let reach = try ink(tile, size).map { circle ? hypot($0.x, $0.y) : max(abs($0.x), abs($0.y)) }.max() ?? 0
-            XCTAssertLessThanOrEqual(reach, side / 2 + 0.75, "\(name) in \(side) pt, \(size)", line: line)
+            XCTAssertLessThanOrEqual(reach, side / 2 + slack, "\(name) in \(side) pt, \(size)", line: line)
         }
     }
 
@@ -58,6 +58,15 @@ final class SymbolStaysInShapeTests: XCTestCase {
 
     func testThePlusOfANewBotStaysInItsCircle() throws {
         try checkTile("plus", .title3, weight: .medium, side: 40)
+    }
+
+    func testTheNumberOfAStepStaysInItsCircle() throws {
+        for (number, state) in [(1, BotChannelGuideStep.State.todo), (3, .todo), (2, .needsAction), (1, .done)] {
+            let step = BotChannelGuideStep(kind: .createBot, number: number, title: "", detail: nil, state: state)
+            // Without a word the row is its mark, at the top left. The line of its circle is 1.5 pt wide.
+            try checkShape(BotChannelStepRow(step).frame(width: 24, height: 24, alignment: .topLeading), "step \(number), \(state)",
+                           side: 24, circle: true, slack: 1)
+        }
     }
 
     private func checkButton(_ symbol: String, width: CGFloat, line: UInt = #line) throws {

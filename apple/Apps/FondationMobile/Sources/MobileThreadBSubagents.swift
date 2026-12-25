@@ -253,12 +253,25 @@ struct MobileThreadBSubagentGroup: View {
     }
 }
 
+/// "8 agents >", whole at every text size.
+struct MobileThreadBAgentsLabel: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(text).textFont(14, weight: .medium).foregroundStyle(MStyle.muted).textLines(1)
+            Image(systemName: "chevron.right").glyphFont(12).foregroundStyle(MStyle.chevron)
+        }
+    }
+}
+
 /// Run fold chip "N agents >" (ThreadFeed agentsLabel), opens the Agents sheet.
 struct MobileThreadBAgentsChip: View {
     let store: FondationStoreViewModel
     let threadId: String
     let embedded: Bool
     @State private var open = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let agents = MobileThreadBAgents.agents(of: threadId, store: store)
@@ -268,11 +281,9 @@ struct MobileThreadBAgentsChip: View {
         if let label = MobileThreadBAgents.chipLabel(total: agents.count + members.count,
                                                      active: agents.filter(\.live).count + members.filter { $0.status == "running" }.count) {
             Button { open = true } label: {
-                HStack(spacing: 4) {
-                    Text(label).textFont(14, weight: .medium).foregroundStyle(MStyle.muted).lineLimit(1)
-                    Image(systemName: "chevron.right").glyphFont(12).foregroundStyle(MStyle.chevron)
-                }
-                .frame(minHeight: 44).padding(.leading, 8).contentShape(Rectangle())
+                MobileThreadBAgentsLabel(text: label)
+                    // Under the header at the accessibility text sizes, at its left edge.
+                    .frame(minHeight: 44).padding(.leading, typeSize.isAccessibilitySize ? 0 : 8).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open agents, \(label)")

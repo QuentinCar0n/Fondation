@@ -53,47 +53,24 @@ public struct NoticeBanner: View {
     }
 
     private var tint: Color { NoticeBannerStyle.tint(record.category) }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public var body: some View {
-        HStack(spacing: 8) {
+        // Accessibility text sizes: the words take the width and wrap, and "Open" goes under them. Three lines each at
+        // most: the banner stands over the chat.
+        let large = typeSize.isAccessibilitySize
+        HStack(alignment: large ? .firstTextBaseline : .center, spacing: 8) {
             Image(systemName: record.category.systemImage)
                 .glyphFont(12, weight: .semibold)
                 .foregroundStyle(tint)
                 .frame(width: 16)
-            HStack(spacing: 6) {
-                Text(record.title)
-                    .textFont(13, weight: .medium)
-                    .foregroundStyle(FStyle.textStrong(scheme))
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                if !record.body.isEmpty {
-                    Text(record.body)
-                        .textFont(12)
-                        .foregroundStyle(FStyle.fgMuted(scheme))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                if record.count > 1 {
-                    Text("\u{00D7}\(record.count)")
-                        .textFont(11, weight: .semibold).monospacedDigit()
-                        .foregroundStyle(FStyle.fgMuted(scheme))
-                        .padding(.horizontal, 5).padding(.vertical, 1).frame(minHeight: 16)
-                        .background(FStyle.pill(scheme), in: Capsule())
-                        .accessibilityLabel("\(record.count) times")
-                }
+            if large {
+                VStack(alignment: .leading, spacing: 4) { words; open }
+            } else {
+                HStack(spacing: 6) { words }
             }
             Spacer(minLength: 6)
-            if let onOpen {
-                Button(action: onOpen) {
-                    Text("Open")
-                        .textFont(12, weight: .medium)
-                        .foregroundStyle(FStyle.fg(scheme))
-                        .padding(.horizontal, 9).frame(minHeight: 24)
-                        .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open chat")
-            }
+            if !large { open }
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .glyphFont(9, weight: .semibold)
@@ -105,7 +82,7 @@ public struct NoticeBanner: View {
             .accessibilityLabel("Dismiss notice")
         }
         .padding(.leading, 12).padding(.trailing, 6)
-        .frame(minHeight: 36)
+        .textRow(height: 36)
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous).fill(FStyle.canvas(scheme))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint.opacity(0.08)))
@@ -126,6 +103,43 @@ public struct NoticeBanner: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(record.category.label): \(record.title). \(record.body)")
+    }
+
+    @ViewBuilder private var words: some View {
+        Text(record.title)
+            .textFont(13, weight: .medium)
+            .foregroundStyle(FStyle.textStrong(scheme))
+            .textLines(1, large: 3)
+            .layoutPriority(1)
+        if !record.body.isEmpty {
+            Text(record.body)
+                .textFont(12)
+                .foregroundStyle(FStyle.fgMuted(scheme))
+                .textLines(1, large: 3)
+                .truncationMode(.tail)
+        }
+        if record.count > 1 {
+            Text("\u{00D7}\(record.count)")
+                .textFont(11, weight: .semibold).monospacedDigit()
+                .foregroundStyle(FStyle.fgMuted(scheme))
+                .padding(.horizontal, 5).padding(.vertical, 1).frame(minHeight: 16)
+                .background(FStyle.pill(scheme), in: Capsule())
+                .accessibilityLabel("\(record.count) times")
+        }
+    }
+
+    @ViewBuilder private var open: some View {
+        if let onOpen {
+            Button(action: onOpen) {
+                Text("Open")
+                    .textFont(12, weight: .medium)
+                    .foregroundStyle(FStyle.fg(scheme))
+                    .padding(.horizontal, 9).frame(minHeight: 24)
+                    .background(FStyle.pill(scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open chat")
+        }
     }
 }
 
@@ -376,7 +390,7 @@ public struct NoticeHistoryRow: View {
                         Text(record.displayTitle)
                             .textFont(13, weight: record.read ? .regular : .semibold)
                             .foregroundStyle(FStyle.textStrong(scheme))
-                            .lineLimit(1)
+                            .textLines(1)
                         Spacer(minLength: 4)
                         NoticeTime(record.lastAt)
                             .textFont(11)
@@ -385,7 +399,7 @@ public struct NoticeHistoryRow: View {
                     Text(record.body.isEmpty ? record.category.label : record.body)
                         .textFont(12)
                         .foregroundStyle(FStyle.fgMuted(scheme))
-                        .lineLimit(2)
+                        .textLines(2)
                 }
                 Circle().fill(record.read ? Color.clear : FStyle.working).frame(width: 7, height: 7).padding(.top, 6)
             }

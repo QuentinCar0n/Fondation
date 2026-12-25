@@ -14,7 +14,8 @@ private enum GuideFont {
 private enum GuideFont {
     static let title = TextFont.native(.subheadline)
     static let detail = TextFont.native(.footnote)
-    static let number = TextFont.native(.caption.weight(.semibold))
+    /// In a circle of a fixed size: stops before it leaves it (#21).
+    static let number = TextFont.glyph(.caption, weight: .semibold)
     static let mark: CGFloat = 24
 }
 #endif

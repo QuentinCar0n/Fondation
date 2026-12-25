@@ -1,12 +1,22 @@
 id: MEM1
-title: Memory page, add, search, edit, delete from every list, approve, bring back, in light, dark and the largest text (iPhone and Mac)
+title: Memory page, add, search, edit, delete from every list, approve, bring back, import, in light, dark and the largest text (iPhone and Mac)
 persona: P4
 lane: [nightly]
 # Issue #15, docs/specs/2026-12-21-central-memory.md. The page is Settings > Memory. `/learn` makes the
 # replay agent propose each following line as a memory, unasked: it waits in Pending, and the open
 # page shows it by itself (live event memories.updated). Only made-up facts.
+# Import reads the memory files of the home folder (~/.claude, ~/.codex). The daemon gets a made-up home first, and
+# the scenario stops there unless its process has that home and no account points to another folder.
 steps:
   - simulator: { appearance: "light", content_size: "large" }
+  - sh: "mkdir -p '${root}/home/.claude' '${root}/home/.codex' && rm -f '${root}/home/.claude/CLAUDE.md' '${root}/home/.codex/AGENTS.md'"
+  - daemon: { restart: "SIGTERM", env: { HOME: "${root}/home" } }
+  - sh: "ps eww -o command= -p $(lsof -nti tcp:${port} -sTCP:LISTEN) | tr ' ' '\\n' | grep '^HOME='"
+  - check: { daemon: "vars.sh === 'HOME=' + vars.root + '/home'", blocking: true }
+  - sh: "sqlite3 -readonly '${root}/data/state.sqlite' \"SELECT count(*) FROM provider_configs WHERE json LIKE '%CLAUDE_CONFIG_DIR%'\""
+  - check: { daemon: "vars.sh === '0'", blocking: true }
+  # What the bots of another scenario left comes in now, so that the page finds the made-up lines only.
+  - daemon: { post: "/api/memories/import", body: { apply: true } }
   - daemon: { settings: { theme: "light" } }
   - daemon: { put: "/api/memories/config", body: { inject: true, extract: true } }
   - let: { pid: "shell.projects.find((p) => p.name === 'notes-app').id" }
@@ -176,6 +186,36 @@ steps:
   - let: { wiki: "vars.hidden.json.memories.filter((m) => m.text.startsWith('Old wiki')).length" }
   - check: { daemon: "vars.wiki === 0", blocking: true }
 
+  # Import: the check says what is new and writes nothing, then one line comes in and the password stays out.
+  - sh: "printf '# Made up\\n\\n- Screenshots are kept in the proofs folder.\\n- The door password is Maple-River-2207\\n' > '${root}/home/.claude/CLAUDE.md'; shasum '${root}/home/.claude/CLAUDE.md' | cut -c1-40"
+  - let: { file: "vars.sh" }
+  - ios: { swipe: "up" }
+  - ios: { tap: "#central-memory-import-check", timeout_ms: 8000 }
+  - ios: { visible: "1 new memory found", timeout_ms: 8000 }
+  - ios: { visible: "CLAUDE.md 1" }
+  - ios: { visible: { id: "central-memory-import-left-out", label: "1 refused" } }
+  - ios: { min_size: "#central-memory-import-apply" }
+  - daemon: { get: "/api/memories", as: list }
+  - let: { early: "vars.list.json.memories.filter((m) => m.source.startsWith('import:claude-md')).length" }
+  - check: { daemon: "vars.early === 0", blocking: true }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-import-check-light" }
+  - ios: { tap: "#central-memory-import-apply" }
+  - ios: { visible: "1 memory imported.", timeout_ms: 8000 }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-import-done-light" }
+  - ios: { swipe: "down" }
+  - ios: { swipe: "down" }
+  - ios: { visible: "Screenshots are kept in the proofs folder.", timeout_ms: 5000 }
+  - ios: { visible: "Imported from CLAUDE.md" }
+  - sleep: 600
+  - ios: { screenshot: "MEM1-imported-light" }
+  - daemon: { get: "/api/memories", as: list }
+  - let: { came: "vars.list.json.memories.filter((m) => m.source === 'import:claude-md').map((m) => m.text)", door: "JSON.stringify(vars.list.json).includes('Maple')" }
+  - check: { daemon: "vars.came.length === 1 && vars.came[0] === 'Screenshots are kept in the proofs folder.' && !vars.door", blocking: true }
+  - sh: "shasum '${root}/home/.claude/CLAUDE.md' | cut -c1-40"
+  - check: { daemon: "vars.sh === vars.file", blocking: true } # The file is only read.
+
   # Dark, then the largest text: nothing is cut, the buttons stay on screen.
   - daemon: { send: "One more\n/learn\nrelease notes: Release notes are written before the build, never after it." }
   - simulator: { appearance: "dark" }
@@ -328,6 +368,28 @@ steps:
   - mac: { gone: "=central-memory-close", timeout_ms: 5000 }
   - daemon: { get: "/api/memories?status=active&closed=true", as: closed }
   - check: { daemon: "vars.closed.json.memories.length === 0", blocking: true }
+  # Import on the Mac: a line of AGENTS.md. The line of the iPhone is not brought in twice.
+  - sh: "printf -- '- Branch names start with the ticket number.\\n' > '${root}/home/.codex/AGENTS.md'"
+  - mac: { press: "=central-memory-import-check" }
+  - mac: { visible: "1 new memory found", timeout_ms: 8000 }
+  - mac: { visible: "AGENTS.md 1" }
+  - mac: { visible: "1 refused" }
+  - mac: { wheel: "=central-memory-search", by: -60, events: 12 }
+  - sleep: 600
+  - mac: { screenshot: "MEM1-import-check-light" }
+  - mac: { press: "=central-memory-import-apply" }
+  - mac: { visible: "1 memory imported.", timeout_ms: 8000 }
+  - mac: { visible: "Branch names start with the ticket number.", timeout_ms: 5000 }
+  - mac: { visible: "Imported from AGENTS.md" }
+  - sleep: 400
+  - mac: { screenshot: "MEM1-import-done-light" }
+  - mac: { dump: "MEM1-import" }
+  - mac: { wheel: "=central-memory-import-check", by: 60, events: 12 }
+  - sleep: 600
+  - mac: { screenshot: "MEM1-imported-light" }
+  - daemon: { get: "/api/memories", as: list }
+  - let: { came: "vars.list.json.memories.filter((m) => m.source === 'import:claude-md' || m.source === 'import:agents-md').length" }
+  - check: { daemon: "vars.came === 2", blocking: true }
   # Dark, with the largest text of the Mac app.
   - daemon: { send: "Last one\n/learn\ncode review: Every change is read by a second person before it ships." }
   - daemon: { settings: { theme: "dark" } }
@@ -348,3 +410,4 @@ teardown:
   - daemon: { settings: { theme: "system" } }
   - daemon: { delete: "/api/memories?scope=user" }
   - daemon: { delete: "/api/memories?scope=project:${pid}" }
+  - daemon: { restart: "SIGTERM", env: {} }

@@ -22,7 +22,7 @@ struct MobileThreadB2CloneBanner: View {
     @State private var alert: (title: String, message: String)?
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) { // a stack, not a Group: the task of an empty Group never starts
             if let status, status.phase != "done", let name = projectName {
                 if status.phase == "cloning" {
                     HStack(spacing: 12) {

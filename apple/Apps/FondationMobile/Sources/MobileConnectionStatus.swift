@@ -112,7 +112,7 @@ struct MobileConnectionStatusBar: View {
     }
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) { // a stack, not a Group: the task of an empty Group never starts
             if let shown {
                 chip(shown)
                     .padding(.top, 4)

@@ -56,6 +56,11 @@ final class EmptyViewsLoadTests: XCTestCase {
         try await assertAppears(MergeConflictBanner(store: store))
     }
 
+    func testACloneInProgressShowsItsBanner() async throws {
+        let store = try await store(answer: #"{"phase":"cloning","message":"Receiving objects"}"#)
+        try await assertAppears(MobileThreadB2CloneBanner(store: store, projectId: "p1", projectName: "Soma"))
+    }
+
     func testTheWorkflowRunsOfAnIssueShow() async throws {
         let run = #"{"id":"r1","workflow":"Nightly","file":"n.yaml","status":"completed","step":0,"started_ms":1,"updated_ms":2,"transcript":[],"questions":[]}"#
         let store = try await store(answer: "[\(run)]")
@@ -118,7 +123,7 @@ final class EmptyViewsLoadTests: XCTestCase {
                                               loaded: { $0.details["aut_01"] != nil })
     }
 
-    /// Why ThreadStatusStrip and MobileConnectionStatusBar keep their Group: its `.onChange` runs, empty or not.
+    /// Why ThreadStatusStrip keeps its Group: its `.onChange` runs, empty or not.
     func testAnEmptyGroupStillHearsAChange() async throws {
         let model = Heard()
         window.rootViewController = UIHostingController(rootView: HearingGroup(model: model))

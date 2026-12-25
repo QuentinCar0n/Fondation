@@ -118,6 +118,7 @@ struct MobileChatsPager<Home: View, List: View>: View {
             .safeAreaPadding(.bottom, tabBar.windowBottom)
             .ignoresSafeArea(.container, edges: .bottom)
             .environment(\.mobilePagerLayer, motion.home)
+            .environment(\.mobilePageOnScreen, !listOpen)
             .overlay { MobilePagerShadeView(shade: motion.shade).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
             .modifier(MobilePagerHomeReach(motion: motion))
             .overlay(alignment: .leading) {
@@ -128,6 +129,7 @@ struct MobileChatsPager<Home: View, List: View>: View {
     private var listPage: some View {
         list(listPath)
             .environment(\.mobilePagerLayer, motion.list)
+            .environment(\.mobilePageOnScreen, listOpen)
             .modifier(MobilePagerListOpacity(motion: motion, open: listOpen, fades: reduceMotion))
             .overlay(alignment: .trailing) {
                 if listOpen && path.count == 1 { closeEdge }

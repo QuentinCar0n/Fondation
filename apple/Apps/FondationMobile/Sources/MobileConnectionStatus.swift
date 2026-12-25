@@ -66,15 +66,27 @@ final class MobileHeaderRoom {
     static func height(_ ends: some Sequence<CGFloat>, top: CGFloat) -> CGFloat { max(52, (ends.max() ?? 0) - top) }
 }
 
+extension EnvironmentValues {
+    /// False for a page of the pager that waits beside the screen, alive and laid out: its header counts for nothing.
+    @Entry var mobilePageOnScreen = true
+}
+
 private struct HeaderEnd: ViewModifier {
     @State private var id = UUID()
     @State private var end: CGFloat?
+    @State private var covered = false
+    @Environment(\.mobilePageOnScreen) private var onScreen
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { end = $0; MobileHeaderRoom.shared.ends[id] = $0 }
-            .onAppear { if let end { MobileHeaderRoom.shared.ends[id] = end } } // back from a page above
-            .onDisappear { MobileHeaderRoom.shared.ends[id] = nil }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { end = $0; tell() }
+            .onAppear { covered = false; tell(covered: false) } // back from a page above
+            .onDisappear { covered = true; tell(covered: true) }
+            .onChange(of: onScreen) { tell() }
+    }
+
+    private func tell(covered: Bool? = nil) {
+        MobileHeaderRoom.shared.ends[id] = onScreen && !(covered ?? self.covered) ? end : nil
     }
 }
 

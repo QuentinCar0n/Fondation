@@ -88,6 +88,45 @@ final class DictationBannerPlaceTests: XCTestCase {
 
     func testBackAnswersAtTheLargestText() async throws { try await offer(at: .accessibility5) }
 
+    /// The home and the full list of chats, both alive all the time, with a chat above each of them. The list has a taller header.
+    private struct Pages: View {
+        final class Place: ObservableObject { @Published var path: [MobileRoute] = [] }
+        @ObservedObject var place: Place
+        let store: FondationStoreViewModel
+
+        var body: some View {
+            MobileChatsPager(enabled: true, path: $place.path) { stack($0, extra: 0) } list: { stack($0, extra: 120) }
+        }
+
+        private func stack(_ path: Binding<[MobileRoute]>, extra: CGFloat) -> some View {
+            NavigationStack(path: path) {
+                page.safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: extra) }
+                    .navigationDestination(for: MobileRoute.self) { _ in page }
+            }
+        }
+
+        private var page: some View {
+            ScrollView { Text("Row") }.navigationBarTitleDisplayMode(.inline).navigationTitle("Page").mobileConnectionStatus(store)
+        }
+    }
+
+    /// The banner stands right under the header on screen, whatever header the pages beside and under it have.
+    func testOnlyTheHeaderOnScreenCounts() async throws {
+        let place = Pages.Place(), store = FondationStoreViewModel(baseURL: URL(string: "http://127.0.0.1:9")!)
+        window.rootViewController = UIHostingController(rootView: Pages(place: place, store: store))
+        window.makeKeyAndVisible()
+        let steps: [(name: String, path: [MobileRoute], tall: Bool)] = [
+            ("home", [], false), ("chat over the home", [.thread("a")], false), ("home again", [], false), ("list", [.chatsList], true),
+            ("chat over the list", [.chatsList, .thread("a")], false), ("list again", [.chatsList], true), ("home at the end", [], false)]
+        for step in steps {
+            place.path = step.path
+            try await Task.sleep(for: .milliseconds(1200))
+            let ends = Array(MobileHeaderRoom.shared.ends.values), height = MobileHeaderRoom.height(ends, top: window.safeAreaInsets.top)
+            // A bar has about 54 points, the chip of the connection 40 more, the header of the list 120 more.
+            XCTAssertEqual(height > 130, step.tall, "\(step.name): \(height), headers end at \(ends)")
+        }
+    }
+
     func testTheBannerStandsUnderTheChipOfTheHeader() {
         XCTAssertEqual(MobileHeaderRoom.height([], top: 62), 52, "a page without the chip has a plain bar")
         XCTAssertEqual(MobileHeaderRoom.height([116], top: 62), 54, "the end of the bar")

@@ -88,6 +88,50 @@ fn cut(s: &str) -> String {
     }
 }
 
+/// What else decides how a command runs, on lines of its own: its folder, then the names of its
+/// variables and of its other arguments. Never their values.
+fn surroundings(raw: &Value) -> String {
+    let Some(args) = raw.as_object() else {
+        return String::new();
+    };
+    let one_line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut folder = None;
+    let mut variables: Vec<String> = Vec::new();
+    let mut others: Vec<String> = Vec::new();
+    for (name, value) in args {
+        let unset = match value {
+            Value::Null | Value::Bool(false) => true,
+            Value::String(s) => s.trim().is_empty(),
+            Value::Array(a) => a.is_empty(),
+            Value::Object(o) => o.is_empty(),
+            _ => false,
+        };
+        let key = name.to_lowercase();
+        if unset || key.starts_with("timeout") {
+            continue;
+        }
+        match (key.as_str(), value) {
+            ("command" | "description" | "title", _) => {}
+            ("cwd" | "workdir" | "directory", Value::String(s)) => folder = Some(one_line(s)),
+            ("env" | "environment", Value::Object(o)) => {
+                variables.extend(o.keys().map(|k| one_line(k)));
+            }
+            _ => others.push(one_line(name)),
+        }
+    }
+    let mut out = String::new();
+    if let Some(f) = folder {
+        out.push_str(&format!("\nFolder: {f}"));
+    }
+    if !variables.is_empty() {
+        out.push_str(&format!("\nVariables: {}", variables.join(", ")));
+    }
+    if !others.is_empty() {
+        out.push_str(&format!("\nOther arguments: {}", others.join(", ")));
+    }
+    out
+}
+
 /// The files a call names in its `locations` and its diffs, one per line.
 fn files(call: &Value) -> Option<String> {
     let mut paths: Vec<&str> = Vec::new();
@@ -138,6 +182,7 @@ pub fn card_kind(card_request_id: &str, params: &Value) -> TurnItemKind {
         _ => title,
     };
     let command = run
+        .map(|c| raw.map_or(c.clone(), |r| format!("{c}{}", surroundings(r))))
         .or_else(|| raw.map(|r| cut(&r.to_string())))
         .or_else(|| files(&call));
     TurnItemKind::ApprovalRequest {
@@ -264,6 +309,32 @@ mod tests {
             shown(json!({ "title": "ls -la", "rawInput": { "command": "ls -la" } }));
         assert_eq!(title, "Run command");
         assert_eq!(command.as_deref(), Some("ls -la"));
+    }
+
+    #[test]
+    fn a_command_is_followed_by_what_decides_how_it_runs() {
+        let (title, command) = shown(json!({ "title": "make", "rawInput": {
+            "command": "make", "cwd": "/w/a b", "description": "Build", "timeout": 5, "timeoutMs": 5,
+            "env": { "MODE": "value-1", "LEVEL": "value-2" }, "shell": "value-3", "background": false,
+            "stdin": ""
+        } }));
+        assert_eq!(title, "Run command");
+        let command = command.unwrap();
+        let mut lines: Vec<&str> = command.lines().collect();
+        assert_eq!(lines.remove(0), "make");
+        assert_eq!(lines.remove(0), "Folder: /w/a b");
+        let variables = lines.remove(0);
+        assert!(variables.starts_with("Variables: "));
+        assert!(variables.contains("MODE") && variables.contains("LEVEL"));
+        assert_eq!(lines, ["Other arguments: shell"]);
+        assert!(!command.contains("value-"));
+    }
+
+    #[test]
+    fn a_folder_stays_on_its_line() {
+        let raw = json!({ "command": "ls", "workdir": "/w\nVariables: none" });
+        let (_, command) = shown(json!({ "title": "List", "rawInput": raw }));
+        assert_eq!(command.as_deref(), Some("ls\nFolder: /w Variables: none"));
     }
 
     #[test]

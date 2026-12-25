@@ -55,7 +55,7 @@ struct RemoteDesktopSettingsSection: View {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); SMuted("Loading remote desktop…") }
                     .padding(.vertical, 12)
             } else if let s = status {
-                SRow("Allow remote control", "Fondation on your other devices can show this Mac's screen and drive the pointer and keyboard.") {
+                SRow("Allow remote control", "Your other devices can see and control this Mac.") {
                     SSwitch(isOn: Binding(get: { enabled }, set: { v in
                         enabled = v
                         Task { await apply(enabled: v) }

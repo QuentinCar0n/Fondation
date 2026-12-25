@@ -168,9 +168,10 @@ struct CentralMemorySettingsCards: View {
                 if model.config.extract, let why = model.learningProblem {
                     CentralMemoryDivider()
                     CentralMemoryRow(compact: compact) {
-                        Text("Nothing was learned lately. \(why)")
+                        Text(why) // under its switch, the reason is enough (#14)
                             .textFont(12).foregroundStyle(.red)
                             .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel("Nothing was learned lately. \(why)")
                     }
                     .accessibilityIdentifier("central-memory-learning-problem")
                 }

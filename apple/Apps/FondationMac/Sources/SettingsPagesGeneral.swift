@@ -813,8 +813,8 @@ struct VoiceSettingsPage: View {
         }
         .advancedOnly()
         SSection("Read aloud") {
-            SRow("Speech provider", "Hosted providers receive the response text through the selected environment; a local model runs on it.",
-                 info: "Read completed replies with the play button beside Copy.") {
+            SRow("Speech provider", "Hosted providers receive the text of the reply.",
+                 info: "Read completed replies with the play button beside Copy. The text goes through the selected environment; a local model runs on it.") {
                 SPicker(value: $readAloud, options: [("off", "Off"), ("system", "System voices"), ("openai", "OpenAI")], width: 160, label: "Read-aloud provider")
             }
             Group {

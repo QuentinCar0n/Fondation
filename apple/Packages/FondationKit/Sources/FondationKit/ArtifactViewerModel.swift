@@ -91,8 +91,8 @@ final class ArtifactViewerModel {
         if let kept, kept.version == version, kept.look == look { return kept.picture }
         guard let html = html(version) else { return nil }
         if let cardPicture, cardPicture.look == look {
-            if let ready = ArtifactPictures.shared.ready(cardPicture.of(version, html).key) { return cardStandIn(ready) }
-            if let cover, cover.version == version { return cardStandIn(cover.image) }
+            let made = ArtifactPictures.shared.ready(cardPicture.of(version, html).key) ?? cover.flatMap { $0.version == version ? $0.image : nil }
+            if let picture = made.map(cardStandIn), picture.standsIn(at: width) { return picture }
         }
         let small = ArtifactPictureRequest.thumb(card.id, version, html, look)
         guard width <= small.size.width * 1.25, let ready = ArtifactPictures.shared.ready(small.key) else { return nil }

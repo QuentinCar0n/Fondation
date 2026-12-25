@@ -14,8 +14,21 @@ struct ArtifactStandIn {
     /// the live page has them, and nothing moves up or down when it arrives. Far from its own width it is enlarged.
     func fitted(_ width: CGFloat) -> CGSize {
         guard size.width > 0 else { return .zero }
-        let fit = width / size.width
-        return CGSize(width: width, height: (0.85...1.25).contains(fit) ? size.height : size.height * fit)
+        return CGSize(width: width, height: isNear(width) ? size.height : size.height * width / size.width)
+    }
+
+    /// The page at this width is laid out like the one of the picture.
+    private func isNear(_ width: CGFloat) -> Bool { size.width > 0 && (0.85...1.25).contains(width / size.width) }
+
+    /// Whether it may stand in at this width. The window of the Mac opens at its own size: from a narrow column the
+    /// picture was enlarged 2.4 times for a moment, then the page jumped to its real size. On the iPhone and the iPad
+    /// the viewer grows out of the card, so its picture stays.
+    func standsIn(at width: CGFloat) -> Bool {
+        #if os(macOS)
+        isNear(width)
+        #else
+        true
+        #endif
     }
 }
 

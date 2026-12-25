@@ -32,7 +32,8 @@ import WebKit
     }
 
     /// A viewer at version 2 of 2, open in a window as wide as `width`, with its page on screen and its versions open.
-    private func open(width: CGFloat) async throws -> (model: ArtifactViewerModel, window: NSWindow) {
+    /// `card`: the width of the page of the card whose picture it opens with; the page is then not waited for.
+    private func open(width: CGFloat, card: CGFloat? = nil) async throws -> (model: ArtifactViewerModel, window: NSWindow) {
         let item = try JSONDecoder().decode(TurnItem.self, from: JSONSerialization.data(withJSONObject: [
             "id": "i", "thread_id": "t", "run_id": "r", "ordinal": 1, "created_at_ms": 1, "updated_at_ms": 1,
             "kind": ["type": "html_visual", "html": Self.page("two"),
@@ -42,7 +43,9 @@ import WebKit
         let web = URLSessionConfiguration.ephemeral
         web.protocolClasses = [Versions.self]
         store.session = URLSession(configuration: web)
-        let model = ArtifactViewerModel(item, store: store)
+        let drawn = card.map { ArtifactPictureRequest(artifact: "art_card", version: 2, html: "", size: CGSize(width: $0, height: $0 * 0.62), scale: 1, look: look) }
+        let picture = card == nil ? nil : NSImage(size: NSSize(width: 4, height: 3), flipped: false) { _ in true }.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        let model = ArtifactViewerModel(item, store: store, opening: picture, cardPicture: drawn)
         await model.loadVersions()
         await model.loadPage(1)
         try #require(model.versions.count == 2 && model.html(1) != nil)
@@ -56,6 +59,7 @@ import WebKit
         window.setContentSize(NSSize(width: width, height: 700))
         window.setFrameOrigin(NSPoint(x: -3000, y: 100))
         window.orderBack(nil)
+        if card != nil { return (model, window) }
         model.browsing = true
         try await until { model.page?.isShown == true }
         return (model, window)
@@ -188,6 +192,25 @@ import WebKit
         #expect(picture.fitted(800) == CGSize(width: 800, height: 600))
         #expect(picture.fitted(200) == CGSize(width: 200, height: 150))
         #expect(picture.fitted(380) == CGSize(width: 380, height: 300))
+    }
+
+    /// A narrow column, then the window of the viewer: its page is laid out in another way, so nothing of the card is shown
+    /// enlarged. Near its own width the picture stands in as before.
+    @Test func theWindowOpensWithASignWhenTheCardIsMuchNarrower() async throws {
+        let far = try await open(width: 760, card: 320)
+        defer { far.window.close() }
+        try await until(1) { signs(far.window) == 1 }
+        #expect(far.model.opening != nil && far.model.page?.isShown != true, "the sign came after the page")
+        try await until { far.model.page?.isShown == true && signs(far.window) == 0 }
+        #expect(far.model.opening == nil)
+
+        let near = try await open(width: 760, card: 800)
+        defer { near.window.close() }
+        try await until(2) { near.model.page != nil }
+        #expect(near.model.opening != nil && signs(near.window) == 0)
+        #expect(near.model.still(2, look, width: 760) != nil)
+        #expect(near.model.still(2, look, width: 1800) == nil, "nor in Compare")
+        try await until { near.model.page?.isShown == true }
     }
 
     /// The viewer opens with the picture of the card, and knows how wide its page was.

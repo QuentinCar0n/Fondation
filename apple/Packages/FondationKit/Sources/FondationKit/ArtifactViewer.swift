@@ -147,9 +147,15 @@ struct ArtifactViewer: View {
                         .ignoresSafeArea(edges: bleeds ? .vertical : [])
                         .overlay(alignment: .top) {
                             if bleeds, version == model.card.version, let picture = model.openingPicture {
-                                ArtifactStandInView(picture: picture, width: room.size.width)
-                                    .allowsHitTesting(false)
-                                    .transition(.opacity)
+                                Group {
+                                    if picture.standsIn(at: room.size.width) {
+                                        ArtifactStandInView(picture: picture, width: room.size.width)
+                                    } else {
+                                        ProgressView().frame(width: room.size.width, height: room.size.height)
+                                    }
+                                }
+                                .allowsHitTesting(false)
+                                .transition(.opacity)
                             }
                         }
                 }

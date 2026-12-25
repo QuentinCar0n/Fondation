@@ -54,6 +54,48 @@ extension View {
     }
 }
 
+/// Where the header of the page on screen ends, its chip included. A banner that floats over the whole app stands under it:
+/// over the header, it took the taps of Back (#18).
+@MainActor @Observable
+final class MobileHeaderRoom {
+    static let shared = MobileHeaderRoom()
+    /// Lower edge of each header on screen, in the window: two on an iPad with its sidebar.
+    fileprivate(set) var ends: [UUID: CGFloat] = [:]
+
+    /// Points between the top of the safe area (`top`, in the window) and the banner. A page that says nothing has a plain bar.
+    static func height(_ ends: some Sequence<CGFloat>, top: CGFloat) -> CGFloat { max(52, (ends.max() ?? 0) - top) }
+}
+
+private struct HeaderEnd: ViewModifier {
+    @State private var id = UUID()
+    @State private var end: CGFloat?
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { end = $0; MobileHeaderRoom.shared.ends[id] = $0 }
+            .onAppear { if let end { MobileHeaderRoom.shared.ends[id] = end } } // back from a page above
+            .onDisappear { MobileHeaderRoom.shared.ends[id] = nil }
+    }
+}
+
+private struct UnderHeader: ViewModifier {
+    @State private var top: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let height = MobileHeaderRoom.height(MobileHeaderRoom.shared.ends.values, top: top)
+        content
+            .padding(.top, height)
+            .animation(reduceMotion ? nil : MobileMotion.spring, value: height) // with the chip that comes or goes
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
+    }
+}
+
+extension View {
+    /// A banner over the whole app: below the header of the page on screen.
+    func underMobileHeader() -> some View { modifier(UnderHeader()) }
+}
+
 struct MobileConnectionStatusBar: View {
     let store: FondationStoreViewModel
     var threadId: String? = nil
@@ -124,6 +166,7 @@ struct MobileConnectionStatusBar: View {
         }
         .animation(reduceMotion ? nil : MobileMotion.spring, value: shown)
         .animation(reduceMotion ? nil : MobileMotion.spring, value: expanded)
+        .modifier(HeaderEnd())
         .task { presence.attach(store) }
         .onChange(of: shown == nil) { _, gone in if gone { expanded = false } }
     }

@@ -588,6 +588,7 @@ struct MSDictationLiveBanners: ViewModifier {
     @State private var dictation = MobileDictation.shared
     @State private var showSaved = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
 
     func body(content: Content) -> some View {
         content
@@ -630,6 +631,7 @@ struct MSDictationLiveBanners: ViewModifier {
                 .animation(MobileMotion.snappy, value: dictation.session.micWarning)
                 .animation(MobileMotion.snappy, value: offered.count)
                 .animation(MobileMotion.snappy, value: live.endReason)
+                .underMobileHeader()
             }
             .sheet(isPresented: $showSaved) { MSSavedDictationsSheet() }
             .onReceive(NotificationCenter.default.publisher(for: MSDictationLaunch.openReview)) { _ in showSaved = true }
@@ -641,10 +643,15 @@ struct MSDictationLiveBanners: ViewModifier {
     }
 
     private func banner<A: View>(icon: String, text: String, tint: Color, @ViewBuilder action: () -> A) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon).foregroundStyle(tint)
-            Text(text).textFont(13, weight: .medium).lineLimit(2)
-            Spacer(minLength: 4)
+        // The largest sizes: the words on the whole width, the action under them.
+        let large = textSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            HStack(spacing: 8) {
+                Image(systemName: icon).foregroundStyle(tint)
+                Text(text).textFont(13, weight: .medium).lineLimit(large ? 4 : 2)
+                Spacer(minLength: 4)
+            }
             action()
         }
         .padding(.horizontal, 12).padding(.vertical, 8)

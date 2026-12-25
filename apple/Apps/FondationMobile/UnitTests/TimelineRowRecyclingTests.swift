@@ -198,6 +198,49 @@ final class TimelineRowRecyclingTests: XCTestCase {
         XCTAssertEqual(wrong, [])
     }
 
+    /// The first text of an answer comes where the live line was (#23). In the pass before the next frame the row of the line
+    /// has no height left: with the height it had, the rows were too high for a frame, then came back.
+    func testTheTextTakesThePlaceOfTheLiveLineInOneFrame() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let scroll = MobileTimelineScrollView(frame: window.bounds)
+        let coordinator = MobileTimelineCollection.Coordinator()
+        scroll.delegate = coordinator
+        coordinator.attach(scroll)
+        window.addSubview(scroll)
+        window.isHidden = false
+        defer { coordinator.teardown(); window.isHidden = true }
+
+        func page(_ kinds: [[String: Any]]) throws -> TimelinePage {
+            let thread = try JSONDecoder().decode(ThreadSummary.self, from: JSONSerialization.data(withJSONObject: [
+                "id": "line", "project_id": "p", "title": "Line", "provider_instance_id": "claude", "runtime_mode": "auto",
+                "interaction_mode": "default", "run_state": ["kind": "running", "run_id": "r1", "started_at_ms": 1], "is_side_chat": false,
+                "last_seq": 1, "pending_approvals": 0, "diff_added": 0, "diff_removed": 0, "updated_at_ms": 1] as [String: Any]))
+            let items = try kinds.enumerated().map { i, kind in
+                try JSONDecoder().decode(TurnItem.self, from: JSONSerialization.data(withJSONObject: [
+                    "id": "i\(i)", "thread_id": "line", "run_id": "r1", "ordinal": i + 1, "created_at_ms": 1, "updated_at_ms": 1, "kind": kind]))
+            }
+            return TimelinePage(thread: thread, items: items, hasEarlier: false, gapBeforeOrdinal: nil, totalItems: UInt64(items.count))
+        }
+        func list(_ page: TimelinePage) -> MobileTimelineRows {
+            let line = LiveTurnRow(page: page) { _ in Color.gray.frame(height: 32) }
+            return MobileTimelineRows(rows: page.items.enumerated().map { .block($1.id, index: $0) } + [.init(id: "b2-thinking", content: AnyView(line))],
+                                      content: { i in AnyView(Color.gray.frame(height: i == 0 ? 40 : 60)) })
+        }
+        let ask: [String: Any] = ["type": "user_message", "text": "Hi"]
+        for streaming in [true, false] {
+            coordinator.apply(list(try page([ask])))
+            settle(scroll)
+            XCTAssertEqual(heights(scroll), [40, 32])
+
+            coordinator.apply(list(try page([ask, ["type": "assistant_message", "text": "Step 1 done.", "streaming": streaming]])))
+            scroll.layoutIfNeeded() // the pass that comes before the next frame, no report has landed yet
+            XCTAssertEqual(heights(scroll), [40, 60, 1], "streaming: \(streaming)")
+            settle(scroll)
+            XCTAssertEqual(heights(scroll), [40, 60, 1], "streaming: \(streaming)")
+            coordinator.apply(MobileTimelineRows(rows: []))
+        }
+    }
+
     private func rows(_ list: [(id: String, height: CGFloat)]) -> MobileTimelineRows {
         MobileTimelineRows(rows: list.enumerated().map { .block($1.id, index: $0) },
                            content: { i in AnyView(Color.gray.frame(height: list[i].height)) })

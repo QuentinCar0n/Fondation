@@ -2,7 +2,10 @@ import SwiftUI
 
 // The live line at the end of a chat (issue #23): when it shows, and how it comes and goes. One
 // place for the Mac, the iPhone, the iPad and the side chat. The line fades while its height grows
-// or shrinks, so the answer above it never jumps. With Reduce Motion it changes at once.
+// or shrinks, so the answer above it never jumps. With Reduce Motion it changes at once. A text that comes
+// where the line was takes its height in one frame: with both heights the rows go too high, then back.
+// A text being written says itself that the turn is live, so the line is gone. Under a text that came
+// whole the line stays in view for a moment, without a height: most often a step follows at once.
 
 extension AgentThinkingIndicator {
     /// Whether the live line shows under a chat.
@@ -88,6 +91,8 @@ private struct LiveTurnRowBody<Row: View>: View {
     @State private var mounted: Bool
     @State private var look = LiveLineLook.words
     @State private var last = LastPage()
+    /// The last row of the chat when the line came in or was last due.
+    @State private var under: String?
 
     /// The page of the last frame where the line was due: its words and its timer stay as they were
     /// while it fades out.
@@ -105,18 +110,28 @@ private struct LiveTurnRowBody<Row: View>: View {
         let shown = AgentThinkingIndicator.presence(page) == .shown
         _open = State(initialValue: shown)
         _mounted = State(initialValue: shown)
+        _under = State(initialValue: page.items.last?.id)
     }
 
     var body: some View {
         let presence = AgentThinkingIndicator.presence(page)
-        CollapsingHeight(open: open ? 1 : 0) {
-            if mounted { row(drawn(presence)).environment(\.liveLineLook, look) }
+        let replaced = self.replaced
+        CollapsingHeight(open: open && !replaced ? 1 : 0) {
+            if mounted, !replaced || presence == .afterPause { row(drawn(presence)).environment(\.liveLineLook, look) }
         }
+        // The height leaves at once, and comes back smoothly when a step follows the text.
+        .animation(replaced || reduceMotion ? nil : .easeOut(duration: 0.25), value: replaced)
         .opacity(open ? 1 : 0)
         .allowsHitTesting(open)
         .task(id: Step(presence: presence, item: page.items.last?.id, length: page.items.last?.kind.text?.utf8.count ?? 0)) {
             await follow(presence)
         }
+    }
+
+    /// A text came where the line was. Read from the page and not kept in a state: it counts in the same frame.
+    private var replaced: Bool {
+        guard AgentThinkingIndicator.presence(page) != .shown, let text = page.items.last else { return false }
+        return text.kind.type == "assistant_message" && text.id != under
     }
 
     private func drawn(_ presence: AgentThinkingIndicator.Presence) -> TimelinePage {
@@ -132,8 +147,8 @@ private struct LiveTurnRowBody<Row: View>: View {
         case .hidden: set(nil)
         case .writing: await watch()
         case .afterPause:
-            if open, look == .textStopped { set(.words); return }
-            if open, look == .words {
+            if open, look == .textStopped, !replaced { set(.words); return }
+            if open {
                 // Most texts are followed at once by a step: no blink between the two.
                 guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
             }
@@ -159,9 +174,12 @@ private struct LiveTurnRowBody<Row: View>: View {
 
     /// Nil: the line leaves, with the look it has.
     private func set(_ next: LiveLineLook?) {
+        let gone = replaced && AgentThinkingIndicator.presence(page) != .afterPause
+        let fades = !reduceMotion && !(next == nil && gone)
+        if next != nil { under = page.items.last?.id }
         guard open != (next != nil) || next != nil && look != next else { return }
         if next != nil { mounted = true }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+        withAnimation(fades ? .easeOut(duration: 0.25) : nil) {
             open = next != nil
             if let next { look = next }
         } completion: {

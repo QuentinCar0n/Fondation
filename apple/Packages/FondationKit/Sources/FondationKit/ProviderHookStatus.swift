@@ -44,15 +44,9 @@ public struct ThreadWorkingIndicator: View {
         self.fontSize = fontSize
     }
 
-    /// The open page as the store has it now: the timeline may hold a copy of an older page. Once the
-    /// turn has ended, the line that fades out keeps the words it was given.
-    private var livePage: TimelinePage {
-        if let current = store.currentPage, current.thread.id == page.thread.id, current.thread.runState.isWorking { return current }
-        return page
-    }
-
+    /// Draws the page it is given and no other: a line that fades out keeps its words (`LiveTurnRow`). With the
+    /// words of the newest page, "Working" turned into "Writing" on its way out, and both were on screen.
     public var body: some View {
-        let page = livePage
         if !store.isConnected {
             // The only Working signal of the thread (issue #5): offline it says "last seen".
             FStepsToggle(page: page, shownItems: TimelineToolCallFilter.shownNow(page)) {

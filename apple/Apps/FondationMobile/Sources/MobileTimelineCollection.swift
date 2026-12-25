@@ -423,6 +423,12 @@ struct MobileTimelineCollection: UIViewRepresentable {
                 ids = newIds
                 index = Dictionary(uniqueKeysWithValues: newIds.enumerated().map { ($1, $0) })
                 changed = true
+                // A text that joins takes the place of the live line. The line says its new height a frame later: until
+                // then the rows were too high by it (#23).
+                if mounted.contains(Self.liveRowId), !pendingEnd {
+                    heights.forget([Self.liveRowId])
+                    measure(Self.liveRowId)
+                }
             }
             if changed && sv.bounds.width > 0 && !pendingEnd {
                 relayout(anchor: .some(preAnchor))
@@ -445,6 +451,7 @@ struct MobileTimelineCollection: UIViewRepresentable {
         private func lastContentId(_ list: [String]) -> String? {
             list.last { !Self.footerIds.contains($0) }
         }
+        static let liveRowId = "b2-thinking"
         static let footerIds: Set<String> = ["compacting", "settled", "background", "lifecycle"]
 
         private func configuration(id: String, content: AnyView) -> UIHostingConfiguration<MobileTimelineHosted, EmptyView> {

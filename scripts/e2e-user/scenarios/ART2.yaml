@@ -29,6 +29,13 @@ steps:
   - ios: { tap: "fd.artifact.version.1" }
   - sleep: 1500
   - ios: { screenshot: "ART2-version-1" }
+  # The text grows while an old version is selected: its picture in the row stays whole.
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - sleep: 3000
+  - ios: { inside: "fd.artifact.version.1", of: "screen", sides: true }
+  - ios: { screenshot: "ART2-version-1-largest" }
+  - simulator: { content_size: "large" }
+  - sleep: 2000
   # Two versions, one over the other: each name is whole, below the buttons. The page above it fades out there.
   - ios: { tap: "fd.artifact.compare" }
   - ios: { visible: "fd.artifact.pane", timeout_ms: 5000 }

@@ -358,12 +358,13 @@ async function uiAction(name, drv, a, vars, mark) {
   }
   else if (a.inside !== undefined) {
     // `inside: <target>, of: <target>`: the first one is not cut by the top or the bottom of the second one (MC1),
-    // or of the screen with `of: "screen"` (MEM1).
+    // or of the screen with `of: "screen"` (MEM1). `sides: true`: nor by its left or right edge (ART2).
     const frame = async (t) => t === "screen" ? screenFrame((await drv.tree())?.value)
       : (await drv.cmd({ op: "query", ...(t.startsWith("fd.") ? { id: t } : t.startsWith("#") ? { id: t.slice(1) } : { label: t }) }))?.value?.frame;
     const f = name === "ios" ? await frame(a.inside) : null, o = name === "ios" ? await frame(a.of) : null;
-    const read = (x) => (x ? `${Math.round(x.y)} to ${Math.round(x.y + x.height)}` : "not found");
-    r = { ok: !!f && !!o && f.y >= o.y - 1 && f.y + f.height <= o.y + o.height + 1, value: { f, o }, error: name === "ios" ? `${a.inside} is at ${read(f)}, ${a.of} at ${read(o)}` : "inside: iOS only" };
+    const read = (x) => (x ? `${Math.round(x.y)} to ${Math.round(x.y + x.height)}${a.sides ? `, sides ${Math.round(x.x)} to ${Math.round(x.x + x.width)}` : ""}` : "not found");
+    const wide = !a.sides || (!!f && !!o && f.x >= o.x - 1 && f.x + f.width <= o.x + o.width + 1);
+    r = { ok: !!f && !!o && wide && f.y >= o.y - 1 && f.y + f.height <= o.y + o.height + 1, value: { f, o }, error: name === "ios" ? `${a.inside} is at ${read(f)}, ${a.of} at ${read(o)}` : "inside: iOS only" };
   }
   else if (a.above !== undefined) {
     // `above: <target>, below: <target>`: the first one ends before the second one starts (rows drawn over each other, PL1).

@@ -446,7 +446,7 @@ private struct ArtifactStatusPill: View {
 }
 
 /// The versions still kept, oldest first, each with its picture.
-private struct ArtifactVersionStrip: View {
+struct ArtifactVersionStrip: View {
     @Bindable var model: ArtifactViewerModel
     let look: ArtifactLook
     @Environment(\.colorScheme) private var scheme
@@ -494,6 +494,9 @@ private struct ArtifactVersionStrip: View {
                 .scrollIndicators(.hidden)
                 .defaultScrollAnchor(.trailing)
                 .onChange(of: model.versions.count) { scroller.scrollTo(model.shown) }
+                // Another text size changes the width of each one: the selected one stays whole.
+                .onAppear { scroller.scrollTo(model.shown) }
+                .onChange(of: look.script) { Task { scroller.scrollTo(model.shown) } }
             }
             .fixedSize(horizontal: false, vertical: true)
         }

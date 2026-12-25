@@ -294,7 +294,7 @@ public struct BotOverviewCard: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5)
+            Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight()
             if !hasNextRun {
                 // Nothing scheduled: no "Next run" cell repeating "Nothing scheduled" on every
                 // card; the last activity takes the whole width.
@@ -467,7 +467,7 @@ public struct BotsActivityList: View {
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                         if i > 0 {
-                            Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5).padding(.leading, 52)
+                            Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight().padding(.leading, 52)
                         }
                         row(item)
                     }

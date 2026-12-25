@@ -83,7 +83,7 @@ struct MediaCardShell<Content: View, Detail: View>: View {
                 .frame(maxWidth: .infinity)
                 .clipped()
                 .contextMenu { MediaMenuItems(files: files, anchor: anchor, onTranscript: onTranscript, onFullScreen: onFullScreen) }
-            Rectangle().fill(DataSurface.hairline(scheme)).frame(height: 0.5)
+            Rectangle().fill(DataSurface.hairline(scheme)).hairlineHeight()
             HStack(spacing: 0) {
                 line
                 MediaMenuButton(title: title, files: files, anchor: anchor, onTranscript: onTranscript, onFullScreen: onFullScreen)

@@ -56,7 +56,7 @@ struct HealthEmptyData: View {
                                    : "Send daily Apple Health summaries to your Mac.",
                                actionTitle: model.phoneSync != nil ? (model.syncing ? "Syncing…" : "Sync now") : nil,
                                action: model.phoneSync != nil && !model.syncing ? { Task { await model.syncNow() } } : nil)
-                Rectangle().fill(DataSurface.separator(scheme)).frame(height: 0.5)
+                Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight()
                 HealthSyncFlow(platform: platform)
                     .padding(.top, 8)
             }

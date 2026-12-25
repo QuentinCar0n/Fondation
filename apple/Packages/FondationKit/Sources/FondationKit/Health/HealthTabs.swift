@@ -125,12 +125,7 @@ struct HealthAccountsTab: View {
             HealthCard(title: "Agent access", subtitle: "What agents may read through the read-only fondation-health tool", symbol: "lock.shield.fill", hue: .accent) {
                 ForEach(HealthMetric.allCases) { m in
                     Toggle(isOn: Binding(get: { model.snapshot.allowed(m) }, set: { on in Task { await model.setAccess(m, on) } })) {
-                        HStack(spacing: 10) {
-                            Image(systemName: m.symbol).textFont(.style(.footnote, weight: .semibold)).foregroundStyle(m.hue.ink(scheme))
-                                .frame(width: 22).accessibilityHidden(true)
-                            Text(m.title).textFont(.style(.subheadline)).foregroundStyle(DataSurface.primary(scheme))
-                            Spacer(minLength: 8)
-                        }
+                        HealthMetricLabel(metric: m)
                     }
                     .tint(DataHue.accent.mark(scheme))
                     .toggleStyle(.switch)
@@ -179,5 +174,20 @@ struct HealthAccountsTab: View {
         let who = r.tool == "chat_context" ? "Chat context" : "Agent"
         let range = r.range.isEmpty ? "" : " (\(r.range))"
         return "\(who): \(what)\(range)"
+    }
+}
+
+/// The symbol and the name of a metric, as a switch of "Agent access" shows them.
+struct HealthMetricLabel: View {
+    let metric: HealthMetric
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: metric.symbol).textFont(.style(.footnote, weight: .semibold)).foregroundStyle(metric.hue.ink(scheme))
+                .glyphColumn(22).accessibilityHidden(true)
+            Text(metric.title).textFont(.style(.subheadline)).foregroundStyle(DataSurface.primary(scheme))
+            Spacer(minLength: 8)
+        }
     }
 }

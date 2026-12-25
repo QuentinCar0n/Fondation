@@ -26,7 +26,7 @@ struct HealthSyncFlow: View {
                     Image(systemName: s.symbol)
                         .textFont(.style(.subheadline))
                         .foregroundStyle(DataSurface.secondary(scheme))
-                        .frame(width: 24)
+                        .glyphColumn(24)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(s.title).textFont(.style(.subheadline, weight: .semibold)).foregroundStyle(DataSurface.primary(scheme))
                         Text(s.text).textFont(.style(.footnote)).foregroundStyle(DataSurface.secondary(scheme))

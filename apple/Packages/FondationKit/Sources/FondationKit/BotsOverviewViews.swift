@@ -131,9 +131,9 @@ public struct BotsEmptyHero: View {
                 pitch.textFont(.style(.body)).multilineTextAlignment(.center)
             }
             VStack(alignment: .leading, spacing: 14) {
-                benefit("tray.full.fill", Self.benefits[0])
-                benefit("macwindow", Self.benefits[1])
-                benefit("hand.raised.fill", Self.benefits[2])
+                BotsBenefitRow(symbol: "tray.full.fill", text: Self.benefits[0])
+                BotsBenefitRow(symbol: "macwindow", text: Self.benefits[1])
+                BotsBenefitRow(symbol: "hand.raised.fill", text: Self.benefits[2])
             }
             .padding(DataMetrics.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -181,13 +181,20 @@ public struct BotsEmptyHero: View {
             .foregroundStyle(DataSurface.secondary(scheme))
             .fixedSize(horizontal: false, vertical: true)
     }
+}
 
-    private func benefit(_ symbol: String, _ text: String) -> some View {
+/// One benefit of a bot on the empty page: a symbol and its line.
+struct BotsBenefitRow: View {
+    let symbol: String
+    let text: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: symbol)
                 .textFont(.style(.subheadline, weight: .semibold))
                 .foregroundStyle(.tint)
-                .frame(width: 24)
+                .glyphColumn(24)
                 .accessibilityHidden(true)
             Text(text)
                 .textFont(.style(.subheadline))

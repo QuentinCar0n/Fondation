@@ -50,6 +50,27 @@ import Testing
         try check("summary", SubagentReportCard(item: item) { _ in })
     }
 
+    @Test func theRowsOutsideTheChatKeepTheGap() throws {
+        try check("health sync", HealthSyncFlow(platform: .mac))
+        for metric in HealthMetric.allCases { try check("\(metric)", HealthMetricLabel(metric: metric)) }
+        for symbol in ["tray.full.fill", "macwindow", "hand.raised.fill"] {
+            try check(symbol, BotsBenefitRow(symbol: symbol, text: "Asks before any sensitive step"))
+        }
+    }
+
+    /// The text size of a Markdown list reaches its checkbox already grown.
+    @Test(arguments: [true, false])
+    func theCheckboxOfAListKeepsTheGap(_ checked: Bool) throws {
+        func row(_ size: CGFloat) -> some View {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                MarkdownTaskCheckbox(initial: checked, fontSize: size)
+                Text("Check the links").font(.system(size: size))
+            }
+        }
+        let usual = try gap(row(14), textSize: 16), largest = try gap(row(21), textSize: 24)
+        #expect(largest >= usual - 0.5, "\(largest) pt at the largest text, \(usual) at the usual one")
+    }
+
     @Test func theOtherRowsOfTheChatKeepTheGap() throws {
         try check("last seen", InlineLastSeenWorking(color: .black, fontSize: 14))
         let mac = TimelineHandoffEndpoint(instanceId: "claude-default", model: nil)

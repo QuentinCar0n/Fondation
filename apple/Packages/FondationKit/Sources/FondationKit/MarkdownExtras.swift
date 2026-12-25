@@ -398,7 +398,7 @@ struct MarkdownTaskCheckbox: View {
             Image(systemName: checked ? "checkmark.square.fill" : "square")
                 .font(.system(size: fontSize - 1))
                 .foregroundStyle(checked ? FondationPalette.doneGreen : Color.secondary)
-                .frame(width: 14)
+                .glyphColumn(14)
                 #if os(iOS)
                 .padding(15).contentShape(Rectangle()) // 44 pt target, same layout (E2E G3)
                 #endif

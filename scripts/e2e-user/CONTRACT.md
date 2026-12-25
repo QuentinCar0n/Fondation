@@ -427,11 +427,14 @@ menu without a choice. `name: <picture>` takes the menu, which `screenshot` neve
 **Wheel** (Mac step, DA1). `wheel: <target>` with `by: <points>` and `events: <n>` (default 10) turns the wheel over an element:
 over 0 goes up, under 0 goes down. The iPhone has `swipe` with `on: <target>`.
 
-**Frames lost in a scroll** (Mac step, ART6). `scroll_rounds: { base, with, probe, at_end }` scrolls two chats of the
-sidebar in turn, up and back to the end, and compares the late frames that `FONDATION_FRAME_PROBE` counted. It passes when
-the second chat loses at most `max_diff` ms per second more (default 5). A round during which a build runs (the build lock,
-or a compiler) is thrown away. After `quiet_ms` of builds, or when the first chat moves by more than `max_diff` by itself,
-the step fails and says no figure. The rounds are in `${out}/scroll-rounds.json`.
+**Frames lost in a scroll** (Mac step, no scenario yet: issue #30). `scroll_rounds: { base, with, probe, at_end }` scrolls two
+chats of the sidebar in turn, up and back to the end, and compares the late frames that `FONDATION_FRAME_PROBE` counted
+(Debug builds only). It passes when the second chat loses at most `max_diff` ms per second more (default 5). A round counts
+only on a quiet Mac: no build lock, no compiler above 5 % of a processor, a load under 25. The run's own build ticket does not
+count as a build when `E2E_BUILD_TICKET` holds its text. `earlier: <n>` presses "Show earlier turns" that many times before
+each round. After `minutes`, or after `quiet_ms` of waiting, `at_least` good rounds of each chat still give a verdict (default:
+all `rounds`). With fewer, or when the first chat moves by more than `max_diff` by itself, the step fails and says no figure.
+The rounds are in `${out}/scroll-rounds.json`.
 
 **PUT** (daemon step). `put: <path>` with `body` sends a PUT (EXT1 turns an extension off and on: `put: /api/extensions/<id>`).
 

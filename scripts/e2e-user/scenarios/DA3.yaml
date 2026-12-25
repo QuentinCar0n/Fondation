@@ -1,0 +1,44 @@
+id: DA3
+title: A long dictation on the Mac keeps its latest words in view (it passes the eight lines of the field, a scroll up pauses, the bottom resumes)
+persona: P1
+lane: [nightly]
+devices: [mac]
+# Issue #20, the Mac side of DA1. The setting "Transcribe with" is the local model, which the bench daemon stands in for: without
+# it the Mac takes Apple's words. DA3-paused and DA3-still-paused hold the same lines, although words came in between.
+steps:
+  - sh: "mkdir -p '${root}/speech' && touch '${root}/speech/ggml-tiny.bin' && pwd"
+  - daemon: { restart: "SIGTERM", env: { FONDATION_SPEECH_HELPER: "${sh}/scripts/e2e-user/fixtures/speech-helper.mjs", FONDATION_SPEECH_DIR: "${root}/speech" } }
+  - sh: "defaults write com.ultra.fondation.mac.e2e pref.voice.transcriber whisper"
+  - daemon: { create_thread: { title: "DA3 long ${uid}" } }
+  - daemon: { send: "/echo Ready." }
+  - daemon: { settle: true }
+  # A draft is there already, so the words pass the eight lines of the field.
+  - sh: "p='0.8 0.2'; for i in $(seq 19); do p=\"$p 0.15 0.2\"; done; echo \"live $p $p $p $p $p $p $p 1\""
+  - mac: { launch: true, env: { FONDATION_THREAD: "${thread}", FONDATION_DICTATION_SOUND: "${sh}" } }
+  - mac: { visible: "Start voice input", timeout_ms: 20000 }
+  - sleep: 1500
+  - mac: { type: "fd.composer.field", text: "Point one of the plan stays as we wrote it together last week. Point two of the plan stays as we wrote it together last week. Point three of the plan stays as we wrote it together last week. Point four of the plan stays as we wrote it together last week. Point five of the plan stays as we wrote it together last week. Point six of the plan stays as we wrote it together last week. Point seven of the plan stays as we wrote it together last week." }
+  - sleep: 1000
+  - mac: { press: "Start voice input" }
+  - mac: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 27000
+  - mac: { screenshot: "DA3-follow" }
+  - mac: { wheel: "fd.composer.field", by: 6, events: 12 }
+  - sleep: 500
+  - mac: { screenshot: "DA3-paused" }
+  - sleep: 4000
+  - mac: { screenshot: "DA3-still-paused" }
+  - mac: { wheel: "fd.composer.field", by: -20, events: 20 }
+  - sleep: 1000
+  - mac: { screenshot: "DA3-resumed" }
+  - sleep: 14000
+  - mac: { screenshot: "DA3-before-stop" }
+  - mac: { press: "Stop voice input" }
+  - sleep: 4000
+  - mac: { screenshot: "DA3-final" }
+  - mac: { press: "fd.composer.send" }
+  - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='point one of the plan stays as we wrote it together last week. point two of the plan stays as we wrote it together last week. point three of the plan stays as we wrote it together last week. point four of the plan stays as we wrote it together last week. point five of the plan stays as we wrote it together last week. point six of the plan stays as we wrote it together last week. point seven of the plan stays as we wrote it together last week. alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet alpha bravo charlie delta echo foxtrot golf hotel india juliet') == 1", timeout_ms: 20000 }
+  - check: { daemon: "count(items where kind=='user_message') == 2", blocking: true }
+teardown:
+  - sh: "defaults delete com.ultra.fondation.mac.e2e pref.voice.transcriber || true"
+  - daemon: { restart: "SIGTERM", env: {} }

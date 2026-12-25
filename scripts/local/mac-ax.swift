@@ -161,7 +161,8 @@ func ensureOnTop(_ p: CGPoint) throws {
         let owner = w[kCGWindowOwnerPID as String] as? pid_t ?? 0
         let layer = w[kCGWindowLayer as String] as? Int ?? 0
         if owner == pid { return }
-        if layer > 0 { continue } // menu bar, status items, overlays above windows
+        // A question of the system, such as "out of application memory", takes the click without a word.
+        if layer > 0, w[kCGWindowOwnerName as String] as? String != "loginwindow" { continue } // menu bar, overlays
         throw Failure(code: 4, message: "refused: \(w[kCGWindowOwnerName as String] ?? "another app") covers \(p)")
     }
 }

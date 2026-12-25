@@ -102,7 +102,7 @@ steps:
   - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
   - sleep: 900
   - ios: { dump: "IB2-maintenance" }
-  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Labs"] }
+  - ios: { launch: ["-fondation.ui.mode", "advanced", "-FONDATION_TAB", "settings", "-FONDATION_SETTINGS_PAGE", "Labs", "-fondation.mobile.labsWarningAccepted", "1"] }
   - ios: { visible: "#BackButton", timeout_ms: 15000, optional: true }
   - sleep: 900
   - ios: { dump: "IB2-labs" }

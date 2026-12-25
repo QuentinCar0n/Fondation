@@ -8,7 +8,7 @@ devices: [mac]
 steps:
   - sh: "mkdir -p '${root}/speech' && touch '${root}/speech/ggml-tiny.bin' && pwd"
   - daemon: { restart: "SIGTERM", env: { FONDATION_SPEECH_HELPER: "${sh}/scripts/e2e-user/fixtures/speech-helper.mjs", FONDATION_SPEECH_DIR: "${root}/speech" } }
-  - sh: "defaults write com.ultra.fondation.mac.e2e dictation.engine local; defaults write com.ultra.fondation.mac.e2e pref.appearance.chatWidth compact"
+  - sh: "defaults write com.ultra.fondation.mac.e2e pref.voice.transcriber whisper; defaults write com.ultra.fondation.mac.e2e pref.appearance.chatWidth compact"
   - daemon: { create_thread: { title: "DA2 narrow ${uid}" } }
   - daemon: { send: "/echo Ready." }
   - daemon: { settle: true }
@@ -25,7 +25,7 @@ steps:
   - mac: { press: "Stop voice input" }
   - sleep: 3000
   - mac: { screenshot: "DA2-text" }
-  - mac: { tap: "fd.composer.send" }
+  - mac: { press: "fd.composer.send" }
   - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='alpha bravo charlie') == 1", timeout_ms: 20000 }
   - daemon: { settle: true }
   # The shortcut, on the bar and then to finish. A new launch says the same words again.
@@ -39,8 +39,8 @@ steps:
   - mac: { key: "cmd+shift+d" }
   - mac: { visible: "Start voice input", timeout_ms: 5000 }
   - sleep: 3000
-  - mac: { tap: "fd.composer.send" }
+  - mac: { press: "fd.composer.send" }
   - wait: { daemon: "count(items where kind=='user_message' && text.toLowerCase().trim()=='alpha bravo charlie') == 2", timeout_ms: 20000 }
 teardown:
-  - sh: "defaults delete com.ultra.fondation.mac.e2e dictation.engine; defaults delete com.ultra.fondation.mac.e2e pref.appearance.chatWidth; true"
+  - sh: "defaults delete com.ultra.fondation.mac.e2e pref.voice.transcriber; defaults delete com.ultra.fondation.mac.e2e pref.appearance.chatWidth; true"
   - daemon: { restart: "SIGTERM", env: {} }

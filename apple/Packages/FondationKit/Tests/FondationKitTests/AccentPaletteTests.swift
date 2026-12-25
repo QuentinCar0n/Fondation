@@ -66,7 +66,7 @@ import FondationWidgetCore
         #expect(AccentMath.readableOn(0x4353D6, preferred: 0xFFFFFF) == 0xFFFFFF)
     }
 
-    /// fProminentButton(fill:) fills: plan approve terracotta, browser takeover orange, drive coral.
+    /// fProminentButton(fill:) fills: plan approve terracotta, a warning orange, drive coral.
     /// The label picked by contrast reaches AA on each (white is near 3:1 on all three).
     @Test func fixedFillButtonsPickAReadableLabel() {
         for fill: UInt32 in [0xD97757, 0xFF9500, 0xED734A] {

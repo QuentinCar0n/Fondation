@@ -765,11 +765,44 @@ public struct PreviewStreamView: View {
 /// row but does not detect captchas or sign-in pages. The card appears on every connected device.
 struct BrowserInterventionCard: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     let item: TurnItem
     let callbacks: TurnItemCallbacks
 
     private var reasons: [String] { item.kind.reasons ?? [] }
     private var resolved: Bool { item.kind.status == "resolved" }
+
+    /// Same looks and order as the buttons of an approval (ApprovalActions).
+    @ViewBuilder private func actions(_ tab: String) -> some View {
+        if ApprovalActions.stacks(size: .regular, typeSize: typeSize) {
+            VStack(spacing: 8) {
+                takeButton(tab)
+                handBackButton(tab)
+            }
+        } else {
+            HStack(spacing: 8) {
+                if ApprovalActions.hugs(size: .regular) { Spacer(minLength: 0) }
+                handBackButton(tab)
+                takeButton(tab)
+            }
+        }
+    }
+
+    private func takeButton(_ tab: String) -> some View {
+        actionButton("Take control", tab: tab, take: true).accessibilityIdentifier("browserInterventionTake")
+    }
+
+    private func handBackButton(_ tab: String) -> some View {
+        actionButton("Hand back", tab: tab, take: false).accessibilityIdentifier("browserInterventionRelease")
+    }
+
+    private func actionButton(_ title: String, tab: String, take: Bool) -> some View {
+        Button { callbacks.onRequestAction(.browserControl(tabId: tab, take: take)) } label: {
+            Text(title).lineLimit(1).minimumScaleFactor(0.85)
+                .frame(maxWidth: ApprovalActions.hugs(size: .regular) ? nil : .infinity)
+        }
+        .buttonStyle(ApprovalButtonStyle(kind: take ? .primary : .secondary, size: .regular))
+    }
 
     private func reasonText(_ r: String) -> String {
         switch r {
@@ -805,15 +838,7 @@ struct BrowserInterventionCard: View {
                 }
             }
             if !resolved, let tab = item.kind.tabId {
-                HStack(spacing: 8) {
-                    Button("Take control") { callbacks.onRequestAction(.browserControl(tabId: tab, take: true)) }
-                        // Its own orange (the app accent can be white), the label picked by contrast.
-                        .fProminentButton(fill: 0xFF9500, glass: false)
-                        .accessibilityIdentifier("browserInterventionTake")
-                    Button("Hand back") { callbacks.onRequestAction(.browserControl(tabId: tab, take: false)) }
-                        .fBorderedButton()
-                        .accessibilityIdentifier("browserInterventionRelease")
-                }
+                actions(tab)
             }
         }
         .padding(14)

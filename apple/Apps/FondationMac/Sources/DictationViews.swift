@@ -36,17 +36,15 @@ struct DictationMicButton: View {
             // A saved take transcribed again has no cross: there is no take in progress to throw away.
             let live = controller.isRecording || controller.isBusy
             // Repos : micro sobre. Dictée : pastille en verre, ✕ à gauche, onde au vrai niveau du micro.
-            HStack(spacing: 0) {
-                if live {
-                    Button { controller.cancel() } label: {
-                        FIcon(name: .x, size: 11, color: FStyle.fgMuted(scheme))
-                            .frame(width: 22, height: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Cancel dictation (Esc)")
-                    .accessibilityLabel("Cancel dictation")
-                    .transition(grow(0.5, .trailing))
+            DictationPillRow(live: live, crossTransition: grow(0.5, .trailing)) {
+                Button { controller.cancel() } label: {
+                    FIcon(name: .x, size: 11, color: FStyle.fgMuted(scheme))
+                        .frame(width: 22, height: 28).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help("Cancel dictation (Esc)")
+                .accessibilityLabel("Cancel dictation")
+            } microphone: {
                 micButton
             }
             .padding(.leading, live ? 3 : 0)
@@ -83,7 +81,7 @@ struct DictationMicButton: View {
     private var micButton: some View {
         Button {
             // Clic souris : déjà traité à l'appui. Raccourci ⌘⇧D ou accessibilité : bascule.
-            if Date().timeIntervalSince(lastPressEnd) < 0.35 { return }
+            if Date().timeIntervalSince(lastPressEnd) < 0.35 || DictationHeldKey.repeats(NSApp.currentEvent) { return }
             if !controller.isRecording && !controller.isBusy { onWillStart?() }
             controller.toggle(onText: onText)
         } label: {
@@ -157,6 +155,7 @@ struct DictationMicButton: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel(controller.errorMessage ?? "Voice input failed")
             Button {
+                if DictationHeldKey.repeats(NSApp.currentEvent) { return }
                 if settings {
                     controller.dismissError()
                     NotificationCenter.default.post(name: .fondationCommand, object: "settings")
@@ -175,6 +174,7 @@ struct DictationMicButton: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .dictationShortcut()
             .accessibilityLabel(action.label)
         }
         .padding(2)
@@ -214,7 +214,7 @@ struct ShortBarMicButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-        .keyboardShortcut("d", modifiers: [.command, .shift])
+        .dictationShortcut()
         .help("Dictate (\u{2318}\u{21E7}D)")
         .accessibilityLabel("Start voice input")
     }

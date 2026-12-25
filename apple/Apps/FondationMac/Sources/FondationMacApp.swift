@@ -2885,7 +2885,6 @@ struct FondationMacRootView: View {
                     .task(id: store.baseURL) { await ModelRecents.shared.sync(store) }
 
                     DictationMicButton(controller: dictation, isHere: dictationIsHere, onWillStart: dictationWillStart, onText: writeDictation)
-                        .keyboardShortcut("d", modifiers: [.command, .shift])
 
                     if PendingQuestion.current(store) != nil {
                         if let title = PendingQuestion.submitTitle(store, text: promptText) {

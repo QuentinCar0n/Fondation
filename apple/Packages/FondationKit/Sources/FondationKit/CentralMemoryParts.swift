@@ -73,10 +73,12 @@ struct CentralMemoryRow<Content: View>: View {
     }
 }
 
+/// The line between two rows of a glass card. A veil, not a fixed grey: the glass of the Mac is as
+/// light as a card border in dark mode, and a grey line disappears in it.
 struct CentralMemoryDivider: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        Rectangle().fill(FStyle.cardBorder(scheme).opacity(0.6)).hairlineHeight().padding(.leading, 14)
+        Rectangle().fill(DataSurface.separator(scheme)).hairlineHeight().padding(.leading, 14)
     }
 }
 

@@ -708,8 +708,7 @@ struct SRow<Trailing: View>: View {
             trailing().environment(\.sInRow, true)
         }
         .padding(.horizontal, FMetrics.hPadding)
-        .padding(.vertical, FMetrics.rowVPadding)
-        .frame(minHeight: FMetrics.rowMinHeight)
+        .fRowHeight()
         .background(alignment: .top) { Color.clear.frame(height: 1).id(SettingsAnchor.id(title)) }
         .pageInfoNote(title, infoHosted ? info : nil)
     }

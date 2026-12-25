@@ -427,4 +427,13 @@ public extension View {
     /// Rounded group behind settings rows. Default fill: a light veil of the text color, right on
     /// any theme and in light and dark.
     func fGroupBackground(fill: Color? = nil) -> some View { modifier(FGroupBackground(fill: fill)) }
+
+    /// Padding above and below the lines of a settings row, and its minimum height. A minimum height
+    /// alone lets the row shrink down to it when the page has less to give, and two lines then touch
+    /// the edges: the row keeps the height of its lines.
+    func fRowHeight() -> some View {
+        padding(.vertical, FMetrics.rowVPadding)
+            .frame(minHeight: FMetrics.rowMinHeight)
+            .fixedSize(horizontal: false, vertical: true)
+    }
 }

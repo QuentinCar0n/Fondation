@@ -374,6 +374,7 @@ final class CommandServer: XCTestCase {
                 "label": snap.label,
                 "value": stringValue(snap.value),
                 "frame": ["x": f.origin.x, "y": f.origin.y, "width": f.size.width, "height": f.size.height],
+                "screenHeight": app.frame.height,
             ] as [String: Any]
 
         case "tree":

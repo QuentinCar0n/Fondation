@@ -1,0 +1,62 @@
+id: HB1
+title: iPhone new chat, the message field on the bottom edge (at rest, writing, after the list and after a chat)
+persona: P1
+lane: [quick, nightly]
+devices: [ios]
+# The system tab bar stays in the safe area of both pages of the pager (MobileChatsPager.swift). From
+# 2026-12-21 to 2026-12-23 the new chat laid out above that hidden bar, 49 pt too high, and no step
+# said so. The send button ends 4 pt above the field's edge, the field 8 pt above the window's inset.
+simulators: [iPhone]
+steps:
+  - simulator: { appearance: "dark" }
+  - simulator: { content_size: "large" }
+  - daemon: { create_thread: { title: "HB1 chat" } }
+  - daemon: { send: "/echo HB1" }
+  - daemon: { settle: true }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.recent.${thread}", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { bottom_gap: "fd.composer.send", max: 48 }
+  - ios: { screenshot: "HB1-rest-dark" }
+  # Writing: the recent chats, then the greeting, leave the page; the field stands on the keyboard.
+  - ios: { tap: "fd.composer.field" }
+  - ios: { gone: "fd.home.recents", timeout_ms: 5000 }
+  - sleep: 1200
+  - ios: { screenshot: "HB1-focus-dark" }
+  - ios: { type: "fd.composer.field", text: "/echo HB1 home ${uid}" }
+  - ios: { gone: "fd.home.greeting", timeout_ms: 3000 }
+  - sleep: 800
+  - ios: { screenshot: "HB1-writing-dark" }
+  - ios: { tap: "fd.composer.send" }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { bottom_gap: "fd.composer.send", max: 48 }
+  - ios: { screenshot: "HB1-chat-dark" }
+  - ios: { tap: "#BackButton" }
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { bottom_gap: "fd.composer.send", max: 48 }
+  - ios: { visible: "fd.home.greeting" }
+  # The list and back.
+  - ios: { tap: "fd.chats.avatar" }
+  - ios: { visible: "fd.chats.list.close", timeout_ms: 5000 }
+  - sleep: 1000
+  - ios: { swipe: "edge-left" } # the pencil would give the field its keyboard
+  - ios: { visible: "fd.chats.avatar", timeout_ms: 5000 }
+  - sleep: 1500
+  - ios: { bottom_gap: "fd.composer.send", max: 48 }
+  - ios: { screenshot: "HB1-after-list-dark" }
+  - simulator: { appearance: "light" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.home.recents", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { screenshot: "HB1-rest-light" }
+  - simulator: { content_size: "accessibility-extra-extra-extra-large" }
+  - ios: { launch: ["-FONDATION_OPEN_ON_LAUNCH", "new-chat", "-fondation.mobile.colorScheme", "system"] }
+  - ios: { visible: "fd.composer.send", timeout_ms: 15000 }
+  - sleep: 1500
+  - ios: { bottom_gap: "fd.composer.send", max: 48 }
+  - ios: { screenshot: "HB1-rest-AX5" }
+teardown:
+  - simulator: { content_size: "large" }
+  - simulator: { appearance: "dark" }

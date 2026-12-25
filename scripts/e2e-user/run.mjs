@@ -374,6 +374,12 @@ async function uiAction(name, drv, a, vars, mark) {
     const end = up ? Math.round(up.y + up.height) : null, start = down ? Math.round(down.y) : null;
     r = { ok: end !== null && start !== null && end + (a.by ?? 0) <= start + 1, value: { end, start }, error: name === "ios" ? `${a.above} ends at ${end ?? "?"}, ${a.below} starts at ${start ?? "?"}${a.by ? `, ${a.by} pt wanted between them` : ""}` : "above: iOS only" };
   }
+  else if (a.bottom_gap !== undefined) {
+    // `bottom_gap: <target>, max: <pt>`: the target ends at most that far from the bottom of the screen (HB1).
+    const v = name === "ios" ? (await drv.cmd({ op: "query", ...(a.bottom_gap.startsWith("fd.") ? { id: a.bottom_gap } : { label: a.bottom_gap }) }))?.value : null;
+    const gap = v?.frame && v.screenHeight ? Math.round(v.screenHeight - v.frame.y - v.frame.height) : null;
+    r = { ok: gap !== null && gap <= a.max, value: gap, error: name === "ios" ? `${a.bottom_gap}: ${gap ?? "?"} pt from the bottom, at most ${a.max} wanted` : "bottom_gap: iOS only" };
+  }
   else if (a.type !== undefined) r = await drv.type(a.type, String(a.text ?? ""));
   else if (a.key !== undefined) r = await drv.key(a.key);
   else if (a.visible !== undefined) r = await drv.wait(a.visible, timeout);

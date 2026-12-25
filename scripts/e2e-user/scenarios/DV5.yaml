@@ -1,0 +1,121 @@
+id: DV5
+title: iPhone dictation (the app is killed just after Send, its words are not offered again)
+persona: P3
+lane: [nightly]
+devices: [ios]
+# Issue #18. The message and its dictation change hands in one step: whatever the instant of the kill, the message leaves once,
+# and the next launch does not say "ready to add" for words that are sent. Six kills, from 0 to 1 s after the message is on
+# the disk. Each message has one word more than the last. The words of a made sound: CONTRACT.md "A dictation without a microphone".
+steps:
+  - sh: "mkdir -p '${root}/speech' && touch '${root}/speech/ggml-tiny.bin' && pwd"
+  - daemon: { restart: "SIGTERM", env: { FONDATION_SPEECH_HELPER: "${sh}/scripts/e2e-user/fixtures/speech-helper.mjs", FONDATION_SPEECH_DIR: "${root}/speech" } }
+  - daemon: { create_thread: { title: "DV5 said ${uid}" } }
+  - daemon: { send: "/echo Ready." }
+  - daemon: { settle: true }
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-dictation.engine", "mac", "-FONDATION_DICTATION_SOUND", "1 0.5 1"] }
+  - ios: { visible: "Start voice input", timeout_ms: 20000 }
+  - sleep: 3000
+  # Kill 1: 0 s.
+  - ios: { tap: "Start voice input" }
+  - ios: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 4000
+  - ios: { tap: "Stop voice input" }
+  - sleep: 3000
+  - script: ["scripts/e2e-user/fixtures/ios-kill-after-send.py", "arm", "${root}/kill1", "0"]
+  - ios: { tap: "fd.composer.send" }
+  - script: ["scripts/e2e-user/fixtures/ios-kill-after-send.py", "wait", "${root}/kill1"]
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-dictation.engine", "mac", "-FONDATION_DICTATION_SOUND", "1 0.5 0.15 0.2 1"] }
+  - ios: { visible: "Start voice input", timeout_ms: 20000 }
+  - sleep: 3000
+  - ios: { screenshot: "DV5-after-kill-1" }
+  - ios: { gone: "1 dictation ready to add", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message') == 2", timeout_ms: 20000 }
+  - daemon: { settle: true }
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-dictations.sh", "${thread}", "0"]
+  # Kill 2: 0.1 s.
+  - ios: { tap: "Start voice input" }
+  - ios: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 4000
+  - ios: { tap: "Stop voice input" }
+  - sleep: 3000
+  - script: ["scripts/e2e-user/fixtures/ios-kill-after-send.py", "arm", "${root}/kill2", "0.1"]
+  - ios: { tap: "fd.composer.send" }
+  - script: ["scripts/e2e-user/fixtures/ios-kill-after-send.py", "wait", "${root}/kill2"]
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-dictation.engine", "mac", "-FONDATION_DICTATION_SOUND", "1 0.5 0.15 0.2 0.15 0.2 1"] }
+  - ios: { visible: "Start voice input", timeout_ms: 20000 }
+  - sleep: 3000
+  - ios: { screenshot: "DV5-after-kill-2" }
+  - ios: { gone: "1 dictation ready to add", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message') == 3", timeout_ms: 20000 }
+  - daemon: { settle: true }
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-dictations.sh", "${thread}", "0"]
+  # Kill 3: 0.4 s.
+  - ios: { tap: "Start voice input" }
+  - ios: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 4000
+  - ios: { tap: "Stop voice input" }
+  - sleep: 3000
+  - script: ["scripts/e2e-user/fixtures/ios-kill-after-send.py", "arm", "${root}/kill3", "0.4"]
+  - ios: { tap: "fd.composer.send" }
+  - script: ["scripts/e2e-user/fixtures/ios-kill-after-send.py", "wait", "${root}/kill3"]
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-dictation.engine", "mac", "-FONDATION_DICTATION_SOUND", "1 0.5 0.15 0.2 0.15 0.2 0.15 0.2 1"] }
+  - ios: { visible: "Start voice input", timeout_ms: 20000 }
+  - sleep: 3000
+  - ios: { screenshot: "DV5-after-kill-3" }
+  - ios: { gone: "1 dictation ready to add", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message') == 4", timeout_ms: 20000 }
+  - daemon: { settle: true }
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-dictations.sh", "${thread}", "0"]
+  # Kill 4: 0.4 s.
+  - ios: { tap: "Start voice input" }
+  - ios: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 4000
+  - ios: { tap: "Stop voice input" }
+  - sleep: 3000
+  - script: ["scripts/e2e-user/fixtures/ios-kill-after-send.py", "arm", "${root}/kill4", "0.4"]
+  - ios: { tap: "fd.composer.send" }
+  - script: ["scripts/e2e-user/fixtures/ios-kill-after-send.py", "wait", "${root}/kill4"]
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-dictation.engine", "mac", "-FONDATION_DICTATION_SOUND", "1 0.5 0.15 0.2 0.15 0.2 0.15 0.2 0.15 0.2 1"] }
+  - ios: { visible: "Start voice input", timeout_ms: 20000 }
+  - sleep: 3000
+  - ios: { screenshot: "DV5-after-kill-4" }
+  - ios: { gone: "1 dictation ready to add", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message') == 5", timeout_ms: 20000 }
+  - daemon: { settle: true }
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-dictations.sh", "${thread}", "0"]
+  # Kill 5: 1 s.
+  - ios: { tap: "Start voice input" }
+  - ios: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 4000
+  - ios: { tap: "Stop voice input" }
+  - sleep: 3000
+  - script: ["scripts/e2e-user/fixtures/ios-kill-after-send.py", "arm", "${root}/kill5", "1"]
+  - ios: { tap: "fd.composer.send" }
+  - script: ["scripts/e2e-user/fixtures/ios-kill-after-send.py", "wait", "${root}/kill5"]
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-dictation.engine", "mac", "-FONDATION_DICTATION_SOUND", "1 0.5 0.15 0.2 0.15 0.2 0.15 0.2 0.15 0.2 0.15 0.2 1"] }
+  - ios: { visible: "Start voice input", timeout_ms: 20000 }
+  - sleep: 3000
+  - ios: { screenshot: "DV5-after-kill-5" }
+  - ios: { gone: "1 dictation ready to add", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message') == 6", timeout_ms: 20000 }
+  - daemon: { settle: true }
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-dictations.sh", "${thread}", "0"]
+  # Kill 6: 0.02 s.
+  - ios: { tap: "Start voice input" }
+  - ios: { visible: "Stop voice input", timeout_ms: 5000 }
+  - sleep: 4000
+  - ios: { tap: "Stop voice input" }
+  - sleep: 3000
+  - script: ["scripts/e2e-user/fixtures/ios-kill-after-send.py", "arm", "${root}/kill6", "0.02"]
+  - ios: { tap: "fd.composer.send" }
+  - script: ["scripts/e2e-user/fixtures/ios-kill-after-send.py", "wait", "${root}/kill6"]
+  - ios: { launch: ["-FONDATION_THREAD", "${thread}", "-dictation.engine", "mac", "-FONDATION_DICTATION_SOUND", "1 0.5 0.15 0.2 0.15 0.2 0.15 0.2 0.15 0.2 0.15 0.2 0.15 0.2 1"] }
+  - ios: { visible: "Start voice input", timeout_ms: 20000 }
+  - sleep: 3000
+  - ios: { screenshot: "DV5-after-kill-6" }
+  - ios: { gone: "1 dictation ready to add", timeout_ms: 1000 }
+  - wait: { daemon: "count(items where kind=='user_message') == 7", timeout_ms: 20000 }
+  - daemon: { settle: true }
+  - script: ["bash", "scripts/e2e-user/fixtures/ios-dictations.sh", "${thread}", "0"]
+teardown:
+  - daemon: { restart: "SIGTERM", env: {} }

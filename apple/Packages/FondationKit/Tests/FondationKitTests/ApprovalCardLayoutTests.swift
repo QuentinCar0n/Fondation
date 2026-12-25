@@ -33,12 +33,53 @@ import Testing
         #expect(!ApprovalActions.stacks(size: .compact, typeSize: .accessibility5))
     }
 
-    @Test func longTargetFolds() {
-        #expect(!ApprovalCommandBox.isLong("git push origin main"))
-        #expect(ApprovalCommandBox.isLong("a\nb\nc\nd\ne"))
-        #expect(!ApprovalCommandBox.isLong("a\nb\nc\nd"))
-        #expect(ApprovalCommandBox.isLong(String(repeating: "x", count: 241)))
+    #if os(macOS)
+    /// Every height the command box had at that width, from its first frame on.
+    private func heights(_ text: String, width: CGFloat, textSize: CGFloat) async throws -> [CGFloat] {
+        var fonts = AppFonts()
+        fonts.textSize = textSize
+        final class Seen { var heights: [CGFloat] = [] }
+        let seen = Seen()
+        let host = NSHostingView(rootView: ApprovalCommandBox(text: text)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { seen.heights.append($0) }
+            .frame(width: width)
+            .frame(height: 900, alignment: .top)
+            .environment(\.appFonts, fonts))
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: width, height: 900), styleMask: [], backing: .buffered, defer: true)
+        window.contentView = host
+        for i in 0..<200 where i < 4 || seen.heights.isEmpty {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return seen.heights
     }
+
+    /// "Show all" is there when the drawn text is cut, and only then: at the width of a phone, of a chat and
+    /// of a wide window, at each text size. The box has its height from the first frame.
+    @Test(arguments: [300, 620, 1000] as [CGFloat], [16, 20, 24] as [CGFloat])
+    func showAllIsThereWhenTheTextIsCut(width: CGFloat, textSize: CGFloat) async throws {
+        func height(_ text: String) async throws -> CGFloat {
+            let all = try await heights(text, width: width, textSize: textSize)
+            #expect(all.count == 1, "the box moved: \(all)")
+            return try #require(all.last)
+        }
+        let one = try await height("x"), four = try await height("x\nx\nx\nx")
+        // How many characters one drawn line holds.
+        var (fits, over) = (1, 400)
+        while over - fits > 1 {
+            let middle = (fits + over) / 2
+            if try await height(String(repeating: "x", count: middle)) == one { fits = middle } else { over = middle }
+        }
+        #expect(fits > 10 && fits < 399)
+        let button: CGFloat = 20
+        #expect(try await height(String(repeating: "x", count: fits * 4)) == four, "four whole lines, no button")
+        #expect(try await height(String(repeating: "x", count: fits * 4 + 1)) > four + button, "one character more")
+        #expect(try await height("x\nx\nx\nx\nx") > four + button, "five short lines")
+        #expect(try await height("Widget: Unread\nEach refresh:\n" + String(repeating: "x", count: fits + 1) + "\nFolder: /tmp") > four + button,
+                "a line that wraps")
+        #expect(try await height(String(repeating: "x", count: 20_000)) > four + button, "a text too long to measure")
+    }
+    #endif
 
     /// The outline fills whole pixels on every screen: on a 1x screen each edge is as strong as on a 2x one.
     @Test func theOutlineIsWholeAtEveryScale() throws {

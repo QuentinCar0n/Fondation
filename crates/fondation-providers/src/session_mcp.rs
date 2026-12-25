@@ -40,6 +40,12 @@ pub const SECRETS_TOOL_TIMEOUT_SECS: u64 = 15 * 60;
 /// What an agent shows in its chat (`fondation_remote::visual_mcp`): pages and media.
 pub const VISUALS_SERVER_NAME: &str = "fondation-visuals";
 
+/// The sub-agents of a coordinator chat (`fondation_remote::coordinator_mcp`).
+pub const AGENTS_SERVER_NAME: &str = "fondation-agents";
+
+/// Variable OpenCode reads a configuration from, over its files.
+pub const OPENCODE_CONFIG_VAR: &str = "OPENCODE_CONFIG_CONTENT";
+
 /// The device connectors (`fondation_remote::device_connectors::MCP_SERVER_NAME`).
 pub const DEVICE_SERVER_NAME: &str = "fondation-device";
 /// Codex tool timeout of [`DEVICE_SERVER_NAME`]: an approval card waits 3 minutes, then the
@@ -71,6 +77,12 @@ pub struct SessionMcp {
 impl SessionMcp {
     pub fn is_empty(&self) -> bool {
         self.servers.is_empty() && self.notes.is_empty()
+    }
+
+    /// The chat runs its sub-agents through Fondation (#12). The agent's own sub-agent tool is
+    /// switched off then: its work shows no card, and the chat stays busy until it ends.
+    pub fn runs_sub_agents(&self) -> bool {
+        self.servers.iter().any(|s| s.name == AGENTS_SERVER_NAME)
     }
 }
 
@@ -118,7 +130,30 @@ pub fn claude_args(session: &SessionMcp, config_file: Option<&Path>) -> Vec<Stri
     }
     let allowed: Vec<String> = servers.iter().map(|s| format!("mcp__{}", s.name)).collect();
     args.push(format!("--allowedTools={}", allowed.join(",")));
+    if session.runs_sub_agents() {
+        // `Task` is the older name of `Agent`; a workflow starts agents too.
+        args.push("--disallowedTools=Agent,Task,Workflow".into());
+    }
     args
+}
+
+/// `OPENCODE_CONFIG_CONTENT` with OpenCode's own sub-agents off, over the value it had. None when
+/// that value cannot be read: it stays as it is.
+pub fn opencode_without_sub_agents(current: Option<&str>) -> Option<String> {
+    let mut config = match current.map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => serde_json::from_str::<Map<String, Value>>(c).ok()?,
+        None => Map::new(),
+    };
+    let mut permission = match config.remove("permission") {
+        Some(Value::Object(p)) => p,
+        // One answer for every tool.
+        Some(Value::String(all)) => Map::from_iter([("*".to_string(), Value::String(all))]),
+        None => Map::new(),
+        Some(_) => return None,
+    };
+    permission.insert("task".into(), json!("deny"));
+    config.insert("permission".into(), Value::Object(permission));
+    Some(Value::Object(config).to_string())
 }
 
 /// The servers as Claude reads them. None without a server.
@@ -203,6 +238,9 @@ pub fn codex_config(session: &SessionMcp, mode: RuntimeMode) -> Option<Value> {
             "developer_instructions".into(),
             Value::String(session.notes.join("\n\n")),
         );
+    }
+    if session.runs_sub_agents() {
+        map.insert("agents.enabled".into(), json!(false));
     }
     for s in &session.servers {
         if let Some(cmd) = &s.stdio {

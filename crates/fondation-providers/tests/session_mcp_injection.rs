@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use fondation_protocol::{InteractionMode, RuntimeMode};
 use fondation_providers::{
-    ClaudeCliAdapter, CodexAppServerAdapter, ProviderAdapter, SessionMcp, SessionMcpServer,
-    TurnRequest,
+    AcpStdioAdapter, ClaudeCliAdapter, CodexAppServerAdapter, ProviderAdapter, SessionMcp,
+    SessionMcpServer, TurnRequest,
 };
 
 #[path = "../../fondation-remote/src/test_script.rs"]
@@ -25,6 +25,7 @@ if "--input-format" in sys.argv:
     except Exception:
         pass
 log.write("ARGV " + json.dumps(sys.argv[1:]) + "\n"); log.flush()
+log.write("OPENCODE " + os.environ.get("OPENCODE_CONFIG_CONTENT", "none") + "\n"); log.flush()
 for a in sys.argv:
     if a.startswith("--mcp-config="):
         f = a[len("--mcp-config="):]
@@ -267,10 +268,99 @@ async fn codex_thread_start_carries_the_browser_mcp_only_when_on() {
     assert!(start.contains("Agent browser access is off"), "{start}");
 }
 
+fn coordinator() -> SessionMcp {
+    let mut session = browser_on();
+    session.servers[0].name = "fondation-agents".into();
+    session
+}
+
 /// The first line sent for `method`.
 fn sent(lines: &[String], method: &str) -> serde_json::Value {
     let l = lines.iter().find(|l| l.contains(&format!("\"{method}\"")));
     serde_json::from_str(l.expect(method).trim_start_matches("IN ")).unwrap()
+}
+
+/// In a chat that runs Fondation's sub-agents (#12) the program's own ones are off: their work
+/// would show no card and keep the chat busy.
+#[tokio::test]
+async fn a_coordinator_has_only_the_sub_agents_of_fondation() {
+    let dir = TempDir::new();
+    let claude = ClaudeCliAdapter::new("claude-test", Some(fake_agent(&dir.0)));
+    let codex = CodexAppServerAdapter::new("codex-test", Some(fake_agent(&dir.0)));
+    for (session, off) in [(coordinator(), true), (browser_on(), false)] {
+        run(&claude, request(&dir.0, session.clone())).await;
+        let a = argv(&take_log(&dir.0));
+        assert_eq!(
+            a.contains(&"--disallowedTools=Agent,Task,Workflow".to_string()),
+            off,
+            "{a:?}"
+        );
+        assert_eq!(
+            a.last().unwrap(),
+            "Open google on the web browser integrated"
+        );
+
+        run(&codex, request(&dir.0, session)).await;
+        let start = sent(&take_log(&dir.0), "thread/start");
+        let own = start["params"]["config"].get("agents.enabled");
+        assert_eq!(own, off.then_some(&false.into()), "{start}");
+    }
+}
+
+/// OpenCode reads it from its environment, next to what the person or the instance set there.
+#[tokio::test]
+async fn a_coordinator_on_opencode_has_only_the_sub_agents_of_fondation() {
+    let dir = TempDir::new();
+    let bin = dir.0.join("opencode");
+    write_script(&bin, FAKE_AGENT);
+    let other = dir.0.join("other-agent");
+    write_script(&other, FAKE_AGENT);
+    let own = r#"{"share":"disabled","permission":{"bash":"ask"}}"#;
+    let one = r#"{"permission":"ask"}"#;
+    for (agent, session, before, after) in [
+        (
+            &bin,
+            coordinator(),
+            None,
+            serde_json::json!({"permission": {"task": "deny"}}),
+        ),
+        (
+            &bin,
+            coordinator(),
+            Some(own),
+            serde_json::json!({"share": "disabled", "permission": {"bash": "ask", "task": "deny"}}),
+        ),
+        (
+            &bin,
+            coordinator(),
+            Some(one),
+            serde_json::json!({"permission": {"*": "ask", "task": "deny"}}),
+        ),
+        (
+            &bin,
+            browser_on(),
+            Some(own),
+            serde_json::from_str(own).unwrap(),
+        ),
+        (
+            &other,
+            coordinator(),
+            Some(own),
+            serde_json::from_str(own).unwrap(),
+        ),
+    ] {
+        let acp = AcpStdioAdapter::new("acp-test", "ACP", agent.display().to_string(), vec![]);
+        let mut req = request(&dir.0, session);
+        req.env = before
+            .map(|v| ("OPENCODE_CONFIG_CONTENT".to_string(), v.to_string()))
+            .into_iter()
+            .collect();
+        run(&acp, req).await;
+        let log = take_log(&dir.0);
+        let seen = log.iter().find_map(|l| l.strip_prefix("OPENCODE "));
+        let seen: serde_json::Value = serde_json::from_str(seen.unwrap()).unwrap();
+        assert_eq!(seen, after);
+    }
 }
 
 /// In a folder Codex does not know, it starts read-only: a command the person allowed ran and

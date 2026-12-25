@@ -23,13 +23,13 @@ use serde_json::{Value, json};
 
 use crate::{FondationRuntime, main_chat, now_ms};
 
-pub const SERVER_NAME: &str = "fondation-agents";
+pub const SERVER_NAME: &str = fondation_providers::session_mcp::AGENTS_SERVER_NAME;
 
 /// Role of a sub-agent started with no title.
 const NO_TITLE: &str = "Agent";
 
 /// The coordinator's instruction note (spec 2.1), with the owner's decisions 3 and 7.
-pub const NOTE: &str = "You coordinate this chat and keep it free. Answer quick questions yourself in a few sentences. For any work that needs tools, files or more than about 30 seconds, call `agent_start` (fondation-agents) and reply in one line. Never do long work in this thread. A finished sub-agent shows a result card in the chat: talk about it only when the user asks. Answer a sub-agent's approval or question with `agent_answer` only when the user explicitly told you to, and quote that instruction.";
+pub const NOTE: &str = "You coordinate this chat and keep it free. Answer quick questions yourself in a few sentences. For any work that needs tools, files or more than about 30 seconds, call `agent_start` (fondation-agents) and reply in one line. Use no other sub-agent tool: the user would not see that work. Never do long work in this thread. A finished sub-agent shows a result card in the chat: talk about it only when the user asks. Answer a sub-agent's approval or question with `agent_answer` only when the user explicitly told you to, and quote that instruction.";
 
 pub fn endpoint(http_port: u16, thread_id: &str) -> String {
     format!("http://127.0.0.1:{http_port}/mcp/agents/{thread_id}")

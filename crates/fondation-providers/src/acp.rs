@@ -186,6 +186,20 @@ impl AcpStdioAdapter {
         }
     }
 
+    /// Switches OpenCode's own sub-agents off in a chat that runs Fondation's (#12). The other ACP
+    /// agents have no such switch: the coordinator note asks them.
+    fn sub_agents_env(&self, req: &TurnRequest) -> Option<(&'static str, String)> {
+        if !req.session_mcp.runs_sub_agents() || self.brand().as_deref() != Some("opencode") {
+            return None;
+        }
+        let var = session_mcp::OPENCODE_CONFIG_VAR;
+        let set = req.env.iter().rev().find(|(k, _)| k == var);
+        let current = set
+            .map(|(_, v)| v.clone())
+            .or_else(|| std::env::var(var).ok());
+        session_mcp::opencode_without_sub_agents(current.as_deref()).map(|v| (var, v))
+    }
+
     pub fn new(
         id: impl Into<String>,
         label: impl Into<String>,
@@ -459,6 +473,7 @@ impl ProviderAdapter for AcpStdioAdapter {
         let mut child = Command::new(exe(Path::new(&self.command)))
             .args(&self.args)
             .envs(req.env.iter().cloned())
+            .envs(self.sub_agents_env(&req))
             .current_dir(&req.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -121,6 +121,13 @@ export class IOSDriver {
     } catch (e) { return { ok: false, error: `footprint: ${String(e.stderr || e.message).trim()}` }; }
   }
   setAppearance(mode) { if (!this.device) simctl("ui", SIMULATOR, "appearance", mode); }
+  /// A push as the account service writes it, given to the app by the simulator (AP2). No Apple server is asked.
+  push({ title, body, category, thread, occurrence }) {
+    if (this.device) return { ok: false, error: "push: simulator only" };
+    const payload = { aps: { alert: { title, body }, category, "thread-id": thread }, kind: "approval", threadId: thread, noticeKey: `attention:${thread}`, occurrence };
+    try { execFileSync("xcrun", ["simctl", "push", SIMULATOR, IOS_BUNDLE, "-"], { input: JSON.stringify(payload), encoding: "utf8" }); return { ok: true }; }
+    catch (e) { return { ok: false, error: `push: ${String(e.stderr ?? e.message).trim()}` }; }
+  }
   setContentSize(size) { if (!this.device) simctl("ui", SIMULATOR, "content_size", size); }
 
   /// What runs is what was built: the settings of a scheme in a project generated long ago (this checkout) would win

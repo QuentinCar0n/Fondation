@@ -3,7 +3,7 @@ title: Outside the app, the iPhone offers Allow for a request it shows whole, an
 persona: P3
 lane: [nightly]
 simulators: [iPhone]
-# The notification, then the Live Activity, of a request that fits and of a longer one. The app is left on another chat,
+# The notification, a push, then the Live Activity, of a request that fits and of a longer one. The app is left on another chat,
 # so "Open" has to find the right one. The Mac app is hidden: an active Mac keeps the iPhone quiet (C5).
 steps:
   - sh: "install -m 755 scripts/e2e-user/fixtures/request-agent.mjs '${root}/request-agent.mjs'"
@@ -26,6 +26,7 @@ steps:
   - ios: { system_visible: "Allow", exact: true }
   - ios: { system_visible: "Not now", exact: true }
   - ios: { system_gone: "Open", exact: true, timeout_ms: 1000 }
+  - ios: { system_gone: "Allow for this session", exact: true, timeout_ms: 1000 }
   - ios: { system_tap: "Allow" }
   - wait: { daemon: "count(items where kind=='approval_request' && decision == 'approve_once') == 1", timeout_ms: 15000 }
   - daemon: { settle: true }
@@ -68,6 +69,68 @@ steps:
   - wait: { daemon: "count(items where kind=='approval_request' && decision?.deny) == 1", timeout_ms: 15000 }
   - daemon: { settle: true }
   - check: { daemon: "count(items where kind=='assistant_message' && text.startsWith('Not allowed: ')) == 1", blocking: true }
+  # A push of this version: Open goes to its chat, and answers nothing.
+  - daemon: { create_thread: { title: "AP2 push now", provider: "bench-requests", mode: "supervised" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${other}", "-fondation.mobile.liveActivities", "<false/>"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - mac: { key: "cmd+h" }
+  - daemon: { send: "/ask short ap2-p1-${uid} after 5" }
+  - sleep: 2000
+  - ios: { background: true }
+  - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
+  - let: { request: "approval.request_id" }
+  - ios: { push: { title: "AP2 push", body: "Pushed ap2-p1-${uid}", category: "fondation.approval.open", thread: "${thread}", occurrence: "approval:${request}" } }
+  - ios: { notification: "Pushed ap2-p1-${uid}", hold: true, timeout_ms: 12000 }
+  - sleep: 1500
+  - ios: { screenshot: "AP2-push" }
+  - ios: { system_visible: "Open", exact: true }
+  - ios: { system_visible: "Not now", exact: true }
+  - ios: { system_gone: "Allow", exact: true, timeout_ms: 1000 }
+  - ios: { system_gone: "Allow for this session", exact: true, timeout_ms: 1000 }
+  - ios: { system_tap: "Open" }
+  - ios: { value: "fd.thread.view", equals: "${thread}", timeout_ms: 10000 }
+  - ios: { visible: "fd.approval.card", timeout_ms: 5000 }
+  - check: { daemon: "thread.pending_approval != null", blocking: true }
+  - daemon: { respond_approval: { deny: { feedback: "bench" } } }
+  - daemon: { settle: true }
+  # A push of an older computer: the same buttons. Not now declines that request.
+  - daemon: { create_thread: { title: "AP2 push older", provider: "bench-requests", mode: "supervised" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${other}", "-fondation.mobile.liveActivities", "<false/>"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - mac: { key: "cmd+h" }
+  - daemon: { send: "/ask short ap2-p2-${uid} after 5" }
+  - sleep: 2000
+  - ios: { background: true }
+  - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
+  - let: { request: "approval.request_id" }
+  - ios: { push: { title: "AP2 push", body: "Pushed ap2-p2-${uid}", category: "fondation.approval", thread: "${thread}", occurrence: "approval:${request}" } }
+  - ios: { notification: "Pushed ap2-p2-${uid}", hold: true, timeout_ms: 12000 }
+  - sleep: 1500
+  - ios: { screenshot: "AP2-push-older" }
+  - ios: { system_visible: "Open", exact: true }
+  - ios: { system_visible: "Not now", exact: true }
+  - ios: { system_gone: "Allow", exact: true, timeout_ms: 1000 }
+  - ios: { system_gone: "Allow for this session", exact: true, timeout_ms: 1000 }
+  - ios: { system_tap: "Not now" }
+  - wait: { daemon: "count(items where kind=='approval_request' && decision?.deny) == 1", timeout_ms: 15000 }
+  - daemon: { settle: true }
+  # A category that the app does not know, as this version's is for an older app: it shows, and a tap opens the chat.
+  - daemon: { create_thread: { title: "AP2 push unknown", provider: "bench-requests", mode: "supervised" } }
+  - ios: { launch: ["-FONDATION_THREAD", "${other}", "-fondation.mobile.liveActivities", "<false/>"] }
+  - ios: { visible: "fd.thread.view", timeout_ms: 15000 }
+  - mac: { key: "cmd+h" }
+  - daemon: { send: "/ask short ap2-p3-${uid} after 5" }
+  - sleep: 2000
+  - ios: { background: true }
+  - wait: { daemon: "thread.pending_approval != null", timeout_ms: 20000 }
+  - let: { request: "approval.request_id" }
+  - ios: { push: { title: "AP2 push", body: "Pushed ap2-p3-${uid}", category: "fondation.approval.later", thread: "${thread}", occurrence: "approval:${request}" } }
+  - ios: { notification: "Pushed ap2-p3-${uid}", timeout_ms: 12000 }
+  - ios: { value: "fd.thread.view", equals: "${thread}", timeout_ms: 10000 }
+  - ios: { visible: "fd.approval.card", timeout_ms: 5000 }
+  - check: { daemon: "thread.pending_approval != null", blocking: true }
+  - daemon: { respond_approval: { deny: { feedback: "bench" } } }
+  - daemon: { settle: true }
   # The Live Activity, whole.
   - daemon: { create_thread: { title: "AP2 activity whole", provider: "bench-requests", mode: "supervised" } }
   - ios: { launch: ["-FONDATION_THREAD", "${other}"] }

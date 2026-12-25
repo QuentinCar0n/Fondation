@@ -33,11 +33,6 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
     private var lastRegistration: Data?
 
     private enum Category {
-        static let approval = "fondation.approval"
-        /// [bots] A bot's card: "Allow" (the rest of the task) and "Not now" ([CORE-1]).
-        static let botApproval = "fondation.approval.bot"
-        /// A request longer than its notification: Open and Not now.
-        static let openApproval = "fondation.approval.open"
         static let question = "fondation.question"
         /// Which saved item to use (#2): its card takes no text, so no Reply.
         static let secretQuestion = "fondation.question.secret"
@@ -56,8 +51,6 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         static let deny = "fondation.deny"
         /// Opens the chat with the request.
         static let open = "fondation.open"
-        /// [IOS-3] Third button of a thread approval: approve_session.
-        static let approveSession = "fondation.approveSession"
         /// [NOT-2] Failed turn: the daemon runs it again.
         static let retry = "fondation.retryTurn"
         static let reply = "fondation.reply"
@@ -105,8 +98,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
                 let request = MSNotificationActions.requestId(occurrence: r.occurrence)
                 if SecretApprovalID.isUnlock(request) { return Category.unlockApproval }
                 if SecretApprovalID.matches(request) { return Category.secretApproval }
-                if MobileApprovalRichInfo.userInfo(r)[ApprovalNotificationPayload.wholeKey] == nil { return Category.openApproval }
-                return r.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) == true ? Category.botApproval : Category.approval
+                return ApprovalNotificationCategory.local(isBot: r.occurrence?.hasPrefix(FondationBotNotice.cardOccurrence("")) == true,
+                                                          isWhole: MobileApprovalRichInfo.userInfo(r)[ApprovalNotificationPayload.wholeKey] != nil).rawValue
             case .question: return MSNotificationActions.isSecretQuestion(occurrence: r.occurrence) ? Category.secretQuestion : Category.question
             case .turnFinished, .expired: return Category.finished
             case .failed, .limit, .error: return Category.failed
@@ -143,8 +136,8 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             UNNotificationAction(identifier: id, title: v.title(), options: [.authenticationRequired],
                                  icon: UNNotificationActionIcon(systemImageName: v.systemImage))
         }
-        let open = UNNotificationAction(identifier: Action.open, title: "Open", options: [.foreground],
-                                        icon: UNNotificationActionIcon(systemImageName: "arrow.up.forward.app"))
+        let openChat = UNNotificationAction(identifier: Action.open, title: "Open", options: [.foreground],
+                                            icon: UNNotificationActionIcon(systemImageName: "arrow.up.forward.app"))
         let reply = UNTextInputNotificationAction(identifier: Action.reply, title: "Reply", options: [.authenticationRequired],
                                                   icon: UNNotificationActionIcon(systemImageName: "arrowshape.turn.up.left"),
                                                   textInputButtonTitle: "Send", textInputPlaceholder: "Message")
@@ -153,12 +146,16 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         // [NOT-2] A failed turn can run again from the notification.
         let retry = UNNotificationAction(identifier: Action.retry, title: "Retry", options: [.authenticationRequired],
                                          icon: UNNotificationActionIcon(systemImageName: "arrow.clockwise"))
-        return [
-            UNNotificationCategory(identifier: Category.approval,
-                                   actions: [verb(Action.approve, .allow), verb(Action.approveSession, .allowSession), verb(Action.deny, .notNow)],
-                                   intentIdentifiers: []),
-            UNNotificationCategory(identifier: Category.botApproval, actions: [verb(Action.approve, .allow), verb(Action.deny, .notNow)], intentIdentifiers: []),
-            UNNotificationCategory(identifier: Category.openApproval, actions: [open, verb(Action.deny, .notNow)], intentIdentifiers: []),
+        let approvals = ApprovalNotificationCategory.allCases.map { category in
+            UNNotificationCategory(identifier: category.rawValue, actions: category.buttons.map {
+                switch $0 {
+                case .allow: verb(Action.approve, .allow)
+                case .open: openChat
+                case .notNow: verb(Action.deny, .notNow)
+                }
+            }, intentIdentifiers: [])
+        }
+        return Set(approvals + [
             UNNotificationCategory(identifier: Category.secretApproval, actions: [verb(Action.approve, .allowOnce), verb(Action.deny, .notNow)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.unlockApproval, actions: [verb(Action.deny, .notNow)], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.question, actions: [reply], intentIdentifiers: []),
@@ -167,7 +164,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
             UNNotificationCategory(identifier: Category.failed, actions: [retry, reply, read], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.host, actions: [read], intentIdentifiers: []),
             UNNotificationCategory(identifier: Category.info, actions: [read], intentIdentifiers: []),
-        ]
+        ])
     }
 
     private func check(_ store: FondationStoreViewModel) async {
@@ -366,7 +363,7 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         // the machine carries the bot category and the card id in `occurrence` (`card:<request id>`).
         let pushedCard = FondationBotNotice.cardRequestId(occurrence: info["occurrence"] as? String)
         let isBotCard = info["botCard"] != nil || pushedCard != nil
-            || response.notification.request.content.categoryIdentifier == Category.botApproval
+            || response.notification.request.content.categoryIdentifier == ApprovalNotificationCategory.bot.rawValue
         // The approval request the notification was posted for: `requestId` on a local notice,
         // `occurrence` (`approval:<request id>`) on a push from the Mac.
         let requestId = ((info[MSNotificationActions.requestIdKey] as? String).flatMap { $0.isEmpty ? nil : $0 })
@@ -400,7 +397,6 @@ final class MSNotifier: NSObject, UNUserNotificationCenterDelegate {
         let subject: ApprovalSubject = bot ? .bot : .command
         switch action {
         case Action.approve: return ApprovalVerb.allow.scope(for: subject)
-        case Action.approveSession: return ApprovalVerb.allowSession.scope(for: subject)
         case Action.deny: return ApprovalVerb.notNow.scope(for: subject)
         default: return nil
         }

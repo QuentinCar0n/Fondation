@@ -448,6 +448,7 @@ async function uiAction(name, drv, a, vars, mark) {
   else if (a.system_visible !== undefined) r = name === "ios" ? await drv.cmd({ op: "system", label: a.system_visible, exact: !!a.exact, timeout_ms: timeout }) : { ok: false, error: "system_visible: iOS only" };
   else if (a.system_gone !== undefined) r = name === "ios" ? await drv.cmd({ op: "system", label: a.system_gone, exact: !!a.exact, gone: true, timeout_ms: timeout }) : { ok: false, error: "system_gone: iOS only" };
   else if (a.system_tap !== undefined) r = name === "ios" ? await drv.cmd({ op: "system", label: a.system_tap, tap: true, timeout_ms: timeout }) : { ok: false, error: "system_tap: iOS only" };
+  else if (a.push !== undefined) r = name === "ios" ? drv.push(a.push) : { ok: false, error: "push: iOS only" };
   else if (a.previews !== undefined) r = name === "ios" ? await drv.cmd({ op: "previews", choice: a.previews }) : { ok: false, error: "previews: iOS only" };
   else throw new StepError(`unknown ${name} action ${JSON.stringify(a)}`);
   const ms = (seenAt ?? Date.now()) - mark;

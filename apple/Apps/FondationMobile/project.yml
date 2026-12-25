@@ -153,6 +153,8 @@ targets:
               - fondation.approval
               - fondation.approval.bot
               - fondation.approval.open
+              - fondation.approval.whole
+              - fondation.approval.botwhole
               - fondation.approval.secret
             UNNotificationExtensionInitialContentSizeRatio: 0.5
             UNNotificationExtensionDefaultContentHidden: false

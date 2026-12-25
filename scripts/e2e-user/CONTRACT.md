@@ -354,7 +354,8 @@ A place replaced in the same drawing of the app (`d`), or within 4 ms, was never
 **A request without an account** (AP1, AP2, AP3). `fixtures/request-agent.mjs` asks for one permission per turn: `/ask <name>`,
 then a word of the scenario, then `after <seconds>`. Nothing runs, whatever the answer. Outside the app, the iPhone has
 `notification: <text>` with `hold: true`, `notification_center: true`, `system_visible`, `system_gone` (`exact: true` for all
-the words), `system_tap` and `previews: "Never"`.
+the words), `system_tap`, `previews: "Never"` and `push: { title, body, category, thread, occurrence }`, a push that the
+simulator gives to the app.
 
 **The service away** (daemon step). `service: stop`, then `service: start` on the same data. `freeze` keeps the connections open instead.
 

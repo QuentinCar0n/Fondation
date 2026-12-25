@@ -9,6 +9,7 @@ final class ScriptedEngine: ChunkTranscriber, @unchecked Sendable {
     private let lock = NSLock()
     private var _online = true
     private var _hangs = false
+    private var _losesConnectionAfter: Int?
     private var _heard: [String] = []
     private var _tried = 0
     private let answer: @Sendable (String) -> String
@@ -20,6 +21,11 @@ final class ScriptedEngine: ChunkTranscriber, @unchecked Sendable {
     var online: Bool { get { lock.withLock { _online } } set { lock.withLock { _online = newValue } } }
     /// The connection is lost without an error: the request never answers.
     var hangs: Bool { get { lock.withLock { _hangs } } set { lock.withLock { _hangs = newValue } } }
+    /// The connection is lost right after this many answers, whatever the thread of the test does meanwhile.
+    var losesConnectionAfter: Int? {
+        get { lock.withLock { _losesConnectionAfter } }
+        set { lock.withLock { _losesConnectionAfter = newValue } }
+    }
     /// Segments this engine transcribed, in order.
     var heard: [String] { lock.withLock { _heard } }
     var tried: Int { lock.withLock { _tried } }
@@ -32,7 +38,10 @@ final class ScriptedEngine: ChunkTranscriber, @unchecked Sendable {
         guard online else { throw CloudSpeechError.unavailable(0) }
         let peak = WAVCodec.decode(wav)?.samples.map(abs).max() ?? 0
         let word = answer(Self.words.min { abs($0.amp - peak) < abs($1.amp - peak) }!.word)
-        lock.withLock { _heard.append(word) }
+        lock.withLock {
+            _heard.append(word)
+            if _heard.count == _losesConnectionAfter { _online = false }
+        }
         return ChunkTranscript(text: word, language: .en, engine: "test")
     }
 }
@@ -61,12 +70,8 @@ struct DictationNoLossTests {
         return s
     }
 
-    private func wait(_ what: String, timeout: Double = 20, _ cond: () -> Bool) async throws {
-        let end = Date().addingTimeInterval(timeout)
-        while !cond() {
-            if Date() > end { Issue.record("timeout: \(what)"); return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+    private func wait(_ what: String, _ cond: () -> Bool) async throws {
+        try await patiently(what, cond)
     }
 
     private func retry(_ id: UUID, _ engine: ScriptedEngine, device: ScriptedEngine = ScriptedEngine(.apple, online: false)) async throws -> String {
@@ -78,9 +83,9 @@ struct DictationNoLossTests {
         let source = ScriptedAudioSource(samples: Self.speech([0.1, 0.3, 0.6]))
         let s = session(engine, source: source)
         var final = ""
+        engine.losesConnectionAfter = 1
         s.start(settings: settings, backends: DictationBackends(environment: nil, isMac: true)) { t, f in if f { final = t } }
-        try await wait("first segment") { engine.heard.count == 1 }
-        engine.online = false
+        try await wait("first segment, then no connection") { !engine.online }
         try await wait("all audio") { source.finished }
         try await Task.sleep(for: .milliseconds(200))
         let id = try #require(s.recordingId)
@@ -127,7 +132,7 @@ struct DictationNoLossTests {
         try await Task.sleep(for: .milliseconds(200))
         let id = try #require(s.recordingId)
         s.stop()
-        try await wait("idle", timeout: 5) { s.phase == .idle }
+        try await wait("idle") { s.phase == .idle }
         #expect(final == "One.")
         #expect(s.journal?.recording(id)?.missingPieces.count == 1)
         #expect(s.journal?.recoveryPlan().transcribe == [id])
@@ -141,9 +146,9 @@ struct DictationNoLossTests {
         let source = ScriptedAudioSource(samples: Self.speech([0.1, 0.3, 0.6]))
         let s = session(engine, source: source)
         var final = ""
+        engine.losesConnectionAfter = 1
         s.start(settings: settings, backends: DictationBackends(environment: nil, isMac: true)) { t, f in if f { final = t } }
-        try await wait("first segment") { engine.heard.count == 1 }
-        engine.online = false
+        try await wait("first segment, then no connection") { !engine.online }
         try await wait("second and third segments failed") { engine.tried >= 3 }
         try await wait("all audio") { source.finished }
         try await Task.sleep(for: .milliseconds(200))
@@ -210,7 +215,7 @@ struct DictationNoLossTests {
         try await wait("audio captured") { source.finished }
         try await Task.sleep(for: .milliseconds(100))
         s.stop()
-        try await wait("final text", timeout: 5) { final != nil && s.phase == .idle }
+        try await wait("final text") { final != nil && s.phase == .idle }
         #expect(final == "Two.")
         await gate.open() // ready far too late: the finished take stays finished
         try await Task.sleep(for: .milliseconds(200))
@@ -224,11 +229,10 @@ struct DictationNoLossTests {
         let engine = ScriptedEngine()
         let source = ScriptedAudioSource(samples: Self.speech([0.1, 0.3]))
         let s = session(engine, source: source, preparing: { try? await Task.sleep(for: .milliseconds(400)) })
+        engine.losesConnectionAfter = 1
         s.start(settings: settings, backends: DictationBackends(environment: nil, isMac: true)) { _, _ in }
-        try await wait("first segment") { engine.heard.count == 1 }
-        engine.online = false
-        try await wait("recording") { s.phase == .recording }
-        try await Task.sleep(for: .milliseconds(300))
+        try await wait("first segment, then no connection") { !engine.online }
+        try await wait("in the second word") { s.phase == .recording && source.sentSeconds > 9 }
         let id = try #require(s.recordingId)
         s.stop() // in the middle of the second word, buffers still on their way
         try await wait("idle") { s.phase == .idle }
@@ -259,7 +263,7 @@ struct DictationNoLossTests {
             s.connectionChanged(false)
         }
         s.connectionChanged(true)
-        try await wait("message gone", timeout: 3) { s.connectionMessage == nil }
+        try await wait("message gone") { s.connectionMessage == nil }
         s.connectionChanged(false)
         s.cancel()
         #expect(s.connectionMessage == nil)

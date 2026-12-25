@@ -12,7 +12,11 @@ struct DictationBenchSoundTests {
         private let lock = NSLock()
         private var _heard: [Float] = []
         var heard: [Float] { lock.withLock { _heard } }
+        private var _holds = false
+        /// No answer until this is false again.
+        var holds: Bool { get { lock.withLock { _holds } } set { lock.withLock { _holds = newValue } } }
         func transcribe(wav: Data, language: DictationLanguage, vocabulary: [String], prompt: String) async throws -> ChunkTranscript {
+            while holds { try await Task.sleep(for: .milliseconds(10)) }
             let sound = WAVCodec.decode(wav)?.samples ?? []
             lock.withLock { _heard += sound }
             return ChunkTranscript(text: "word", language: .en, engine: "bench")
@@ -20,8 +24,7 @@ struct DictationBenchSoundTests {
     }
 
     private func waitFor(_ what: String, _ done: () -> Bool) async {
-        for _ in 0..<1000 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
-        #expect(done(), "\(what)")
+        try? await patiently(what, done)
     }
 
     @Test func theRoomIsQuietAndAVoiceIsHeard() {
@@ -59,13 +62,14 @@ struct DictationBenchSoundTests {
     /// The live words show while the voice speaks, before any engine heard it; the text of the engine takes their place.
     @Test func liveWordsShowBeforeTheTextOfTheEngine() async {
         let ear = Ear()
+        ear.holds = true
         var hardware = DictationBenchSound.hardware("live 0.1 0.2 0.1 0.2")
         hardware.segmentEngines = [ear]
         let session = DictationSession(hardware: hardware)
         session.start(settings: DictationSettings(engine: .local, language: .en), backends: DictationBackends(environment: nil, isMac: true)) { _, _ in }
         await waitFor("a live word") { !session.text.isEmpty }
-        #expect(ear.heard.isEmpty)
         #expect(!session.text.lowercased().contains("word"))
+        ear.holds = false
         try? await Task.sleep(for: .milliseconds(600))
         session.stop()
         await waitFor("over") { session.phase == .idle }

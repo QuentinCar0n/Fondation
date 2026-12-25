@@ -176,7 +176,8 @@ mod tests {
         let ours = format!("mcp-{id}.json");
         let others = [
             "mcp-notes.json".to_string(),
-            format!("mcp-{}.json", id.to_uppercase()),
+            // Another number: on a Mac, names that differ only by their capitals are one file.
+            format!("mcp-{}.json", id.replace('0', "2").to_uppercase()),
             format!("mcp-{id}.json.bak"),
             format!("{id}.json"),
         ];

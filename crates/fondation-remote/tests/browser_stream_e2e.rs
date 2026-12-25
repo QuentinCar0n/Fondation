@@ -176,7 +176,12 @@ async fn agent_browser_intervention_secret_stream_and_handoff() {
     assert_eq!(listed[0]["thread_id"], THREAD);
 
     // 2. EXTRA Fondation: the intervention card lands in the timeline.
-    let card = wait_item(&host, |i| i["kind"]["type"] == "browser_intervention").await;
+    // It asks for the password once no saved login was found: the first card may only say "captcha".
+    let card = wait_item(&host, |i| {
+        i["kind"]["type"] == "browser_intervention"
+            && i["kind"]["reasons"].to_string().contains("password")
+    })
+    .await;
     let reasons = card["kind"]["reasons"].to_string();
     assert!(
         reasons.contains("captcha") && reasons.contains("password"),

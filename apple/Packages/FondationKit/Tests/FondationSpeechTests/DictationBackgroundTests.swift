@@ -164,17 +164,13 @@ struct DictationBackgroundTests {
         s.pause()
         try await waitUntil { s.isPaused }
         #expect(s.pausedSince != nil)
-        try await waitUntil(timeout: 10) { s.phase == .idle }
+        try await waitUntil { s.phase == .idle }
         #expect(s.notice?.contains("dictation saved") == true)
         #expect(!arbiter.dictationActive)
         #expect(s.journal?.recording(id) != nil)
     }
 
-    private func waitUntil(timeout: Double = 10, _ cond: () -> Bool) async throws {
-        let end = Date().addingTimeInterval(timeout)
-        while !cond() {
-            if Date() > end { Issue.record("timeout"); return }
-            try await Task.sleep(for: .milliseconds(20))
-        }
+    private func waitUntil(_ cond: () -> Bool) async throws {
+        try await patiently("the state of the take", cond)
     }
 }

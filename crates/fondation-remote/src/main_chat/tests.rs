@@ -31,8 +31,12 @@ struct Rig {
 }
 
 fn runtime(dir: &Path, agent: &str) -> Arc<FondationRuntime> {
+    runtime_on(FondationStore::open(&dir.join("db")).unwrap(), dir, agent)
+}
+
+fn runtime_on(store: FondationStore, dir: &Path, agent: &str) -> Arc<FondationRuntime> {
     let id = HostIdentity::load_or_create(&dir.join("id.json")).unwrap();
-    let store = Arc::new(FondationStore::open(&dir.join("db")).unwrap());
+    let store = Arc::new(store);
     let assets = Arc::new(AssetStore::new(dir.join("assets")).unwrap());
     let reg = Arc::new(ProviderRegistry::default());
     reg.register(Arc::new(ReplayAdapter::new(agent)));
@@ -570,15 +574,17 @@ async fn a_restart_loses_nothing_and_repeats_nothing() {
     rig.put("k_b", done("rb"));
 
     let Rig { dir, rt, agent } = rig;
-    let gone = Arc::downgrade(&rt);
     drop(rt);
-    for _ in 0..200 {
-        if gone.strong_count() == 0 {
-            break;
+    // The last task of the old runtime closes the store: until then its index is locked.
+    let end = Instant::now() + Duration::from_secs(60);
+    let store = loop {
+        match FondationStore::open(&dir.path().join("db")) {
+            Ok(store) => break store,
+            Err(e) => assert!(Instant::now() < end, "the store never closed: {e}"),
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let rt = runtime(dir.path(), &agent);
+    };
+    let rt = runtime_on(store, dir.path(), &agent);
     let next = service(&rt).unwrap();
     assert!(next.is_on(), "still on");
     flush(&rt, &next, now_ms()).unwrap();

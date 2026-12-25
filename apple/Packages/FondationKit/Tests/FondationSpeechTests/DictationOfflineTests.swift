@@ -54,12 +54,8 @@ final class StagedTake {
         return try await DictationRecovery.transcribe(id, journal: journal, settings: settings, engines: { engines })
     }
 
-    func wait(_ what: String, timeout: Double = 10, _ cond: () -> Bool) async throws {
-        let end = Date().addingTimeInterval(timeout)
-        while !cond() {
-            if Date() > end { Issue.record("timeout: \(what)"); return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+    func wait(_ what: String, _ cond: () -> Bool) async throws {
+        try await patiently(what, cond)
     }
 
     func clean() { try? FileManager.default.removeItem(at: root) }

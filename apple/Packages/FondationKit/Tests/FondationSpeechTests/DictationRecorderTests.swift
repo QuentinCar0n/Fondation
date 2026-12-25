@@ -126,12 +126,8 @@ struct DictationRecorderTests {
         return r
     }
 
-    private func wait(_ what: String, timeout: Double = 10, _ cond: () -> Bool) async throws {
-        let end = Date().addingTimeInterval(timeout)
-        while !cond() {
-            if Date() > end { Issue.record("timeout: \(what)"); return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+    private func wait(_ what: String, _ cond: () -> Bool) async throws {
+        try await patiently(what, cond)
     }
 
     /// Time for the watchdog to try again or to end the take, when it still can.

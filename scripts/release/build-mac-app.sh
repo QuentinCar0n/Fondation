@@ -24,8 +24,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -x "$DAEMON" ] || { echo "--daemon must point to a fondationd binary" >&2; exit 2; }
-[ -f "$VITALS_HELPER" ] && [ -x "$VITALS_HELPER" ] ||
-  { echo "--vitals-helper must point to fondation-vitals (scripts/release/build-vitals-helper.sh)" >&2; exit 2; }
+if [ ! -f "$VITALS_HELPER" ] || [ ! -x "$VITALS_HELPER" ]; then
+  echo "--vitals-helper must point to fondation-vitals (scripts/release/build-vitals-helper.sh)" >&2
+  exit 2
+fi
 [ -n "$OUT" ] || { echo "--out is required" >&2; exit 2; }
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"

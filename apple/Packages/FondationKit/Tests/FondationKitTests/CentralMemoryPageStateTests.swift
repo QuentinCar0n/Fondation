@@ -118,11 +118,15 @@ struct CentralMemoryPageStateTests {
         try await until { m.pending.map(\.id) == ["p1"] }
         page.cancel()
         await page.value
-        let asked = daemon.requests.count
+        // Each reading starts with this list. A later one of the last reading can still leave after the page closed.
+        let first = "GET /api/memories?status=active&limit=\(CentralMemoryModel.page)"
+        func readings() -> Int { daemon.requests.filter { $0 == first }.count }
+        let asked = readings()
+        #expect(asked == 2)
         m.changed(on: base, ["pending": 2])
         #expect(m.pendingCount == 2, "the Settings row still follows")
         try await Task.sleep(for: .milliseconds(200))
-        #expect(daemon.requests.count == asked, "a closed page asks for nothing")
+        #expect(readings() == asked, "a closed page asks for nothing")
     }
 
     @Test func thePageHearsTheEventOfItsMac() async throws {

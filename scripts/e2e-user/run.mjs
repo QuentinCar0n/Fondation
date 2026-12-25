@@ -395,7 +395,7 @@ async function uiAction(name, drv, a, vars, mark) {
   else if (a.swipe !== undefined) r = await drv.swipe?.(a.on ?? null, a.swipe) ?? { ok: false, error: "swipe: iOS only" };
   else if (a.scroll_probe !== undefined) {
     const p = a.scroll_probe;
-    r = await drv.scrollProbe?.(p.target ?? "fd.thread.view", p.steps ?? 10, p.dy ?? 160, p.max_jump ?? 24) ?? { ok: false, error: "scroll_probe: Mac only" };
+    r = await drv.scrollProbe?.(p.target ?? "fd.thread.view", p.steps ?? 10, p.dy ?? 160, p.max_jump ?? 24, p.every_step) ?? { ok: false, error: "scroll_probe: Mac only" };
   }
   // `wheel: <target>, by: <points>, events: <n>`: the wheel over an element, over 0 goes up (DA1). `scroll_probe` is for a chat.
   else if (a.wheel !== undefined) r = name === "mac" ? await drv.cmd("wheel", a.wheel, a.events ?? 10, a.by) : { ok: false, error: "wheel: Mac only" };

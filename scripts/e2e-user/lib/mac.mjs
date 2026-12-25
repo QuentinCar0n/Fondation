@@ -215,7 +215,9 @@ export class MacDriver {
   value(target) { return this.cmd("value", target); }
   /// Scrolls `target` up in `steps` wheel steps of `dy` points; ok when no visible message jumps
   /// more than `maxJump` points away from the steady move (scripts/local/mac-ax.swift scrollprobe).
-  async scrollProbe(target, steps, dy, maxJump) {
+  /// `everyStep`: a step after which no message of the last look is left on screen is a jump too.
+  /// The probe has nothing to compare then and leaves the step out of its moves.
+  async scrollProbe(target, steps, dy, maxJump, everyStep = false) {
     const w = await this.ready(target);
     if (!w.ok) return { ok: false, error: `not found after 5 s: ${target}` };
     const r = await this.cmd("scrollprobe", target, steps, dy);
@@ -223,6 +225,8 @@ export class MacDriver {
     const jump = Number(/max_jump=(-?\d+)/.exec(String(r.value))?.[1] ?? NaN);
     const moved = Number(/steps=(\d+)/.exec(String(r.value))?.[1] ?? 0);
     if (!(moved > 0)) return { ok: false, value: r.value, error: `scroll probe: the list did not move (${r.value})` };
+    const seen = (/moves=(\S*)/.exec(String(r.value))?.[1] ?? "").split(",").filter(Boolean).length;
+    if (everyStep && seen < steps) return { ok: false, value: r.value, error: `the list was thrown: no message stayed on screen in ${steps - seen} of ${steps} steps (${r.value})` };
     return { ok: jump <= maxJump, value: r.value, error: `scroll jumped ${jump} pt (max ${maxJump}): ${r.value}` };
   }
   async count(target) { const r = await this.cmd("count", target); return r.ok ? Number(r.value) : 0; }

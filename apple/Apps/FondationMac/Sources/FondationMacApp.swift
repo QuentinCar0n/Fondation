@@ -376,10 +376,6 @@ struct FondationMacRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Height of the composer itself (home and chat stage): places it in the middle of the home by an offset.
     @State private var stageComposerHeight: CGFloat = 112
-    /// SwiftUI timeline: the reader is at the end, so a growing reply keeps the view there (TimelineFollow).
-    @State private var timelineFollowsEnd = true
-    /// The reader is scrolling the timeline: only then does a move up stop following the end.
-    @State private var timelineUserScrolling = false
     @State private var minimapState = TimelineMinimapState()
     /// Jumps into the AppKit timeline and its "Scroll to end" state (TimelineAppKit.swift).
     @State private var timelineController = MacTimelineController()
@@ -2350,36 +2346,19 @@ struct FondationMacRootView: View {
         // `shownPage` is nil until the selected thread's page (cached or from the daemon) is loaded.
         .defaultScrollAnchor(ChatPerfFlags.legacy ? nil : .bottom, for: .initialOffset)
         .defaultScrollAnchor(ChatPerfFlags.legacy ? nil : .bottom, for: .alignment)
-        // Content size changes keep the offset; following the end is done by TimelineFollow below.
+        // Content size changes keep the offset; following the end is done by TimelineFollowing below.
         .defaultScrollAnchor(ChatPerfFlags.legacy ? nil : .top, for: .sizeChanges)
         .id(ChatPerfFlags.legacy ? nil : shownPage?.thread.id)
-        .onScrollGeometryChange(for: TimelineFollow.Geometry.self) { TimelineFollow.geometry($0) } action: { old, new in
-            guard !ChatPerfFlags.legacy else { return }
-            let step = TimelineFollow.next(following: timelineFollowsEnd, old: old, new: new,
-                                           userScrolling: timelineUserScrolling)
-            if timelineFollowsEnd != step.follow {
-                timelineFollowsEnd = step.follow
-                if !step.follow, let id = shownPage?.thread.id {
-                    TimelineTailWindow.shared.hold(TimelineBlockCache.last, threadId: id)
-                }
-            }
-            if step.repin { proxy.scrollTo("bottom", anchor: .bottom) }
-        }
-        .onScrollPhaseChange { _, phase in timelineUserScrolling = TimelineFollow.isUserScrolling(phase) }
-        .onChange(of: shownPage?.thread.id) { _, _ in timelineFollowsEnd = true }
+        // The end is followed until the reader scrolls up; near the top the next rows of the render window join.
+        .modifier(TimelineFollowing(threadId: shownPage?.thread.id, proxy: proxy))
         // A message sent from here: back to the end and follow the reply.
         .onChange(of: store.lastLocalSend) { _, send in
             guard !ChatPerfFlags.legacy, let send, send.threadId == shownPage?.thread.id else { return }
-            timelineFollowsEnd = true
+            TimelineTailWindow.shared.follower.follow()
             proxy.scrollTo("bottom", anchor: .bottom)
         }
         .onReceive(NotificationCenter.default.publisher(for: .fondationJumpToThreadEnd)) { n in // [THR-1] status line tap
-            if (n.object as? String) == shownPage?.thread.id { timelineFollowsEnd = true; proxy.scrollTo("bottom", anchor: .bottom) } }
-        // Near the top: the next rows of the render window join the stack.
-        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y < 1200 } action: { _, near in
-            guard near, let id = shownPage?.thread.id else { return }
-            TimelineTailWindow.shared.showMore(TimelineBlockCache.last, threadId: id)
-        }
+            if (n.object as? String) == shownPage?.thread.id { TimelineTailWindow.shared.follower.follow(); proxy.scrollTo("bottom", anchor: .bottom) } }
         .contentMargins(.bottom, floatingComposerInset, for: .scrollIndicators).timelineKeepsReaderPosition(threadId: shownPage?.thread.id)
     }
 

@@ -129,6 +129,8 @@ final class TimelineTailWindow {
     /// Blocks added each time the reader nears the top.
     static let step = 12
     private var threadId: String?
+    /// Follows the end of the thread on screen, until the reader scrolls up.
+    @ObservationIgnored let follower = TimelineFollower()
     /// First block shown. Nil, or another thread: the newest `initial` blocks, so the window follows new rows.
     private var firstId: String?
 
@@ -172,6 +174,7 @@ final class TimelineTailWindow {
     /// `scrollTo` a row, after adding it to the stack when it was outside the window.
     func scroll(_ proxy: ScrollViewProxy, to id: String, anchor: UnitPoint?, threadId: String?, animation: Animation? = nil) {
         let go = {
+            self.follower.jump()
             if let animation { withAnimation(animation) { proxy.scrollTo(id, anchor: anchor) } } else { proxy.scrollTo(id, anchor: anchor) }
         }
         if let threadId, reveal(id, in: TimelineBlockCache.last, threadId: threadId) {
@@ -205,7 +208,7 @@ extension TimelineBlock {
     }
 }
 
-/// Follow-the-end of the SwiftUI timeline (default path) (rule: `TimelineFollowRule`).
+/// Follow-the-end of the SwiftUI timeline (default path): `TimelineFollower`, FondationKit.
 ///
 /// Before, the scroll view's bottom size anchor was always on. With a reply streaming, a reader who
 /// scrolled up got a blank timeline with "Scroll to end", "Scroll to end" did not stay at the end, and
@@ -213,21 +216,19 @@ extension TimelineBlock {
 /// "Follow the end"). Switching that anchor with the follow state does not work: the new anchor applies
 /// one layout pass late, and a height correction in that pass pins the view to the end again. So content
 /// size changes keep the offset (top anchor) and, while following, growth puts the view back at the end
-/// (`repin`: a `scrollTo` of the last row, which is already laid out).
-enum TimelineFollow {
-    typealias Geometry = TimelineFollowRule.Geometry
+/// (a `scrollTo` of the last row, which is already laid out).
+struct TimelineFollowing: ViewModifier {
+    let threadId: String?
+    let proxy: ScrollViewProxy
 
-    static func geometry(_ g: ScrollGeometry) -> Geometry {
-        Geometry(offset: g.contentOffset.y, height: g.contentSize.height, container: g.containerSize.height)
-    }
-
-    static func next(following: Bool, old: Geometry, new: Geometry, userScrolling: Bool) -> (follow: Bool, repin: Bool) {
-        TimelineFollowRule.next(following: following, old: old, new: new, userScrolling: userScrolling)
-    }
-
-    /// The reader moves the timeline (wheel, trackpad, scroller, momentum), not a `scrollTo` or a layout pass.
-    static func isUserScrolling(_ phase: ScrollPhase) -> Bool {
-        phase == .interacting || phase == .decelerating || phase == .tracking
+    @ViewBuilder func body(content: Content) -> some View {
+        if ChatPerfFlags.legacy { content } else {
+            content.followsTimelineEnd(TimelineTailWindow.shared.follower, threadId: threadId, scrollToEnd: { proxy.scrollTo("bottom", anchor: .bottom) }, left: {
+                if let threadId { TimelineTailWindow.shared.hold(TimelineBlockCache.last, threadId: threadId) }
+            }, earlier: {
+                if let threadId { TimelineTailWindow.shared.showMore(TimelineBlockCache.last, threadId: threadId) }
+            })
+        }
     }
 }
 

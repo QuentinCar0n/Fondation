@@ -99,7 +99,7 @@ struct WorkflowLinkedItemPane: View {
                     Text(t.runState.isWorking ? "Working" : t.runState.isAwaitingInput ? "Waiting" : FStyle.relative(t.updatedAtMs))
                         .textFont(12).foregroundStyle(AU.muted(scheme))
                 }
-                Button("Open chat") { Task { await store.loadThread(tid) } }
+                Button("Open chat") { store.openChat(tid) }
             } else if let s = run.subject {
                 let noun = s.kind == "pull_request" ? "Pull request" : "Issue"
                 Text("\(noun) #\(s.number)\(s.title.map { " \($0)" } ?? "")")

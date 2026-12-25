@@ -625,18 +625,12 @@ struct FondationMacRootView: View {
         .onChange(of: store.selectedThreadId) { old, new in
             if let old, old != new, !navigatingHistory { backStack.append(old); forwardStack.removeAll() }
             navigatingHistory = false
-            if let new, let bot = store.bots.first(where: { $0.homeThreadId == new }) {
-                // A bot's home thread (notification, search, history) opens on its page.
-                if !(page == .bot && selectedBotId == bot.id) {
-                    selectedBotId = bot.id
-                    botTab = .conversation
-                    page = .bot
-                }
-            } else if new != nil {
-                page = nil
-            }
+            if let new { showPage(ofChat: new) }
             shellThreadChanged(from: old, to: new); SeenChats.shared.moved(from: old, to: new)
             guestMonitor.watch(store, threadId: new)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .fondationOpenChatAskedAgain, object: store)) { _ in
+            if let id = store.selectedThreadId { showPage(ofChat: id) }
         }
         .onAppear { guestMonitor.watch(store, threadId: store.selectedThreadId) }
         .modifier(ComposerThreadModeSync(store: store, selectedMode: $selectedMode)) // ComposerPermissionChip.swift
@@ -1107,7 +1101,7 @@ struct FondationMacRootView: View {
 
     /// The main chat (#28, MacMainChat.swift): first, once, whatever the project filter.
     private var mainChatRow: some View {
-        MacMainChatRow(store: store, selected: store.selectedThreadId == MainChat.threadId, onOpen: { open($0) }, menu: mainChatSMItems)
+        MacMainChatRow(store: store, selected: markedChatId == MainChat.threadId, onOpen: { open($0) }, menu: mainChatSMItems)
     }
     private var mainChat: ThreadSummary? { visibleThreads.first(where: MainChatCenter.shared.owns) }
 
@@ -1367,6 +1361,19 @@ struct FondationMacRootView: View {
         store.currentPage = nil
     }
 
+    /// What the window shows for chat `id`: a bot's home thread (notification, search, history) opens on
+    /// the bot's page, any other chat takes the place of the open page.
+    private func showPage(ofChat id: String) {
+        guard let bot = store.bots.first(where: { $0.homeThreadId == id }) else { page = nil; return }
+        guard page != .bot || selectedBotId != bot.id else { return }
+        selectedBotId = bot.id
+        botTab = .conversation
+        page = .bot
+    }
+
+    /// The chat whose row is marked: none while a page takes the place of the chat.
+    private var markedChatId: String? { SidebarPlace.markedChat(store.selectedThreadId, page: page?.rawValue) }
+
     private func open(_ thread: ThreadSummary) {
         snoozes.markRead(thread.id)
         store.openChat(thread.id)
@@ -1552,7 +1559,7 @@ struct FondationMacRootView: View {
 
     @ViewBuilder
     private func cardRowContent(_ thread: ThreadSummary, layoutOverride: SidebarRowLayout?) -> some View {
-        let selected = store.selectedThreadId == thread.id || sb.selection.contains(thread.id)
+        let selected = markedChatId == thread.id || sb.selection.contains(thread.id)
         let hovered = sidebarHover.isHovered(thread.id)
         let projectName = store.shell?.projects.first(where: { $0.id == thread.projectId })?.name ?? "No project"
         // Mise en page (Settings > Appearance > Sidebar thread rows > Customize) : SidebarRowLayout.swift.
@@ -1657,6 +1664,7 @@ struct FondationMacRootView: View {
             Button { rowClick(thread) } label: { Color.clear }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(thread.title), \(projectName)")
+                .accessibilityAddTraits(markedChatId == thread.id ? .isSelected : [])
                 .e2eMarker("fd.sidebar.thread.\(thread.id)", value: thread.runState.kind)
         }
         .padding(.horizontal, 8)
@@ -1683,7 +1691,7 @@ struct FondationMacRootView: View {
 
     @ViewBuilder
     private func slimRowContent(_ thread: ThreadSummary, kind: SlimKind) -> some View {
-        let selected = store.selectedThreadId == thread.id || sb.selection.contains(thread.id)
+        let selected = markedChatId == thread.id || sb.selection.contains(thread.id)
         let hovered = sidebarHover.isHovered(thread.id)
         HStack(spacing: 6) {
             Text(thread.title)
@@ -1734,6 +1742,7 @@ struct FondationMacRootView: View {
             Button { if kind == .settled { open(thread) } else { rowClick(thread) } } label: { Color.clear }
                 .buttonStyle(.plain)
                 .accessibilityLabel(thread.title)
+                .accessibilityAddTraits(markedChatId == thread.id ? .isSelected : [])
                 .e2eMarker("fd.sidebar.thread.\(thread.id)", value: thread.runState.kind)
         }
         .padding(.horizontal, 8)

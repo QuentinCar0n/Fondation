@@ -24,6 +24,9 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 - **See how your Mac is doing.** The new Vitals extension shows its CPU, memory, disk, network and
   sensors, live. Open "Mac vitals" from New tab on the Mac, or from the chats list on the iPhone and
   the iPad. It measures only while its screen is open. Turn it off in Settings > Extensions.
+- **Clean what agents leave on your Mac.** With the Salvor app installed, its extension shows the space
+  that agents and apps leave behind, on the Mac, the iPhone and the iPad. Nothing goes before you
+  approve the list.
 
 ### Changed
 

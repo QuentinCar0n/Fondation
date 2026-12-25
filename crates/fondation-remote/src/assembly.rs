@@ -1,7 +1,7 @@
 //! Assembly: the bundled extensions this daemon registers with the extension host
 //! (`FondationRuntime::extensions`). Each is on by default and never removable.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fondation_automations::extension::AutomationsExtension;
@@ -23,7 +23,64 @@ pub fn bundled(rt: &Arc<FondationRuntime>) -> Vec<Arc<dyn Extension>> {
         Some(ext) => list.push(ext),
         None => tracing::info!("vitals_program_absent"),
     }
+    match salvor(&salvor_dirs(), signed_by_our_team) {
+        Some(ext) => list.push(ext),
+        None => tracing::info!("salvor_program_absent"),
+    }
     list
+}
+
+/// Where the Salvor app keeps its extension program.
+fn salvor_dirs() -> Vec<PathBuf> {
+    let apps = [
+        Some(PathBuf::from("/Applications")),
+        dirs::home_dir().map(|h| h.join("Applications")),
+    ];
+    apps.into_iter()
+        .flatten()
+        .map(|d| d.join("Salvor.app/Contents/Helpers"))
+        .collect()
+}
+
+/// The Salvor extension, when the Salvor app is installed. The app is not shipped with Fondation,
+/// so its program runs only when `trusted` accepts it: signed by the team that signs Fondation.
+fn salvor(dirs: &[PathBuf], trusted: impl Fn(&Path) -> bool) -> Option<Arc<ProcessExtension>> {
+    let manifest = match Manifest::parse(include_str!("../extensions/salvor.toml")) {
+        Ok(m) => m,
+        Err(e) => {
+            tracing::error!(error = %e, "salvor_manifest_unreadable");
+            return None;
+        }
+    };
+    let command = &manifest.daemon.as_ref()?.command;
+    let program = dirs.iter().map(|d| d.join(command)).find(|p| p.is_file())?;
+    if !trusted(&program) {
+        tracing::warn!(program = %program.display(), "salvor_signature_refused");
+        return None;
+    }
+    Some(ProcessExtension::with_command(
+        manifest,
+        program,
+        Vec::new(),
+    ))
+}
+
+/// `DEVELOPMENT_TEAM` in apple/Apps/FondationMac/project.yml.
+const TEAM: &str = "M968YV4J8W";
+
+/// The signature is whole and its certificate belongs to our team. An ad hoc signature never is.
+fn signed_by_our_team(program: &Path) -> bool {
+    std::process::Command::new("/usr/bin/codesign")
+        .args(["--verify", "--strict", "-R"])
+        .arg(format!(
+            "=anchor apple generic and certificate leaf[subject.OU] = \"{TEAM}\""
+        ))
+        .arg(program)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 /// The Vitals extension, when its program is in `dir`. The Mac app ships it there; a Linux host or
@@ -136,6 +193,23 @@ mod tests {
             .find(|d| d.id == VITALS)
             .unwrap();
         assert!(d.enabled && d.builtin && !d.removable);
+    }
+
+    #[tokio::test]
+    async fn salvor_is_listed_only_when_its_program_is_trusted() {
+        let (empty, app) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let dirs = [empty.path().to_path_buf(), app.path().to_path_buf()];
+        assert!(salvor(&dirs, |_| true).is_none(), "no program");
+        let program = app.path().join("fondation-salvor");
+        std::fs::write(&program, "").unwrap();
+        assert!(salvor(&dirs, |_| false).is_none(), "not signed by our team");
+        assert!(!signed_by_our_team(&program), "no signature at all");
+        let ext = salvor(&dirs, |p| p == program).expect("the program is there");
+        let data = tempfile::tempdir().unwrap();
+        let rt = runtime(data.path());
+        rt.extensions.register_bundled(ext).unwrap();
+        let ids = rt.extensions.descriptors();
+        assert!(ids.iter().any(|d| d.id == "dev.fondation.salvor"));
     }
 
     /// The program ends by itself soon after the last screen closes, and the apps ask often enough

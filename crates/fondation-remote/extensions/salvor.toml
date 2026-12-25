@@ -1,0 +1,34 @@
+# Salvor: what coding agents leave on the Mac, and the button that cleans it. Salvor is an app of its
+# own; this program is inside it (`Salvor.app/Contents/Helpers`), so the extension is listed only
+# where the app is installed.
+id = "dev.fondation.salvor"
+name = "Salvor"
+version = "0.1.0"
+summary = "Frees the space agents and apps leave behind."
+publisher = "Soma"
+min_core = ">=0.2.0"
+tier = "declarative"
+default_enabled = true
+removable = false
+
+[permissions]
+filesystem = ["~"]
+processes = true
+
+[resources]
+# A scan of a large home holds its findings in memory.
+max_memory_mb = 400
+# Longer than a plan lives (5 minutes): the answer to an approval must find the program that asked.
+# A scan also ends in that time when the screen closes.
+idle_shutdown_s = 330
+
+[daemon]
+command = "fondation-salvor"
+activation = ["on_ui_open:salvor"]
+
+[[contributes.surface]]
+id = "salvor"
+title = "Salvor"
+icon = "gauge"
+refresh_s = 3
+platforms = ["macos", "ios", "ipados"]

@@ -3,8 +3,10 @@ import SwiftUI
 import AppKit
 #endif
 
-/// The page of the host takes the place of the first message of a new chat. The rows of a short chat stand at the end of the
-/// window, so they went up by the height of the answer in one frame. Now they rise there in one movement (#26).
+/// The first message of a new chat on its way (#26). It leaves from the upper edge of the home's composer and goes down with
+/// it, on the same curve. Then the page of the host takes its place: the rows of a short chat stand at the end of the window, so
+/// they went up by the height of the answer in one frame. Now they rise there in one movement. A page that comes while the
+/// message still goes down bends its way to the new place.
 ///
 /// Only a chat whose first row is a message not yet at the host is held, and only until shortly after its page is there. A chat
 /// that opens, streams or loads earlier turns is never held, and the first scroll of the reader ends it at once. It draws only:
@@ -20,6 +22,15 @@ struct FirstAnswerRise: ViewModifier {
     @State private var moves = false
     /// The first row of the host's page. Another one after it: earlier turns joined above.
     @State private var answered: String?
+    /// The composer that the message leaves from. Nil: it has left, or it does not move.
+    @State private var from: CGRect?
+    /// Upper edge of the rows at rest.
+    @State private var rest: CGFloat?
+    /// While the message leaves: the lowest place of the rows that keeps it above the composer. The space for the composer can
+    /// come in late, and without it the rows stand too low: the message went behind the composer.
+    @State private var lowest: CGFloat?
+    /// The least that a chat keeps free under its last row, next to the height of the composer.
+    private static let underLastRow: CGFloat = 56
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Rows: Equatable { let top: CGFloat, height: CGFloat, short: Bool }
@@ -27,6 +38,7 @@ struct FirstAnswerRise: ViewModifier {
     init(firstRow: String?) {
         self.firstRow = firstRow
         _held = State(initialValue: Self.waits(firstRow))
+        _from = State(initialValue: FirstMessageFlight.shared.departure(firstRow))
     }
 
     private static func waits(_ row: String?) -> Bool { row?.hasPrefix("local_") == true }
@@ -42,9 +54,12 @@ struct FirstAnswerRise: ViewModifier {
                 guard rows.short else { return end() }
                 height = rows.height
                 // The space for the composer comes in while the message still waits: that is no movement.
-                moves = !waits && top != nil
-                top = rows.top
+                if !moves { moves = !waits && top != nil }
+                rest = rows.top
+                if from == nil { top = min(rows.top, lowest ?? .infinity) }
             }
+            .opacity(from != nil && holds ? 0 : 1) // until its start is known, a frame at most
+            .task { if holds { await leave() } }
             .onChange(of: firstRow) { if holds, !waits { answered = firstRow } else if !holds { end() } }
             .task(id: waits) {
                 guard held else { return }
@@ -65,9 +80,34 @@ struct FirstAnswerRise: ViewModifier {
     }
     #endif
 
+    /// The start needs the place of the message at rest, which the first layout gives.
+    private func leave() async {
+        guard let composer = from else { return }
+        let flight = FirstMessageFlight.shared
+        for _ in 0..<6 where flight.place == nil || rest == nil { try? await Task.sleep(for: .milliseconds(8)) }
+        flight.left(firstRow)
+        guard held, let message = flight.place, let start = rest else { return from = nil }
+        // Its lower edge on the upper edge of the composer.
+        top = start + composer.minY - message.maxY
+        lowest = 2 * start + height - composer.height - Self.underLastRow - message.maxY
+        await Task.yield()
+        guard held else { return }
+        moves = true
+        from = nil
+        top = min(rest ?? start, lowest ?? .infinity)
+        try? await Task.sleep(for: .milliseconds(400))
+        guard held else { return }
+        lowest = nil
+        top = rest
+        try? await Task.sleep(for: .milliseconds(400))
+        // At rest and still not at the host: the message follows the space for the composer again, without a curve of its own.
+        if held, answered == nil { moves = false }
+    }
+
     private func end() {
         guard held else { return }
         held = false
+        from = nil
         moves = false
         top = nil
     }

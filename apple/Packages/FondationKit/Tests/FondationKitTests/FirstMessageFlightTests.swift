@@ -62,7 +62,20 @@ struct FirstMessageFlightTests {
         #expect(f.take("local_run_1", place: place) == nil)
     }
 
-    /// On the Mac the message fades in below the composer of the home: the page of the host comes when it is ready.
+    /// On the Mac the rows of the chat take the message along: the page of the host joins them on the way.
+    @Test func aMessageThatLeavesWithItsRowsHoldsNothing() {
+        let f = FirstMessageFlight(), home = CGRect(x: 0, y: 100, width: 390, height: 60)
+        f.arm(runId: "run_1", from: home)
+        #expect(f.departure("local_run_1") == home && f.departure("local_run_2") == nil && f.departure(nil) == nil)
+        f.left("local_run_2")
+        #expect(f.isFlying("local_run_1"), "until it leaves")
+        f.left("local_run_1")
+        #expect(!f.isFlying("local_run_1") && f.departure("local_run_1") == nil, "once")
+        f.arm(runId: "run_3")
+        #expect(f.departure("local_run_3") == nil, "the iPhone: the message starts from the composer of its chat")
+    }
+
+    /// With Reduce Motion the message fades in at its place: the page of the host comes when it is ready.
     @Test func aMessageThatDoesNotMoveHoldsNothing() {
         let f = FirstMessageFlight()
         f.arm(runId: "run_1", from: CGRect(x: 0, y: 100, width: 390, height: 60))

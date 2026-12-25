@@ -4,7 +4,8 @@ persona: P1
 lane: [nightly]
 devices: [mac]
 # Issue #20, the Mac side of DA1. The setting "Transcribe with" is the local model, which the bench daemon stands in for: without
-# it the Mac takes Apple's words. DA3-paused and DA3-still-paused hold the same lines, although words came in between.
+# it the Mac takes Apple's words. The pause is judged by the bench: DA3-paused and DA3-still-paused hold
+# the same lines (lib/same-text.mjs), and the field got new words in between.
 steps:
   - sh: "mkdir -p '${root}/speech' && touch '${root}/speech/ggml-tiny.bin' && pwd"
   - daemon: { restart: "SIGTERM", env: { FONDATION_SPEECH_HELPER: "${sh}/scripts/e2e-user/fixtures/speech-helper.mjs", FONDATION_SPEECH_DIR: "${root}/speech" } }
@@ -23,13 +24,19 @@ steps:
   - sleep: 1000
   - mac: { press: "Start voice input" }
   - mac: { visible: "Stop voice input", timeout_ms: 5000 }
-  - sleep: 20000
+  # Past the eighth line: before that, nothing is above the field, and a scroll up has nothing to pause.
+  - sleep: 26000
   - mac: { screenshot: "DA3-follow" }
   - mac: { wheel: "fd.composer.field", by: 6, events: 12 }
   - sleep: 500
   - mac: { screenshot: "DA3-paused" }
-  - sleep: 4000
+  # The first 104 words: the field does not hold them yet after the first picture (they come about 40 s after the start, the
+  # picture is done at about 35 s), and it holds them before the second one. When `gone` fails, the pictures were too slow.
+  - sh: "w='alpha bravo charlie delta echo foxtrot golf hotel india juliet'; echo \"$w $w $w $w $w $w $w $w $w $w alpha bravo charlie delta\""
+  - mac: { gone: "${sh}", timeout_ms: 100 }
+  - mac: { visible: "${sh}", timeout_ms: 20000 }
   - mac: { screenshot: "DA3-still-paused" }
+  - sh: "node scripts/e2e-user/lib/same-text.mjs '${out}/shots/mac-DA3-paused.png' '${out}/shots/mac-DA3-still-paused.png' 320,788,676,144"
   - mac: { wheel: "fd.composer.field", by: -20, events: 20 }
   # The voice still speaks: these two pictures end on different words.
   - sleep: 1000

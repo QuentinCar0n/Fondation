@@ -72,6 +72,8 @@ public final class FondationStoreViewModel {
     /// « Loading diff… » pendant la lecture, « Retry loading diff » si elle échoue.
     public var diffLoading = false
     public var diffLoadFailed = false
+    /// The chat and the options of the last answer: read again, it stays, without a flash of "Loading diff…" at each end of a turn.
+    @ObservationIgnored private var diffKnown: String?
     public var viewedFiles: Set<String> = []
     public var searchResults: [SearchHit] = []
     /// Trous de la timeline chargée (id de l'item qui suit le trou), voir FondationAPI+TimelineGaps.
@@ -1044,7 +1046,8 @@ public final class FondationStoreViewModel {
                 URLQueryItem(name: "ignore_ws", value: diffIgnoreWhitespace ? "true" : "false"),
             ]
         }
-        if baseRef == nil { diffLoading = true }
+        let asked = baseRef == nil ? "\(threadId) \(diffScope) \(diffBase) \(diffIgnoreWhitespace)" : nil
+        if asked != nil { diffLoading = diffKnown != asked }
         var loaded = isCreating(threadId) // the host does not know this chat yet: no changes, not a failure
         if let url = comps?.url,
            let (diffData, resp) = try? await session.data(from: url),
@@ -1056,6 +1059,7 @@ public final class FondationStoreViewModel {
             }
         }
         if baseRef == nil { diffLoading = false; diffLoadFailed = !loaded }
+        diffKnown = loaded ? asked : nil
         await refreshViewedFiles(threadId: threadId)
     }
 

@@ -45,6 +45,27 @@ struct CreatingThreadsTests {
         #expect(store.diffLoadFailed, "the host has the chat and does not answer")
     }
 
+    /// What the panel says while the changes of `threadId` are read.
+    private func loadsWhileReading(_ threadId: String) async -> Bool {
+        let read = Task { await store.refreshDiff(threadId: threadId) }
+        await Task.yield()
+        defer { read.cancel() }
+        let loads = store.diffLoading
+        await read.value
+        return loads
+    }
+
+    @Test func changesReadAgainDoNotSayLoading() async {
+        let m = first()
+        store.beginThread(for: m)
+        #expect(await loadsWhileReading(m.threadId), "nothing is known yet")
+        #expect(await !loadsWhileReading(m.threadId), "the same changes again")
+        store.diffScope = "turn"
+        #expect(await loadsWhileReading(m.threadId), "other changes")
+        #expect(await loadsWhileReading("another"), "another chat")
+        #expect(await loadsWhileReading("another"), "the last try failed")
+    }
+
     @Test func theLocalRowGivesWayToTheHostsOne() throws {
         store.shell = shell()
         let a = first("a"), b = first("b")

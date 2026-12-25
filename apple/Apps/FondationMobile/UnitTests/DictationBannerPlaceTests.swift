@@ -127,6 +127,21 @@ final class DictationBannerPlaceTests: XCTestCase {
         }
     }
 
+    /// At the largest text the words of a request scroll in the space they have, and its buttons stay on the screen.
+    func testARequestIsNeverTallerThanItsPlace() {
+        let request = AppNotice(id: "device:1", kind: .deviceApproval, title: "iPad wants to join your Fondation account",
+                                body: "Approve only if it shows this code.", code: "783A-MRRV-TGP8-1")
+        func height(_ size: DynamicTypeSize, in space: CGFloat) -> CGFloat {
+            let card = AppNoticeCard(notice: request, banner: true, more: 1).environment(\.dynamicTypeSize, size)
+            return UIHostingController(rootView: card).sizeThatFits(in: CGSize(width: 296, height: space)).height // a screen of 320 points
+        }
+        XCTAssertGreaterThan(height(.accessibility5, in: 5000), 420, "the card must be too tall for this test to say anything")
+        XCTAssertLessThanOrEqual(height(.accessibility5, in: 420), 420)
+        XCTAssertEqual(height(.large, in: 420), height(.large, in: 5000), "the usual sizes keep their card")
+        let code = ApprovalCodeText("783A-MRRV-TGP8-1").textFont(17, weight: .semibold, design: .monospaced).environment(\.dynamicTypeSize, .accessibility5)
+        XCTAssertLessThanOrEqual(UIHostingController(rootView: code).sizeThatFits(in: CGSize(width: 268, height: 5000)).width, 268, "a group is cut")
+    }
+
     func testTheBannerStandsUnderTheChipOfTheHeader() {
         XCTAssertEqual(MobileHeaderRoom.height([], top: 62), 52, "a page without the chip has a plain bar")
         XCTAssertEqual(MobileHeaderRoom.height([116], top: 62), 54, "the end of the bar")

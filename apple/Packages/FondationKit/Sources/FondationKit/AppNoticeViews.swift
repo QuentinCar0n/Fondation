@@ -100,6 +100,7 @@ private struct StaticCapsule: ButtonStyle {
 /// the inbox use the same card.
 public struct AppNoticeCard: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var textSize
     let notice: AppNotice
     var center: NoticeCenter
     /// Banner: glass background and a close button.
@@ -116,6 +117,7 @@ public struct AppNoticeCard: View {
     public var body: some View {
         let tint = AppNoticeStyle.tint(notice.kind, scheme)
         let busy = center.answering.contains(notice.id)
+        let large = banner && textSize.isAccessibilitySize // the words get the whole width, under the icon
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: notice.kind.systemImage)
@@ -123,30 +125,7 @@ public struct AppNoticeCard: View {
                     .foregroundStyle(tint)
                     .frame(width: 30, height: 30)
                     .background(tint.opacity(0.15), in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(notice.title)
-                        .textFont(13.5, weight: .semibold)
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !notice.sentence.isEmpty {
-                        Text(notice.sentence)
-                            .textFont(12.5)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let code = notice.code {
-                        ApprovalCodeText(code)
-                            .textFont(17, weight: .semibold, design: .monospaced)
-                            .foregroundStyle(.primary)
-                            .padding(.top, 4)
-                    }
-                    if let error = center.answerErrors[notice.id] {
-                        Text(error).textFont(12).foregroundStyle(.red)
-                    }
-                    if let outcome = notice.outcomeLabel {
-                        Text(outcome).textFont(12, weight: .medium).foregroundStyle(.secondary)
-                    }
-                }
+                if !large { fittingWords }
                 Spacer(minLength: 4)
                 if banner {
                     if more > 0 {
@@ -175,6 +154,7 @@ public struct AppNoticeCard: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            if large { fittingWords }
             if notice.state == .pending, !notice.actions.isEmpty {
                 // One row when every label fits, else one button per line ("Allow for this session").
                 ViewThatFits(in: .horizontal) {
@@ -191,6 +171,38 @@ public struct AppNoticeCard: View {
         .modifier(CardBackground(banner: banner))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(notice.kind.label). \(notice.title)")
+    }
+
+    /// A banner taller than its place (the largest text sizes): its words scroll, its buttons stay on the screen.
+    @ViewBuilder private var fittingWords: some View {
+        if banner { ViewThatFits(in: .vertical) { words; ScrollView { words } } } else { words }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(notice.title)
+                .textFont(13.5, weight: .semibold)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !notice.sentence.isEmpty {
+                Text(notice.sentence)
+                    .textFont(12.5)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let code = notice.code {
+                ApprovalCodeText(code)
+                    .textFont(17, weight: .semibold, design: .monospaced)
+                    .foregroundStyle(.primary)
+                    .padding(.top, 4)
+            }
+            if let error = center.answerErrors[notice.id] {
+                Text(error).textFont(12).foregroundStyle(.red)
+            }
+            if let outcome = notice.outcomeLabel {
+                Text(outcome).textFont(12, weight: .medium).foregroundStyle(.secondary)
+            }
+        }
     }
 
     @ViewBuilder private func actionButtons(busy: Bool) -> some View {
@@ -404,6 +416,15 @@ public struct NoticeSurfaceHost: View {
         self.panelInsets = panelInsets
     }
 
+    /// On iPhone and iPad the banner stands under the header: from the top edge it would travel over Back and take its taps.
+    private static var arrival: AnyTransition {
+        #if os(iOS)
+        .offset(y: -10).combined(with: .opacity)
+        #else
+        .move(edge: .top).combined(with: .opacity)
+        #endif
+    }
+
     public var body: some View {
         @Bindable var center = center
         let banners = center.appBook.banners
@@ -428,9 +449,9 @@ public struct NoticeSurfaceHost: View {
                 AppNoticeCard(notice: first, center: center, banner: true, more: banners.count - 1)
                     .frame(maxWidth: 460)
                     .padding(.horizontal, 12)
-                    .padding(.top, 10)
+                    .padding(.vertical, 10)
                     .id(first.id)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(Self.arrival)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

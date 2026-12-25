@@ -52,6 +52,8 @@ import Testing
 
     @Test func voiceOverReadsTheCodeInGroups() {
         #expect(ApprovalCode.spoken("783A-MRRV-TGP8-1") == "7 8 3 A, M R R V, T G P 8, 1")
+        #expect(ApprovalCodeText.oneByOne(["783A", "MRRV", "TGP8", "1"]) == [["783A"], ["MRRV"], ["TGP8", "1"]], "no character alone")
+        #expect(ApprovalCodeText.oneByOne(["120", "554"]) == [["120"], ["554"]])
         #expect(ApprovalCode.spoken(in: "Approve only if it shows code 783A-MRRV-TGP8-1.")
                 == "Approve only if it shows code 7 8 3 A, M R R V, T G P 8, 1.")
         #expect(ApprovalCode.spoken(in: "Approve only if it shows code 120-554.") == "Approve only if it shows code 120-554.")

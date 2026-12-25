@@ -164,11 +164,18 @@ public struct ApprovalCodeText: View {
         ViewThatFits(in: .horizontal) {
             lines([groups])
             lines([Array(groups.prefix(2)), Array(groups.dropFirst(2))])
-            lines(groups.map { [$0] })
+            lines(Self.oneByOne(groups))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ApprovalCode.spoken(code))
         .accessibilityAddTraits(.isStaticText)
+    }
+
+    /// One group a line. A last group of one character stays with the group before it: alone, it is easy to miss.
+    static func oneByOne(_ groups: [String]) -> [[String]] {
+        var rows = groups.map { [$0] }
+        if rows.count > 1, rows.last?.first?.count == 1 { rows[rows.count - 2] += rows.removeLast() }
+        return rows
     }
 
     private func lines(_ rows: [[String]]) -> some View {

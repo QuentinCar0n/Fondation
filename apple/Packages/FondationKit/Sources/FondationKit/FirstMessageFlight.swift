@@ -57,6 +57,7 @@ struct FirstMessageFlightModifier: ViewModifier {
     let itemId: String
     @State private var offset: CGFloat = 0
     @State private var hidden: Bool
+    @State private var fades = false
     @State private var place: CGRect = .zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -68,7 +69,7 @@ struct FirstMessageFlightModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .offset(y: offset)
-            .opacity(hidden ? 0 : 1)
+            .animation(fades ? FMotion.fade : nil) { $0.opacity(hidden ? 0 : 1) }
             // Outside the offset: the place at rest, whatever the flight does.
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { place = $0 }
             .task {
@@ -76,7 +77,10 @@ struct FirstMessageFlightModifier: ViewModifier {
                 await Task.yield() // the composer of the page that opens has its frame too
                 let distance = FirstMessageFlight.shared.take(itemId, place: place)
                 guard let distance, !reduceMotion, !FMotion.reduced else {
-                    withAnimation(FMotion.fade) { hidden = false }
+                    fades = true
+                    // Reduce Motion: only the opacity. An animation of the whole change also slid the message when the
+                    // conversation made room for the composer in the same moment.
+                    if reduceMotion || FMotion.reduced { hidden = false } else { withAnimation(FMotion.fade) { hidden = false } }
                     return
                 }
                 offset = distance

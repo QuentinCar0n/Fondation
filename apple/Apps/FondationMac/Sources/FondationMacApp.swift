@@ -2554,12 +2554,12 @@ struct FondationMacRootView: View {
                     .accessibilityElement(children: .contain)
                     .e2eMarker("fd.thread.view", value: store.selectedThreadId ?? "")
                     .overlay(alignment: .topLeading) { E2EThreadStatusMarker(kind: store.selectedThread?.runState.kind ?? "") }
-                    .transition(.opacity)
+                    .transition(HomeChatMotion.part(reduceMotion))
                 }
                 }
-                .animation(FMotion.fade, value: home)
+                .animation(HomeChatMotion.conversation(reduceMotion), value: home)
                 composerStage(home: home, left: left, width: width, height: geo.size.height)
-                    .animation(FMotion.travel, value: home)
+                    .animation(HomeChatMotion.column(reduceMotion), value: home)
             }
         }
     }
@@ -2575,7 +2575,7 @@ struct FondationMacRootView: View {
         let contextThread = composerContext && !home ? store.selectedThread : nil
         return VStack(spacing: 0) {
             if home {
-                homeGreeting.frame(width: width).transition(.opacity)
+                homeGreeting.frame(width: width).transition(HomeChatMotion.part(reduceMotion))
             } else {
                 ThreadBannerStack(store: store, state: banners, connectionSaid: dictationTrouble?.isConnection == true,
                                   onOpenItem: { id in scrollTarget = id },
@@ -2583,7 +2583,7 @@ struct FondationMacRootView: View {
                                   onOpenSettings: { openSettings($0) })
                     .frame(width: width)
                     .padding(.bottom, 6)
-                    .transition(.opacity)
+                    .transition(HomeChatMotion.part(reduceMotion))
             }
             if let sid = archivedId { // read-only (thread_archived)
                 ArchivedThreadComposerBar { await store.unarchiveFromThread(sid) }.frame(width: width)
@@ -2598,9 +2598,9 @@ struct FondationMacRootView: View {
                     .modifier(ComposerTravel(trigger: home, reduceMotion: reduceMotion))
             }
             if home {
-                homeFooter.frame(width: width).transition(.opacity)
+                homeFooter.frame(width: width).transition(HomeChatMotion.part(reduceMotion))
             } else if let thread = contextThread {
-                ComposerContextRow(thread: thread).frame(width: width).transition(.opacity)
+                ComposerContextRow(thread: thread).frame(width: width).transition(HomeChatMotion.part(reduceMotion))
             }
         }
         .padding(.leading, left)

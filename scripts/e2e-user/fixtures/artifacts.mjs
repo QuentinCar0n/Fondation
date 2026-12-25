@@ -1,13 +1,14 @@
 // Artifacts for the bench (#30, #31, #32), made through the MCP tool an agent uses.
 //   node scripts/e2e-user/fixtures/artifacts.mjs <daemon url> <token file> <thread id> <what> [n]
-// what: chart (one artifact, n versions), blocks (page n of 4 of the ready-made blocks),
+// what: chart (one artifact, n versions), begin and finish (the next version of the artifact n: announced, then there),
+//       blocks (page n of 4 of the ready-made blocks),
 //       long (40 turns; n = 10 adds an artifact every fourth turn, 0 the text alone)
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const [base, tokenFile, thread, what, count] = process.argv.slice(2);
-const n = Number(count ?? 1);
+const n = Number(count ?? 1); // `begin` and `finish` read `count` itself, the id of an artifact
 const headers = { "content-type": "application/json", authorization: `Bearer ${fs.readFileSync(tokenFile, "utf8").trim()}` };
 
 async function post(url, body) {
@@ -41,6 +42,10 @@ const chart = (values) => `<figure class="fd-chart" data-type="bar" data-labels=
 if (what === "chart") {
   const id = await render({ title: "Focus time this week", kind: "chart", html: chart("38,41,62,44,51,30,42") });
   for (let v = 2; v <= n; v++) await render({ artifact_id: id, html: chart(`38,41,62,44,51,30,${40 + v * 4}`), note: `Change ${v}` });
+} else if (what === "begin") {
+  await render({ artifact_id: count, title: "Focus time this week" });
+} else if (what === "finish") {
+  await render({ artifact_id: count, html: chart("12,18,25,31,44,52,60"), note: "The new week" });
 } else if (what === "blocks") {
   // The page of the design folder, in four parts that each fit a screen or two.
   const file = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../crates/fondation-remote/src/artifacts/web/blocks-page.html");

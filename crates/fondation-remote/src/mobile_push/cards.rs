@@ -35,6 +35,10 @@ pub const SECRET_CATEGORY: &str = "fondation.approval.secret";
 /// The card that asks to unlock a password manager, with "Not now": the unlock needs the Mac.
 pub const UNLOCK_CATEGORY: &str = "fondation.approval.unlock";
 
+/// Every other approval: "Open" and "Not now". A push does not hold the whole request, so it is
+/// allowed in the app, where all of it shows.
+pub const OPEN_CATEGORY: &str = "fondation.approval.open";
+
 pub(super) fn secret_category(request_id: &str) -> Option<&'static str> {
     let card = request_id.strip_prefix(SECRET_APPROVAL_PREFIX)?;
     Some(if card.starts_with("unlock_") {
@@ -44,12 +48,13 @@ pub(super) fn secret_category(request_id: &str) -> Option<&'static str> {
     })
 }
 
-/// Gives the approval alert of a secret card its own category. The card is the one the alert
+/// Gives an approval alert its category: "Open", or the one of a secret card. The card is the one the alert
 /// names, else `open`, the newest open card of the thread (a card outside any turn).
-pub(super) fn shape_secret(req: &mut Value, open: Option<&str>) {
+pub(super) fn shape_category(req: &mut Value, open: Option<&str>) {
     if req["kind"] != PushKind::Approval.wire() {
         return;
     }
+    req["category"] = json!(OPEN_CATEGORY);
     let named = req["occurrence"]
         .as_str()
         .and_then(|o| o.strip_prefix("approval:").or(o.strip_prefix("card:")))
@@ -67,14 +72,13 @@ pub(super) fn shape_secret(req: &mut Value, open: Option<&str>) {
 }
 
 /// The request to send after the account service refused the category of `req` (a service that
-/// does not know it yet). A bot's card takes the shared approval category, which answers the same
-/// card. A secret card takes none with buttons: the shared one offers the session.
+/// does not know it yet). An approval becomes a notice without buttons: the shared category
+/// offers "Allow".
 pub(super) fn without_category(req: &mut Value) {
-    let secret =
-        [SECRET_CATEGORY, UNLOCK_CATEGORY].contains(&req["category"].as_str().unwrap_or(""));
+    let approval = req["kind"] == PushKind::Approval.wire();
     if let Some(o) = req.as_object_mut() {
         o.remove("category");
-        if secret {
+        if approval {
             o.insert("kind".into(), json!("info"));
         }
     }

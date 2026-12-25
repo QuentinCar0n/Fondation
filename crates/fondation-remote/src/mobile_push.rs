@@ -38,7 +38,7 @@ use tracing::{debug, info, warn};
 
 mod cards;
 
-use cards::{open_request, secret_category, shape_secret, without_category};
+use cards::{OPEN_CATEGORY, open_request, secret_category, shape_category, without_category};
 
 use crate::notice_presence::PresenceSnapshot;
 use crate::{FondationRuntime, cloud_relay, cloud_webhooks, notice_presence, now_ms};
@@ -161,10 +161,6 @@ fn clip(s: &str, max_chars: usize) -> String {
 
 // ── Bot cards ──
 
-/// Notification category of a bot's approval card, with "Go" and "Not now". The same string as
-/// `Category.botApproval` in the iOS app (`MobileSettingsNotifications.swift`).
-pub const BOT_APPROVAL_CATEGORY: &str = "fondation.approval.bot";
-
 /// The open card of a bot's home thread that an approval push is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BotCard {
@@ -176,7 +172,7 @@ pub struct BotCard {
 
 impl BotCard {
     /// Words an approval alert request as the bot: its name as the title, the card text as the
-    /// body's first line, the bot category ("Go", "Not now"), and the card id in `occurrence`
+    /// body's first line, the category with "Open" and "Not now", and the card id in `occurrence`
     /// (`card:<request id>`, as `FondationBotNotice.cardOccurrence`), so the phone answers this
     /// card and no other. Other requests (Live Activity updates) stay as they are.
     pub fn shape(&self, req: &mut Value) {
@@ -202,7 +198,7 @@ impl BotCard {
         } else {
             clip(&line, 200)
         });
-        req["category"] = json!(BOT_APPROVAL_CATEGORY);
+        req["category"] = json!(OPEN_CATEGORY);
         req["occurrence"] = json!(format!("card:{}", self.request_id));
     }
 }
@@ -797,7 +793,7 @@ async fn deliver(rt: Arc<FondationRuntime>, t: ThreadSummary, change: Change) {
         if let Some(card) = &card {
             card.shape(&mut body);
         }
-        shape_secret(&mut body, open.as_ref().map(|(id, _)| id.as_str()));
+        shape_category(&mut body, open.as_ref().map(|(id, _)| id.as_str()));
         let cfg = st.config();
         let Some(token) = cfg.host_token.as_deref() else {
             return;
@@ -1229,12 +1225,12 @@ mod tests {
             request_id: "botreq_7".into(),
             text: "Open com.apple.TextEdit with com.evil.TextEdit\nsecond line".into(),
         };
-        // Titles hidden (the default): generic words, but the bot category and the card id.
+        // Titles hidden (the default): generic words, but the buttons and the card id.
         let mut hidden = alert_requests(PushKind::Approval, &a, "fondation", &[phone("d")], 0);
         card.shape(&mut hidden[0]);
         assert_eq!(hidden[0]["title"], "Your bot");
         assert_eq!(hidden[0]["body"], "Needs your approval");
-        assert_eq!(hidden[0]["category"], BOT_APPROVAL_CATEGORY);
+        assert_eq!(hidden[0]["category"], OPEN_CATEGORY);
         assert_eq!(hidden[0]["occurrence"], "card:botreq_7");
         assert!(!hidden[0].to_string().contains("Scout"));
 
@@ -1245,8 +1241,7 @@ mod tests {
         card.shape(&mut reqs[0]);
         let r = &reqs[0];
         assert_eq!(r["kind"], "approval");
-        assert_eq!(r["category"], "fondation.approval.bot");
-        assert_eq!(r["category"], BOT_APPROVAL_CATEGORY);
+        assert_eq!(r["category"], "fondation.approval.open");
         assert_eq!(r["title"], "Scout");
         assert_eq!(r["body"], "Open TextEdit with com.evil.TextEdit");
         assert_eq!(r["occurrence"], "card:botreq_7");
@@ -1289,12 +1284,12 @@ mod tests {
         ] {
             // In a turn. A newer card of another kind changes nothing.
             let mut req = alert(id);
-            shape_secret(&mut req, Some("req_2"));
+            shape_category(&mut req, Some("req_2"));
             assert_eq!(req["category"], category);
             assert_eq!(req["occurrence"], format!("approval:{id}"));
             // Outside a turn: the alert names no request, the newest open card says which.
             let mut req = alert("");
-            shape_secret(&mut req, Some(id));
+            shape_category(&mut req, Some(id));
             assert_eq!(req["category"], category);
             assert_eq!(req["occurrence"], format!("approval:{id}"));
             // In a bot's home thread: worded as the bot, without its "Go".
@@ -1305,7 +1300,7 @@ mod tests {
                 text: "FakePass is locked".into(),
             };
             card.shape(&mut req);
-            shape_secret(&mut req, Some(id));
+            shape_category(&mut req, Some(id));
             assert_eq!(req["category"], category);
             assert_eq!(req["occurrence"], format!("card:{id}"));
             // A service that refuses the category: a notice without any button.
@@ -1313,16 +1308,28 @@ mod tests {
             assert_eq!(req["kind"], "info");
             assert_eq!(req.get("category"), None);
         }
-        // Any other approval keeps its buttons.
-        let mut req = alert("req_1");
-        shape_secret(&mut req, Some("secapr_2"));
-        assert_eq!(req.get("category"), None);
-        req["category"] = json!(BOT_APPROVAL_CATEGORY);
-        without_category(&mut req);
-        assert_eq!(
-            (&req["kind"], req.get("category")),
-            (&json!("approval"), None)
-        );
+    }
+
+    /// A push does not hold the whole request: it offers "Open" and "Not now", in a turn or not.
+    #[test]
+    fn any_other_approval_push_opens_the_request() {
+        let mut a = thread("thr_a", awaiting());
+        a.pending_approvals = 1;
+        let alert = alert_requests(PushKind::Approval, &a, "fondation", &[phone("d")], 0).remove(0);
+        for open in [Some("req_1"), Some("secapr_2"), None] {
+            let mut req = alert.clone();
+            shape_category(&mut req, open);
+            assert_eq!(req["category"], "fondation.approval.open", "{open:?}");
+            assert_eq!(req["occurrence"], alert["occurrence"]);
+            // A service that refuses the category: a notice without any button.
+            without_category(&mut req);
+            assert_eq!((&req["kind"], req.get("category")), (&json!("info"), None));
+        }
+        // An alert that is not an approval keeps the buttons of its kind.
+        let mut other = alert.clone();
+        other["kind"] = json!("question");
+        shape_category(&mut other, None);
+        assert_eq!(other.get("category"), None);
     }
 
     #[test]

@@ -40,7 +40,7 @@ import Testing
                 .defaultScrollAnchor(.top, for: .sizeChanges)
                 .id(chat.thread)
                 .followsTimelineEnd(chat.follower, threadId: chat.thread, scrollToEnd: { proxy.scrollTo("bottom", anchor: .bottom) },
-                                    earlier: { chat.asked += 1; return true })
+                                    earlier: { chat.asked += 1 })
                 .keepsReaderPosition(threadId: chat.thread)
                 .onChange(of: chat.target) { _, row in
                     guard let row else { return }
@@ -170,23 +170,12 @@ import Testing
         #expect(page.offset > 0)
     }
 
-    @Test func aChatThatDoesNotFillItsWindowAsksForEarlierTurnsOnce() async throws {
-        let page = try await Self.show(rows: 2)
-        defer { page.window.orderOut(nil) }
-        #expect(page.chat.asked == 1)
-        page.chat.rows = 14
-        try await Self.pause(400)
-        #expect(page.chat.asked == 1, "the window is full, the reader is at the end")
-        #expect(abs(page.distance) <= 17)
-    }
-
     @Test(.enabled(if: NSScreen.main != nil))
-    func theFirstRowsOfAChatOfShortTurnsAreFollowedByEarlierOnes() async throws {
+    func aChatOfAFewRowsLoadsNothingByItself() async throws {
         let page = try await Self.show(rows: 14)
         defer { page.window.orderOut(nil) }
-        #expect(page.chat.asked == 0, "a chat that opens at its end keeps its few rows")
         try await Self.scroll(page, .trackpad, [(true, 6)])
-        #expect(page.chat.asked == 1, "one step, not one for each event")
+        #expect(page.chat.asked == 0)
     }
 }
 

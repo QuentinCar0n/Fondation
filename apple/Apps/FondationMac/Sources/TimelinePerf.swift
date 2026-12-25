@@ -229,8 +229,8 @@ struct TimelineFollowing: ViewModifier {
             content.followsTimelineEnd(TimelineTailWindow.shared.follower, threadId: threadId, scrollToEnd: { proxy.scrollTo("bottom", anchor: .bottom) }, left: {
                 if let threadId { TimelineTailWindow.shared.hold(TimelineBlockCache.last, threadId: threadId) }
             }, earlier: {
-                guard let threadId else { return false }
-                return TimelineTailWindow.shared.showMore(TimelineBlockCache.last, threadId: threadId)
+                guard let threadId else { return }
+                TimelineTailWindow.shared.showMore(TimelineBlockCache.last, threadId: threadId)
             })
         }
     }

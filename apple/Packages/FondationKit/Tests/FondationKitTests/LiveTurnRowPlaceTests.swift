@@ -73,7 +73,8 @@ import Testing
     }
 
     /// What is on screen after each page, looked at every 2 ms: only the looks that differ from the one before.
-    private func looks(first: String = "msg_1", reduced: Bool = false, showsSteps: Bool = false, moving: Bool = false, _ steps: [(seconds: Double, page: TimelinePage)]) async throws -> [[Look]] {
+    /// `toTheEnd`: the last page stays until the movement of the message is over.
+    private func looks(first: String = "msg_1", reduced: Bool = false, showsSteps: Bool = false, moving: Bool = false, toTheEnd: Bool = false, _ steps: [(seconds: Double, page: TimelinePage)]) async throws -> [[Look]] {
         let stage = Stage(Self.page(message: first)), parts = Parts()
         let window = NSWindow(contentRect: NSRect(x: -5000, y: -5000, width: 500, height: 700), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -96,13 +97,19 @@ import Testing
         try #require(look() == start, "the chat is not at its place: \(look())")
         try await Task.sleep(for: .milliseconds(100))
         var all: [[Look]] = []
-        for step in steps {
+        for (i, step) in steps.enumerated() {
+            let before = look().message, waits = toTheEnd && i == steps.count - 1, began = ContinuousClock.now
             withAnimation(moving ? .easeOut(duration: 0.3) : nil) { stage.page = step.page }
             var seen = [look()]
             let end = ContinuousClock.now + .seconds(step.seconds)
-            while .now < end {
+            var movement = MovementEnd()
+            while .now < end || (waits && !movement.isOver(moved: seen.last?.message != before)) {
                 try await Task.sleep(for: .milliseconds(2))
-                if look() != seen.last { seen.append(look()) }
+                var now = look()
+                // After its pause the line may come back: from then on only the message is read.
+                if waits, seen.last?.line == nil, .now - began >= AgentThinkingIndicator.pause { now.line = nil }
+                movement.looked(changed: now != seen.last)
+                if now != seen.last { seen.append(now) }
             }
             all.append(seen)
         }
@@ -116,7 +123,7 @@ import Testing
     private static let place: CGFloat = 16 + 90 + 18 + 10
 
     @Test(arguments: [true, false], ["msg_1", "local_1"]) func theMessageGoesToItsPlaceWithoutPassingIt(streaming: Bool, first: String) async throws {
-        let seen = try await looks(first: first, [(1, Self.page([Self.text(streaming: streaming)]))])[0], places = seen.map(\.message)
+        let seen = try await looks(first: first, toTheEnd: true, [(1, Self.page([Self.text(streaming: streaming)]))])[0], places = seen.map(\.message)
         #expect(places.last == Self.after && places.allSatisfy { $0 >= Self.after && $0 <= Self.before }, "the message passes its place: \(places)")
         #expect(zip(places, places.dropFirst()).allSatisfy { $0 >= $1 }, "the message goes back: \(places)")
         #expect(seen.last == Look(message: Self.after, text: true, line: nil), "\(seen)")
@@ -157,7 +164,7 @@ import Testing
     @Test(arguments: ["msg_1", "local_1"], [false, true]) func noLineLeavesUnderAnAnswerThatIsAlreadyFinished(first: String, checkpoint: Bool) async throws {
         let saved = (id: "k", kind: ["type": "checkpoint", "git_ref": "none"] as [String: Any])
         let ended = Self.page(run: "idle", [Self.step, Self.text(streaming: false)] + (checkpoint ? [saved] : []))
-        let seen = try await looks(first: first, [(0.1, Self.page(message: first, run: "starting")), (1, ended)])[1], places = seen.map(\.message)
+        let seen = try await looks(first: first, toTheEnd: true, [(0.1, Self.page(message: first, run: "starting")), (1, ended)])[1], places = seen.map(\.message)
         #expect(seen.allSatisfy { !$0.text || $0.line == nil }, "the line is still there under the answer: \(seen)")
         #expect(places.last == Self.after && zip(places, places.dropFirst()).allSatisfy { $0 >= $1 }, "the message passes its place: \(places)")
     }

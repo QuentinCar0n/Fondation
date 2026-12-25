@@ -39,20 +39,23 @@ import Testing
     }
 
     /// The place of the message, looked at every 2 ms for `seconds` after each step. `smooth`: no look finds it further than the
-    /// movement can go in the time since the look before. On a loaded Mac that time can be long.
-    private func looks(first: String = "local_1", reduced: Bool = false, smooth: Bool = false, _ steps: [(seconds: Double, change: (Stage) -> Void)]) async throws -> [[CGFloat]] {
+    /// movement can go in the time since the look before. On a loaded Mac that time can be long. `toTheEnd`: the last step lasts
+    /// until its movement is over.
+    private func looks(first: String = "local_1", reduced: Bool = false, smooth: Bool = false, toTheEnd: Bool = false, _ steps: [(seconds: Double, change: (Stage) -> Void)]) async throws -> [[CGFloat]] {
         try await show(first: first, reduced: reduced) { stage, _, top in
             var all: [[CGFloat]] = []
-            for step in steps {
-                var last = ContinuousClock.now
+            for (i, step) in steps.enumerated() {
+                let before = top(), waits = toTheEnd && i == steps.count - 1
+                var last = ContinuousClock.now, movement = MovementEnd()
                 step.change(stage)
                 var seen = [top()]
                 let end = ContinuousClock.now + .seconds(step.seconds)
-                while .now < end {
+                while .now < end || (waits && !movement.isOver(moved: seen.last != before)) {
                     try await Task.sleep(for: .milliseconds(2))
                     let now = ContinuousClock.now, gap = (now - last) / .milliseconds(1), place = top()
                     last = now
                     if smooth { #expect(seen.last! - place < 25 + gap, "from \(seen.last!) to \(place) in \(Int(gap)) ms") }
+                    movement.looked(changed: place != seen.last)
                     if place != seen.last { seen.append(place) }
                 }
                 all.append(seen)
@@ -91,12 +94,12 @@ import Testing
     }
 
     @Test func theMessageRisesWithTheAnswer() async throws {
-        let seen = try await looks([(0.8, answers(110))])[0]
+        let seen = try await looks(toTheEnd: true, [(0.8, answers(110))])[0]
         #expect(isOneRise(seen, from: 570, to: 460), "\(seen)")
     }
 
     @Test func anAnswerThatGrowsDuringTheRiseMakesNoStep() async throws {
-        let seen = try await looks(smooth: true, [(0.1, answers(110)), (0.8, { $0.answer = 170 })])
+        let seen = try await looks(smooth: true, toTheEnd: true, [(0.1, answers(110)), (0.8, { $0.answer = 170 })])
         #expect(isOneRise(seen[0] + seen[1].dropFirst(), from: 570, to: 400), "\(seen)")
     }
 

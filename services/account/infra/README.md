@@ -10,7 +10,7 @@ URL publique : `https://fondation-account.bluesky-d9367e29.westus3.azurecontaine
 |---|---|---|
 | Identité managée | `fondacct-id` | Lecture Key Vault, pull ACR |
 | Key Vault | `fondacct-kv-6sjx2f` | `database-url`, `token-signing-key`, `acs-connection-string`, `github-client-secret` (vaut `not-configured`), `mail-test-key` |
-| Container Registry Basic | `fondacctacr6sjx2fyb` | Image `fondation-account:<version>` (en ligne : `0.1.9`, révision 0000009 du 2026-12-22) |
+| Container Registry Basic | `fondacctacr6sjx2fyb` | Image `fondation-account:<version>` (en ligne : `0.1.10`, révision 0000010 du 2026-12-25) |
 | Stockage | `fondacctst6sjx2fyb`, conteneur `updates` | Manifeste signé de mise à jour de fondationd et artefacts (lecture publique, clé partagée désactivée) |
 | Communication Services Email | `fondacct-email`, `fondacct-acs-6sjx2f` | Liens magiques (`DoNotReply@<id>.azurecomm.net`) |
 | Log Analytics | `fondacct-logs` | Logs JSON, plafond 0,1 Gio par jour |
@@ -49,7 +49,7 @@ Rapports de plantage (0.1.8) : route publique `POST /diagnostics` (lots de 25 ra
 
 Réponse de renouvellement perdue (0.1.9) : migration `0007_refresh_retry.sql` (additive : colonnes `sessions.parent_id`, `used_at`, `superseded_at`). Une app suspendue avant de lire la réponse garde l'ancien jeton : il est échangé à nouveau tant que la session qu'il a donnée n'a servi aucune requête (log `refresh_token_reissued`). Toute autre réutilisation révoque la famille (`refresh_token_reused`). Déployé sans repasser par le Bicep, comme 0.1.5. Retour possible à 0.1.8 : cette version ignore les colonnes en plus.
 
-Codes d'approbation de 13 caractères (0.1.10, à déployer) : champs `approval_code_v2` et `code_v2` en plus, et `GET /v1/host-links/{code}` trouve une machine par son code de 13 ou de 8 caractères. Migration `0008_link_code.sql` (additive : colonne calculée `host_links.code_key` et son index). La version 0.1.9 peut tourner en même temps ou être remise en ligne : elle ignore la colonne, et Postgres la remplit aussi pour les lignes que cette version écrit. Déployable sans repasser par le Bicep, comme 0.1.5.
+Codes d'approbation de 13 caractères (0.1.10) : champs `approval_code_v2` et `code_v2` en plus, et `GET /v1/host-links/{code}` trouve une machine par son code de 13 ou de 8 caractères. Migration `0008_link_code.sql` (additive : colonne calculée `host_links.code_key` et son index). La version 0.1.9 peut tourner en même temps ou être remise en ligne : elle ignore la colonne, et Postgres la remplit aussi pour les lignes que cette version écrit. Déployé sans repasser par le Bicep, comme 0.1.5.
 
 Les migrations s'appliquent au démarrage de l'app (`migrations_applied` dans le log `service_starting`). Sonde de vie et de disponibilité : `GET /healthz` (ping de la base).
 

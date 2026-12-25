@@ -460,39 +460,80 @@ final class CommandServer: XCTestCase {
             let timeout = (cmd["timeout_ms"] as? Double ?? 10_000) / 1000
             let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             let match = springboard.descendants(matching: .any)
-                .matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+            // Without a text: the newest one, when the system hides its words (AP3).
+                .matching(text.isEmpty ? NSPredicate(format: "identifier == 'NotificationShortLookView'")
+                    : NSPredicate(format: "label CONTAINS %@", text)).firstMatch
             // The turn Live Activity (IOS-4) makes the system ask "Allow Live Activities from
             // Fondation?" (later "Do you want to continue to allow Live Activities…") when the app
             // goes to the background; that prompt hides the banners. A user answers it: Allow,
             // then look for the notification.
-            let liveActivityPrompt = springboard.descendants(matching: .any)
-                .matching(NSPredicate(format: "label CONTAINS %@", "Live Activities")).firstMatch
-            // The prompt shows on the Lock Screen and in Notification Center, under the activity.
             func waitAnsweringPrompt(_ seconds: TimeInterval) -> Bool {
                 let deadline = Date().addingTimeInterval(seconds)
                 while !match.exists, Date() < deadline {
-                    if liveActivityPrompt.exists {
-                        // "Allow" (first time) or "Always Allow" (later). The activity above it has
-                        // its own Allow, which would answer the approval: take the lowest button.
-                        let answers = springboard.buttons.matching(NSPredicate(format: "label == 'Allow' OR label == 'Always Allow'"))
-                            .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-                        answers.max { $0.frame.minY < $1.frame.minY }?.tap()
-                    }
+                    answerActivityPrompt(springboard)
                     _ = match.waitForExistence(timeout: 0.5)
                 }
                 return match.exists
             }
             if !waitAnsweringPrompt(timeout) {
                 // Banner gone already: open Notification Center and look there.
-                let start = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.001))
-                start.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+                openNotificationCenter(springboard)
                 guard waitAnsweringPrompt(5) else { throw CommandError.failed("no notification containing \(text)") }
             }
             match.tap()
+            // AP2: a long press opens the notification with its buttons, and leaves it open.
+            if cmd["hold"] as? Bool == true {
+                match.press(forDuration: 1.5)
+                return NSNull()
+            }
             _ = app.wait(for: .runningForeground, timeout: 5)
             return NSNull()
 
         case "systemButton":
+        case "notificationCenter":
+            // AP2: the Live Activity of a turn is there too.
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            openNotificationCenter(springboard)
+            _ = waitUntil(3) { answerActivityPrompt(springboard) }
+            return NSNull()
+
+        case "system":
+            // AP2: what the system shows over the app or in its place. `label` alone matches a part of the words,
+            // `exact` all of them. `gone` waits for its absence, `tap` presses it (a button or a link).
+            let label = cmd["label"] as? String ?? ""
+            let exact = cmd["exact"] as? Bool == true, tap = cmd["tap"] as? Bool == true, gone = cmd["gone"] as? Bool == true
+            let found = XCUIApplication(bundleIdentifier: "com.apple.springboard").descendants(matching: .any)
+                .matching(NSPredicate(format: exact || tap ? "label == %@" : "label CONTAINS %@", label))
+            if tap {
+                let actions = found.matching(NSPredicate(format: "elementType == %d OR elementType == %d",
+                                                         XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.link.rawValue)).firstMatch
+                guard actions.waitForExistence(timeout: timeout) else { throw CommandError.failed("the system shows no button \(label)") }
+                actions.tap()
+                return NSNull()
+            }
+            guard waitUntil(timeout, { found.firstMatch.exists != gone }) else {
+                throw CommandError.failed("\(label): \(gone ? "still there" : "not shown by the system")")
+            }
+            return found.count
+
+        case "previews":
+            // AP3: Settings > Notifications > Fondation > Show Previews, for this app only.
+            let choice = cmd["choice"] as? String ?? "Never"
+            let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+            settings.terminate()
+            settings.launch()
+            for row in ["Notifications", "Fondation", "Show Previews", choice] {
+                let cell = settings.descendants(matching: .any).matching(NSPredicate(
+                    format: "label BEGINSWITH %@ AND (elementType == %d OR elementType == %d)", row,
+                    XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.cell.rawValue)).firstMatch
+                _ = cell.waitForExistence(timeout: 5)
+                for _ in 0..<8 where !(cell.exists && cell.isHittable) { settings.swipeUp() }
+                guard cell.exists, cell.isHittable else { throw CommandError.failed("no row \(row) in the Settings of the simulator") }
+                cell.tap()
+            }
+            settings.terminate()
+            return choice
+
             // #2: a button of the system over the app, which the app does not hold: the permission of the first use of
             // Face ID, or its Cancel. The first of `labels` that shows. The value is the text of the alert, if any.
             let labels = cmd["labels"] as? [String] ?? ["Allow", "OK"]
@@ -644,6 +685,25 @@ final class CommandServer: XCTestCase {
     }
 
     /// Taps a screen point from the app's origin, without resolving the element again.
+    @MainActor
+    private func openNotificationCenter(_ springboard: XCUIApplication) {
+        let start = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.001))
+        start.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+    }
+
+    /// Allows the Live Activities of the app when the system asks, on the Lock Screen and in Notification Center,
+    /// under the activity. "Allow" the first time, "Always Allow" later. The activity above has its own Allow, which
+    /// would answer the approval: the lowest button is the one of the system.
+    @discardableResult @MainActor
+    private func answerActivityPrompt(_ springboard: XCUIApplication) -> Bool {
+        guard springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Live Activities")).firstMatch.exists else { return false }
+        let answers = springboard.buttons.matching(NSPredicate(format: "label == 'Allow' OR label == 'Always Allow'"))
+            .allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+        answers.max { $0.frame.minY < $1.frame.minY }?.tap()
+        return true
+    }
+
     @MainActor
     private func tapCentre(_ frame: CGRect) {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()

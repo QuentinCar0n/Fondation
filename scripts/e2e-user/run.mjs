@@ -442,7 +442,13 @@ async function uiAction(name, drv, a, vars, mark) {
   }
   else if (a.rotate !== undefined) r = name === "ios" ? await drv.cmd({ op: "rotate", orientation: a.rotate }) : { ok: false, error: "rotate: iOS only" };
   else if (a.allow_notifications) r = name === "ios" ? await drv.cmd({ op: "allowNotifications" }) : { ok: false, error: "allow_notifications: iOS only" };
-  else if (a.notification !== undefined) r = name === "ios" ? await drv.cmd({ op: "notification", text: a.notification, timeout_ms: timeout }) : { ok: false, error: "notification: iOS only" };
+  else if (a.notification !== undefined) r = name === "ios" ? await drv.cmd({ op: "notification", text: a.notification, timeout_ms: timeout, ...(a.hold ? { hold: true } : {}) }) : { ok: false, error: "notification: iOS only" };
+  // What the iPhone itself shows, outside the app: its notifications and Live Activities (AP2, AP3).
+  else if (a.notification_center) r = name === "ios" ? await drv.cmd({ op: "notificationCenter" }) : { ok: false, error: "notification_center: iOS only" };
+  else if (a.system_visible !== undefined) r = name === "ios" ? await drv.cmd({ op: "system", label: a.system_visible, exact: !!a.exact, timeout_ms: timeout }) : { ok: false, error: "system_visible: iOS only" };
+  else if (a.system_gone !== undefined) r = name === "ios" ? await drv.cmd({ op: "system", label: a.system_gone, exact: !!a.exact, gone: true, timeout_ms: timeout }) : { ok: false, error: "system_gone: iOS only" };
+  else if (a.system_tap !== undefined) r = name === "ios" ? await drv.cmd({ op: "system", label: a.system_tap, tap: true, timeout_ms: timeout }) : { ok: false, error: "system_tap: iOS only" };
+  else if (a.previews !== undefined) r = name === "ios" ? await drv.cmd({ op: "previews", choice: a.previews }) : { ok: false, error: "previews: iOS only" };
   else throw new StepError(`unknown ${name} action ${JSON.stringify(a)}`);
   const ms = (seenAt ?? Date.now()) - mark;
   // `ms_as: <name>`: the time since the last action, for a later check (`vars.mac_<name>`, `vars.ios_<name>`; CO5).

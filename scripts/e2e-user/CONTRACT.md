@@ -197,7 +197,10 @@ Endpoints: `GET /health` -> `{"ok":true}`. `POST /cmd` with one JSON command, an
 | `rotate` | `orientation` (`portrait`, `landscape`, `landscapeRight`, `upsideDown`) | Device orientation (G5). |
 | `allowNotifications` | none | Opens Settings › Notifications in the app, turns on Device Notifications and taps Allow on the system prompt; does nothing when already allowed (C5: `simctl privacy` has no notifications service). |
 | `systemButton` | `labels` (default `Allow`, `OK`), `timeout_ms` | Taps the first of these buttons that the system shows over the app: the permission of the first use of Face ID, or its Cancel (#2). The value is the text of the alert. |
-| `notification` | `text`, `timeout_ms` | Finds a notification whose label contains `text` (banner, else Notification Center) and taps it (C5). |
+| `notification` | `text`, `timeout_ms` | Finds a notification whose label contains `text` (banner, else Notification Center) and taps it (C5). `hold: true` opens it with a long press and leaves it open. An empty text is the newest one. |
+| `notificationCenter` | none | Opens Notification Center, and allows Live Activities when the system asks. |
+| `system` | `label`, `exact`, `gone`, `tap`, `timeout_ms` | What the system shows, outside the app: waits for these words, for their absence, or presses the button or link (AP2). |
+| `previews` | `choice` (`Never`, `When Unlocked`, `Always`) | Settings of the simulator: Show Previews of Fondation only (AP3). |
 
 Element lookup: an `id` ending in `.` is a prefix (`fd.sidebar.thread.` matches every row); a
 `label` matches `label == text OR label CONTAINS text` (message text sits in one long label).
@@ -346,7 +349,12 @@ state stays long enough for a picture.
 
 **A jump of one frame on the Mac** (ET1). With `FONDATION_PLACE_PROBE=<file>` a Debug app writes where each message is, one JSON line
 per layout pass that moves or resizes it. `checks/places.mjs <file> --from <ms> --to <ms>` fails when one of them left its place.
-A place replaced in the same drawing of the app (`d`), or within 4 ms, was never on screen and does not count. `--follow 1`, while the last message is written: all goes up by what it grows.
+A place replaced in the same drawing of the app (`d`), or within 4 ms, was never on screen and does not count. With `--film`, a place that lasted less than 100 ms counts only when the film of `checks/film.mjs` (40 frames per second) shows it. `--follow 1`, while the last message is written: all goes up by what it grows.
+
+**A request without an account** (AP1, AP2, AP3). `fixtures/request-agent.mjs` asks for one permission per turn: `/ask <name>`,
+then a word of the scenario, then `after <seconds>`. Nothing runs, whatever the answer. Outside the app, the iPhone has
+`notification: <text>` with `hold: true`, `notification_center: true`, `system_visible`, `system_gone` (`exact: true` for all
+the words), `system_tap` and `previews: "Never"`.
 
 **The service away** (daemon step). `service: stop`, then `service: start` on the same data. `freeze` keeps the connections open instead.
 

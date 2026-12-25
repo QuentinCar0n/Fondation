@@ -48,7 +48,7 @@ public final class FirstMessageFlight {
         armed = nil
         let distance = (a.from ?? composer).map { $0.minY - place.minY } ?? 0
         let flies = distance > 1 // else already at the composer, or under it: it fades in
-        flying = (itemId, now.addingTimeInterval(flies ? 0.36 : 0.2))
+        flying = flies ? (itemId, now.addingTimeInterval(0.36)) : nil // nothing waits for a fade: it delayed the page of the host
         return flies ? distance : nil
     }
 }

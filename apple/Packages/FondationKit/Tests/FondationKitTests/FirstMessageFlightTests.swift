@@ -61,4 +61,12 @@ struct FirstMessageFlightTests {
         f.arm(runId: "run_1", from: CGRect(x: 0, y: 100, width: 390, height: 60))
         #expect(f.take("local_run_1", place: place) == nil)
     }
+
+    /// On the Mac the message fades in below the composer of the home: the page of the host comes when it is ready.
+    @Test func aMessageThatDoesNotMoveHoldsNothing() {
+        let f = FirstMessageFlight()
+        f.arm(runId: "run_1", from: CGRect(x: 0, y: 100, width: 390, height: 60))
+        #expect(f.isFlying("local_run_1"), "until its place is known")
+        #expect(f.take("local_run_1", place: place) == nil && !f.isFlying("local_run_1"))
+    }
 }

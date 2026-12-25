@@ -38,4 +38,11 @@ public enum TimelineFollowRule {
         if movedUp && !shrank && userScrolling { return (atEnd, false) } // the reader scrolled up
         return (true, new.distance > 0.5)
     }
+
+    /// Whether the view is at the end of the chat, which hides "Scroll to end". A chat shorter than its
+    /// window has nothing to scroll, so it is always at its end, also in the frame where the content has
+    /// grown and the offset has not moved yet.
+    public static func isAtEnd(offset: CGFloat, height: CGFloat, insets: CGFloat = 0, container: CGFloat) -> Bool {
+        height + insets <= container || offset + container >= height - threshold
+    }
 }

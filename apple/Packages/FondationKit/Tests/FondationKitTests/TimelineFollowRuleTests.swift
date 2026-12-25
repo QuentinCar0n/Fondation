@@ -58,4 +58,24 @@ import Testing
         let step = TimelineFollowRule.next(following: true, old: g(9000, 10000), new: g(8000, 10000), userScrolling: true)
         #expect(!step.follow && !step.repin)
     }
+
+    // MARK: "Scroll to end"
+
+    @Test func aChatShorterThanItsWindowIsAtItsEndWhileItGrows() {
+        // The first answer makes the content 110 pt taller. The offset still belongs to the old height.
+        #expect(TimelineFollowRule.isAtEnd(offset: 300 - 1000, height: 300, container: 1000))
+        #expect(TimelineFollowRule.isAtEnd(offset: 300 - 1000, height: 410, container: 1000))
+    }
+
+    @Test func aChatTallerThanItsWindowIsAtItsEndWithinTheThreshold() {
+        #expect(TimelineFollowRule.isAtEnd(offset: 9000, height: 10000, container: 1000))
+        #expect(TimelineFollowRule.isAtEnd(offset: 8940, height: 10000, container: 1000))
+        #expect(!TimelineFollowRule.isAtEnd(offset: 8939, height: 10000, container: 1000))
+    }
+
+    @Test func aChatThatFitsOnlyWithoutItsInsetsCanScroll() {
+        // 950 pt of content and 100 pt of insets in a window of 1000 pt: 50 pt to scroll.
+        #expect(TimelineFollowRule.isAtEnd(offset: 0, height: 950, insets: 100, container: 1000))
+        #expect(!TimelineFollowRule.isAtEnd(offset: -200, height: 950, insets: 100, container: 1000))
+    }
 }

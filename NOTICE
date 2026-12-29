@@ -1,8 +1,8 @@
 Fondation
 Copyright 2026 Quentin Caron
 
-Fondation is licensed under the Functional Source License, Version 1.1, MIT Future License
-(FSL-1.1-MIT). See LICENSE.
+Fondation is proprietary software, all rights reserved. See LICENSE. Versions already published under
+the Functional Source License, Version 1.1, MIT Future License (FSL-1.1-MIT) keep that license.
 
 Fondation is an independent project, not affiliated with or endorsed by T3 Tools Inc.
 "T3", "T3 Code" and "T3 Connect" are names of T3 Tools Inc. and are used here only to
@@ -14,8 +14,8 @@ Third-party code: T3 Code
 
 Parts of Fondation are based on, inspired by or derived from the T3 Code source code
 (user interface structure, protocol and feature behavior, settings and tool catalogs), which
-is distributed under the MIT License reproduced below. Those parts remain available under
-the MIT License in addition to the terms of LICENSE.
+is distributed under the MIT License reproduced below. The T3 Code material in those parts stays
+under the MIT License, which LICENSE does not limit.
 
 MIT License
 

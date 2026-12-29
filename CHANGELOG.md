@@ -30,6 +30,8 @@ in the `VERSION` file; `scripts/release/bump-version.sh` propagates it to Cargo 
 
 ### Changed
 
+- **New license.** Fondation is now proprietary, all rights reserved. The source stays public to read. Versions already
+  published under FSL-1.1-MIT keep that license, including its change to MIT.
 - **Settings are easier to scan.** Explanations moved behind one info button at the top of each
   page, on the Mac, the iPhone and the iPad, and subtitles that only repeated the title are gone.
   States, errors, consequences and where your data goes stay on the page.

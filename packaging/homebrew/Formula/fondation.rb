@@ -5,7 +5,7 @@ class Fondation < Formula
   desc "Local control plane daemon and CLI for coding agents"
   homepage "https://github.com/QuentinCar0n/fondation"
   version "0.1.0"
-  license "FSL-1.1-MIT"
+  license :cannot_represent
 
   on_macos do
     url "https://github.com/QuentinCar0n/fondation/releases/download/v#{version}/fondationd-macos-universal.tar.gz"

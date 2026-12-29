@@ -1,7 +1,11 @@
 # Contributing to Fondation
 
-Thanks for your interest. Fondation is source available under FSL-1.1-MIT (see LICENSE); by
-contributing you agree that your contribution is licensed under the same terms.
+Thanks for your interest. Fondation is proprietary: the source is public to read, and all rights are
+reserved (see [LICENSE](LICENSE)).
+
+**Outside code contributions are not accepted for now.** Pull requests from other people are closed
+without a merge. Bug reports and ideas are welcome as issues. The rest of this page is for the
+maintainer and for people who have a written agreement with Quentin Caron.
 
 ## Before you start
 

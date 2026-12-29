@@ -27,7 +27,7 @@ members = [
 [workspace.package]
 version = "0.2.0"
 edition = "2024"
-license = "FSL-1.1-MIT"
+license = "LicenseRef-Fondation-Proprietary"
 # Internal crates: never published to crates.io.
 publish = false
 repository = "https://github.com/QuentinCar0n/fondation"

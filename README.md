@@ -98,14 +98,16 @@ Fondation needs one agent that is installed and signed in. For example, install 
 
 ## Contributing
 
-Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
+Bug reports and ideas are welcome as issues. Outside code contributions are not accepted for now.
 
-- Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before you report a bug or open a pull request.
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before you report a bug.
 - Run `scripts/install-hooks.sh` once per clone: the pre-commit hook checks that each commit builds on its own.
 - Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 - Releases are described in [docs/release/RELEASING.md](docs/release/RELEASING.md).
 
 ### Build from source
+
+These steps are for the maintainer. The [license](LICENSE) does not let other people build or run the source: use the official builds above.
 
 Requirements: Rust (stable), Xcode with the macOS and iOS SDKs, [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`), and Go for `services/account`.
 
@@ -126,4 +128,6 @@ In Debug builds the macOS app connects to a daemon on `127.0.0.1:7433`. Set `FON
 
 ## License
 
-Fondation is source available under the [Functional Source License, Version 1.1, MIT Future License](LICENSE) (FSL-1.1-MIT). You may use, modify and redistribute it for any purpose other than a competing commercial offering. Each version becomes MIT licensed two years after its release. Third-party notices are in [NOTICE](NOTICE).
+Fondation is proprietary, all rights reserved. You may read the source here, fork it on GitHub as GitHub's terms allow, and install and use the official builds. You may not use, modify or redistribute the source. See [LICENSE](LICENSE).
+
+Versions already published under FSL-1.1-MIT keep that license, including its change to MIT two years after each version was made available. Third-party parts keep their own licenses: see [NOTICE](NOTICE).

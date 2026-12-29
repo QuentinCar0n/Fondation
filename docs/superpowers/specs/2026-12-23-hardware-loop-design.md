@@ -51,7 +51,7 @@ Licences come from each project's own files or site, read on 2026-12-23.
 | Strength and heat | [CalculiX](http://www.calculix.de/) | GPL-2.0 or later | Remote |
 | Electromagnetic | [openEMS](https://docs.openems.de/) | GPL-3.0 | Remote, later |
 
-- Fondation uses the FSL-1.1-MIT licence. GPL programs run as separate commands, never linked in.
+- Fondation is proprietary (see `LICENSE`). GPL programs run as separate commands, never linked in.
 - KiCad's [live API](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/) needs KiCad running, so it is not used.
 - Closed formats (Fusion, SolidWorks, Altium) are not read. Export STEP or KiCad files instead.
 

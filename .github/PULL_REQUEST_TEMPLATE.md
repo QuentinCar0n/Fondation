@@ -1,3 +1,5 @@
+<!-- Outside code contributions are not accepted for now. See CONTRIBUTING.md. -->
+
 ## Summary
 
 What does this change, and why?

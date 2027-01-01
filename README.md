@@ -6,10 +6,12 @@
 
 <p align="center">A local control plane for coding agents, with native apps for Mac, iPhone and iPad.</p>
 
+<p align="center">Fondation is becoming <strong>Seldn</strong>. This repository already has the new name. The app keeps the name Fondation until version 0.2.4.</p>
+
 <p align="center">
-  <a href="https://github.com/QuentinCar0n/Fondation/releases/latest"><strong>Download</strong></a> ·
+  <a href="https://github.com/QuentinCar0n/seldn/releases"><strong>Releases</strong></a> ·
   <a href="#install">Install</a> ·
-  <a href="docs/release/RELEASING.md">Releases</a> ·
+  <a href="docs/release/RELEASING.md">How releases are made</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
@@ -36,16 +38,16 @@ It works with Claude Code, Codex, and any ACP agent such as OpenCode or Gemini. 
 
 ### macOS app
 
-[Download Fondation](https://github.com/QuentinCar0n/Fondation/releases/latest) (`Fondation-<version>.dmg`), open it and drag Fondation to Applications. The app is signed with a Developer ID and notarized by Apple. It ships its own `fondationd`, starts it on first launch and checks for updates once a day (Fondation > Check for Updates…).
+The Mac app is not published yet. The first version will be on the [releases page](https://github.com/QuentinCar0n/seldn/releases) as `Fondation-<version>.dmg`: open it and drag Fondation to Applications. The app will be signed with a Developer ID and notarized by Apple. It ships its own `fondationd` and starts it on first launch.
 
 Homebrew formula and cask are coming. Until then, use the DMG or the script below.
 
 ### Command line
 
-This installs `fondationd` into `~/.local/bin` on macOS (universal) or Linux (x86_64, arm64). The script checks the archive against the release's `SHA256SUMS`.
+Not published yet either. With the first release, this will install `fondationd` into `~/.local/bin` on macOS (universal) or Linux (x86_64, arm64). The script checks the archive against the release's `SHA256SUMS`.
 
 ```sh
-curl -fsSL https://github.com/QuentinCar0n/Fondation/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/QuentinCar0n/seldn/releases/latest/download/install.sh | sh
 ```
 
 Use `--dir` to change the folder and `--version v0.2.0` to pin a version. Update with `fondationd update` (`--check` to only look, `--channel beta` for prereleases, `--rollback` to restore the previous binary).

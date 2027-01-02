@@ -7,7 +7,7 @@
 <p align="center">A local control plane for coding agents, with native apps for Mac, iPhone and iPad.</p>
 
 <p align="center">
-  <a href="https://github.com/QuentinCar0n/Fondation/releases/latest"><strong>Download</strong></a> ·
+  <a href="https://github.com/QuentinCar0n/seldn-ai/releases/latest/download/Seldn-AI.dmg"><strong>Download for Mac</strong></a> ·
   <a href="#install">Install</a> ·
   <a href="docs/release/RELEASING.md">Releases</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
@@ -36,7 +36,7 @@ It works with Claude Code, Codex, and any ACP agent such as OpenCode or Gemini. 
 
 ### macOS app
 
-[Download Fondation](https://github.com/QuentinCar0n/Fondation/releases/latest) (`Fondation-<version>.dmg`), open it and drag Fondation to Applications. The app is signed with a Developer ID and notarized by Apple. It ships its own `fondationd`, starts it on first launch and checks for updates once a day (Fondation > Check for Updates…).
+[Download Seldn AI for Mac](https://github.com/QuentinCar0n/seldn-ai/releases/latest/download/Seldn-AI.dmg) (`Seldn-AI.dmg`), open it and drag Seldn AI to Applications. Until version 0.2.3 the app was called Fondation. The app is signed with a Developer ID and notarized by Apple. It ships its own `fondationd`, starts it on first launch and checks for updates once a day (Seldn AI > Check for Updates…).
 
 Homebrew formula and cask are coming. Until then, use the DMG or the script below.
 
